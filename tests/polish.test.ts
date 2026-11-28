@@ -237,7 +237,13 @@ describe('game.json（平台 Manifest）', () => {
   const m = JSON.parse(readFileSync('public/game.json', 'utf8')) as Record<string, unknown>;
   it('必填欄位完整、遊戲 ID 與版本不變、只標 desktop', () => {
     expect(m.id).toBe('shardwake');
-    expect(m.version).toBe('0.1.0');
+    // 版本只增不減；發布時 game.json、package.json 與 package-lock.json 一起提高（見 README「發布」）。
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as { version: string; packages: Record<string, { version?: string }> };
+    expect(m.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+    expect(m.version).toBe(pkg.version);
+    expect(lock.version).toBe(pkg.version);
+    expect(lock.packages['']?.version).toBe(pkg.version);
     expect(m.devices).toEqual(['desktop']);
     expect(m.cover).toBe('cover.png');
     for (const k of ['schemaVersion', 'id', 'name', 'version', 'description', 'author', 'entry', 'cover', 'tags', 'instructions', 'devices'])

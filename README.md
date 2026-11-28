@@ -4,7 +4,7 @@
 
 ![封面](public/cover.png)
 
-- 狀態：**M1-16 完成——v0.1 手感原型可以交付**（效能剖析與熱迴圈最佳化、錯誤畫面、`#cover` 封面模式與正式封面、完整 `game.json`、說明文件）。下一步：[M1-17 發布流程與 v0.1.0](docs/plans/M1-17-release-v0.1.md)，推送 tag、建立 Release 與平台上架都**需要使用者明確授權**。
+- 狀態：**M1-17 進行中——發布流程已建立，v0.1.0 本機 pack／validate 通過**（GitHub Actions release workflow、固定版本的平台驗證工具，見「發布」）。推送 `v0.1.0` tag、建立 Release 與平台上架都**需要使用者明確授權**。
 - 平台：Playroom（桌面瀏覽器，鍵盤＋滑鼠），遊戲 ID `shardwake`，版本 0.1.0。
 - 技術：TypeScript、Vite、Three.js、Rapier（單執行緒 WASM）、pmndrs postprocessing、Tweakpane、Web Audio、Vitest；幾何、貼圖與音效全部程序生成，不使用外部素材。
 
@@ -84,6 +84,31 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 - **headless 腳本**（`check:browser`、`perf`、`cover`）只使用本機已安裝的 Chrome 或 Edge（`--browser edge`；路徑可用環境變數 `SW_CHROME`／`SW_EDGE` 指定），以獨立的暫存使用者資料夾啟動、使用實體 GPU（ANGLE D3D11），結束時只關閉自己啟動的程序。不需要也不會下載 Playwright／Puppeteer 的瀏覽器。
 - **`npm run check:browser`** 實測：直接開啟並開始遊玩、`#cover` 封面模式、`#demo` 連招、平台模擬頁跨來源 iframe 內的 `#demo`、儲存不可用、WebGL context lost 與恢復、執行中連續例外、停用 WebGL、WebAssembly 被封鎖、遊戲檔案下載失敗（`--only boot,demo` 只跑部分）。
 - **`npm run perf`** 選項：`--seconds 30`（rAF 量測秒數）、`--frames 600`（同步吞吐量畫面數；0 = 略過）、`--matrix`（高畫質下個別關閉陰影／Bloom、降低渲染比例的成本拆解）、`--vsync`（保留瀏覽器幀率限制）、`--panel`（量測時保持調參面板開啟）、`--width/--height`、`--dist`、`--json <輸出>`。不限幀率時 rAF 的長畫面主要是 GPU 佇列滿造成的等待（見 M1-16 實作紀錄），判讀 GPU 能力看同步吞吐量。
+
+## 發布
+
+發布由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 完成（平台 `templates/game-release.yml` 範本，`GAME_DIR=dist`，版本檢查前加 Node 24.22.1+ 檢查、`npm ci`、`npm run build`）。workflow **只在推送 `v*` tag 時執行**：核對 tag 與 `dist/game.json` 版本 → 驗證固定的平台工具（`.playroom/tools/playroom-game-tools-1.2.0.zip`，SHA-256 記在 `.playroom/game-tools.lock.json`）→ 完整 pack 與 validate → 建立 Release 並附上唯一的 `game.zip`。任何步驟失敗都不會建立 Release；既有 Release 不會被覆寫，修正請提高版本。
+
+**推送 tag、建立 Release 與平台上架都需要使用者明確授權。**
+
+1. 提高版本（只增不減）：`npm version 0.2.0 --no-git-tag-version`（同時改 `package.json` 與 `package-lock.json`），再手動改 `public/game.json` 的 `version`；`tests/polish.test.ts` 會檢查三者一致。
+2. 四項檢查：`npm run typecheck`、`npm test`、`npm run build`、`npm run check:dist`。
+3. 本機完整驗證（Node 24.22.1 以上；暫存目錄放在本專案之外，不下載瀏覽器）：
+
+   ```sh
+   W="$TEMP/shardwake-release-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$W" && cd "$W"
+   git -c core.autocrlf=false clone https://github.com/TommyLamm/playroom-platform.git platform
+   cd platform && git checkout 59a10e5867905564287b59710fe2d1154f7983fb   # 與 .playroom 固定工具同一版本
+   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PUPPETEER_SKIP_DOWNLOAD=1 npm ci --ignore-scripts
+   npm run game:pack -- <本專案>/dist "$W/game.zip"
+   npm run game:validate -- "$W/game.zip"    # 應輸出 Valid: shardwake v<版本> (tools 1.2.0)
+   ```
+
+   ZIP 應只有 `game.json`、`index.html`、`cover.png` 與 `assets/`（v0.1.0 為 9 個檔案）。完成後刪除暫存目錄。
+4. 提交並推送 `main`，**取得授權後**推送 tag：`git tag v0.2.0 && git push origin v0.2.0`；以 `gh run watch` 看 workflow、`gh release view v0.2.0` 確認 Release 只附 `game.zip`。
+5. 平台「管理後台 → 遊戲更新」匯入、預覽實際遊玩，人工確認通過後才發布（步驟見 [M1-17 實作紀錄](docs/plans/M1-17-release-v0.1.md#平台匯入與上架步驟)）。
+
+升級平台工具時，在新的平台 commit 執行 `npm ci`、`npm run sdk:build`、`npm run game:schema`、`npm run game:tools`，把 `artifacts/playroom-game-tools-<版本>.zip` 與 `templates/game-tools.lock.json` 複製到 `.playroom/tools/` 與 `.playroom/game-tools.lock.json`，以單一 commit 提交並更新本節與 workflow 註解的 commit。
 
 ## 開發用功能
 
