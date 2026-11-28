@@ -1,6 +1,8 @@
 # 碎晶航跡 SHARDWAKE 發布 workflow（M1-17）。
 # 來源：playroom-platform templates/game-release.yml（commit 59a10e5867905564287b59710fe2d1154f7983fb）。
-# 與範本的差異只有三處：GAME_DIR 改為 dist；版本檢查前加入 Node 版本下限檢查、npm ci 與 npm run build。
+# 與範本的差異：GAME_DIR 改為 dist；版本檢查前加入 Node 版本下限檢查、npm ci 與 npm run build；
+# PLATFORM_DIR／GAME_ZIP 改由第一個步驟以 $RUNNER_TEMP 寫入 GITHUB_ENV（範本把 runner.temp 運算式
+# 放在 job 層級 env，GitHub 不允許在該處使用 runner context，整個 workflow 會被判為無效）。
 # 固定的平台驗證工具：.playroom/tools/playroom-game-tools-1.2.0.zip 與 .playroom/game-tools.lock.json
 # （在上述 commit 的平台 checkout 以 npm ci、sdk:build、game:schema、game:tools 產生）。
 # 只在推送 v* tag 時執行；任何步驟失敗都不會建立 Release。推送 tag 需要使用者明確授權。
@@ -16,13 +18,14 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      PLATFORM_DIR: ${{ runner.temp }}/playroom-platform-tools
-      GAME_ZIP: ${{ runner.temp }}/playroom-release/game.zip
     defaults:
       run:
         shell: bash
     steps:
+      - name: Set work paths
+        run: |
+          echo "PLATFORM_DIR=$RUNNER_TEMP/playroom-platform-tools" >> "$GITHUB_ENV"
+          echo "GAME_ZIP=$RUNNER_TEMP/playroom-release/game.zip" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -90,8 +93,8 @@ jobs:
           console.log(`Playroom tools ${metadata.toolsVersion}, SHA-256 ${process.env.TOOLS_SHA256}`);
           JS
       - name: Pack and fully validate release ZIP
-        working-directory: ${{ env.PLATFORM_DIR }}
         run: |
+          cd "$PLATFORM_DIR"
           node pack-game.mjs "$GAME_PATH" "$GAME_ZIP"
           node validate-game.mjs "$GAME_ZIP"
           printf 'tools=%s\nsha256=%s\n' "$TOOLS_VERSION" "$TOOLS_SHA256" >> "$GITHUB_STEP_SUMMARY"
