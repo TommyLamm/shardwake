@@ -2,7 +2,7 @@
 
 - 里程碑：M1 手感原型
 - 前置：M1-16
-- 狀態：進行中（本機部分完成；推送 tag、Release 與平台階段待執行）
+- 狀態：進行中（ZIP 驗證與 GitHub Release 完成；平台匯入、預覽驗收與上架待人工）
 
 ## 目標
 
@@ -19,8 +19,8 @@
 - [x] 把平台的 `templates/game-release.yml` 複製到 `.github/workflows/release.yml`：`GAME_DIR` 設為 `dist`；在版本檢查前加入 `npm ci` 與 `npm run build`；Node 版本依範本要求（24.22.1 以上）；不加入 `continue-on-error` 或 `always()`。
 - [x] 本機完整驗證：把平台 repository clone 到暫存目錄，執行 `npm run game:pack -- <本專案>/dist <暫存>/game.zip` 與 `npm run game:validate -- <暫存>/game.zip`；ZIP 輸出放在成品目錄之外。
 - [x] 版本：`public/game.json` 與 `package.json` 的 `version` 設為 `0.1.0`，或由使用者決定改用預發布版 `0.1.0-alpha.1`（平台需要手動選擇匯入）。
-- [ ] **取得使用者明確授權後**才執行：推送 `v0.1.0` tag → 確認 workflow 成功，Release 附上唯一的 `game.zip` → 平台匯入預覽 → 依「驗收與上架」實際遊玩驗收 → 人工確認後上架。
-- [ ] 回報：遊戲 ID `shardwake`、版本、成品位置（Release URL）、已完成的階段（ZIP 驗證／GitHub Release／平台上架）、未驗證項目。
+- [ ] **取得使用者明確授權後**才執行：推送 `v0.1.0` tag → 確認 workflow 成功，Release 附上唯一的 `game.zip` → 平台匯入預覽 → 依「驗收與上架」實際遊玩驗收 → 人工確認後上架。（2026-11-29 已授權並完成到「Release 附上唯一的 `game.zip`」；平台匯入之後的步驟須由使用者在管理後台人工進行，見「平台匯入與上架步驟」。）
+- [x] 回報：遊戲 ID `shardwake`、版本、成品位置（Release URL）、已完成的階段（ZIP 驗證／GitHub Release／平台上架）、未驗證項目。（見實作紀錄「發布結果」）
 
 ## 交付（給後續計畫）
 
@@ -29,11 +29,20 @@
 ## 驗收
 
 - [x] 本機 pack／validate 通過。
-- [ ] （授權後）Release 建立成功，平台預覽可以完整遊玩。
+- [ ] （授權後）Release 建立成功，平台預覽可以完整遊玩。（Release 建立成功；平台預覽遊玩待人工）
 
 ## 實作紀錄
 
-完成日期（本機部分）：2026-11-29。推送 `v0.1.0` tag、GitHub Release 與平台匯入／上架尚未執行（由主工作階段在使用者授權下進行），完成後再把狀態改為「完成」並補上 Release URL。
+完成日期（本機部分）：2026-11-29。GitHub Release：2026-11-29（見「發布結果」）。平台匯入、預覽驗收與上架尚未進行，須由使用者人工完成後再把狀態改為「完成」。
+
+### 發布結果
+
+- 遊戲 ID `shardwake`，版本 `0.1.0`（正式版，非預發布）。
+- 成品位置：<https://github.com/TommyLamm/shardwake/releases/tag/v0.1.0>，唯一附件 `game.zip`（2,637,857 bytes，SHA-256 `1c796cdd37af5d7270ad41ad5a9de436a2a6dd92c4b0917db95e54ccea139516`，與本機 pack 結果逐位元組相同；下載後 `unzip -l` 為 9 個檔案、解壓 6,512,014 bytes）。
+- workflow run：<https://github.com/TommyLamm/shardwake/actions/runs/46280716042>（17 s 成功；Node.js 24.22.3；`Playroom tools 1.2.0, SHA-256 24a2fd36…`；`Packed shardwake v0.1.0`、`Valid: shardwake v0.1.0 (tools 1.2.0)`）。tag `v0.1.0` 指向 commit `84983fb`。
+- 已完成的階段：ZIP 驗證（本機＋workflow）✔、GitHub Release ✔、平台上架 ✘（待人工匯入、預覽遊玩、確認與發布）。
+- **範本錯誤與修正**：第一次推送 `v0.1.0`（指向 `1dc5a87`）時，workflow 在 0 秒失敗、沒有建立 Release——GitHub 回報 `Invalid workflow file … Unrecognized named-value: 'runner'`：平台範本在 **job 層級 `env`** 使用 `${{ runner.temp }}`，GitHub 不允許該處使用 `runner` context（Windows 上的逐步演練不會解析 GitHub 運算式，所以沒抓到）。修正（`84983fb`）：移除 job 層級 `env`，新增第一個步驟「Set work paths」以 `$RUNNER_TEMP` 把 `PLATFORM_DIR`、`GAME_ZIP` 寫入 `GITHUB_ENV`；pack 步驟的 `working-directory: ${{ env.PLATFORM_DIR }}` 改為在 `run` 開頭 `cd "$PLATFORM_DIR"`。推送修正到 main 後沒有再產生失敗的 run（確認檔案有效）。經使用者同意，刪除沒有 Release 的舊 `v0.1.0` tag 並改指向 `84983fb` 重新推送。**平台 repository 的 `templates/game-release.yml` 仍有此錯誤**，其他遊戲照抄會遇到相同失敗，建議在平台修正。
+- workflow 註記：`actions/checkout@v4`、`actions/setup-node@v4` 以 Node.js 20 為目標，GitHub 目前強制以 Node.js 24 執行並顯示棄用警告；不影響結果，之後範本更新到新版 action 時一併更新。
 
 ### 新增／修改檔案
 
@@ -128,9 +137,9 @@
 
 ### 未驗證
 
-- workflow 沒有在 GitHub Actions 上實際執行（不推 tag 就無法觸發）：Linux runner 上的 `npm ci`／`npm run build`、`unzip`、`gh release create` 只經過 Windows 上的逐步演練與審閱。第一次推送 `v0.1.0` 時要看 workflow 結果。
-- 本機工具 ZIP 的 SHA-256 與平台 repository 提交的 lock 不同（見上）；平台匯入使用自己的驗證，不受影響。
-- GitHub Release、平台匯入、預覽遊玩、人工確認與上架：待使用者授權後執行。
+- 本機工具 ZIP 的 SHA-256 與平台 repository 提交的 lock 不同（見上）；workflow 以本專案的 lock 自我校驗並通過，平台匯入時會再以自己的驗證檢查，尚未實際匯入確認。
+- 平台匯入、預覽遊玩（真實桌面瀏覽器、跨來源 iframe）、人工確認與上架：須由使用者在管理後台完成。
+- 以及 M1-08～M1-16 累積的實機項目（手感、GTX 1650 實際 FPS、聽感、HUD 可讀性等），見 README「已知問題」。
 
 [開發與發布標準]: https://raw.githubusercontent.com/TommyLamm/playroom-platform/main/docs/game-dev/game-development.md
 [Release workflow 範本]: https://raw.githubusercontent.com/TommyLamm/playroom-platform/main/templates/game-release.yml

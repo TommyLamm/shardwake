@@ -4,7 +4,7 @@
 
 ![封面](public/cover.png)
 
-- 狀態：**M1-17 進行中——發布流程已建立，v0.1.0 本機 pack／validate 通過**（GitHub Actions release workflow、固定版本的平台驗證工具，見「發布」）。推送 `v0.1.0` tag、建立 Release 與平台上架都**需要使用者明確授權**。
+- 狀態：**v0.1.0 手感原型已發布到 GitHub Release**（[v0.1.0](https://github.com/TommyLamm/shardwake/releases/tag/v0.1.0)，唯一附件 `game.zip`，ZIP 驗證通過）。M1-17 進行中：平台匯入、預覽驗收與上架待人工在 Playroom 管理後台完成（步驟見「發布」）。之後的 tag、Release 與平台上架都**需要使用者明確授權**。
 - 平台：Playroom（桌面瀏覽器，鍵盤＋滑鼠），遊戲 ID `shardwake`，版本 0.1.0。
 - 技術：TypeScript、Vite、Three.js、Rapier（單執行緒 WASM）、pmndrs postprocessing、Tweakpane、Web Audio、Vitest；幾何、貼圖與音效全部程序生成，不使用外部素材。
 
