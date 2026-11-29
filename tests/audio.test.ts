@@ -353,6 +353,10 @@ describe('合成配方', () => {
 // ── DSP ──────────────────────────────────────────────────
 
 describe('合成渲染', () => {
+  // 下面兩項會渲染全部音效的每個變體：單獨執行約 0.7 s，但整套測試平行執行、
+  // CPU 滿載時曾超過 Vitest 預設的 5 s 逾時而偶發失敗，所以放寬到 30 s。
+  const RENDER_ALL_TIMEOUT_MS = 30_000;
+
   it('包絡與滑音', () => {
     expect(envelopeAt(-1, 0.01, 0, 0.1)).toBe(0);
     expect(envelopeAt(0.005, 0.01, 0, 0.1)).toBeCloseTo(0.5);
@@ -363,7 +367,7 @@ describe('合成渲染', () => {
     expect(glideAt(1, 200, 50, 0)).toBe(200);
   });
 
-  it('每種音效的每個變體：長度正確、不靜音、峰值 = peakDb（不超過 0 dBFS）、沒有 NaN', () => {
+  it('每種音效的每個變體：長度正確、不靜音、峰值 = peakDb（不超過 0 dBFS）、沒有 NaN', { timeout: RENDER_ALL_TIMEOUT_MS }, () => {
     for (const [id, def] of allDefs()) {
       const vs = renderVariants(id, def, SR);
       expect(vs.length, id).toBe(def.variants);
@@ -378,7 +382,7 @@ describe('合成渲染', () => {
     }
   });
 
-  it('單次音效頭尾為 0（不爆音）；循環音回繞點連續', () => {
+  it('單次音效頭尾為 0（不爆音）；循環音回繞點連續', { timeout: RENDER_ALL_TIMEOUT_MS }, () => {
     for (const [id, def] of allDefs()) {
       const v = renderVariants(id, def, SR)[0]!;
       if (def.recipe.loop) {
