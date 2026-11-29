@@ -92,7 +92,7 @@
 
 ### 之後每個里程碑的發布步驟
 
-給 M2-06（v0.2.0）、M3-04、M4-04、M5-08 重複使用。指令以 Git Bash 為準；推 tag 之前的步驟不需要授權，推 tag 與之後的每一步都需要使用者明確授權。
+給 M2-06（v0.2.0）、M3-04、M4-05、M5-08 重複使用。指令以 Git Bash 為準；推 tag 之前的步驟不需要授權，推 tag 與之後的每一步都需要使用者明確授權。
 
 1. 提高版本（只增不減，已匯入的版本不能覆寫）：`npm version <x.y.z> --no-git-tag-version`（改 `package.json` 與 `package-lock.json`），再改 `public/game.json` 的 `version`。同時更新 `game.json` 的 `description`／`instructions` 與封面，讓它符合這一版的內容。
 2. 四項檢查：`npm run typecheck && npm test && npm run build && npm run check:dist`；需要時加 `npm run check:browser`（含平台模擬頁 iframe）。

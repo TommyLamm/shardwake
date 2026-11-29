@@ -1,7 +1,7 @@
-# M4-03 任務地圖生成器
+# M4-04 任務地圖生成器
 
 - 里程碑：M4 基地與程序任務
-- 前置：M4-02
+- 前置：M4-03
 - 狀態：未開始
 
 ## 目標
@@ -25,7 +25,7 @@
 
 ## 交付（給後續計畫）
 
-- `generateMission(seed, params)` → 可載入的 Level（M4-04 使用）。
+- `generateMission(seed, params)` → 可載入的 Level（M4-05 使用）。
 
 ## 驗收
 
