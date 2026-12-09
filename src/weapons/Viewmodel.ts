@@ -34,7 +34,9 @@ import {
   ramp,
   reloadPose,
   shellPose,
+  spinAngleDelta,
   swapLowered,
+  ventPose,
   swayTarget,
   zeroPose,
   type ReloadPose,
@@ -106,6 +108,9 @@ export interface ViewmodelState {
   lowered: number;
   melee: number;
   pump: number;
+  /** 散熱鰭片熱量與旋轉槍管轉速（M2-01；0..1）。 */
+  heat: number;
+  spin: number;
   kickZ: number;
   kickPitch: number;
   flash: number;
@@ -165,6 +170,8 @@ export class Viewmodel implements GameSystem {
     lowered: 0,
     melee: 0,
     pump: 0,
+    heat: 0,
+    spin: 0,
     kickZ: 0,
     kickPitch: 0,
     flash: 0,
@@ -199,6 +206,7 @@ export class Viewmodel implements GameSystem {
     weaponId: '',
     shell: false,
     empty: false,
+    vent: false,
     start: 0,
     end: 0,
     endTime: Number.POSITIVE_INFINITY,
@@ -208,6 +216,10 @@ export class Viewmodel implements GameSystem {
   private readonly reloadOut: ReloadPose = createReloadPose();
   private readonly shellOut: VmPose = zeroPose();
   private readonly tmpPose: VmPose = zeroPose();
+  /** 預熱用的隱藏槍模（addWarmupModels）。 */
+  private readonly warmupModels: WeaponModel[] = [];
+  /** 旋轉槍管目前的角度（弧度）。 */
+  private spinAngle = 0;
   private flashStart = Number.NEGATIVE_INFINITY;
   private flashTime = 0.05;
   /** 排程中的後座衝量（開火的模擬時間戳；固定容量）。 */
@@ -280,6 +292,7 @@ export class Viewmodel implements GameSystem {
           rt.weaponId = e.weaponId;
           rt.shell = e.kind === 'shell';
           rt.empty = e.kind === 'empty';
+          rt.vent = e.kind === 'vent';
           rt.start = e.time;
           rt.end = e.time + e.duration;
           rt.endTime = Number.POSITIVE_INFINITY;
@@ -435,6 +448,14 @@ export class Viewmodel implements GameSystem {
         return c.hipSniper;
       case 'launcher':
         return c.hipLauncher;
+      case 'smg':
+        return c.hipSmg;
+      case 'burst':
+        return c.hipBurst;
+      case 'beam':
+        return c.hipBeam;
+      case 'lmg':
+        return c.hipLmg;
       default:
         return c.hipRifle;
     }
@@ -617,6 +638,12 @@ export class Viewmodel implements GameSystem {
         const cycle = live && len > 0 && t >= r.cycleStart ? (t - r.cycleStart) / len : 0;
         addPose(pose, shellPose(inside, cycle, cfg, this.shellOut));
         st.reload = inside;
+      } else if (rt.vent) {
+        // 散熱（過熱式，M2-01）：沒有彈匣動作，槍身側翻。
+        const len = rt.end - rt.start;
+        const p = len > 0 ? clamp01((until - rt.start) / len) : 1;
+        addPose(pose, ventPose(p, cfg, this.tmpPose), fade);
+        st.reload = t < rt.endTime ? p : 0;
       } else {
         const len = rt.end - rt.start;
         const p = len > 0 ? clamp01((until - rt.start) / len) : 1;
@@ -645,6 +672,26 @@ export class Viewmodel implements GameSystem {
       pose.rx -= pump * 1.5;
     }
     model.setGlowLevel(glowAfterShot(sinceShot, Math.min(interval, 0.6), cfg.glowFireDip));
+
+    // 散熱鰭片（熱量發光）與旋轉槍管（M2-01）。
+    if (model.heatMaterial) {
+      const heat = w.heatDef ? w.heatAt(t) : 0;
+      model.setHeat(heat);
+      st.heat = heat;
+    } else st.heat = 0;
+    if (model.spin) {
+      const spin = w.spinAt(t);
+      st.spin = spin;
+      if (dt > 0) {
+        this.spinAngle = (this.spinAngle + spinAngleDelta(spin, cfg.spinMaxRps, dt)) % (Math.PI * 2);
+        // 高轉速時的細微震動（開火中）。
+        if (sinceShot < interval * 1.5) {
+          pose.px += this.rng.range(-1, 1) * cfg.spinShake * spin;
+          pose.py += this.rng.range(-1, 1) * cfg.spinShake * spin;
+        }
+      }
+      model.spin.rotation.z = this.spinAngle;
+    } else st.spin = 0;
 
     // 切槍、近戰。
     const lowered = swapLowered(weapons.swap, t);
@@ -739,8 +786,24 @@ export class Viewmodel implements GameSystem {
     return cam.localToWorld(out);
   }
 
+  /**
+   * 預熱用（M2-01）：把這些槍模建好、隱藏地放進 viewmodel 場景，讓 registerWarmup(scene) 一併編譯它們的著色器
+   * （新原型、過熱鰭片、各廠商材質）。隱藏的物件不會被畫出；保留到 dispose（著色器程式跟著材質存活）。
+   */
+  addWarmupModels(models: readonly Readonly<WeaponModelDef>[]): number {
+    for (const m of models) {
+      const model = this.factory.create(m);
+      model.root.visible = false;
+      model.root.name = `vm:warmup:${m.frame}`;
+      this.gun.add(model.root);
+      this.warmupModels.push(model);
+    }
+    return this.warmupModels.length;
+  }
+
   dispose(): void {
     for (const u of this.unsubs.splice(0)) u();
+    for (const m of this.warmupModels.splice(0)) m.dispose();
     for (const c of this.models.values()) c.model.dispose();
     this.models.clear();
     this.factory.dispose();

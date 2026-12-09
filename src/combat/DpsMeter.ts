@@ -5,7 +5,7 @@
 //   交戰超過 window 秒後就是標準的滾動平均（例如 600 RPM × 18 → 180）；剛開始時用實際經過時間，不會被 window 稀釋。
 // - 傷害量用 DamageInfo.amount（套用衰減、弱點之後、目標血量上限之前），與預估值可以直接比較。
 import { falloffMultiplier } from '@/combat/Damage';
-import type { WeaponDef } from '@/weapons/WeaponDef';
+import { magSize, type WeaponDef } from '@/weapons/WeaponDef';
 
 export interface DpsMeterConfig {
   /** 滾動視窗（s）。 */
@@ -181,8 +181,14 @@ export function estimateWeaponDps(def: Readonly<WeaponDef>, options: DpsEstimate
   let shotsPerSec = fire.rpm / 60;
   if (fire.mode === 'burst' && fire.burstCount && fire.burstCount > 1) shotsPerSec = (fire.rpm / 60) * fire.burstCount;
   const ammo = def.ammo;
-  const mag = Math.max(1, ammo.mag);
-  const reload = ammo.reloadPerShell !== undefined && ammo.reloadPerShell > 0 ? ammo.reloadEmpty + mag * ammo.reloadPerShell : ammo.reloadEmpty;
+  const mag = Math.max(1, magSize(def));
+  // 過熱式（M2-01）：連續射擊到過熱，再強制散熱 overheatTime。
+  const reload =
+    ammo.type === 'heat'
+      ? ammo.overheatTime
+      : ammo.reloadPerShell !== undefined && ammo.reloadPerShell > 0
+        ? ammo.reloadEmpty + mag * ammo.reloadPerShell
+        : ammo.reloadEmpty;
   // 打空一個彈匣：第一發在 0，最後一發在 (mag − 1) / rate；空倉換彈從下一發的時間點開始（自動換彈）。
   const cycle = mag / shotsPerSec + reload;
   return {

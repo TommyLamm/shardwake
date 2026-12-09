@@ -30,7 +30,7 @@ import { GameStorage } from '@/core/Storage';
 import { Viewport } from '@/core/Viewport';
 import { DebugPanel, hasHashFlag, type ConfigSchema, type ParamSpec } from '@/debug/DebugPanel';
 import { StatsOverlay } from '@/debug/Stats';
-import { actionsInMask } from '@/input/Actions';
+import { ACTION_BIT, actionsInMask } from '@/input/Actions';
 import { Bindings } from '@/input/Bindings';
 import { INPUT_CONFIG } from '@/input/config';
 import { InputSystem } from '@/input/Input';
@@ -57,6 +57,10 @@ import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetMan
 import { Ballistics } from '@/weapons/Ballistics';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
+import { ALL_ARCHETYPES } from '@/weapons/archetypes';
+import { warmupWeaponModels } from '@/loot/warmup';
+import { bindLootPanel } from '@/loot/LootPanel';
+import { generate, toWeaponDef } from '@/loot/WeaponGenerator';
 import { Viewmodel } from '@/weapons/Viewmodel';
 import { bindPresentationPanel } from '@/weapons/ViewmodelPanel';
 import { Crosshair, crosshairStyleFor, effectiveSpreadDeg, type CrosshairInput } from '@/ui/Crosshair';
@@ -394,7 +398,10 @@ async function boot(ui: BootUi): Promise<void> {
   viewmodel.scene.environment = scene.environment;
   viewmodel.scene.environmentIntensity = scene.environmentIntensity;
   postfx.addViewmodelPass(viewmodel.scene, viewmodel.camera);
+  // M2-01：9 種原型與各廠商、過熱鰭片、低細節（M2-03 地面物品）的槍模材質一併預熱。
+  viewmodel.addWarmupModels(warmupWeaponModels());
   registerWarmup(viewmodel.scene);
+  registerWarmup(viewmodel.factory.lowMaterial);
   game.addSystem(viewmodel);
   // 特效池：曳光、命中火花、彈孔、電漿球、爆炸與固定的世界點光源（建構時加入世界場景，載入預熱一起編譯）。
   const archetypeOf = (weaponId: string): string | undefined => weapons.slots.find((w) => w?.id === weaponId)?.def.archetype;
@@ -681,6 +688,9 @@ async function boot(ui: BootUi): Promise<void> {
   // 武器（M1-10）：目前手持武器的所有欄位、系統參數、監看、匯出 JSON。
   const weaponPanel = bindWeaponPanel({ panel, weapons, bus });
   game.addSystem(weaponPanel);
+  // 生成器（M2-01）：指定條件生成武器並裝備、批次看分佈、稀有度權重與等級曲線。
+  const lootPanel = bindLootPanel({ panel, weapons });
+  game.addSystem(lootPanel);
   // 武器表現（M1-11）：viewmodel 擺位與動畫、特效、準星、監看與測試。
   game.addSystem(bindPresentationPanel({ panel, viewmodel, fx: weaponFx, crosshair, camera }));
   // 戰鬥（M1-12）：靶標、無人機、玩家生命與無敵模式、命中回饋、DPS 計、測試按鈕。
@@ -1081,6 +1091,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
         ...{ postfx, lighting, sky, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
+        ...{ loot: { panel: lootPanel, generate, toWeaponDef }, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
@@ -1099,7 +1110,8 @@ async function boot(ui: BootUi): Promise<void> {
   // 音效預渲染（M1-13）：純 JS 合成，分段讓出主執行緒；解鎖時再轉成 AudioBuffer。失敗時以靜音繼續（不是致命錯誤）。
   bootScreen.stage(t('boot.stage.audio'));
   try {
-    await audio.prerender(weaponAudios());
+    // 生成的武器沿用原型的開火音色（M2-01），所以預渲染 9 種原型就涵蓋所有掉落武器。
+    await audio.prerender([...weaponAudios(), ...ALL_ARCHETYPES.map((d) => d.audio)]);
   } catch (err) {
     console.warn('[shardwake] 音效預渲染失敗，改為靜音', err);
   }
@@ -1195,9 +1207,19 @@ const appRoot = document.getElementById('app') ?? document.body;
 const bootUi: BootUi = { app: appRoot, bootScreen: new BootScreen(appRoot), errorScreen: new ErrorScreen({ container: appRoot }) };
 document.documentElement.dataset.swBoot = 'loading';
 bootUi.bootScreen.stage(t('boot.loading'));
-boot(bootUi).catch((err: unknown) => {
+const fail = (err: unknown): void => {
   document.documentElement.dataset.swBoot = 'error';
   console.error('[shardwake] 啟動失敗', err);
   bootUi.bootScreen.done();
   bootUi.errorScreen.show(classifyError(err));
-});
+};
+if (hasHashFlag(location.hash, 'gallery')) {
+  // #gallery：槍模展示（M2-01 開發工具；動態載入，不啟動遊戲）。
+  import('@/tools/gallery')
+    .then(({ startGallery }) => {
+      bootUi.bootScreen.done();
+      startGallery(appRoot);
+      document.documentElement.dataset.swBoot = 'ready';
+    })
+    .catch(fail);
+} else boot(bootUi).catch(fail);

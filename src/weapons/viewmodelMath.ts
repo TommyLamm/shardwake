@@ -180,6 +180,33 @@ export function shellPose(
   return out;
 }
 
+/**
+ * 散熱（過熱式武器的 vent，M2-01）：沒有彈匣動作，槍身側翻把散熱鰭片朝外，散完回正。
+ * progress 0..1（時間軸隨散熱時間縮放）；0 與 1 時姿勢為 0。
+ */
+export function ventPose(
+  progress: number,
+  k: Readonly<Pick<ViewmodelConfig, 'ventRollDeg' | 'ventPitchDeg' | 'ventPos' | 'ventIn' | 'ventOut'>>,
+  out: VmPose,
+): VmPose {
+  const t = clamp01(progress);
+  const w = ramp(t, 0, k.ventIn) * (1 - ramp(t, k.ventOut, 1));
+  // 散熱中段的小幅抖動（鰭片噴氣）。
+  const hiss = t > k.ventIn && t < k.ventOut ? Math.sin(t * 60) * 0.15 : 0;
+  out.px = k.ventPos[0] * w;
+  out.py = k.ventPos[1] * w;
+  out.pz = k.ventPos[2] * w;
+  out.rx = k.ventPitchDeg * w + hiss * w;
+  out.ry = 0;
+  out.rz = k.ventRollDeg * w;
+  return out;
+}
+
+/** 旋轉槍管的轉角增量（弧度）：spin 0..1 × 最高轉速 × dt。 */
+export function spinAngleDelta(spin: number, maxRps: number, dt: number): number {
+  return Math.max(0, spin) * maxRps * Math.PI * 2 * Math.max(0, dt);
+}
+
 /** 切槍放下的程度（0 = 拿好、1 = 放到最低）：收槍中 0 → 1，掏槍中 1 → 0。 */
 export function swapLowered(
   swap: Readonly<{ active: boolean; phase: 'out' | 'in'; start: number; outEnd: number; inEnd: number }>,

@@ -20,7 +20,7 @@ import {
   patternRadiusDeg,
   screenRadiusPx,
 } from '@/ui/Crosshair';
-import { ARCHETYPES, createArchetype, defaultLoadout } from '@/weapons/archetypes';
+import { ALL_ARCHETYPES, ARCHETYPES, createArchetype, defaultLoadout } from '@/weapons/archetypes';
 import { Ballistics } from '@/weapons/Ballistics';
 import { Viewmodel, type ViewmodelPlayer } from '@/weapons/Viewmodel';
 import { VIEWMODEL_CONFIG, VIEWMODEL_PANEL, defaultViewmodelConfig } from '@/weapons/ViewmodelConfig';
@@ -71,23 +71,24 @@ function worldCamera(): THREE.PerspectiveCamera {
 // ── 槍模工廠 ─────────────────────────────────────────────
 
 describe('WeaponModelFactory：程序槍模', () => {
-  it('5 把原型：槍口與 model.muzzle 一致、部件齊全、瞄具與彈匣依描述', () => {
-    for (const def of ARCHETYPES) {
+  it('9 種原型：槍口與 model.muzzle 一致、部件齊全、瞄具與彈匣依描述', () => {
+    for (const def of ALL_ARCHETYPES) {
       const L = layoutWeaponModel(def.model);
       expect(L.muzzle).toEqual(def.model.muzzle);
       const names = L.parts.map((p) => p.name);
       expect(names).toContain('receiver');
       expect(names).toContain('grip');
       expect(names.some((n) => n.startsWith('glow'))).toBe(true);
-      if (def.model.barrelLength > 0) expect(names).toContain('barrel');
+      if (def.model.barrelLength > 0 && def.model.frame !== 'launcher' && def.model.frame !== 'lmg') expect(names).toContain('barrel');
       // 槍管前端在槍口、機匣接在槍管後面。
       expect(L.receiverFront).toBeCloseTo(def.model.muzzle[2] + def.model.barrelLength, 9);
       expect(L.receiverRear).toBeCloseTo(L.receiverFront + def.model.bodyLength, 9);
-      expect(names.includes('stock')).toBe(def.model.stock);
+      expect(names.includes('stock') || names.includes('stockTop')).toBe(def.model.stock);
       expect(names.includes('scopeTube')).toBe(def.model.optic === 'scope');
       expect(names.includes('reflexDot')).toBe(def.model.optic === 'reflex');
-      if (def.model.optic === 'none') expect(names).toContain('frontPost');
-      expect(L.magazine !== null).toBe(def.model.magazine === 'box' || def.model.magazine === 'cell');
+      if (def.model.optic === 'none') expect(names).toContain('frontDot');
+      const detachable = ['box', 'curved', 'drum', 'cell'].includes(def.model.magazine) && def.model.vents !== true;
+      expect(L.magazine !== null, def.id).toBe(detachable);
       // 瞄具在機匣上方、槍口後方。
       expect(L.sight[1]).toBeGreaterThan(def.model.muzzle[1]);
       expect(L.sight[2]).toBeGreaterThan(def.model.muzzle[2]);
@@ -116,10 +117,10 @@ describe('WeaponModelFactory：程序槍模', () => {
     // 發光色可換（稀有度），亮度倍率可調（開火後暗下）；發光強度 > 1 → Bloom。
     const m0 = models[0]!;
     m0.setGlowColor('#ff8a20');
-    expect(m0.glowMaterial.color.r).toBeGreaterThan(1);
-    const before = m0.glowMaterial.color.r;
+    expect(m0.glowMaterial!.color.r).toBeGreaterThan(1);
+    const before = m0.glowMaterial!.color.r;
     m0.setGlowLevel(0.25);
-    expect(m0.glowMaterial.color.r).toBeCloseTo(before * 0.25, 6);
+    expect(m0.glowMaterial!.color.r).toBeCloseTo(before * 0.25, 6);
     for (const m of models) m.dispose();
     f.dispose();
   });
@@ -195,8 +196,8 @@ describe('viewmodel 動作曲線', () => {
     expect(off.x - pos.x).toBeCloseTo(0.01, 12);
     expect(off.y - pos.y).toBeCloseTo(-0.02, 12);
     expect(off.z - pos.z).toBeCloseTo(-0.05, 12);
-    // 5 把原型的真實瞄具：開鏡時瞄具在畫面正中央。
-    for (const def of ARCHETYPES) {
+    // 9 種原型的真實瞄具：開鏡時瞄具在畫面正中央。
+    for (const def of ALL_ARCHETYPES) {
       const L = layoutWeaponModel(def.model);
       const s = new THREE.Vector3(...L.sight);
       const a = adsPosition(s, 0.2, undefined, { x: 0, y: 0, z: 0 });

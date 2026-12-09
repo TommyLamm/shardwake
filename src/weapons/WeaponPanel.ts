@@ -16,6 +16,8 @@ export interface WeaponField {
   spec: ParamSpec;
   /** 選填欄位（burstCount、reloadPerShell、projectile.*）：不存在時讀成 0；reloadPerShell 寫 0 = 移除。 */
   optional?: boolean;
+  /** 只適用於某種彈藥（M2-01）：另一種彈藥的武器忽略寫入、讀成 0。 */
+  ammoType?: 'mag' | 'heat';
 }
 
 const n = (label: string, min: number, max: number, step: number, description?: string): ParamSpec =>
@@ -33,6 +35,9 @@ export const WEAPON_FIELD_GROUPS: readonly { folder: string; fields: readonly We
       { path: 'fire.burstRpm', spec: n('連發輪內 RPM', 60, 2000, 10), optional: true },
       { path: 'fire.pellets', spec: n('彈丸數', 1, 32, 1, '有彈丸圖案時須等於圖案長度') },
       { path: 'fire.triggerBuffer', spec: n('扳機緩衝 s', 0, 0.5, 0.01) },
+      { path: 'fire.spinUp.startMult', spec: n('爬升起始倍率', 0.05, 1, 0.01, '機槍：起始射速 = RPM × 此值'), optional: true },
+      { path: 'fire.spinUp.time', spec: n('爬升時間 s', 0.05, 10, 0.05), optional: true },
+      { path: 'fire.spinUp.decay', spec: n('爬升衰減 /s', 0, 10, 0.05), optional: true },
     ],
   },
   {
@@ -50,12 +55,18 @@ export const WEAPON_FIELD_GROUPS: readonly { folder: string; fields: readonly We
   {
     folder: '武器/目前武器：彈藥',
     fields: [
-      { path: 'ammo.mag', spec: n('彈匣', 1, 200, 1) },
-      { path: 'ammo.reloadTactical', spec: n('戰術換彈 s', 0, 6, 0.05, '逐發裝填時為裝第一發前的準備時間') },
-      { path: 'ammo.reloadEmpty', spec: n('空倉換彈 s', 0, 6, 0.05) },
-      { path: 'ammo.reloadPerShell', spec: n('逐發 s', 0, 2, 0.01, '0 = 彈匣式'), optional: true },
-      { path: 'ammo.reloadAmmoPoint', spec: n('補彈點', 0, 1, 0.01, '換彈進度到此比例時補滿；之前取消不補彈') },
-      { path: 'ammo.reserve', spec: n('備彈', -1, 9999, 1, '-1 = 無限') },
+      { path: 'ammo.mag', spec: n('彈匣', 1, 200, 1), ammoType: 'mag' },
+      { path: 'ammo.reloadTactical', spec: n('戰術換彈 s', 0, 6, 0.05, '逐發裝填時為裝第一發前的準備時間'), ammoType: 'mag' },
+      { path: 'ammo.reloadEmpty', spec: n('空倉換彈 s', 0, 6, 0.05), ammoType: 'mag' },
+      { path: 'ammo.reloadPerShell', spec: n('逐發 s', 0, 2, 0.01, '0 = 彈匣式'), optional: true, ammoType: 'mag' },
+      { path: 'ammo.reloadAmmoPoint', spec: n('補彈點', 0, 1, 0.01, '換彈進度到此比例時補滿；之前取消不補彈'), ammoType: 'mag' },
+      { path: 'ammo.reserve', spec: n('備彈', -1, 9999, 1, '-1 = 無限'), ammoType: 'mag' },
+      // 過熱式（M2-01：光束槍、PULSE 廠商）。
+      { path: 'ammo.heatPerShot', spec: n('每發熱量', 0.001, 1, 0.001, '1 = 一發就過熱'), ammoType: 'heat' },
+      { path: 'ammo.coolRate', spec: n('冷卻 /s', 0, 5, 0.01), ammoType: 'heat' },
+      { path: 'ammo.coolDelay', spec: n('冷卻延遲 s', 0, 3, 0.01), ammoType: 'heat' },
+      { path: 'ammo.overheatTime', spec: n('過熱散熱 s', 0, 8, 0.05, '熱量滿時的強制散熱時間'), ammoType: 'heat' },
+      { path: 'ammo.ventTime', spec: n('手動散熱 s', 0, 8, 0.05, '× 目前熱量'), ammoType: 'heat' },
     ],
   },
   {
@@ -131,12 +142,12 @@ export const WEAPON_FIELD_GROUPS: readonly { folder: string; fields: readonly We
     fields: [
       { path: 'audio.fire', spec: { label: '開火配方' } },
       { path: 'audio.reload', spec: { label: '換彈配方' } },
-      { path: 'model.frame', spec: { label: '槍身' } },
+      { path: 'model.frame', spec: { label: '槍身', options: { 步槍: 'rifle', 霰彈槍: 'shotgun', 手炮: 'pistol', 狙擊槍: 'sniper', 發射器: 'launcher', 衝鋒槍: 'smg', 連發: 'burst', 光束: 'beam', 機槍: 'lmg' } } },
       { path: 'model.bodyLength', spec: n('機匣長 m', 0.05, 1.5, 0.01) },
       { path: 'model.bodyHeight', spec: n('機匣高 m', 0.02, 0.5, 0.005) },
       { path: 'model.barrelLength', spec: n('槍管長 m', 0, 1.5, 0.01) },
       { path: 'model.barrelRadius', spec: n('槍管半徑 m', 0.002, 0.2, 0.001) },
-      { path: 'model.magazine', spec: { label: '彈匣外觀', options: { 彈匣: 'box', 管狀: 'tube', 能量匣: 'cell', 無: 'none' } } },
+      { path: 'model.magazine', spec: { label: '彈匣外觀', options: { 彈匣: 'box', 彎彈匣: 'curved', 彈鼓: 'drum', 管狀: 'tube', 能量匣: 'cell', 無: 'none' } } },
       { path: 'model.optic', spec: { label: '瞄具', options: { 無: 'none', 內紅點: 'reflex', 狙擊鏡: 'scope' } } },
       { path: 'model.stock', spec: { label: '槍托' } },
       { path: 'model.colors.body', spec: { label: '槍身色' } },
@@ -154,6 +165,7 @@ export const WEAPON_FIELD_GROUPS: readonly { folder: string; fields: readonly We
 
 /** 所有欄位（平坦清單）。 */
 export const WEAPON_FIELDS: readonly WeaponField[] = WEAPON_FIELD_GROUPS.flatMap((g) => g.fields);
+const FIELD_BY_PATH = new Map(WEAPON_FIELDS.map((f) => [f.path, f] as const));
 
 function segments(path: string): string[] {
   return path.split('.');
@@ -166,7 +178,7 @@ export function readWeaponField(def: Readonly<WeaponDef>, path: string): unknown
     if (typeof cur !== 'object' || cur === null) return 0;
     cur = (cur as Record<string, unknown>)[k];
   }
-  if (path === 'ammo.reserve') return cur === 'infinite' ? -1 : cur;
+  if (path === 'ammo.reserve') return cur === 'infinite' ? -1 : (cur ?? 0);
   return cur === undefined ? 0 : cur;
 }
 
@@ -177,13 +189,16 @@ export function readWeaponField(def: Readonly<WeaponDef>, path: string): unknown
 export function writeWeaponField(def: WeaponDef, path: string, value: unknown): boolean {
   const segs = segments(path);
   if (segs[0] === 'projectile' && !def.projectile) return false;
-  if (path === 'ammo.reloadPerShell') {
-    if (typeof value !== 'number' || value <= 0) delete def.ammo.reloadPerShell;
-    else def.ammo.reloadPerShell = value;
+  const field = FIELD_BY_PATH.get(path);
+  if (field?.ammoType && field.ammoType !== def.ammo.type) return false;
+  const ammo = def.ammo;
+  if (path === 'ammo.reloadPerShell' && ammo.type === 'mag') {
+    if (typeof value !== 'number' || value <= 0) delete ammo.reloadPerShell;
+    else ammo.reloadPerShell = value;
     return true;
   }
-  if (path === 'ammo.reserve') {
-    def.ammo.reserve = typeof value === 'number' && value >= 0 ? Math.floor(value) : 'infinite';
+  if (path === 'ammo.reserve' && ammo.type === 'mag') {
+    ammo.reserve = typeof value === 'number' && value >= 0 ? Math.floor(value) : 'infinite';
     return true;
   }
   // 選填的開鏡對位（M1-11）：沒有時先補 [0, 0, 0]。

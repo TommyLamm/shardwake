@@ -21,8 +21,29 @@ import { RAD2DEG } from '@/core/math';
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump';
 export const FIRE_MODES: readonly FireMode[] = ['auto', 'semi', 'burst', 'pump'];
 
-/** 武器原型（M1 的 5 種；M2-01 擴充到 9 種）。 */
-export type WeaponArchetype = 'assaultRifle' | 'shotgun' | 'handCannon' | 'railSniper' | 'plasmaLauncher' | (string & {});
+/** 武器原型（M1 的 5 種；M2-01 擴充到 9 種：衝鋒槍、連發步槍、光束槍、機槍）。 */
+export type WeaponArchetype =
+  | 'assaultRifle'
+  | 'shotgun'
+  | 'handCannon'
+  | 'railSniper'
+  | 'plasmaLauncher'
+  | 'smg'
+  | 'burstRifle'
+  | 'beamGun'
+  | 'machineGun'
+  | (string & {});
+
+/**
+ * 射速爬升（M2-01 機槍「越打越快」）：射速 = rpm × lerp(startMult, 1, spin)。每發後 spin 增加「這一發的間隔 / time」
+ * （連續射擊約 time 秒到滿速）；停火（過了下一發可以射擊的時間仍沒有開火）後 spin 以 decay（每秒）降回 0。
+ * 以射擊時間戳計算，與步長無關。
+ */
+export interface SpinUpDef {
+  startMult: number;
+  time: number;
+  decay: number;
+}
 
 export interface FireDef {
   mode: FireMode;
@@ -35,6 +56,13 @@ export interface FireDef {
   pellets: number;
   /** 扳機緩衝（s）：略早按下，等到可以射擊時仍會發射（半自動、泵動、連發；全自動的單點也適用）。 */
   triggerBuffer: number;
+  /**
+   * 光束（M2-01 光束槍）：每一「發」是持續光束的一次命中判定（rpm = 每分鐘判定次數）；
+   * 特效畫成從槍口到命中點的連續光束，不留彈孔。
+   */
+  beam?: boolean;
+  /** 射速爬升（M2-01 機槍）。 */
+  spinUp?: SpinUpDef;
 }
 
 export interface DamageDef {
@@ -70,7 +98,7 @@ export interface ProjectileDef {
   selfDamageMult: number;
 }
 
-/** 彈匣式彈藥（M2-01 會加入 type: 'heat'）。 */
+/** 彈匣式彈藥。 */
 export interface MagAmmoDef {
   type: 'mag';
   mag: number;
@@ -83,7 +111,33 @@ export interface MagAmmoDef {
   reserve: 'infinite' | number;
 }
 
-export type AmmoDef = MagAmmoDef;
+/**
+ * 過熱式彈藥（M2-01：光束槍與 PULSE 廠商）：沒有彈匣與備彈。每發加 heatPerShot 的熱量（1 = 過熱）；
+ * 停火 coolDelay 秒後以 coolRate（每秒）冷卻。熱量滿時過熱：強制散熱 overheatTime 秒（取代換彈，期間不能射擊）；
+ * 按換彈可手動散熱（時間 = ventTime × 目前熱量，可被開火中斷）。散熱完成時熱量歸零。
+ */
+export interface HeatAmmoDef {
+  type: 'heat';
+  heatPerShot: number;
+  coolRate: number;
+  coolDelay: number;
+  overheatTime: number;
+  ventTime: number;
+}
+
+export type AmmoDef = MagAmmoDef | HeatAmmoDef;
+
+/** 彈匣容量：彈匣式為 mag；過熱式為「從 0 到過熱」的發數。 */
+export function magSize(def: Readonly<WeaponDef>): number {
+  const a = def.ammo;
+  return a.type === 'heat' ? Math.max(1, Math.ceil(1 / Math.max(1e-6, a.heatPerShot) - 1e-9)) : a.mag;
+}
+
+/** 備彈（無限為 Infinity）；過熱式武器不耗彈，視為無限。 */
+export function reserveOf(def: Readonly<WeaponDef>): number {
+  const a = def.ammo;
+  return a.type === 'heat' || a.reserve === 'infinite' ? Number.POSITIVE_INFINITY : a.reserve;
+}
 
 export interface SpreadDef {
   hip: number;
@@ -142,15 +196,23 @@ export interface AudioDef {
   params: Record<string, number>;
 }
 
-/** 槍模部件描述（給 M1-11 的 WeaponModelFactory）。 */
+/** 槍身類型（M2-01：每種原型一種輪廓）。 */
+export type WeaponFrame = 'rifle' | 'shotgun' | 'pistol' | 'sniper' | 'launcher' | 'smg' | 'burst' | 'beam' | 'lmg';
+export const WEAPON_FRAMES: readonly WeaponFrame[] = ['rifle', 'shotgun', 'pistol', 'sniper', 'launcher', 'smg', 'burst', 'beam', 'lmg'];
+
+/** 彈匣外觀：直彈匣、彎彈匣、彈鼓、管狀彈倉、能量匣、無。 */
+export type WeaponMagazineLook = 'box' | 'curved' | 'drum' | 'tube' | 'cell' | 'none';
+export const MAGAZINE_LOOKS: readonly WeaponMagazineLook[] = ['box', 'curved', 'drum', 'tube', 'cell', 'none'];
+
+/** 槍模部件描述（給 M1-11 的 WeaponModelFactory；M2-01 擴充到 9 種輪廓、廠商與稀有度）。 */
 export interface WeaponModelDef {
-  frame: 'rifle' | 'shotgun' | 'pistol' | 'sniper' | 'launcher' | (string & {});
+  frame: WeaponFrame | (string & {});
   /** 機匣長、高（m，viewmodel 尺度）。 */
   bodyLength: number;
   bodyHeight: number;
   barrelLength: number;
   barrelRadius: number;
-  magazine: 'box' | 'tube' | 'cell' | 'none';
+  magazine: WeaponMagazineLook;
   optic: 'none' | 'reflex' | 'scope';
   stock: boolean;
   colors: { body: string; accent: string; glow: string };
@@ -163,6 +225,10 @@ export interface WeaponModelDef {
   adsOffset?: [number, number, number];
   /** 廠商（M2-01：每家廠商一套部件風格；WeaponModelFactory 依此選擇風格，未知或省略時用預設風格）。 */
   manufacturer?: string;
+  /** 稀有度（M2-01：決定細節量；發光色在 colors.glow）。省略時為最低細節。 */
+  rarity?: string;
+  /** 散熱鰭片（M2-01：過熱式武器；鰭片依熱量發光，彈匣外觀變成固定的散熱匣）。 */
+  vents?: boolean;
 }
 
 /** perk 參照（M2-02 填入實作；hook 介面見 perks.ts）。 */
@@ -188,9 +254,12 @@ export interface WeaponDef {
   perks: WeaponPerkRef[];
 }
 
+/** 彈匣式武器（M1 的 5 把原型；測試與資料表用）。 */
+export type MagWeaponDef = WeaponDef & { ammo: MagAmmoDef };
+
 /** 深複製（JSON 相容資料）。 */
-export function cloneWeaponDef(def: Readonly<WeaponDef>): WeaponDef {
-  return JSON.parse(JSON.stringify(def)) as WeaponDef;
+export function cloneWeaponDef<T extends WeaponDef = WeaponDef>(def: Readonly<T>): T {
+  return JSON.parse(JSON.stringify(def)) as T;
 }
 
 /** 單發間隔（s）。 */
@@ -253,10 +322,6 @@ const RULES: readonly [string, Check][] = [
   ['damage.falloffEnd', num(0)],
   ['damage.minMult', num(0, 1)],
   ['damage.penetration', num(0, 16, { integer: true })],
-  ['ammo.mag', num(1, 1000, { integer: true })],
-  ['ammo.reloadTactical', num(0, 30)],
-  ['ammo.reloadEmpty', num(0, 30)],
-  ['ammo.reloadAmmoPoint', num(0, 1)],
   ['spread.hip', num(0, 45)],
   ['spread.ads', num(0, 45)],
   ['spread.perShot', num(0, 45)],
@@ -288,6 +353,27 @@ const RULES: readonly [string, Check][] = [
   ['model.bodyHeight', num(0, 5)],
   ['model.barrelLength', num(0, 5)],
   ['model.barrelRadius', num(0, 1)],
+];
+
+const MAG_RULES: readonly [string, Check][] = [
+  ['ammo.mag', num(1, 1000, { integer: true })],
+  ['ammo.reloadTactical', num(0, 30)],
+  ['ammo.reloadEmpty', num(0, 30)],
+  ['ammo.reloadAmmoPoint', num(0, 1)],
+];
+
+const HEAT_RULES: readonly [string, Check][] = [
+  ['ammo.heatPerShot', num(0.001, 1)],
+  ['ammo.coolRate', num(0, 100)],
+  ['ammo.coolDelay', num(0, 10)],
+  ['ammo.overheatTime', num(0, 30)],
+  ['ammo.ventTime', num(0, 30)],
+];
+
+const SPIN_RULES: readonly [string, Check][] = [
+  ['fire.spinUp.startMult', num(0.05, 1)],
+  ['fire.spinUp.time', num(0, 30, { minExclusive: true })],
+  ['fire.spinUp.decay', num(0, 100)],
 ];
 
 const PROJECTILE_RULES: readonly [string, Check][] = [
@@ -337,16 +423,35 @@ export function validateWeaponDef(def: unknown): ValidationResult {
     if (e1) errors.push(e1);
     if (e2) errors.push(e2);
   }
-  if (get(def, 'ammo.type') !== 'mag') errors.push("ammo.type 必須是 'mag'（M2-01 加入 'heat'）");
-  const reserve = get(def, 'ammo.reserve');
-  if (reserve !== 'infinite') {
-    const e = num(0, 1e6, { integer: true })('ammo.reserve', reserve);
-    if (e) errors.push(`${e}（或 'infinite'）`);
-  }
-  const perShell = get(def, 'ammo.reloadPerShell');
-  if (perShell !== undefined) {
-    const e = num(0, 10, { minExclusive: true })('ammo.reloadPerShell', perShell);
-    if (e) errors.push(e);
+  const ammoType = get(def, 'ammo.type');
+  if (ammoType === 'mag') {
+    for (const [path, check] of MAG_RULES) {
+      const e = check(path, get(def, path));
+      if (e) errors.push(e);
+    }
+    const reserve = get(def, 'ammo.reserve');
+    if (reserve !== 'infinite') {
+      const e = num(0, 1e6, { integer: true })('ammo.reserve', reserve);
+      if (e) errors.push(`${e}（或 'infinite'）`);
+    }
+    const perShell = get(def, 'ammo.reloadPerShell');
+    if (perShell !== undefined) {
+      const e = num(0, 10, { minExclusive: true })('ammo.reloadPerShell', perShell);
+      if (e) errors.push(e);
+    }
+  } else if (ammoType === 'heat') {
+    for (const [path, check] of HEAT_RULES) {
+      const e = check(path, get(def, path));
+      if (e) errors.push(e);
+    }
+  } else errors.push("ammo.type 必須是 'mag' 或 'heat'");
+  const beam = get(def, 'fire.beam');
+  if (beam !== undefined && typeof beam !== 'boolean') errors.push('fire.beam 必須是布林值');
+  if (get(def, 'fire.spinUp') !== undefined) {
+    for (const [path, check] of SPIN_RULES) {
+      const e = check(path, get(def, path));
+      if (e) errors.push(e);
+    }
   }
   const df = d.damage;
   if (df && typeof df.falloffStart === 'number' && typeof df.falloffEnd === 'number' && df.falloffEnd < df.falloffStart) {
@@ -375,6 +480,11 @@ export function validateWeaponDef(def: unknown): ValidationResult {
   if (get(def, 'model.adsOffset') !== undefined) checkTriple(def, 'model.adsOffset', errors);
   const maker = get(def, 'model.manufacturer');
   if (maker !== undefined && typeof maker !== 'string') errors.push('model.manufacturer 必須是字串');
+  const rarity = get(def, 'model.rarity');
+  if (rarity !== undefined && typeof rarity !== 'string') errors.push('model.rarity 必須是字串');
+  const vents = get(def, 'model.vents');
+  if (vents !== undefined && typeof vents !== 'boolean') errors.push('model.vents 必須是布林值');
+  if (!MAGAZINE_LOOKS.includes(get(def, 'model.magazine') as WeaponMagazineLook)) errors.push(`model.magazine 必須是 ${MAGAZINE_LOOKS.join('／')}`);
   for (const c of ['body', 'accent', 'glow']) {
     const v = get(def, `model.colors.${c}`);
     if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) errors.push(`model.colors.${c} 必須是 #rrggbb`);

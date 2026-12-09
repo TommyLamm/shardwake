@@ -15,6 +15,7 @@ import {
   cloneWeaponDef,
   validateWeaponDef,
   zoomedFov,
+  type MagWeaponDef,
   type WeaponDef,
 } from '@/weapons/WeaponDef';
 import { WEAPON_FIELDS, exportWeaponJson, readWeaponField, writeWeaponField } from '@/weapons/WeaponPanel';
@@ -28,8 +29,8 @@ beforeAll(async () => {
 
 const RATES = [60, 120, 240] as const;
 
-function arch(id: string, mutate?: (d: WeaponDef) => void): WeaponDef {
-  const d = createArchetype(id)!;
+function arch(id: string, mutate?: (d: MagWeaponDef) => void): WeaponDef {
+  const d = createArchetype(id)! as MagWeaponDef;
   mutate?.(d);
   return d;
 }
@@ -1098,7 +1099,7 @@ describe('調參面板「武器」', () => {
   });
 
   it('讀寫欄位：陣列段、選填欄位、備彈無限 ↔ -1；修改即時生效', () => {
-    const d = createArchetype('assault_rifle')!;
+    const d = createArchetype('assault_rifle')! as MagWeaponDef;
     expect(readWeaponField(d, 'recoil.pitchPerShot.1')).toBe(0.55);
     writeWeaponField(d, 'recoil.pitchPerShot.1', 0.9);
     expect(d.recoil.pitchPerShot[1]).toBe(0.9);

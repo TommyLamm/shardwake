@@ -7,12 +7,16 @@
 // - 散布擴散：每發加 perShot，以 recoveryPerSec 線性回復（可組合，與切分無關）。
 // 開鏡、切槍、近戰、衝刺轉射擊由 WeaponManager 管理，透過 WeaponStepContext.readyTime 告訴武器最早何時可以射擊。
 // 後座與彈道也在 WeaponManager（shoot 回呼），武器只決定「何時、以多大散布」開火。
+// M2-01：
+// - 過熱式彈藥（ammo.type = 'heat'）：熱量以時間戳計算（heatAt），每發加熱、停火後冷卻；滿了就過熱並強制散熱
+//   （換彈狀態 kind = 'vent'，取代換彈，期間熱量線性降到 0）；按換彈可手動散熱（可被開火中斷）。ammo 為「到過熱前還能打幾發」。
+// - 射速爬升（fire.spinUp）：spin 以射擊時間戳累積，停火後衰減（spinAt），下一發的間隔依目前射速。
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { shotInterval, type WeaponDef } from '@/weapons/WeaponDef';
+import { magSize, reserveOf, shotInterval, type HeatAmmoDef, type WeaponDef } from '@/weapons/WeaponDef';
 import { resolvePerks, type PerkContext, type WeaponPerkHooks } from '@/weapons/perks';
 import { recoverLinear } from '@/weapons/weaponMath';
 
-export type ReloadKind = 'tactical' | 'empty' | 'shell';
+export type ReloadKind = 'tactical' | 'empty' | 'shell' | 'vent';
 /** 換彈結束原因：done 完成；swap 切槍；sprint 手動衝刺；fire 開火中斷；melee 近戰；other 其他（例如重設）。 */
 export type ReloadEndReason = 'done' | 'swap' | 'sprint' | 'fire' | 'melee' | 'other';
 
@@ -58,6 +62,9 @@ export interface ReloadState {
   cycleEnd: number;
   shellInserted: boolean;
   shellsLoaded: number;
+  /** 散熱：開始時的熱量、是否為過熱強制散熱（不能被開火中斷）。 */
+  startHeat: number;
+  forced: boolean;
 }
 
 const MAX_EVENTS_PER_STEP = 4096;
@@ -96,7 +103,18 @@ export class Weapon {
     cycleEnd: 0,
     shellInserted: false,
     shellsLoaded: 0,
+    startHeat: 0,
+    forced: false,
   };
+  /** 過熱式：熱量（0..1，於 heatTime 時的值）、是否過熱與過熱的時間。 */
+  heat = 0;
+  heatTime = 0;
+  /** 開始冷卻的時間（上一發 + coolDelay；散熱被中斷時為中斷時間）。 */
+  coolStart = Number.NEGATIVE_INFINITY;
+  overheated = false;
+  overheatAt = 0;
+  /** 射速爬升：上一發後的 spin（0..1）。 */
+  spin = 0;
   perkHooks: WeaponPerkHooks[];
   /** 這一步是否試著開火但打不出來（空倉點擊只發一次）。 */
   private dryFiredForPress = false;
@@ -109,8 +127,8 @@ export class Weapon {
     private readonly config: WeaponSystemConfig = WEAPON_SYSTEM_CONFIG,
   ) {
     this._def = def;
-    this.ammo = def.ammo.mag;
-    this.reserve = def.ammo.reserve === 'infinite' ? Number.POSITIVE_INFINITY : def.ammo.reserve;
+    this.ammo = magSize(def);
+    this.reserve = reserveOf(def);
     this.perkHooks = resolvePerks(def.perks);
     this.perkCtx = { def, ammo: this.ammo, time: 0 };
   }
@@ -136,7 +154,67 @@ export class Weapon {
   }
 
   get isShellReload(): boolean {
-    return this._def.ammo.reloadPerShell !== undefined;
+    const a = this._def.ammo;
+    return a.type === 'mag' && a.reloadPerShell !== undefined;
+  }
+
+  /** 過熱式彈藥的定義（彈匣式為 null）。 */
+  get heatDef(): Readonly<HeatAmmoDef> | null {
+    const a = this._def.ammo;
+    return a.type === 'heat' ? a : null;
+  }
+
+  /** 熱量 0..1（不改變狀態）：散熱中線性降到 0；否則停火 coolDelay 後以 coolRate 冷卻。彈匣式為 0。 */
+  heatAt(time: number): number {
+    const h = this.heatDef;
+    if (!h) return 0;
+    const r = this.reload;
+    if (r.active && r.kind === 'vent') {
+      const len = r.end - r.start;
+      const p = len > 0 ? Math.min(1, Math.max(0, (time - r.start) / len)) : 1;
+      return r.startHeat * (1 - p);
+    }
+    const start = Math.max(this.heatTime, this.coolStart);
+    return recoverLinear(this.heat, h.coolRate, time - start);
+  }
+
+  /** 射速爬升 0..1（不改變狀態）：過了下一發可以射擊的時間仍沒有開火就以 decay 衰減。 */
+  spinAt(time: number): number {
+    const s = this._def.fire.spinUp;
+    if (!s || this.spin <= 0) return 0;
+    return Math.max(0, this.spin - s.decay * Math.max(0, time - this.nextShotTime));
+  }
+
+  /** spin 為 s 時的射擊間隔（s）。 */
+  private intervalAt(spin: number): number {
+    const def = this._def;
+    const s = def.fire.spinUp;
+    if (!s) return shotInterval(def);
+    const mult = s.startMult + (1 - s.startMult) * Math.min(1, Math.max(0, spin));
+    return 60 / Math.max(1e-6, def.fire.rpm * mult);
+  }
+
+  /** 過熱式：熱量 h 時到過熱前還能打的發數。 */
+  private shotsLeft(heat: number): number {
+    const h = this.heatDef;
+    if (!h) return this.ammo;
+    if (this.overheated) return 0;
+    return Math.max(0, Math.ceil((1 - heat) / Math.max(1e-6, h.heatPerShot) - 1e-6));
+  }
+
+  /** 過熱式：把熱量結算到 time（散熱中不結算）並更新 ammo。 */
+  private settleHeat(time: number): void {
+    if (!this.heatDef) return;
+    if (this.reload.active && this.reload.kind === 'vent') {
+      this.ammo = 0;
+      return;
+    }
+    if (time > this.heatTime) {
+      this.heat = this.heatAt(time);
+      this.heatTime = time;
+    }
+    if (this.overheated && this.heat <= 1e-9) this.overheated = false;
+    this.ammo = this.shotsLeft(this.heat);
   }
 
   /** 換彈進度 0..1（沒有換彈時為 0）。 */
@@ -160,32 +238,54 @@ export class Weapon {
 
   /** 彈匣上限改小時夾住彈藥（調參面板修改）。 */
   clampAmmo(): void {
-    const mag = Math.max(1, Math.floor(this._def.ammo.mag));
+    const a = this._def.ammo;
+    if (a.type === 'heat') {
+      this.reserve = Number.POSITIVE_INFINITY;
+      if (this.reload.active && this.reload.kind !== 'vent') this.reload.active = false;
+      this.heat = Math.min(1, Math.max(0, this.heat));
+      this.ammo = this.reload.active ? 0 : this.shotsLeft(this.heat);
+      return;
+    }
+    if (this.reload.active && this.reload.kind === 'vent') this.reload.active = false;
+    this.overheated = false;
+    this.heat = 0;
+    const mag = Math.max(1, Math.floor(a.mag));
     if (this.ammo > mag) this.ammo = mag;
-    const reserve = this._def.ammo.reserve;
+    const reserve = a.reserve;
     if (reserve === 'infinite') this.reserve = Number.POSITIVE_INFINITY;
     else if (!Number.isFinite(this.reserve)) this.reserve = reserve;
   }
 
-  /** 補滿彈匣（除錯、重生）。 */
+  /** 補滿彈匣（除錯、重生）；過熱式武器熱量歸零。 */
   refill(): void {
-    this.ammo = this._def.ammo.mag;
+    if (this.heatDef) {
+      if (this.reload.active && this.reload.kind === 'vent') this.reload.active = false;
+      this.heat = 0;
+      this.overheated = false;
+    }
+    this.ammo = magSize(this._def);
   }
 
-  canStartReload(): boolean {
-    return !this.reload.active && this.ammo < this._def.ammo.mag && this.reserve > 0;
+  canStartReload(time = this.lastStepEnd): boolean {
+    if (this.reload.active) return false;
+    if (this.heatDef) return this.heatAt(time) > 1e-6;
+    return this.ammo < magSize(this._def) && this.reserve > 0;
   }
 
-  /** 在 time 開始換彈（已經在換彈、彈匣已滿或沒有備彈時回傳 false）。 */
+  /** 在 time 開始換彈（已經在換彈、彈匣已滿或沒有備彈時回傳 false）；過熱式武器為散熱。 */
   startReload(time: number): boolean {
-    if (!this.canStartReload()) return false;
+    if (!this.canStartReload(time)) return false;
+    const h = this.heatDef;
+    if (h) return this.startVent(time, this.overheated, h);
     const a = this._def.ammo;
+    if (a.type !== 'mag') return false;
     const r = this.reload;
     const empty = this.ammo <= 0;
     r.active = true;
     r.start = time;
     r.refilled = false;
     r.shellsLoaded = 0;
+    r.forced = false;
     this.burstLeft = 0;
     if (a.reloadPerShell !== undefined) {
       r.kind = 'shell';
@@ -207,14 +307,43 @@ export class Weapon {
     return true;
   }
 
-  /** 在 time 取消換彈：補彈點之前取消不補彈，之後已補彈（逐發裝填保留已入膛的彈）。 */
+  /** 散熱：時間 = （過熱 overheatTime｜手動 ventTime）× 目前熱量；熱量在結束時歸零。 */
+  private startVent(time: number, forced: boolean, h: Readonly<HeatAmmoDef>): boolean {
+    const heat = this.heatAt(time);
+    if (!(heat > 1e-6)) return false;
+    const r = this.reload;
+    r.active = true;
+    r.kind = 'vent';
+    r.start = time;
+    r.end = time + (forced ? h.overheatTime : h.ventTime) * heat;
+    r.ammoPointTime = r.end;
+    r.refilled = false;
+    r.shellsLoaded = 0;
+    r.startHeat = heat;
+    r.forced = forced;
+    this.heat = heat;
+    this.heatTime = time;
+    this.burstLeft = 0;
+    this.ammo = 0;
+    this.listener.reloadStart?.(this, 'vent', r.end - r.start, time);
+    return true;
+  }
+
+  /** 在 time 取消換彈：補彈點之前取消不補彈，之後已補彈（逐發裝填保留已入膛的彈）；散熱保留已降的熱量。 */
   cancelReload(time: number, reason: ReloadEndReason): void {
     const r = this.reload;
     if (!r.active) return;
     // 確保 time 之前的事件都處理過（同一步內取消）。
     this.advanceReload(time);
     if (!r.active) return;
+    if (r.kind === 'vent') {
+      this.heat = this.heatAt(time);
+      this.heatTime = time;
+      // 中斷後從目前熱量直接冷卻（不再等 coolDelay）。
+      this.coolStart = time;
+    }
     r.active = false;
+    if (r.kind === 'vent') this.settleHeat(time);
     this.listener.reloadEnd?.(this, false, r.refilled, reason, time);
   }
 
@@ -225,6 +354,24 @@ export class Weapon {
     const r = this.reload;
     if (!r.active) return Number.NEGATIVE_INFINITY;
     const a = this._def.ammo;
+    if (r.kind === 'vent') {
+      if (r.end <= t1) {
+        r.active = false;
+        r.refilled = true;
+        this.heat = 0;
+        this.heatTime = r.end;
+        this.overheated = false;
+        this.ammo = magSize(this._def);
+        this.firePerk('onReload', r.end);
+        this.listener.reloadEnd?.(this, true, true, 'done', r.end);
+        return r.end;
+      }
+      return Number.POSITIVE_INFINITY;
+    }
+    if (a.type !== 'mag') {
+      r.active = false;
+      return t1;
+    }
     if (r.kind !== 'shell') {
       if (!r.refilled && r.ammoPointTime <= t1) this.refillFromReserve(r.ammoPointTime);
       if (r.end <= t1) {
@@ -264,8 +411,7 @@ export class Weapon {
   }
 
   private refillFromReserve(time: number): void {
-    const a = this._def.ammo;
-    const take = Math.min(a.mag - this.ammo, this.reserve);
+    const take = Math.min(magSize(this._def) - this.ammo, this.reserve);
     if (take > 0) {
       this.ammo += take;
       if (Number.isFinite(this.reserve)) this.reserve -= take;
@@ -292,16 +438,22 @@ export class Weapon {
       this.dryFiredForPress = false;
     }
     // 換彈中按開火：逐發裝填直接中斷；彈匣式在補彈點之後可以取消剩下的動作。
+    // 過熱式：手動散熱（不是過熱）可以被開火中斷。
     if (this.reload.active && ctx.firePressed && ctx.readyTime < t1) {
       this.advanceReload(t0);
       if (this.reload.active) {
-        if (this.reload.kind === 'shell' && this.ammo > 0) this.cancelReload(t0, 'fire');
-        else if (this.reload.kind !== 'shell' && this.reload.refilled && this.config.fireCancelsReloadAfterAmmoPoint) {
+        const kind = this.reload.kind;
+        if (kind === 'vent') {
+          if (!this.reload.forced) this.cancelReload(t0, 'fire');
+        } else if (kind === 'shell' && this.ammo > 0) this.cancelReload(t0, 'fire');
+        else if (kind !== 'shell' && this.reload.refilled && this.config.fireCancelsReloadAfterAmmoPoint) {
           this.cancelReload(t0, 'fire');
         }
       }
     }
+    this.settleHeat(t0);
     if (ctx.reloadPressed && ctx.canReload) this.startReload(t0);
+    const heat = this.heatDef;
 
     let t = t0;
     for (let guard = 0; guard < MAX_EVENTS_PER_STEP; guard++) {
@@ -311,8 +463,27 @@ export class Weapon {
         t = Math.max(t, end);
         continue;
       }
+      // 過熱：立刻開始強制散熱（切槍等不能換彈時等待；熱量自然冷卻到 0 也會解除）。
+      if (heat && this.overheated) {
+        const at = Math.max(t, this.overheatAt);
+        if (this.heatAt(at) <= 1e-9) {
+          this.settleHeat(at);
+          continue;
+        }
+        if (ctx.canReload && at < t1 - EDGE_EPS) {
+          this.startReload(at);
+          t = at;
+          continue;
+        }
+        if (at < t1 - EDGE_EPS && this.wantsFire(at, ctx.fireHeld) && !this.dryFiredForPress && ctx.readyTime < t1) {
+          this.dryFiredForPress = true;
+          this.bufferUntil = Number.NEGATIVE_INFINITY;
+          this.listener.dryFire?.(this, Math.max(at, ctx.readyTime));
+        }
+        break;
+      }
       // 空倉：射擊週期結束後自動換彈。
-      if (this.ammo <= 0) {
+      if (!heat && this.ammo <= 0) {
         const at = Math.max(t, this.nextShotTime);
         if (this.config.autoReload && ctx.canReload && this.reserve > 0) {
           if (at < t1 - EDGE_EPS) {
@@ -355,12 +526,30 @@ export class Weapon {
     const fire = def.fire;
     this.settleBloom(ts);
     const spread = Math.min(def.spread.max, ctx.baseSpread + this.bloom);
-    this.ammo--;
+    const heat = this.heatDef;
+    if (heat) {
+      // 過熱式：加熱；滿了就過熱（下一輪迴圈開始強制散熱）。
+      this.settleHeat(ts);
+      this.heat = Math.min(1, this.heat + heat.heatPerShot);
+      this.heatTime = ts;
+      this.coolStart = ts + heat.coolDelay;
+      if (this.heat >= 1 - 1e-9) {
+        this.heat = 1;
+        this.overheated = true;
+        this.overheatAt = ts;
+      }
+      this.ammo = this.shotsLeft(this.heat);
+    } else this.ammo--;
     this.shotsFired++;
     this.lastShotTime = ts;
     this.bloom = Math.min(this.bloom + def.spread.perShot, def.spread.max);
-    // 節奏。
-    const interval = shotInterval(def);
+    // 節奏（射速爬升：這一發之後的 spin 決定下一發的間隔）。
+    let interval = shotInterval(def);
+    if (fire.spinUp) {
+      const s0 = this.spinAt(ts);
+      this.spin = Math.min(1, s0 + this.intervalAt(s0) / fire.spinUp.time);
+      interval = this.intervalAt(this.spin);
+    }
     if (fire.mode === 'burst') {
       const inner = 60 / (fire.burstRpm ?? fire.rpm);
       if (this.burstLeft <= 0) {
@@ -389,6 +578,8 @@ export class Weapon {
     this.burstLeft = 0;
     this.bloom = 0;
     this.bloomTime = time;
+    this.spin = 0;
+    this.heatTime = time;
   }
 
   /**
@@ -411,6 +602,11 @@ export class Weapon {
     this.shotsFired = 0;
     this.dryFiredForPress = false;
     this.lastStepEnd = time;
+    this.spin = 0;
+    this.heat = 0;
+    this.heatTime = time;
+    this.coolStart = Number.NEGATIVE_INFINITY;
+    this.overheated = false;
     this.ammo = ammo;
     this.reserve = reserve;
     this.clampAmmo();

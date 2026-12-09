@@ -18,6 +18,11 @@ export interface ViewmodelConfig {
   hipPistol: Vec3Tuple;
   hipSniper: Vec3Tuple;
   hipLauncher: Vec3Tuple;
+  /** M2-01 新原型的腰射位置：衝鋒槍、連發步槍、光束槍、機槍。 */
+  hipSmg: Vec3Tuple;
+  hipBurst: Vec3Tuple;
+  hipBeam: Vec3Tuple;
+  hipLmg: Vec3Tuple;
   /** 開鏡時瞄具與眼睛的距離（m），依瞄具類型。 */
   eyeReliefIron: number;
   eyeReliefReflex: number;
@@ -125,6 +130,17 @@ export interface ViewmodelConfig {
   pumpMid: number;
   pumpEnd: number;
 
+  // ── 散熱與旋轉槍管（M2-01）──
+  /** 散熱（過熱式武器的 vent）：槍身側翻（roll 度）、上抬（pitch 度）、位移（m）；進入與離開的時間（進度比例）。 */
+  ventRollDeg: number;
+  ventPitchDeg: number;
+  ventPos: Vec3Tuple;
+  ventIn: number;
+  ventOut: number;
+  /** 機槍旋轉槍管：滿速時的轉速（圈/秒）；開火時每發的槍身震動（m）。 */
+  spinMaxRps: number;
+  spinShake: number;
+
   // ── 切槍與近戰 ──
   /** 切槍放下：下移（m）、槍口下壓（度）、roll（度）。 */
   swapDrop: number;
@@ -159,6 +175,10 @@ export const VIEWMODEL_CONFIG: ViewmodelConfig = {
   hipPistol: [0.15, -0.17, -0.4],
   hipSniper: [0.17, -0.19, -0.34],
   hipLauncher: [0.18, -0.2, -0.34],
+  hipSmg: [0.15, -0.18, -0.36],
+  hipBurst: [0.17, -0.19, -0.34],
+  hipBeam: [0.17, -0.19, -0.34],
+  hipLmg: [0.18, -0.21, -0.32],
   eyeReliefIron: 0.2,
   eyeReliefReflex: 0.2,
   eyeReliefScope: 0.1,
@@ -230,6 +250,14 @@ export const VIEWMODEL_CONFIG: ViewmodelConfig = {
   pumpMid: 0.36,
   pumpEnd: 0.58,
 
+  ventRollDeg: 32,
+  ventPitchDeg: 14,
+  ventPos: [0.02, 0.03, 0.03],
+  ventIn: 0.18,
+  ventOut: 0.82,
+  spinMaxRps: 14,
+  spinShake: 0.0012,
+
   swapDrop: 0.28,
   swapPitchDeg: -40,
   swapRollDeg: 15,
@@ -265,7 +293,7 @@ export const VIEWMODEL_PANEL: readonly { folder: string; schema: ConfigSchema<Vi
       adsEase: { label: '開鏡曲線', min: 0, max: 1, step: 0.05, description: '0 = 線性、1 = smoothstep' },
       adsMotionMult: { label: '開鏡動作保留', min: 0, max: 1, step: 0.01, description: '擺動、晃動、姿勢的保留比例' },
     },
-    vectors: ['hipRifle', 'hipShotgun', 'hipPistol', 'hipSniper', 'hipLauncher'],
+    vectors: ['hipRifle', 'hipShotgun', 'hipPistol', 'hipSniper', 'hipLauncher', 'hipSmg', 'hipBurst', 'hipBeam', 'hipLmg'],
   },
   {
     folder: '武器表現/擺動與晃動',
@@ -335,6 +363,12 @@ export const VIEWMODEL_PANEL: readonly { folder: string; schema: ConfigSchema<Vi
       pumpStart: { label: '泵動開始', min: 0, max: 1, step: 0.01 },
       pumpMid: { label: '泵動拉到底', min: 0, max: 1, step: 0.01 },
       pumpEnd: { label: '泵動推回', min: 0, max: 1, step: 0.01 },
+      ventRollDeg: { label: '散熱 roll°', min: -60, max: 60, step: 0.5 },
+      ventPitchDeg: { label: '散熱 pitch°', min: -40, max: 40, step: 0.5 },
+      ventIn: { label: '散熱 進入', min: 0, max: 0.5, step: 0.01 },
+      ventOut: { label: '散熱 離開', min: 0.5, max: 1, step: 0.01 },
+      spinMaxRps: { label: '旋轉槍管 圈/s', min: 0, max: 40, step: 0.5 },
+      spinShake: { label: '旋轉槍管震動 m', min: 0, max: 0.01, step: 0.0001 },
       swapDrop: { label: '切槍下移 m', min: 0, max: 1, step: 0.01 },
       swapPitchDeg: { label: '切槍下壓°', min: -90, max: 0, step: 0.5 },
       swapRollDeg: { label: '切槍 roll°', min: -45, max: 45, step: 0.5 },
@@ -343,7 +377,7 @@ export const VIEWMODEL_PANEL: readonly { folder: string; schema: ConfigSchema<Vi
       meleeRollDeg: { label: '近戰 roll°', min: -60, max: 60, step: 0.5 },
       meleePeak: { label: '近戰峰值', min: 0.05, max: 0.95, step: 0.01, description: '動作比例（命中判定 0.12 / 0.4 = 0.3）' },
     },
-    vectors: ['reloadPos', 'shellPos'],
+    vectors: ['reloadPos', 'shellPos', 'ventPos'],
   },
   {
     folder: '武器表現/狙擊鏡與燈光',

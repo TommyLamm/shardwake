@@ -20,7 +20,8 @@
     "perf": "node scripts/perf-probe.mjs",
     "check:browser": "node scripts/browser-check.mjs",
     "look": "node scripts/look-check.mjs",
-    "demo:record": "node scripts/record-demo.mjs"
+    "demo:record": "node scripts/record-demo.mjs",
+    "gallery": "node scripts/gun-gallery.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

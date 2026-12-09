@@ -1,5 +1,7 @@
 // 瀏覽器煙霧測試（M1-16，npm run check:browser）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）實測 dist/：
 //   boot        直接開遊戲：載入完成、開始遊玩、HUD 顯示、主控台沒有錯誤。
+//   loot        M2-01：生成 9 種原型（含 4 種新原型與 PULSE 過熱式）裝備後開火；過熱式顯示熱量條；切換後著色器程式數不增加。
+//               有 --shots 時存下 4 種新原型的遊戲內畫面 M2-01-ingame-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo。
@@ -88,6 +90,61 @@ try {
       if (errs.length || s.errors) throw new Error(`主控台錯誤：${errs.join('；')}（迴圈例外 ${s.errors}）`);
       await page.close();
       return `draw calls ${s.calls}、步數 ${s.steps}`;
+    });
+
+    await scenario('loot', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(1500);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const list = [
+        ['smg', 'umbra'],
+        ['burstRifle', 'cyros'],
+        ['beamGun', 'pulse'],
+        ['machineGun', 'anvilcore'],
+        ['assaultRifle', 'pulse'],
+        ['shotgun', 'scrapworks'],
+        ['handCannon', 'anvilcore'],
+        ['railSniper', 'cyros'],
+        ['plasmaLauncher', 'umbra'],
+      ];
+      const rows = [];
+      for (const [archetype, manufacturer] of list) {
+        await page.evaluate(`(() => {
+          const sw = window.__shardwake;
+          const def = sw.loot.toWeaponDef(sw.loot.generate({ level: 10, seed: 42, archetype: '${archetype}', manufacturer: '${manufacturer}', rarity: 'legendary' }));
+          sw.weapons.equip(sw.weapons.activeSlot, def);
+        })()`);
+        await sleep(700);
+        if (['smg', 'burstRifle', 'beamGun', 'machineGun'].includes(archetype)) saveShot(`M2-01-ingame-${archetype}.png`, await page.screenshot());
+        const r = await page.evaluate(`(async () => {
+          const sw = window.__shardwake;
+          let fires = 0;
+          const off = sw.bus.on('weapon:fire', () => fires++);
+          const bit = sw.actionBit.fire;
+          let n = 0;
+          sw.input.setFrameSource((f) => { n++; f.held |= bit; if (n === 1) f.pressed |= bit; return n < 150; });
+          await new Promise((res) => setTimeout(res, 2200));
+          sw.input.setFrameSource(null);
+          off();
+          const heatEl = document.querySelector('.sw-heat');
+          return { fires, name: sw.weapons.state.name, heat: sw.weapons.state.usesHeat, heatShown: !!heatEl && !heatEl.hidden, errors: sw.frameGuard.errors };
+        })()`);
+        rows.push({ archetype, manufacturer, ...r });
+        await sleep(1200);
+      }
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const errs = realErrors(page);
+      await page.close();
+      const bad = rows.filter((r) => r.fires <= 0 || r.heat !== r.heatShown || r.errors);
+      if (bad.length) throw new Error(`武器異常 ${JSON.stringify(bad)}`);
+      if (!rows.find((r) => r.archetype === 'beamGun')?.heat || !rows.find((r) => r.archetype === 'assaultRifle')?.heat) throw new Error('過熱式武器沒有熱量條');
+      if (programs1 > programs0) throw new Error(`切換 9 種原型後著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `${rows.map((r) => `${r.name} ${r.fires} 發`).join('、')}；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

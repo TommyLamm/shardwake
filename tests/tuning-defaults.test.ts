@@ -9,7 +9,7 @@ import { CAMERA_CONFIG, CAMERA_PANEL } from '@/camera/CameraConfig';
 import { VIEWMODEL_CONFIG, VIEWMODEL_PANEL } from '@/weapons/ViewmodelConfig';
 import { WEAPON_SYSTEM_CONFIG, WEAPON_SYSTEM_PANEL } from '@/weapons/WeaponConfig';
 import { readWeaponField, WEAPON_FIELD_GROUPS } from '@/weapons/WeaponPanel';
-import { ARCHETYPES } from '@/weapons/archetypes';
+import { ALL_ARCHETYPES, ARCHETYPES } from '@/weapons/archetypes';
 import { validateWeaponDef } from '@/weapons/WeaponDef';
 import { FX_CONFIG, FX_PANEL, FX_STYLE_PANEL, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { FEEDBACK_CONFIG, DAMAGE_NUMBER_PANEL, HIT_CAMERA_PANEL, HIT_MARKER_PANEL, INDICATOR_PANEL, SCREEN_DAMAGE_PANEL } from '@/ui/FeedbackConfig';
@@ -48,11 +48,12 @@ describe('預設值都在調參面板的範圍內', () => {
     expect(bad).toEqual([]);
   });
 
-  it('5 把武器的每個面板欄位', () => {
+  it('9 種原型的每個面板欄位', () => {
     const bad: string[] = [];
-    for (const def of ARCHETYPES)
+    for (const def of ALL_ARCHETYPES)
       for (const g of WEAPON_FIELD_GROUPS)
         for (const f of g.fields) {
+          if (f.ammoType && f.ammoType !== def.ammo.type) continue;
           const v = readWeaponField(def, f.path);
           if (typeof v !== 'number' || (f.optional && v === 0)) continue;
           const s = f.spec;

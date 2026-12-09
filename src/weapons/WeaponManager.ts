@@ -25,7 +25,7 @@ import { defaultLoadout } from '@/weapons/archetypes';
 import type { Ballistics, ShotContext } from '@/weapons/Ballistics';
 import { Weapon, type ReloadEndReason, type ReloadKind, type WeaponListener } from '@/weapons/Weapon';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { adsSensitivityRatio, shotInterval, zoomedFov, type WeaponDef } from '@/weapons/WeaponDef';
+import { adsSensitivityRatio, magSize, shotInterval, zoomedFov, type WeaponDef } from '@/weapons/WeaponDef';
 import { RecoilState, adsEase, aimDirection, baseSpread, sampleSpreadOffset } from '@/weapons/weaponMath';
 
 export const WEAPON_SLOTS = 5;
@@ -125,6 +125,12 @@ export interface WeaponHudState {
   /** 距下一發可以射擊的時間（s，0 = 可以）。 */
   nextShotIn: number;
   shotsFired: number;
+  /** 過熱式武器（M2-01）：是否使用熱量、熱量 0..1、是否過熱（散熱中）。 */
+  usesHeat: boolean;
+  heat: number;
+  overheated: boolean;
+  /** 射速爬升 0..1（機槍）。 */
+  spin: number;
 }
 
 interface SwapState {
@@ -311,6 +317,10 @@ export class WeaponManager implements GameSystem {
       recoilYaw: 0,
       nextShotIn: 0,
       shotsFired: 0,
+      usesHeat: false,
+      heat: 0,
+      overheated: false,
+      spin: 0,
     };
     const bus = options.bus;
     if (bus) {
@@ -574,7 +584,7 @@ export class WeaponManager implements GameSystem {
     e.dir.z = _center.z;
     e.pellets = pellets;
     e.ammo = weapon.ammo;
-    e.mag = def.ammo.mag;
+    e.mag = magSize(def);
     e.spread = spread;
     e.ads = this.ads;
     e.mode = def.fire.mode;
@@ -816,7 +826,7 @@ export class WeaponManager implements GameSystem {
       if (!w) return;
       const ammo = s.ammo[i];
       const reserve = s.reserve[i];
-      w.resetForReplay(t, typeof ammo === 'number' ? ammo : w.def.ammo.mag, typeof reserve === 'number' ? reserve : Number.POSITIVE_INFINITY);
+      w.resetForReplay(t, typeof ammo === 'number' ? ammo : magSize(w.def), typeof reserve === 'number' ? reserve : Number.POSITIVE_INFINITY);
     });
     const valid = (slot: number): boolean => slot >= 0 && slot < this.slots.length && this.slots[slot] != null;
     if (valid(s.activeSlot)) this.activeSlot = s.activeSlot;
@@ -875,7 +885,11 @@ export class WeaponManager implements GameSystem {
     s.weaponId = w?.id ?? '';
     s.name = w?.def.name ?? '';
     s.ammo = w?.ammo ?? 0;
-    s.mag = w?.def.ammo.mag ?? 0;
+    s.mag = w ? magSize(w.def) : 0;
+    s.heat = w ? w.heatAt(t) : 0;
+    s.usesHeat = Boolean(w?.heatDef);
+    s.overheated = Boolean(w?.overheated);
+    s.spin = w ? w.spinAt(t) : 0;
     s.reserve = w?.reserve ?? 0;
     s.reloadKind = w?.reloading ? w.reload.kind : null;
     s.reloadProgress = w ? w.reloadProgress(t) : 0;

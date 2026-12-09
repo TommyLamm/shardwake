@@ -413,6 +413,29 @@
   height: calc(4px * var(--s));
 }
 
+.sw-heat {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--s));
+  font-size: calc(11px * var(--s));
+  color: var(--sw-hud-dim);
+  letter-spacing: 0.1em;
+}
+
+.sw-heat .sw-bar-track {
+  width: calc(120px * var(--s));
+  height: calc(5px * var(--s));
+}
+
+.sw-heat.is-overheated {
+  color: var(--sw-hud-danger);
+  animation: sw-pulse 0.4s ease-in-out infinite alternate;
+}
+
+.sw-heat.is-overheated .sw-bar-fill {
+  background: var(--sw-hud-danger);
+}
+
 .sw-reload-prompt {
   font-size: calc(12px * var(--s));
   color: var(--sw-hud-danger);

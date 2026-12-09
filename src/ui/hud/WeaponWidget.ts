@@ -1,4 +1,5 @@
 // HUD 右下：武器名、彈匣／備彈、射擊模式、換彈進度與欄位列。讀 WeaponManager.state（M1-10）。
+// 過熱式武器（M2-01）：彈匣列換成熱量條（過熱時變紅並顯示「過熱」），換彈進度顯示為「散熱中」。
 import { t } from '@/i18n';
 import { ClassSlot, DataSlot, TextSlot, VisibleSlot, h, scaleXSlot, type StyleSlot } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
@@ -36,6 +37,12 @@ export class WeaponWidget implements HudWidget {
   private readonly slots: { active: ClassSlot; filled: ClassSlot }[] = [];
   private readonly visible: VisibleSlot;
   private readonly swapping: ClassSlot;
+  private readonly ammoRowVisible: VisibleSlot;
+  private readonly heatVisible: VisibleSlot;
+  private readonly heatFill: StyleSlot;
+  private readonly heatLabel: TextSlot;
+  private readonly heatOver: ClassSlot;
+  private readonly reloadLabel: TextSlot;
 
   constructor(private readonly options: WeaponWidgetOptions) {
     this.cfg = options.config ?? HUD_CONFIG.weapon;
@@ -44,10 +51,11 @@ export class WeaponWidget implements HudWidget {
     const ammoEl = h('span', { class: 'sw-ammo sw-num' });
     const reserveEl = h('span', { class: 'sw-reserve sw-num' });
     const fillEl = h('i', { class: 'sw-bar-fill' });
-    const reloadEl = h('div', { class: 'sw-reload' }, [
-      h('span', { class: 'sw-reload-label', text: t('hud.reloading') }),
-      h('div', { class: 'sw-bar-track' }, [fillEl]),
-    ]);
+    const reloadLabelEl = h('span', { class: 'sw-reload-label', text: t('hud.reloading') });
+    const reloadEl = h('div', { class: 'sw-reload' }, [reloadLabelEl, h('div', { class: 'sw-bar-track' }, [fillEl])]);
+    const heatFillEl = h('i', { class: 'sw-bar-fill' });
+    const heatLabelEl = h('span', { class: 'sw-heat-label', text: t('hud.heat') });
+    const heatEl = h('div', { class: 'sw-heat' }, [heatLabelEl, h('div', { class: 'sw-bar-track' }, [heatFillEl])]);
     const promptEl = h('div', { class: 'sw-reload-prompt' });
     const slotRow = h('div', { class: 'sw-slots' });
     const n = options.slotCount ?? 5;
@@ -61,6 +69,7 @@ export class WeaponWidget implements HudWidget {
       slotRow,
       nameEl,
       ammoRow,
+      heatEl,
       h('div', { class: 'sw-weapon-meta' }, [modeEl]),
       reloadEl,
       promptEl,
@@ -76,6 +85,12 @@ export class WeaponWidget implements HudWidget {
     this.promptVisible = new VisibleSlot(promptEl);
     this.visible = new VisibleSlot(this.root);
     this.swapping = new ClassSlot(this.root, 'is-swapping');
+    this.ammoRowVisible = new VisibleSlot(ammoRow);
+    this.heatVisible = new VisibleSlot(heatEl);
+    this.heatFill = scaleXSlot(heatFillEl);
+    this.heatLabel = new TextSlot(heatLabelEl);
+    this.heatOver = new ClassSlot(heatEl, 'is-overheated');
+    this.reloadLabel = new TextSlot(reloadLabelEl);
   }
 
   update(_frame: Readonly<HudFrame>): void {
@@ -91,8 +106,19 @@ export class WeaponWidget implements HudWidget {
     this.tone.set(tone);
     const reloading = w.phase === 'reloading';
     this.reloadBox.set(reloading);
-    if (reloading) this.reloadFill.set(w.reloadProgress);
-    const showPrompt = !reloading && tone === 'empty' && w.reserve > 0;
+    if (reloading) {
+      this.reloadFill.set(w.reloadProgress);
+      this.reloadLabel.set(t(w.usesHeat ? 'hud.venting' : 'hud.reloading'));
+    }
+    // 過熱式：熱量條取代彈匣列。
+    this.ammoRowVisible.set(!w.usesHeat);
+    this.heatVisible.set(w.usesHeat);
+    if (w.usesHeat) {
+      this.heatFill.set(Math.min(1, Math.max(0, w.heat)));
+      this.heatOver.set(w.overheated);
+      this.heatLabel.set(t(w.overheated ? 'hud.overheated' : 'hud.heat'));
+    }
+    const showPrompt = !w.usesHeat && !reloading && tone === 'empty' && w.reserve > 0;
     this.promptVisible.set(showPrompt);
     if (showPrompt) this.prompt.set(t('hud.reloadPrompt', { key: this.options.getReloadKey() }));
     this.swapping.set(w.phase === 'swapping');

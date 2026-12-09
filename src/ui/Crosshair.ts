@@ -56,7 +56,17 @@ export interface CrosshairConfig {
 }
 
 export const CROSSHAIR_CONFIG: CrosshairConfig = {
-  styles: { assaultRifle: 'cross', shotgun: 'circle', handCannon: 'cross', railSniper: 'dot', plasmaLauncher: 'circle' },
+  styles: {
+    assaultRifle: 'cross',
+    shotgun: 'circle',
+    handCannon: 'cross',
+    railSniper: 'dot',
+    plasmaLauncher: 'circle',
+    smg: 'cross',
+    burstRifle: 'cross',
+    beamGun: 'dot',
+    machineGun: 'cross',
+  },
   defaultStyle: 'cross',
   color: '#e8fbff',
   thickness: 2,

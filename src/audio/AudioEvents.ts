@@ -90,6 +90,8 @@ export const RELOAD_SOUNDS: Readonly<Record<string, { out: string; in: string; r
   magazine: { out: 'reload.magOut', in: 'reload.magIn', rack: 'reload.rack' },
   cell: { out: 'reload.cellOut', in: 'reload.cellIn', rack: 'reload.rack' },
   cylinder: { out: 'reload.cylinderOpen', in: 'reload.cylinderClose', rack: null },
+  // 散熱（M2-01 過熱式武器）：開始時洩壓、結束時閉鎖。
+  vent: { out: 'reload.cellOut', in: 'reload.cellIn', rack: null },
 };
 
 const IMPACT_RATE: Readonly<Record<string, number>> = { glass: 1.3, energy: 1.15, grate: 0.9, concrete: 0.85, hazard: 0.95 };

@@ -23,6 +23,7 @@ v0.1 是「手感原型」：在疾行者訓練場裡練習整套移動技、試
 - **武器**：突擊步槍「斷流」（全自動）、散射霰彈槍「碎浪」（泵動、逐發裝填）、重型手炮「裂錨」（半自動）、磁軌狙擊槍「垂線」（4 倍鏡、穿透）、電漿發射器「曙核」（爆炸、可火箭跳）。
 - **訓練場**：出生平台、中央廣場、靶場（假人、移動靶、DPS 計）、跑牆長廊、Z 字牆板與深坑、滑鏟長坡、半管、攀爬測試牆、浮台群、無人機戰區、20 m 高塔與抓鉤點；掉進深坑回到最近的檢查點。
 - **跑酷計時賽**：起點門 → 跑牆長廊 → Z 字牆板 → 20 m 塔頂 → 半管 → 浮台群 → 終點，共 10 個門，本機保存最佳成績與分段。
+- **武器生成器**（M2-01）：用種子重現地生成武器——6 種稀有度（普通、精良、稀有、史詩、傳說、原型）、物品等級 1–50、5 家廠商（賽洛斯精工、鐵砧重工、脈衝實驗室、拾荒聯合、幽影工坊，各有數值傾向、特色機制與槍模部件組）、9 種原型（上面 5 把加上衝鋒槍「蜂刺」、連發步槍「三相」、光束槍「晶束」（持續命中、過熱）、機槍「重錘」（射速爬升、旋轉槍管））。目前只能從調參面板「生成器」生成並裝備（掉落與拾取在 M2-03）；預設 5 把武器不變。
 - **畫面風格**（M2-00）：明亮的未來風格——白與淺灰的建築、晴朗的天空（氣態巨星、碎片帶、恆星光盤）、淺色大氣霧，青／洋紅／橘作為發光點綴；特效、HUD 與戰鬥回饋都有深色核心或描邊，亮背景上也清楚。
 
 ## 操作
@@ -77,6 +78,7 @@ npm run check:browser # 本機 Chrome／Edge headless 煙霧測試（需先 buil
 npm run perf          # 效能探針：戰鬥＋高速移動腳本的 frame time、draw call、GC 與記憶體配置（需先 build）
 npm run cover         # 以 headless 瀏覽器開 #cover 產生正式封面 public/cover.png（需先 build）
 npm run look          # 畫面巡檢：代表性視角截圖、draw call／著色器程式數與亮度定標實測（需先 build）
+npm run gallery       # 槍模展示截圖：開 #gallery 存 docs/screenshots/M2-01-*.png，並檢查換稀有度色不增加著色器程式（需先 build）
 npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 src/debug/demo-clip.json
 ```
 
@@ -84,7 +86,7 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 
 - **平台模擬頁**：遊戲來源是 `http://127.0.0.1:4174/games/shardwake/<version>/`（另有 `/preview/...` 入口），可切換一般／填滿視窗（沉浸）／原生全螢幕、調整 iframe 尺寸。埠號被占用時設定 `SIM_PLATFORM_PORT`、`SIM_GAME_PORT`。
 - **headless 腳本**（`check:browser`、`perf`、`cover`）只使用本機已安裝的 Chrome 或 Edge（`--browser edge`；路徑可用環境變數 `SW_CHROME`／`SW_EDGE` 指定），以獨立的暫存使用者資料夾啟動、使用實體 GPU（ANGLE D3D11），結束時只關閉自己啟動的程序。不需要也不會下載 Playwright／Puppeteer 的瀏覽器。
-- **`npm run check:browser`** 實測：直接開啟並開始遊玩、`#cover` 封面模式、`#demo` 連招、平台模擬頁跨來源 iframe 內的 `#demo`、儲存不可用、WebGL context lost 與恢復、執行中連續例外、停用 WebGL、WebAssembly 被封鎖、遊戲檔案下載失敗（`--only boot,demo` 只跑部分）。
+- **`npm run check:browser`** 實測：直接開啟並開始遊玩、生成 9 種原型（含 PULSE 過熱式）裝備後開火與熱量條、切換後著色器程式數不增加（`loot`；加 `--shots <資料夾>` 存新原型的遊戲內截圖）、`#cover` 封面模式、`#demo` 連招、平台模擬頁跨來源 iframe 內的 `#demo`、儲存不可用、WebGL context lost 與恢復、執行中連續例外、停用 WebGL、WebAssembly 被封鎖、遊戲檔案下載失敗（`--only boot,demo` 只跑部分）。
 - **`npm run look`** 選項：`--profiles daylight,night`（色調檔）、`--qualities high,low`、`--views spawn,wallrun,range,arena,towertop,overview,pit`（另有特效視角 `fire,drones,explosion,speed,grapple`，需明確指定）、`--calibrate`（每個視角量兩次：發光倍率 0 且隱藏天空時超過 Bloom 閾值的像素比例與最亮值、以及正常畫面）、`--shots <資料夾>`、`--prefix`、`--quantize`（256 色 PNG，文件用）、`--tonemap agx|neutral`（比較色調映射）、`--json <輸出>`、`--width/--height`、`--dist`。新內容（槍模、掉落物、敵人、場景）上線前用 `--calibrate` 確認受光表面沒有超過 Bloom 閾值。
 - **`npm run perf`** 選項：`--seconds 30`（rAF 量測秒數）、`--frames 600`（同步吞吐量畫面數；0 = 略過）、`--matrix`（高畫質下個別關閉陰影／Bloom、降低渲染比例的成本拆解）、`--vsync`（保留瀏覽器幀率限制）、`--panel`（量測時保持調參面板開啟）、`--width/--height`、`--dist`、`--json <輸出>`。不限幀率時 rAF 的長畫面主要是 GPU 佇列滿造成的等待（見 M1-16 實作紀錄），判讀 GPU 能力看同步吞吐量。
 
@@ -119,9 +121,10 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 
 | 旗標 | 作用 |
 | --- | --- |
-| `#debug` | 開啟調參面板，並把核心物件掛到 `window.__shardwake`（`game`、`settings`、`player`、`weapons`、`targets`、`hud`、`menuActions`、`tools`、`renderer`、`postfx`、`look`（色調檔與定標監看）、`errorScreen`、`frameGuard` 等）供主控台與自動化使用 |
+| `#debug` | 開啟調參面板，並把核心物件掛到 `window.__shardwake`（`game`、`settings`、`player`、`weapons`、`targets`、`hud`、`menuActions`、`tools`、`renderer`、`postfx`、`look`（色調檔與定標監看）、`loot`（`generate`、`toWeaponDef`、生成器面板）、`actionBit`、`errorScreen`、`frameGuard` 等）供主控台與自動化使用 |
 | `#nolock` | 不鎖定滑鼠（點擊直接開始，沒有滑鼠視角），方便在開發者工具中除錯 |
 | `#demo` | 載入後自動開始，用標準參數重播內建錄影，展示「滑鏟 → 跑牆 → 蹬牆跳 → 二段跳 → Dash → 抓鉤」；`<html>` 的 `data-sw-demo` 為 `pending`／`running`／`done`／`failed`，另有 `data-sw-demo-combo`、`data-sw-demo-error`（終點誤差 mm） |
+| `#gallery` | 槍模展示（M2-01 開發工具，不啟動遊戲）：`#gallery&page=silhouettes|matrix|manufacturers|rarity` 分別是 9 種原型的純色剪影、原型 × 廠商對照、廠商斜側視角、稀有度與光束槍熱量。`data-sw-gallery="ready"` 後可呼叫 `window.__shardwakeGallery.capture(page)`（PNG data URL）與 `programCheck()`（換色與重建後的著色器程式數）；`npm run gallery` 自動截圖 |
 | `#cover` | 封面模式：固定在無人機戰區的取景、隱藏 HUD 與選單、以 800 × 500（內部 2 倍超取樣）渲染並凍結；右下角「下載封面」下載 `cover.png`。`data-sw-cover` 為 `pending`／`ready`。取景數值在 `src/tools/cover.ts` 的 `COVER_CONFIG`，`#cover&debug` 時可在調參面板「工具/封面」調整後按「重新取景」。封面模式不寫入玩家設定 |
 
 旗標可以並用，例如 `#demo&debug`。其他供自動化的 `<html>` 屬性：`data-sw-boot`（`loading`／`ready`／`error`）、`data-sw-mode`、`data-sw-menu`、`data-sw-overlay`、`data-sw-error`（錯誤畫面分類）、`data-sw-context`（`lost`／`restored`）。
@@ -134,7 +137,8 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 - **移動**：`MovementConfig` 全部參數（地面、跳躍、空中、蹲與滑鏟、跑牆、蹬牆跳、攀爬、能力開關、二段跳、噴射、Dash、抓鉤、繩索視覺、膠囊與碰撞）與監看（速度曲線、狀態、燃料、充能…）；「移動/除錯顯示/偵測射線」畫出牆面與邊緣偵測。
 - **鏡頭**：FOV、傾斜、落地、頭部晃動、震動、眼高、速度線與測試按鈕。
 - **武器**：目前手持武器 `WeaponDef` 的所有欄位（切槍時跟著換）、近戰與共用規則、監看（散布、後座、換彈）、工具（匯出 JSON、重設、補滿彈藥）。
-- **武器表現**：槍模擺位與動畫、後座、換彈關鍵影格、特效（閃光、曳光、火花、彈孔）、準星樣式。
+- **武器表現**：槍模擺位與動畫（含 9 種原型的腰射位置、過熱武器的散熱動作、機槍槍管轉速）、後座、換彈關鍵影格、特效（閃光、曳光、火花、彈孔）、準星樣式、槍模材質（發光條最低亮度、散熱鰭片發光）。
+- **生成器**（M2-01）：指定物品等級、稀有度、原型、廠商與種子後「生成並裝備」到指定欄位，顯示名稱、數值、擲骰值、詞綴欄位與存檔大小；「批次生成 1000 把」顯示稀有度（含與權重的最大誤差）、原型、廠商的分佈；可調稀有度權重與等級曲線（傷害成長／級，預設 1.07）。
 - **戰鬥**：靶標與無人機、玩家（含無敵模式）、命中與受擊回饋、監看與測試按鈕。
 - **視覺**：色調檔與定標監看、畫質預設、後處理（含色調映射比較）、燈光與陰影範圍、環境反射、天空與霧（含巨星、碎片帶、恆星光盤）、全息看板、材質、圖樣、重新預熱。
   - **視覺/色調檔**：切換「晴空」（預設）與「夜間」（M1-09 的暗色霓虹，只供對照，不在玩家設定中）；切換只改數值、uniform 與貼圖內容，不會編譯新的著色器。「全域發光倍率」設 0 只看受光表面。**定標監看**：「量測：受光表面」以發光倍率 0、隱藏天空讀回 HDR 緩衝，「量測：目前畫面」量正常畫面，顯示超過 Bloom 閾值的像素比例與最亮值（「自動監看」每秒量一次）；「匯出目前色調檔」把 JSON 印到主控台。規則：受光最亮的表面 ≤ 閾值的 70%，發光處 ≥ 閾值的 2 倍（`src/world/LookProfile.ts`）。主控台可用 `__shardwake.look.setProfile('night')`、`__shardwake.look.measure({ glow: 0, hideSky: true })`。
@@ -180,6 +184,8 @@ v0.1 交付前請在有實體 GPU 的桌面瀏覽器（Chrome 或 Edge，建議 
 - [ ] 5 把武器各打空一個彈匣並換彈：後座、壓槍、準星大小、槍口閃光、曳光、命中火花、音效清楚且有區別。
 - [ ] 霰彈逐發裝填可中斷；狙擊開鏡 4 倍與鏡內遮罩；電漿火箭跳。
 - [ ] 靶場 DPS 計數字合理；爆頭命中標記與傷害數字清楚。
+- [ ] 調參面板「生成器」：生成並裝備衝鋒槍、連發步槍、光束槍、機槍各一把試射——光束槍按住到過熱（熱量條變紅、鰭片發光、強制散熱）、手動散熱可被開火打斷；機槍越打越快、槍管轉速跟著提高；各廠商（特別是 PULSE 的過熱、拾荒的怪癖）手感有區別。
+- [ ] 只看槍模就分得出 9 種原型與 5 家廠商（對照 `docs/screenshots/M2-01-*.png`）；各稀有度的發光色在明亮場景中分得出來。
 
 **無人機閃避**
 - [ ] 進入無人機戰區：用 Dash、滑鏟、跑牆、掩體閃避能量球；受擊方向指示、護盾破裂與低生命暗角清楚但不干擾；死亡後重生。
@@ -205,7 +211,8 @@ v0.1 交付前請在有實體 GPU 的桌面瀏覽器（Chrome 或 Edge，建議 
 - 抓鉤拉向斜上方的錨點時以 26 m/s 脫鉤會沖過頭（20 m 塔約沖到 29 m 才落回）；錨點仰角很低（約 11° 以下）時會擦地被拖行。等試玩決定是否調整 `grappleMaxSpeed`、`grappleGravityScale`。
 - 無人機在玩家站在戰區邊緣時會被夾在戰區內，可能比設定的 12 m 更近；無人機之間沒有碰撞。
 - 角色控制器貼牆移動時離牆距離偶爾有 1–2 cm 的跳動；進入半管爬過管緣會短暫減速。
-- 5 把槍的槍模輪廓偏相似（排在 [M2-01](docs/plans/M2-01-item-generator.md) 重做）；繩索 1 px 線寬在高解析度下可能太細。
+- 繩索 1 px 線寬在高解析度下可能太細。
+- 槍模（[M2-01](docs/plans/M2-01-item-generator.md) 重做成 9 種原型輪廓）只在 headless 截圖與自動化中驗證：剪影辨識、廠商辨識、第一人稱視角下的擺位與新原型（光束、過熱、射速爬升）的手感需要真人確認；稀有度發光色經色調映射後偏白（藍、紫的差異在高亮度下變小）。光束槍沒有持續的循環音效（每次命中判定仍有開火音）。
 - 明亮風格（[M2-00](docs/plans/M2-00-bright-style.md)）只在 headless 截圖與 HDR 量測中驗證：亮度是否刺眼、格線的速度感、各回饋在白牆與天空前是否清楚，需要真人在實體螢幕確認；分區的塗裝色塊（新圖樣）排在 M4-01。
 - 色差、速度線、鏡頭傾斜對部分玩家可能不舒服（設定都可關閉）。
 - 熱迴圈不是完全零配置：每畫面約 20 KB 的短命物件，主要來自 three.js 的 uniform 上傳與 Rapier 的 JS 綁定（遊戲程式本身約 6 KB）；實測 30 秒激烈戰鬥只有 4 次 minor GC、最長 1.1 ms，沒有鋸齒狀 GC 卡頓。

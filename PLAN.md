@@ -37,7 +37,7 @@
 | [M1-16](docs/plans/M1-16-polish-perf.md) | 效能、手感總調校、說明文件與封面 ★ | M1-01～M1-15 | 完成 |
 | [M1-17](docs/plans/M1-17-release-v0.1.md) | 發布流程與 v0.1.0（需授權） | M1-16 | 進行中（Release 完成，待平台上架） |
 | [M2-00](docs/plans/M2-00-bright-style.md) | 明亮的未來風格：色調檔、亮度定標與可讀性 | M1-16 | 完成 |
-| [M2-01](docs/plans/M2-01-item-generator.md) | 物品模型與武器生成器 | M1（建議先完成 M2-00） | 未開始 |
+| [M2-01](docs/plans/M2-01-item-generator.md) | 物品模型與武器生成器 | M1（建議先完成 M2-00） | 完成 |
 | [M2-02](docs/plans/M2-02-affixes-elements.md) | 詞綴、元素與狀態效果 | M2-01 | 未開始 |
 | [M2-03](docs/plans/M2-03-drops-pickup.md) | 掉落、拾取與彈藥 | M2-00、M2-01 | 未開始 |
 | [M2-04](docs/plans/M2-04-save-system.md) | 本機存檔系統 | M2-01 | 未開始 |
