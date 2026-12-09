@@ -81,3 +81,31 @@ vec3 billboardSide(vec3 axis, vec3 p) {
   return l > 1e-5 ? side / l : vec3(1.0, 0.0, 0.0);
 }
 `;
+
+// ── 深色外緣（M2-00）─────────────────────────────────────
+// 加亮混合的特效在亮背景上看不出來：曳光、火花、電漿球、爆炸改用正常混合，核心是原本的 HDR 發光色，外圍加一圈深色外緣
+// （爆炸是深色的煙）。強度與顏色是所有特效共用的 uniform（色調檔 fx.rim／fx.rimColor；夜間 0 = 沒有外緣），只改數值，不會重新編譯。
+export const FX_LOOK_UNIFORMS = {
+  uRim: { value: 0 },
+  uRimColor: { value: new THREE.Color(0x0d131b) },
+};
+
+/** 設定特效的深色外緣（0..1）與顏色（sRGB hex）。 */
+export function setFxRim(rim: number, color: number): void {
+  FX_LOOK_UNIFORMS.uRim.value = Math.min(1, Math.max(0, Number.isFinite(rim) ? rim : 0));
+  FX_LOOK_UNIFORMS.uRimColor.value.setHex(color);
+}
+
+/**
+ * 片段著色器：fxRim(hot, core, rim) → 正常混合的輸出。core = 原本的發光覆蓋率（0..1），rim = 外緣的覆蓋率（較寬）；
+ * alpha = max(core, rim × uRim)，顏色由深色外緣漸變到 HDR 核心。
+ */
+export const GLSL_FX_RIM = /* glsl */ `
+uniform float uRim;
+uniform vec3 uRimColor;
+vec4 fxRim(vec3 hot, float core, float rim) {
+  float a = max(core, rim * uRim);
+  float k = a > 1e-4 ? clamp(core / a, 0.0, 1.0) : 0.0;
+  return vec4(mix(uRimColor, hot, k), a);
+}
+`;

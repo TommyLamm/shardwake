@@ -5,6 +5,7 @@
 // - packShelves() 是純函式（可測試）：依高度排序後逐列擺放。
 import * as THREE from 'three';
 import type { LevelLabel } from '@/world/LevelData';
+import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
 export const HOLO_FONT = '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif';
 
@@ -34,11 +35,10 @@ export interface HoloConfig {
 }
 
 export const HOLO_CONFIG: HoloConfig = {
-  intensity: 2.4,
-  backgroundAlpha: 0.55,
+  // 強度、底板不透明度、掃描線來自「晴空」色調檔（M2-00：深色半透明底加亮字，白天也讀得到）。
+  ...DAYLIGHT_LOOK.holo,
   flicker: 0.12,
   flickerSpeed: 9,
-  scanAmount: 0.22,
   scanDensity: 14,
   scanSpeed: 0.35,
   mainPx: 96,
@@ -118,10 +118,10 @@ export function createHoloUniforms(): HoloUniforms {
   };
 }
 
-/** 把設定與時間寫入共用 uniform。 */
-export function applyHoloUniforms(u: HoloUniforms, cfg: HoloConfig, time: number): void {
+/** 把設定與時間寫入共用 uniform（glowScale = 色調檔的全域發光倍率，乘在文字與邊框的強度上）。 */
+export function applyHoloUniforms(u: HoloUniforms, cfg: HoloConfig, time: number, glowScale = 1): void {
   u.uTime.value = time % 1000;
-  u.uIntensity.value = cfg.intensity;
+  u.uIntensity.value = cfg.intensity * glowScale;
   u.uBgAlpha.value = cfg.backgroundAlpha;
   u.uFlicker.value = cfg.flicker;
   u.uFlickerSpeed.value = cfg.flickerSpeed;

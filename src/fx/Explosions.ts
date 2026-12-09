@@ -1,7 +1,7 @@
 // 爆炸球殼（M1-11）：擴散的發光球殼（邊緣亮的 fresnel，開頭有實心閃光），一個 draw call、固定容量。
 // 搭配火花、焦痕貼花、世界點光源與鏡頭震動（在 WeaponFx 組合）。
 import * as THREE from 'three';
-import { GLSL_CULL, InstancedAttributes, writeColor } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, GLSL_CULL, GLSL_FX_RIM, InstancedAttributes, writeColor } from '@/fx/instanced';
 import { RingAllocator } from '@/fx/ring';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -35,13 +35,16 @@ varying vec3 vNormal;
 varying vec3 vView;
 varying float vT;
 varying vec3 vColor;
+${GLSL_FX_RIM}
 void main() {
   float facing = abs(dot(normalize(vNormal), normalize(vView)));
   float rim = pow(1.0 - facing, 1.6);
   float core = 1.0 - smoothstep(0.0, 0.22, vT);
   float fade = (1.0 - vT) * (1.0 - vT);
   float k = fade * (rim * 1.2 + core * 0.9 + 0.05);
-  gl_FragColor = vec4(vColor * k, k);
+  // 深色的煙：閃光之後在球殼內擴散、慢慢淡出（亮背景上也看得出爆炸的範圍）。
+  float smoke = (1.0 - vT) * smoothstep(0.04, 0.4, vT) * (0.3 + 0.7 * facing);
+  gl_FragColor = fxRim(vColor * k, min(1.0, k), smoke);
 }
 `;
 
@@ -73,8 +76,8 @@ export class Explosions {
       name: 'fx:explosions',
       vertexShader,
       fragmentShader,
-      uniforms: { uTime: { value: 0 } },
-      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, ...FX_LOOK_UNIFORMS },
+      blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
     });

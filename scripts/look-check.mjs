@@ -1,0 +1,194 @@
+// 色調檔與亮度定標實測（M2-00，npm run look）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock，
+// 在代表性視角（出生區、跑牆長廊、靶場、無人機戰區、高塔頂、俯瞰、深坑）逐一：
+//   1. 切換色調檔與畫質（--profiles、--qualities），傳送玩家並凍結模擬，畫幾個畫面後截圖（--shots 資料夾，可量化成 256 色）。
+//   2. --calibrate：以定標監看（__shardwake.look.measure）讀回 HDR 緩衝，記錄「發光倍率 0 + 隱藏天空」與「正常」兩種情況下
+//      超過 Bloom 閾值的像素比例與最亮值；任何受光表面超過閾值時列出。
+//   3. 記錄 draw call、三角形與著色器程式數（全部視角、色調檔與畫質跑完後，程式數不應再增加）。
+// 舊版（沒有 __shardwake.look）只截圖，用來拍改動前的對照圖。
+// 用法：npm run build && npm run look -- [--browser chrome|edge] [--profiles daylight,night] [--qualities high,low]
+//       [--views spawn,wallrun,...] [--shots 資料夾] [--prefix M2-00] [--quantize] [--calibrate] [--json out.json]
+//       [--width 960 --height 540] [--dist dist]
+// 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
+import { quantizePng } from './lib/png.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const opt = (name, def) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : def;
+};
+const flag = (name) => args.includes(`--${name}`);
+const browserName = opt('browser', 'chrome');
+const width = Number(opt('width', 960));
+const height = Number(opt('height', 540));
+const dist = resolve(root, opt('dist', 'dist'));
+const shotsDir = opt('shots', null);
+const prefix = opt('prefix', 'look');
+const quantize = flag('quantize');
+const calibrate = flag('calibrate');
+const jsonOut = opt('json', null);
+const profiles = opt('profiles', '')
+  .split(',')
+  .filter(Boolean);
+const qualities = opt('qualities', 'high').split(',').filter(Boolean);
+// --tonemap agx|neutral：比較色調映射模式（會重新編譯合成著色器，只在比較時用）。
+const tonemap = opt('tonemap', null);
+if (!existsSync(resolve(dist, 'index.html'))) {
+  console.error(`找不到 ${dist}/index.html，請先執行 npm run build`);
+  process.exit(1);
+}
+
+/** 視角：zone = 用區域的出生點（可加 offset）；feet = 指定腳底位置。yaw／pitch 為度（yaw 0 = 朝 −z，往左為正）。freeze = 傳送前就凍結（空中視角）。 */
+const VIEWS = {
+  spawn: { zone: 'spawn', yaw: 0, pitch: 3 },
+  wallrun: { zone: 'wallrun', yaw: 0, pitch: 2 },
+  range: { zone: 'range', yaw: 0, pitch: 0 },
+  arena: { zone: 'arena', yaw: 0, pitch: 9 },
+  towertop: { zone: 'tower-top', yaw: -30, pitch: -6 },
+  overview: { feet: [0, 42, 104], yaw: 0, pitch: -20, freeze: true },
+  pit: { zone: 'zigzag', yaw: 0, pitch: -24 },
+  // 戰鬥回饋與特效（--views 指定時才跑）：script = [[開始 s, 結束 s, 動作…]]，跑完 settle 秒後凍結。
+  fire: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.5, 'fire']], settle: 0.55, fx: true },
+  drones: { zone: 'arena', yaw: 0, pitch: 9, script: [[0, 1.4, 'fire']], settle: 1.45, fx: true, drones: true },
+  explosion: { zone: 'arena', yaw: 0, pitch: -12, script: [[0, 0.05, 'weapon5'], [0.9, 1.0, 'fire']], settle: 1.3, fx: true },
+  speed: { zone: 'spawn', yaw: 0, pitch: 0, speedLines: 1 },
+  grapple: { zone: 'tower-top', anchor: 1, script: [[0, 0.6, 'grapple']], settle: 0.3, fx: true },
+};
+const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit'];
+const views = opt('views', DEFAULT_VIEWS.join(','))
+  .split(',')
+  .filter((v) => VIEWS[v]);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FLAGS = GPU_FLAGS.filter((f) => f !== '--disable-gpu-vsync' && f !== '--disable-frame-rate-limit');
+
+const PLACE = (v) => String.raw`(() => {
+  const sw = window.__shardwake;
+  const v = ${JSON.stringify(v)};
+  const D = Math.PI / 180;
+  let feet = v.feet;
+  if (v.zone) {
+    const z = sw.levels.current.data.zones.find((z) => z.id === v.zone);
+    feet = [z.spawn.pos[0], z.spawn.pos[1], z.spawn.pos[2]];
+  }
+  if (sw.game.mode !== 'playing') sw.game.start();
+  sw.health.config.invulnerable = true;
+  sw.game.loop.timeScale = v.freeze ? 0 : 1;
+  let yaw = (v.yaw ?? 0) * D;
+  let pitch = (v.pitch ?? 0) * D;
+  if (v.anchor !== undefined) {
+    // 看向第 n 個抓鉤錨點（塔頂）。
+    const anchors = sw.levels.current.data.primitives.filter((p) => /^tower-.*-anchor$/.test(p.id ?? ''));
+    const a = anchors[v.anchor % anchors.length];
+    const eye = [feet[0], feet[1] + 1.6, feet[2]];
+    const top = a.pos[1] + (a.size?.[1] ?? 2.5) * 0.5;
+    const dx = a.pos[0] - eye[0], dy = top - eye[1], dz = a.pos[2] - eye[2];
+    yaw = Math.atan2(-dx, -dz);
+    pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  }
+  sw.player.teleport({ x: feet[0], y: feet[1], z: feet[2] }, yaw, pitch);
+  sw.input.view.set(yaw, pitch);
+  sw.input.setFrameSource(null);
+  if (v.script) {
+    const ACT = { fire: 9, grapple: 8, weapon1: 14, weapon5: 18 };
+    let step = 0;
+    let prev = 0;
+    const hz = sw.game.loop.config.hz;
+    sw.input.setFrameSource((out) => {
+      const t = step++ / hz;
+      let held = 0;
+      for (const [t0, t1, ...acts] of v.script) if (t >= t0 && t < t1) for (const a of acts) held |= 1 << ACT[a];
+      out.move.x = 0;
+      out.move.y = 0;
+      out.yaw = yaw;
+      out.pitch = pitch;
+      out.held = held >>> 0;
+      out.pressed = (held & ~prev) >>> 0;
+      out.released = (prev & ~held) >>> 0;
+      prev = held;
+      return true;
+    });
+  }
+  return feet;
+})()`;
+
+const FRAMES = (n) => String.raw`(() => {
+  const sw = window.__shardwake;
+  let now = performance.now();
+  for (let i = 0; i < ${n}; i++) { now += 1000 / 60; sw.game.frame(now); }
+  const r = sw.renderer.info.render;
+  return { calls: r.calls, triangles: r.triangles, programs: sw.renderer.info.programs.length };
+})()`;
+
+const results = [];
+const server = await serveDir(dist);
+const browser = await launchBrowser({ browser: browserName, width, height, flags: FLAGS });
+try {
+  const page = await browser.newPage(`${server.url}#debug&nolock`, { viewport: { width, height } });
+  await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot)`, { timeout: 90000 });
+  if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);
+  const hasLook = await page.evaluate(`!!window.__shardwake.look`);
+  const gpu = await page.evaluate(`(() => { const gl = __shardwake.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; })()`);
+  console.log(`${browserName}・${gpu}・${width} × ${height}・色調檔 API ${hasLook ? '有' : '無（舊版，只截圖）'}`);
+  await page.evaluate(`(() => { const sw = __shardwake; sw.game.start(); sw.panel.close?.(); return true; })()`);
+  await sleep(500);
+  if (tonemap && hasLook) {
+    await page.evaluate(`(() => { const p = __shardwake.postfx; p.config.toneMapping = ${JSON.stringify(tonemap)}; p.applyConfig(); return true; })()`);
+    await sleep(800);
+  }
+  const startPrograms = await page.evaluate(`__shardwake.renderer.info.programs.length`);
+  const profileList = hasLook && profiles.length > 0 ? profiles : [null];
+  for (const quality of qualities) {
+    await page.evaluate(`__shardwake.settings.set('quality', ${JSON.stringify(quality)})`);
+    await sleep(1500);
+    for (const profile of profileList) {
+      if (profile) {
+        await page.evaluate(`__shardwake.look.setProfile(${JSON.stringify(profile)})`);
+        await sleep(400);
+      }
+      for (const name of views) {
+        const v = VIEWS[name];
+        if (v.drones) await page.evaluate(`(__shardwake.settings.set('trainingDrones', true), true)`);
+        await page.evaluate(PLACE(v));
+        await sleep(v.freeze ? 100 : v.settle ? v.settle * 1000 : 900);
+        await page.evaluate(`(__shardwake.game.loop.timeScale = 0, true)`);
+        if (v.speedLines) await page.evaluate(`(__shardwake.speedLines.intensity = ${v.speedLines}, true)`);
+        const info = await page.evaluate(FRAMES(4));
+        const label = [prefix, profile, quality !== 'high' || qualities.length > 1 ? quality : null, name].filter(Boolean).join('-');
+        const row = { label, view: name, profile, quality, ...info };
+        if (shotsDir) {
+          const png = await page.screenshot();
+          const out = quantize ? quantizePng(png) : png;
+          mkdirSync(resolve(root, shotsDir), { recursive: true });
+          writeFileSync(resolve(root, shotsDir, `${label}.png`), out);
+          row.shotKB = Math.round(out.length / 1024);
+        }
+        if (calibrate && hasLook) {
+          row.lit = await page.evaluate(`__shardwake.look.measure({ glow: 0, hideSky: true })`);
+          row.full = await page.evaluate(`__shardwake.look.measure({})`);
+          await page.evaluate(FRAMES(1));
+        }
+        results.push(row);
+        const cal = row.lit
+          ? `；受光 > 閾值 ${(row.lit.overRatio * 100).toFixed(3)}%（> 70% ${(row.lit.nearRatio * 100).toFixed(2)}%、最亮 ${row.lit.max.toFixed(3)} @${row.lit.maxX},${row.lit.maxY}）；正常 ${(row.full.overRatio * 100).toFixed(2)}%（最亮 ${row.full.max.toFixed(2)}）`
+          : '';
+        console.log(`${label}：${info.calls} draw call、${info.triangles} 三角形、${info.programs} 程式${cal}`);
+        await page.evaluate(`(() => { const sw = __shardwake; sw.input.setFrameSource(null); sw.speedLines.intensity = 0; sw.weapons.selectSlot(0); sw.game.loop.timeScale = 1; return true; })()`);
+      }
+    }
+  }
+  // 全部跑完後再巡視一次（同畫質、同色調檔），程式數不應再增加。
+  const endPrograms = await page.evaluate(`__shardwake.renderer.info.programs.length`);
+  const errors = [...page.errors, ...page.console.filter((c) => c.type === 'error').map((c) => c.text)].filter((t) => !/favicon/.test(t));
+  const summary = { browser: browserName, gpu, width, height, startPrograms, endPrograms, errors, results };
+  console.log(`著色器程式：開始 ${startPrograms} → 結束 ${endPrograms}；主控台錯誤 ${errors.length}`);
+  if (jsonOut) writeFileSync(resolve(root, jsonOut), JSON.stringify(summary, null, 2));
+  await page.close();
+} finally {
+  await browser.close();
+  server.close();
+}

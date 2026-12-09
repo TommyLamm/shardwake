@@ -148,10 +148,12 @@ function buildPrimitives(): LevelPrimitive[] {
     boxMinMax('pit-liner-w', 'pit', [-47, -25, -70], [-46, -1, -18]),
     boxMinMax('pit-liner-e', 'pit', [-22, -25, -70], [-21, -1, -18]),
   );
-  // 坑緣警示條（裝飾，無碰撞）。
+  // 坑緣警示條（裝飾，無碰撞）：四邊都有（M2-00 補上東西兩側，亮色地板上一眼看得出危險）。
   P.push(
     boxMinMax('pit-edge-s', 'hazard', [-46, 0, -18.6], [-22, 0.03, -18], { noCollide: true }),
     boxMinMax('pit-edge-n', 'hazard', [-46, 0, -70], [-22, 0.03, -69.4], { noCollide: true }),
+    boxMinMax('pit-edge-w', 'hazard', [-46.6, 0, -70], [-46, 0.03, -18], { noCollide: true }),
+    boxMinMax('pit-edge-e', 'hazard', [-22, 0, -70], [-21.4, 0.03, -18], { noCollide: true }),
   );
 
   // ── 出生平台 ──

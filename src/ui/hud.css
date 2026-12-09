@@ -1,17 +1,24 @@
 /* HUD（M1-14）：細線框、斜角、青色主色、等寬數字。尺寸都乘 --sw-hud-scale（依 iframe 短邊，Hud.layout 設定）。
+   M2-00：明亮畫面上的可讀性——文字一律有深色描邊（--sw-hud-outline），面板底板更不透明；顏色與透明度由
+   ui/readability.ts 的 HUD_PALETTE 寫入 CSS 變數（這裡的值只是 JS 套用前的預設）。
    數值條用 transform: scaleX、冷卻環用 stroke-dashoffset、動畫只用 transform／opacity（不觸發版面重排）。 */
 .sw-hud {
   --sw-hud-scale: 1;
   --sw-hud-margin: 32px;
   --sw-hud-safe-w: 100%;
   --s: var(--sw-hud-scale);
-  --sw-hud-line: rgb(57 230 255 / 38%);
-  --sw-hud-bg: rgb(4 10 18 / 58%);
+  --sw-hud-line: rgb(57 230 255 / 45%);
+  --sw-hud-bg: rgb(4 10 18 / 84%);
+  --sw-hud-bg-end: rgb(4 10 18 / 76%);
+  --sw-hud-msg-bg: rgb(4 10 18 / 80%);
+  --sw-hud-outline: 1px 0 0 rgb(0 0 0 / 90%), -1px 0 0 rgb(0 0 0 / 90%), 0 1px 0 rgb(0 0 0 / 90%), 0 -1px 0 rgb(0 0 0 / 90%), 0 0 3px rgb(0 0 0 / 90%);
+  --sw-hud-outline-drop: drop-shadow(0 0 1px rgb(0 0 0 / 90%));
   --sw-hud-shield: #4fd8ff;
   --sw-hud-health: #e9f6f8;
   --sw-hud-warn: #ffb14a;
-  --sw-hud-danger: #ff4a5a;
-  --sw-hud-dim: rgb(207 232 238 / 55%);
+  --sw-hud-danger: #ff96a0;
+  --sw-hud-good: #6dffb0;
+  --sw-hud-dim: #aac4cb;
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -19,6 +26,7 @@
   user-select: none;
   color: var(--sw-text);
   font-family: var(--sw-font-ui);
+  text-shadow: var(--sw-hud-outline);
 }
 
 .sw-hud[hidden],
@@ -96,7 +104,7 @@
 .sw-hud-panel {
   position: relative;
   padding: calc(8px * var(--s)) calc(12px * var(--s));
-  background: linear-gradient(135deg, var(--sw-hud-bg), rgb(4 10 18 / 30%));
+  background: linear-gradient(135deg, var(--sw-hud-bg), var(--sw-hud-bg-end));
   border: 1px solid var(--sw-hud-line);
   clip-path: polygon(
     calc(10px * var(--s)) 0,
@@ -150,8 +158,8 @@
   position: relative;
   height: calc(9px * var(--s));
   overflow: hidden;
-  background: rgb(255 255 255 / 8%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  background: rgb(255 255 255 / 10%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
   transform: skewX(-20deg);
 }
 
@@ -340,7 +348,7 @@
 .sw-slot {
   width: calc(16px * var(--s));
   text-align: center;
-  color: rgb(207 232 238 / 25%);
+  color: rgb(207 232 238 / 45%);
   border-bottom: 2px solid transparent;
 }
 
@@ -369,7 +377,7 @@
   font-weight: 700;
   line-height: 1;
   color: var(--sw-text);
-  text-shadow: 0 0 12px rgb(57 230 255 / 35%);
+  text-shadow: var(--sw-hud-outline), 0 0 12px rgb(57 230 255 / 35%);
 }
 
 .sw-ammo-sep,
@@ -422,7 +430,7 @@
   transform: translateX(-50%);
   font-size: calc(12px * var(--s));
   color: var(--sw-cyan);
-  text-shadow: 0 0 4px rgb(0 0 0 / 90%);
+  text-shadow: var(--sw-hud-outline);
   letter-spacing: 0.06em;
 }
 
@@ -464,7 +472,7 @@
 }
 
 .sw-timer-split {
-  color: #6dffb0;
+  color: var(--sw-hud-good);
 }
 
 .sw-timer-split.is-behind {
@@ -481,7 +489,7 @@
 .sw-message {
   padding: calc(4px * var(--s)) calc(14px * var(--s));
   font-size: calc(13px * var(--s));
-  background: rgb(4 10 18 / 62%);
+  background: var(--sw-hud-msg-bg);
   border-left: 2px solid var(--sw-cyan);
   border-right: 2px solid var(--sw-cyan);
   white-space: nowrap;
@@ -494,7 +502,7 @@
 }
 
 .sw-message[data-tone='good'] {
-  border-color: #6dffb0;
+  border-color: var(--sw-hud-good);
 }
 
 @keyframes sw-msg-in {
@@ -518,7 +526,7 @@
   padding: calc(3px * var(--s)) calc(10px * var(--s));
   font-size: calc(12px * var(--s));
   color: #e8fbff;
-  background: rgb(5 8 13 / 62%);
+  background: var(--sw-hud-msg-bg);
   border: 1px solid rgb(57 230 255 / 35%);
   white-space: nowrap;
 }

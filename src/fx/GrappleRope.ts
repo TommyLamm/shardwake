@@ -33,7 +33,8 @@ export interface GrappleRopeConfig {
 
 export const GRAPPLE_ROPE_CONFIG: GrappleRopeConfig = {
   segments: 40,
-  color: 0x66f0ff,
+  // 晴空色調檔的顏色（M2-00；夜間為 0x66f0ff），切換色調檔時由 LookController 改寫。
+  color: 0x0f88b0,
   handRight: 0.22,
   handDown: 0.26,
   handForward: 0.35,
@@ -205,6 +206,12 @@ export class GrappleRope implements GameSystem {
     this.head.geometry.dispose();
     this.material.dispose();
     this.headMaterial.dispose();
+  }
+
+  /** 設定繩索與鉤爪顏色（色調檔 fx.ropeColor；晴空用較深的青色，在白牆與天空前看得到）。 */
+  setColor(color: number): void {
+    this.config.color = color;
+    this.applyConfig('color');
   }
 
   private applyConfig(key: keyof GrappleRopeConfig): void {

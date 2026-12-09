@@ -1,9 +1,10 @@
-// 場景燈光（M1-09）：1 盞方向光（陰影跟隨相機、依陰影貼圖 texel 對齊避免閃爍）＋ 1 盞半球光。
+// 場景燈光（M1-09；M2-00 起顏色與強度來自色調檔）：1 盞方向光（陰影跟隨相機、依陰影貼圖 texel 對齊避免閃爍）＋ 1 盞半球光。
 // 燈光數量固定（著色器依燈光數量編譯；增減燈光會讓所有材質重新編譯）。發光條、看板不用點光源，靠 Bloom 表現。
 // 畫質：陰影開關改變 sun.castShadow（材質會在下一次渲染時重新編譯，只在切換畫質時發生），陰影貼圖尺寸改變時重建陰影貼圖。
 import * as THREE from 'three';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { QualityPreset } from '@/core/quality';
+import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
 export interface LightingConfig {
   hemiSky: number;
@@ -24,13 +25,8 @@ export interface LightingConfig {
 }
 
 export const LIGHTING_CONFIG: LightingConfig = {
-  hemiSky: 0x8a96d8,
-  hemiGround: 0x22183a,
-  hemiIntensity: 1.1,
-  sunColor: 0xdce6ff,
-  sunIntensity: 2.4,
-  sunAzimuth: 215,
-  sunElevation: 52,
+  // 顏色、強度與方向來自「晴空」色調檔（M2-00）；切換色調檔時由 LookController 改寫。
+  ...DAYLIGHT_LOOK.lighting,
   shadowExtent: 45,
   shadowDistance: 140,
   shadowAhead: 14,

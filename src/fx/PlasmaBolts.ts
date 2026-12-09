@@ -1,7 +1,7 @@
 // 電漿投射物（M1-11）：發光球 + 拖尾（沿速度方向拉長、面向相機的四邊形，片段著色器畫出亮核、光暈與漸細的尾巴），一個 draw call。
 // 每畫面依 Ballistics 的投射物池（插值後的位置）重寫實例屬性；投射物最多 32 個（與 Ballistics 的池相同）。
 import * as THREE from 'three';
-import { GLSL_BILLBOARD_SIDE, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, GLSL_BILLBOARD_SIDE, GLSL_FX_RIM, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
 import type { Vec3Like } from '@/physics/Physics';
 
 const vertexShader = /* glsl */ `
@@ -36,6 +36,7 @@ varying vec2 vSeg;
 varying float vLen;
 varying float vR;
 varying vec3 vColor;
+${GLSL_FX_RIM}
 void main() {
   float r = max(vR, 1e-4);
   vec2 h = vec2(vSeg.x - vLen, vSeg.y) / r;
@@ -46,7 +47,9 @@ void main() {
   float width = mix(0.15, 0.45, along);
   float trail = vSeg.x > 0.0 && vSeg.x < vLen ? exp(-pow(vSeg.y / (r * width), 2.0)) * along * along * 0.8 : 0.0;
   float k = core + halo + trail;
-  gl_FragColor = vec4(vColor * k, min(1.0, k));
+  // 深色外緣：光暈外的一圈與拖尾兩側。
+  float rim = exp(-dh * 1.1) * 0.85 + (vSeg.x > 0.0 && vSeg.x < vLen ? exp(-pow(vSeg.y / (r * width * 1.8), 2.0)) * along * 0.6 : 0.0);
+  gl_FragColor = fxRim(vColor * k, min(1.0, k), min(1.0, rim));
 }
 `;
 
@@ -72,7 +75,8 @@ export class PlasmaBolts {
       name: 'fx:bolts',
       vertexShader,
       fragmentShader,
-      blending: THREE.AdditiveBlending,
+      uniforms: { ...FX_LOOK_UNIFORMS },
+      blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
     });

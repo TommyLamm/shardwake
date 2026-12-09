@@ -244,7 +244,8 @@ export class Viewmodel implements GameSystem {
     const flashMat = new THREE.SpriteMaterial({
       map: getFlashTexture(),
       color: 0xffffff,
-      blending: THREE.AdditiveBlending,
+      // 正常混合（M2-00）：加亮混合在亮背景上看不出來；HDR 顏色 × 貼圖 alpha 蓋在背景上，仍然會泛光。
+      blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
     });

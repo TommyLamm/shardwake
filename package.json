@@ -19,6 +19,7 @@
     "cover": "node scripts/make-cover.mjs",
     "perf": "node scripts/perf-probe.mjs",
     "check:browser": "node scripts/browser-check.mjs",
+    "look": "node scripts/look-check.mjs",
     "demo:record": "node scripts/record-demo.mjs"
   },
   "dependencies": {

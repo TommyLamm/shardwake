@@ -7,6 +7,8 @@
 // - shadowFlags()：standard 投射與接收陰影，glow 都不，glass 只接收。
 // - 給 M1-11：武器與特效可用 library.glowMaterial(color, intensity) 取得共用的發光材質，
 //   貼圖用 library.textures.get(PATTERNS.xxx 或自訂 PatternSpec)；新材質記得 registerWarmup()。
+// - 全域發光倍率（M2-00，色調檔的 glowScale；定標監看可設為 0）：setGlowScale() 乘在 glow 材質的顏色、standard 的
+//   emissiveIntensity 與全息看板的強度上。只改數值，不改貼圖有無（emissiveMap 由材質表的 emissive 是否存在決定），不會重新編譯。
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { LevelVisuals } from '@/world/Greybox';
@@ -80,9 +82,10 @@ export class MaterialLibrary implements LevelVisuals {
   readonly holo: HoloConfig;
   readonly holoUniforms: HoloUniforms = createHoloUniforms();
   private readonly materials = new Map<string, THREE.Material>();
-  private readonly glowMaterials = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly glowMaterials = new Map<string, { material: THREE.MeshBasicMaterial; color: number; intensity: number }>();
   private readonly anisotropy: number;
   private time = 0;
+  private glowScaleValue = 1;
 
   constructor(options: MaterialLibraryOptions = {}) {
     this.table = options.table ?? LEVEL_MATERIALS;
@@ -97,7 +100,21 @@ export class MaterialLibrary implements LevelVisuals {
 
   /** 已建立的材質（預熱、除錯用）。 */
   all(): THREE.Material[] {
-    return [...this.materials.values(), ...this.glowMaterials.values()];
+    return [...this.materials.values(), ...[...this.glowMaterials.values()].map((g) => g.material)];
+  }
+
+  /** 全域發光倍率（色調檔；0 = 只看受光表面）。 */
+  get glowScale(): number {
+    return this.glowScaleValue;
+  }
+
+  setGlowScale(scale: number): void {
+    const s = Math.max(0, Number.isFinite(scale) ? scale : 1);
+    if (s === this.glowScaleValue) return;
+    this.glowScaleValue = s;
+    for (const [id, m] of this.materials) this.applyDef(m, this.table[id]);
+    for (const g of this.glowMaterials.values()) g.material.color.setHex(g.color).multiplyScalar(g.intensity * s);
+    applyHoloUniforms(this.holoUniforms, this.holo, this.time, s);
   }
 
   material(id: string): THREE.Material {
@@ -117,13 +134,14 @@ export class MaterialLibrary implements LevelVisuals {
   /** 共用的不受光發光材質（M1-11 的特效、viewmodel 細節可用）；顏色 × 強度。 */
   glowMaterial(color: number, intensity: number): THREE.MeshBasicMaterial {
     const key = `${color.toString(16)}:${intensity}`;
-    let m = this.glowMaterials.get(key);
-    if (!m) {
-      m = new THREE.MeshBasicMaterial({ name: `glow:${key}` });
-      m.color.setHex(color).multiplyScalar(intensity);
-      this.glowMaterials.set(key, m);
+    let g = this.glowMaterials.get(key);
+    if (!g) {
+      const m = new THREE.MeshBasicMaterial({ name: `glow:${key}` });
+      m.color.setHex(color).multiplyScalar(intensity * this.glowScaleValue);
+      g = { material: m, color, intensity };
+      this.glowMaterials.set(key, g);
     }
-    return m;
+    return g.material;
   }
 
   private create(id: string, def: LevelMaterialDef | undefined): THREE.Material {
@@ -139,8 +157,7 @@ export class MaterialLibrary implements LevelVisuals {
     const kind = def?.kind ?? 'standard';
     if (kind === 'glow') {
       const b = m as THREE.MeshBasicMaterial;
-      b.color.setHex(def?.color ?? 0xff00ff).multiplyScalar(def?.emissiveIntensity ?? 1);
-      b.needsUpdate = true;
+      b.color.setHex(def?.color ?? 0xff00ff).multiplyScalar((def?.emissiveIntensity ?? 1) * this.glowScaleValue);
       return;
     }
     const s = m as THREE.MeshStandardMaterial;
@@ -156,9 +173,10 @@ export class MaterialLibrary implements LevelVisuals {
     const ns = def?.normalScale ?? MATERIAL_DEFAULTS.normalScale;
     s.normalScale.set(ns, ns);
     const emissive = def?.emissive;
-    if (emissive !== undefined && (def?.emissiveIntensity ?? 1) > 0) {
+    // 發光貼圖的有無只由材質表的 emissive 是否存在決定（強度 0、發光倍率 0 時保留貼圖，著色器變體不變）。
+    if (emissive !== undefined) {
       s.emissive.setHex(emissive);
-      s.emissiveIntensity = def?.emissiveIntensity ?? 1;
+      s.emissiveIntensity = Math.max(0, def?.emissiveIntensity ?? 1) * this.glowScaleValue;
       s.emissiveMap = pattern ? pattern.glow : null;
       // 有圖樣但沒有發光像素：不發光（避免整面發光）。
       if (pattern && !pattern.glow) s.emissiveIntensity = 0;
@@ -171,7 +189,12 @@ export class MaterialLibrary implements LevelVisuals {
     s.transparent = kind === 'glass' || opacity < 1;
     s.opacity = opacity;
     s.depthWrite = !s.transparent;
-    s.needsUpdate = true;
+    // 只有貼圖有無或透明改變時才需要 needsUpdate（重新選擇著色器變體）；其他數值是 uniform。
+    const sig = `${s.map ? 1 : 0}|${s.normalMap ? 1 : 0}|${s.emissiveMap ? 1 : 0}|${s.roughnessMap ? 1 : 0}|${s.transparent ? 1 : 0}`;
+    if (s.userData.sig !== sig) {
+      s.userData.sig = sig;
+      s.needsUpdate = true;
+    }
   }
 
   /**
@@ -191,12 +214,12 @@ export class MaterialLibrary implements LevelVisuals {
   /** 每畫面更新全息看板的共用 uniform（dt 為秒）。 */
   update(dt: number): void {
     this.time += Math.max(0, dt);
-    applyHoloUniforms(this.holoUniforms, this.holo, this.time);
+    applyHoloUniforms(this.holoUniforms, this.holo, this.time, this.glowScaleValue);
   }
 
   dispose(): void {
     for (const m of this.materials.values()) m.dispose();
-    for (const m of this.glowMaterials.values()) m.dispose();
+    for (const g of this.glowMaterials.values()) g.material.dispose();
     this.materials.clear();
     this.glowMaterials.clear();
     this.textures.dispose();

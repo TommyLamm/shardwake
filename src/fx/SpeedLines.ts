@@ -1,7 +1,8 @@
 // 速度線（M1-08）：水平速度超過 minSpeed 時淡入的螢幕空間放射狀線條。
 // 以全螢幕四邊形實作（頂點著色器直接輸出裁切座標，不受相機影響；不需後處理管線），
-// 加法混合、不做深度測試、最後繪製；強度為 0 時隱藏（不多一個 draw call）。
-// M1-09 起畫進後處理的 HDR buffer（之後經色調映射；不透明度 0.35 低於 Bloom 閾值，不會泛光）。
+// 不做深度測試、最後繪製；強度為 0 時隱藏（不多一個 draw call）。
+// M1-09 起畫進後處理的 HDR buffer（之後經色調映射；不透明度低於 Bloom 閾值，不會泛光）。
+// M2-00 起改成正常混合的淺色線條加深色邊（edge／edgeColor，色調檔 fx.speedLine*）：亮背景上也看得到；夜間 edge = 0 時接近原本的加亮效果。
 // 沒有改寫成 postprocessing Effect：Effect 的開關會讓合成著色器重新編譯，隱藏時省下的 draw call 反而更划算。
 // 只讀玩家的水平速度與設定，不影響模擬；強度以畫面的模擬 dt 平滑（暫停時凍結）。
 import * as THREE from 'three';
@@ -30,12 +31,17 @@ export interface SpeedLinesConfig {
   length: number;
   flowSpeed: number;
   color: number;
+  /** 深色邊的強度（0 = 無）、寬度（× 線寬）與顏色（M2-00）。 */
+  edge: number;
+  edgeWidth: number;
+  edgeColor: number;
 }
 
 export const SPEED_LINES_CONFIG: SpeedLinesConfig = {
   minSpeed: 14,
   fullSpeed: 22,
-  maxOpacity: 0.35,
+  // 顏色、深色邊與不透明度來自「晴空」色調檔（夜間：0xc8f6ff、邊 0、0.35）。
+  maxOpacity: 0.45,
   fade: 6,
   count: 96,
   fill: 0.45,
@@ -44,7 +50,10 @@ export const SPEED_LINES_CONFIG: SpeedLinesConfig = {
   innerFeather: 0.6,
   length: 0.45,
   flowSpeed: 2.2,
-  color: 0xc8f6ff,
+  color: 0xf4fbff,
+  edge: 0.7,
+  edgeWidth: 2.2,
+  edgeColor: 0x16202b,
 };
 
 export const SPEED_LINES_PANEL: ConfigSchema<SpeedLinesConfig> = {
@@ -60,6 +69,9 @@ export const SPEED_LINES_PANEL: ConfigSchema<SpeedLinesConfig> = {
   length: { label: '線段長度', min: 0.05, max: 2, step: 0.01 },
   flowSpeed: { label: '流動速度', min: 0, max: 10, step: 0.1 },
   color: { label: '顏色', params: { view: 'color' } },
+  edge: { label: '深色邊', min: 0, max: 1, step: 0.01, description: '亮背景上的可讀性（M2-00）' },
+  edgeWidth: { label: '深色邊寬', min: 1, max: 5, step: 0.1, description: '× 線寬' },
+  edgeColor: { label: '深色邊顏色', params: { view: 'color' } },
 };
 
 const VERTEX = /* glsl */ `
@@ -82,6 +94,9 @@ uniform float uFeather;
 uniform float uLength;
 uniform float uFlow;
 uniform vec3 uColor;
+uniform float uEdge;
+uniform float uEdgeWidth;
+uniform vec3 uEdgeColor;
 varying vec2 vUv;
 
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453123); }
@@ -100,11 +115,15 @@ void main() {
   float on = step(1.0 - uFill, h1);
   float w = uWidth * (0.5 + h2);
   float across = 1.0 - smoothstep(0.0, w, abs(f - 0.5));
+  float rim = 1.0 - smoothstep(0.0, w * uEdgeWidth, abs(f - 0.5));
   float s = fract(r / max(uLength, 1e-3) * 0.5 - uTime * uFlow * (0.6 + 0.8 * h3) + h2 * 7.0);
   float along = smoothstep(0.0, 0.25, s) * (1.0 - smoothstep(0.55, 1.0, s));
   float mask = smoothstep(uInner, uInner + uFeather, r);
-  float alpha = on * across * along * mask * uIntensity;
-  gl_FragColor = vec4(uColor * alpha, alpha);
+  float k = on * along * mask * uIntensity;
+  float core = across * k;
+  float alpha = max(core, rim * k * uEdge);
+  float t = alpha > 1e-4 ? clamp(core / alpha, 0.0, 1.0) : 0.0;
+  gl_FragColor = vec4(mix(uEdgeColor, uColor, t), alpha);
   #include <colorspace_fragment>
 }
 `;
@@ -146,11 +165,14 @@ export class SpeedLines implements GameSystem {
         uLength: { value: 0 },
         uFlow: { value: 0 },
         uColor: { value: new THREE.Color() },
+        uEdge: { value: 0 },
+        uEdgeWidth: { value: 2 },
+        uEdgeColor: { value: new THREE.Color() },
       },
       transparent: true,
       depthTest: false,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       toneMapped: false,
     });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -184,6 +206,9 @@ export class SpeedLines implements GameSystem {
     u.uLength!.value = cfg.length;
     u.uFlow!.value = cfg.flowSpeed;
     (u.uColor!.value as THREE.Color).copy(this.color.setHex(cfg.color));
+    u.uEdge!.value = cfg.edge;
+    u.uEdgeWidth!.value = cfg.edgeWidth;
+    (u.uEdgeColor!.value as THREE.Color).setHex(cfg.edgeColor);
   }
 
   render(_alpha: number, frame: Readonly<FrameInfo>): void {

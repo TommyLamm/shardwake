@@ -23,6 +23,7 @@ v0.1 是「手感原型」：在疾行者訓練場裡練習整套移動技、試
 - **武器**：突擊步槍「斷流」（全自動）、散射霰彈槍「碎浪」（泵動、逐發裝填）、重型手炮「裂錨」（半自動）、磁軌狙擊槍「垂線」（4 倍鏡、穿透）、電漿發射器「曙核」（爆炸、可火箭跳）。
 - **訓練場**：出生平台、中央廣場、靶場（假人、移動靶、DPS 計）、跑牆長廊、Z 字牆板與深坑、滑鏟長坡、半管、攀爬測試牆、浮台群、無人機戰區、20 m 高塔與抓鉤點；掉進深坑回到最近的檢查點。
 - **跑酷計時賽**：起點門 → 跑牆長廊 → Z 字牆板 → 20 m 塔頂 → 半管 → 浮台群 → 終點，共 10 個門，本機保存最佳成績與分段。
+- **畫面風格**（M2-00）：明亮的未來風格——白與淺灰的建築、晴朗的天空（氣態巨星、碎片帶、恆星光盤）、淺色大氣霧，青／洋紅／橘作為發光點綴；特效、HUD 與戰鬥回饋都有深色核心或描邊，亮背景上也清楚。
 
 ## 操作
 
@@ -49,7 +50,7 @@ v0.1 是「手感原型」：在疾行者訓練場裡練習整套移動技、試
 - **暫停選單**：按 Esc，或滑鼠鎖定被瀏覽器解除、切到其他分頁時自動暫停。「繼續」要點擊（瀏覽器規定重新鎖定滑鼠需要點擊；剛解除鎖定約 1 秒內 Chrome 可能拒絕，選單會提示再點一次）。
 - **設定**（立即套用，存在 `shardwake:settings:v1`，每頁可「恢復預設」）：
   - 控制：靈敏度、滑鼠 DPI（換算 cm/360）、開鏡靈敏度倍率、Y 軸反轉、自動衝刺、蹲下／開鏡／抓鉤按住或切換。
-  - 畫面：水平視野、畫質（低／中／高）、渲染比例、陰影、Bloom（後三項預設「跟隨畫質」）、顯示 FPS（預設開啟，方便回報效能）。
+  - 畫面：水平視野、畫面亮度（曝光補償 −1～+1 EV，預設 0）、畫質（低／中／高）、渲染比例、陰影、Bloom（後三項預設「跟隨畫質」）、顯示 FPS（預設開啟，方便回報效能）。
   - 鏡頭：畫面震動、鏡頭傾斜、頭部晃動、動態視野、速度線、落地下沉、畫面色差。容易暈的話把兩個強度調到 0% 並關閉其他項目，鏡頭就完全穩定。
   - 回饋：命中標記、傷害數字、合併傷害數字、訓練無人機。
   - 音效：主音量、音效、介面。
@@ -75,6 +76,7 @@ npm run sim           # 平台模擬頁：http://localhost:4173/ 以跨來源 sa
 npm run check:browser # 本機 Chrome／Edge headless 煙霧測試（需先 build；-- --browser edge）
 npm run perf          # 效能探針：戰鬥＋高速移動腳本的 frame time、draw call、GC 與記憶體配置（需先 build）
 npm run cover         # 以 headless 瀏覽器開 #cover 產生正式封面 public/cover.png（需先 build）
+npm run look          # 畫面巡檢：代表性視角截圖、draw call／著色器程式數與亮度定標實測（需先 build）
 npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 src/debug/demo-clip.json
 ```
 
@@ -83,6 +85,7 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 - **平台模擬頁**：遊戲來源是 `http://127.0.0.1:4174/games/shardwake/<version>/`（另有 `/preview/...` 入口），可切換一般／填滿視窗（沉浸）／原生全螢幕、調整 iframe 尺寸。埠號被占用時設定 `SIM_PLATFORM_PORT`、`SIM_GAME_PORT`。
 - **headless 腳本**（`check:browser`、`perf`、`cover`）只使用本機已安裝的 Chrome 或 Edge（`--browser edge`；路徑可用環境變數 `SW_CHROME`／`SW_EDGE` 指定），以獨立的暫存使用者資料夾啟動、使用實體 GPU（ANGLE D3D11），結束時只關閉自己啟動的程序。不需要也不會下載 Playwright／Puppeteer 的瀏覽器。
 - **`npm run check:browser`** 實測：直接開啟並開始遊玩、`#cover` 封面模式、`#demo` 連招、平台模擬頁跨來源 iframe 內的 `#demo`、儲存不可用、WebGL context lost 與恢復、執行中連續例外、停用 WebGL、WebAssembly 被封鎖、遊戲檔案下載失敗（`--only boot,demo` 只跑部分）。
+- **`npm run look`** 選項：`--profiles daylight,night`（色調檔）、`--qualities high,low`、`--views spawn,wallrun,range,arena,towertop,overview,pit`（另有特效視角 `fire,drones,explosion,speed,grapple`，需明確指定）、`--calibrate`（每個視角量兩次：發光倍率 0 且隱藏天空時超過 Bloom 閾值的像素比例與最亮值、以及正常畫面）、`--shots <資料夾>`、`--prefix`、`--quantize`（256 色 PNG，文件用）、`--tonemap agx|neutral`（比較色調映射）、`--json <輸出>`、`--width/--height`、`--dist`。新內容（槍模、掉落物、敵人、場景）上線前用 `--calibrate` 確認受光表面沒有超過 Bloom 閾值。
 - **`npm run perf`** 選項：`--seconds 30`（rAF 量測秒數）、`--frames 600`（同步吞吐量畫面數；0 = 略過）、`--matrix`（高畫質下個別關閉陰影／Bloom、降低渲染比例的成本拆解）、`--vsync`（保留瀏覽器幀率限制）、`--panel`（量測時保持調參面板開啟）、`--width/--height`、`--dist`、`--json <輸出>`。不限幀率時 rAF 的長畫面主要是 GPU 佇列滿造成的等待（見 M1-16 實作紀錄），判讀 GPU 能力看同步吞吐量。
 
 ## 發布
@@ -116,7 +119,7 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 
 | 旗標 | 作用 |
 | --- | --- |
-| `#debug` | 開啟調參面板，並把核心物件掛到 `window.__shardwake`（`game`、`settings`、`player`、`weapons`、`targets`、`hud`、`menuActions`、`tools`、`renderer`、`postfx`、`errorScreen`、`frameGuard` 等）供主控台與自動化使用 |
+| `#debug` | 開啟調參面板，並把核心物件掛到 `window.__shardwake`（`game`、`settings`、`player`、`weapons`、`targets`、`hud`、`menuActions`、`tools`、`renderer`、`postfx`、`look`（色調檔與定標監看）、`errorScreen`、`frameGuard` 等）供主控台與自動化使用 |
 | `#nolock` | 不鎖定滑鼠（點擊直接開始，沒有滑鼠視角），方便在開發者工具中除錯 |
 | `#demo` | 載入後自動開始，用標準參數重播內建錄影，展示「滑鏟 → 跑牆 → 蹬牆跳 → 二段跳 → Dash → 抓鉤」；`<html>` 的 `data-sw-demo` 為 `pending`／`running`／`done`／`failed`，另有 `data-sw-demo-combo`、`data-sw-demo-error`（終點誤差 mm） |
 | `#cover` | 封面模式：固定在無人機戰區的取景、隱藏 HUD 與選單、以 800 × 500（內部 2 倍超取樣）渲染並凍結；右下角「下載封面」下載 `cover.png`。`data-sw-cover` 為 `pending`／`ready`。取景數值在 `src/tools/cover.ts` 的 `COVER_CONFIG`，`#cover&debug` 時可在調參面板「工具/封面」調整後按「重新取景」。封面模式不寫入玩家設定 |
@@ -133,7 +136,8 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 - **武器**：目前手持武器 `WeaponDef` 的所有欄位（切槍時跟著換）、近戰與共用規則、監看（散布、後座、換彈）、工具（匯出 JSON、重設、補滿彈藥）。
 - **武器表現**：槍模擺位與動畫、後座、換彈關鍵影格、特效（閃光、曳光、火花、彈孔）、準星樣式。
 - **戰鬥**：靶標與無人機、玩家（含無敵模式）、命中與受擊回饋、監看與測試按鈕。
-- **視覺**：畫質預設、後處理、燈光與陰影範圍、環境反射、天空與霧、全息看板、材質、圖樣、重新預熱。
+- **視覺**：色調檔與定標監看、畫質預設、後處理（含色調映射比較）、燈光與陰影範圍、環境反射、天空與霧（含巨星、碎片帶、恆星光盤）、全息看板、材質、圖樣、重新預熱。
+  - **視覺/色調檔**：切換「晴空」（預設）與「夜間」（M1-09 的暗色霓虹，只供對照，不在玩家設定中）；切換只改數值、uniform 與貼圖內容，不會編譯新的著色器。「全域發光倍率」設 0 只看受光表面。**定標監看**：「量測：受光表面」以發光倍率 0、隱藏天空讀回 HDR 緩衝，「量測：目前畫面」量正常畫面，顯示超過 Bloom 閾值的像素比例與最亮值（「自動監看」每秒量一次）；「匯出目前色調檔」把 JSON 印到主控台。規則：受光最亮的表面 ≤ 閾值的 70%，發光處 ≥ 閾值的 2 倍（`src/world/LookProfile.ts`）。主控台可用 `__shardwake.look.setProfile('night')`、`__shardwake.look.measure({ glow: 0, hideSky: true })`。
 - **音效**：混音、壓縮限幅、空間、發聲上限、事件、每種音效音量、**音色編輯**（逐欄調整合成配方並試聽、匯出 JSON）、監看與壓力測試。
 - **介面**：HUD 版面、HUD 更新頻率（`updateHz`，預設 60 Hz；0 = 每畫面）、各元件數值。
 - **關卡／物理／自由相機**：碰撞體線框、區域與檢查點、傳送；「自由相機/啟用」切換穿牆飛行（WASD、Space 上升、C 下降、Shift 加速）。
@@ -202,7 +206,7 @@ v0.1 交付前請在有實體 GPU 的桌面瀏覽器（Chrome 或 Edge，建議 
 - 無人機在玩家站在戰區邊緣時會被夾在戰區內，可能比設定的 12 m 更近；無人機之間沒有碰撞。
 - 角色控制器貼牆移動時離牆距離偶爾有 1–2 cm 的跳動；進入半管爬過管緣會短暫減速。
 - 5 把槍的槍模輪廓偏相似（排在 [M2-01](docs/plans/M2-01-item-generator.md) 重做）；繩索 1 px 線寬在高解析度下可能太細。
-- 訓練場目前是暗色霓虹；遊戲的正式方向是明亮的未來風格，排在 [M2-00](docs/plans/M2-00-bright-style.md) 改亮（訓練場一起改，暗色參數保留為調參面板的「夜間」色調檔）。
+- 明亮風格（[M2-00](docs/plans/M2-00-bright-style.md)）只在 headless 截圖與 HDR 量測中驗證：亮度是否刺眼、格線的速度感、各回饋在白牆與天空前是否清楚，需要真人在實體螢幕確認；分區的塗裝色塊（新圖樣）排在 M4-01。
 - 色差、速度線、鏡頭傾斜對部分玩家可能不舒服（設定都可關閉）。
 - 熱迴圈不是完全零配置：每畫面約 20 KB 的短命物件，主要來自 three.js 的 uniform 上傳與 Rapier 的 JS 綁定（遊戲程式本身約 6 KB）；實測 30 秒激烈戰鬥只有 4 次 minor GC、最長 1.1 ms，沒有鋸齒狀 GC 卡頓。
 - 直向或極窄的視窗下垂直 FOV 很大（本作只支援桌面橫向）。

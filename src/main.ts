@@ -1,6 +1,7 @@
 // 進入點：建立核心執行框架（M1-02）、輸入系統（M1-03）、物理與灰盒訓練場（M1-04）、玩家控制器（M1-05；M1-06 跑牆與攀爬；
 // M1-07 二段跳、噴射、Dash、抓鉤與繩索視覺）、鏡頭手感（M1-08：CameraRig、速度線）、
-// 視覺風格與後處理（M1-09：材質庫、程序貼圖、燈光與陰影、天空與霧、全息看板、PostFX、畫質預設、著色器預熱）、
+// 視覺風格與後處理（M1-09：材質庫、程序貼圖、燈光與陰影、天空與霧、全息看板、PostFX、畫質預設、著色器預熱；
+// M2-00：明亮的未來風格、LookController 色調檔與亮度定標監看、畫面亮度設定）、
 // 武器核心邏輯（M1-10：WeaponManager、Ballistics、5 把原型武器；開火震動與爆炸色差接到 CameraRig／PostFX）、
 // 武器表現（M1-11：Viewmodel 場景與第二個 RenderPass、程序槍模、槍口閃光、曳光、命中火花、彈孔、電漿球與爆炸、準星、狙擊鏡遮罩）、
 // 靶標與戰鬥回饋（M1-12：PlayerHealth、TargetManager（假人、移動靶、訓練無人機、DPS 計看板）、命中標記、傷害數字、受擊畫面回饋）、
@@ -37,6 +38,7 @@ import { LockFlow } from '@/input/LockFlow';
 import { cmPer360 } from '@/input/Mouse';
 import { PointerLock } from '@/input/PointerLock';
 import { GrappleRope } from '@/fx/GrappleRope';
+import { LookController } from '@/fx/Look';
 import { PostFX } from '@/fx/PostFX';
 import { SpeedLines } from '@/fx/SpeedLines';
 import { bindVisualPanel } from '@/fx/VisualPanel';
@@ -221,11 +223,13 @@ async function boot(ui: BootUi): Promise<void> {
   const qualityPreset = (): QualityPreset => settings.qualityPreset;
   const postfx = new PostFX({ renderer, scene, camera, quality: qualityPreset() });
   postfx.aberrationEnabled = settings.get('chromaticAberration');
+  // 畫面亮度（M2-00）：曝光補償 EV，乘在色調檔的曝光上。
+  postfx.setExposureEv(settings.get('brightness'));
   postfx.setSize(viewport.width, viewport.height);
   viewport.onResize((size) => postfx.setSize(size.width, size.height));
   setupEnvironment(renderer, scene, ENVIRONMENT_CONFIG);
   const lighting = new SceneLighting({ scene, camera, quality: qualityPreset() });
-  const sky = new Sky({ scene, camera, getPixelRatio: () => viewport.pixelRatio });
+  const sky = new Sky({ scene, camera, getPixelRatio: () => viewport.pixelRatio, sun: lighting.config });
   const library = new MaterialLibrary({ maxAnisotropy: renderer.capabilities.getMaxAnisotropy() });
   const levels = new LevelManager({ physics, scene, visuals: library, bus });
   const currentDataLevel = (): DataLevel | null => (levels.current instanceof DataLevel ? levels.current : null);
@@ -774,14 +778,32 @@ async function boot(ui: BootUi): Promise<void> {
   };
   settings.onChange((s, changed) => {
     if (changed.some((k) => (QUALITY_SETTING_KEYS as readonly string[]).includes(k))) applyQuality();
+    if (changed.includes('brightness')) postfx.setExposureEv(s.brightness);
     if (changed.includes('chromaticAberration')) {
       postfx.aberrationEnabled = s.chromaticAberration;
       if (!s.chromaticAberration) postfx.aberration.clear();
     }
   });
   bus.on('player:dash', () => postfx.pulseAberration(postfx.config.dashAberration, postfx.config.dashAberrationTime));
+  // 色調檔（M2-00）：預設「晴空」；調參面板「視覺/色調檔」可切換「夜間」對照，並有亮度定標監看。
+  // 切換時只改 uniform、數值與貼圖內容（燈光數量、霧的種類、色調映射模式固定），不會觸發新的著色器編譯。
+  const look = new LookController({
+    scene,
+    lighting,
+    sky,
+    postfx,
+    library,
+    environment: ENVIRONMENT_CONFIG,
+    speedLines,
+    rope: grappleRope,
+    targets: targets.visuals,
+    viewmodel,
+    onTexturesChanged: () => void warmup('色調檔'),
+  });
+  look.apply();
   game.addSystem(
     bindVisualPanel({
+      look,
       panel,
       postfx,
       lighting,
@@ -1057,7 +1079,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ game, bus, settings, storage, viewport, panel, lifecycle, camera, renderer },
         ...{ input, bindings, pointerLock, lockFlow },
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
-        ...{ postfx, lighting, sky, library, getWarmupReport: () => warmupReport, warmup },
+        ...{ postfx, lighting, sky, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },

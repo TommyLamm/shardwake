@@ -112,7 +112,7 @@ body {
 }
 
 .sw-crosshair.sw-ch-outline > i {
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 85%));
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 95%)) drop-shadow(0 0 1px rgb(0 0 0 / 70%));
 }
 
 .sw-ch-line {
@@ -273,7 +273,8 @@ body {
   margin-top: calc(var(--sw-hm-th) / -2);
   background: var(--sw-hm-color);
   transform-origin: 0 50%;
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 90%));
+  /* 深色描邊（M2-00）：白牆與天空前也看得到。 */
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 95%)) drop-shadow(0 0 1px rgb(0 0 0 / 80%));
 }
 
 .sw-hm-a {
@@ -312,9 +313,13 @@ body {
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
+  /* 深色描邊（M2-00）：1 px 八方向描邊 + 柔和陰影，亮背景上也讀得到。 */
   text-shadow:
-    0 0 2px rgb(0 0 0 / 95%),
-    0 1px 3px rgb(0 0 0 / 80%);
+    1px 1px 0 rgb(0 0 0 / 90%),
+    -1px 1px 0 rgb(0 0 0 / 90%),
+    1px -1px 0 rgb(0 0 0 / 90%),
+    -1px -1px 0 rgb(0 0 0 / 90%),
+    0 0 3px rgb(0 0 0 / 95%);
   will-change: transform, opacity;
 }
 

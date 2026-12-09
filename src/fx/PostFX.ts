@@ -1,10 +1,12 @@
 // 後處理管線（M1-09，pmndrs postprocessing）：
 //   RenderPass（主場景）
 //   → [viewmodel 插入點：M1-11 用 addViewmodelPass() 在這裡加「清深度 + 第二個 RenderPass」]
-//   → 主合成 EffectPass：色差 → Bloom（mipmap blur、亮度閾值約 0.8，只抓發光處）→ AgX 色調映射 → 暗角
+//   → 定標監看（M2-00：LuminanceProbePass，只在 #debug 要求時讀回 HDR 緩衝，不畫任何東西）
+//   → 主合成 EffectPass：色差 → Bloom（mipmap blur、亮度閾值約 0.8，只抓發光處）→ 色調映射（M2-00 起 Neutral，全部色調檔共用）→ 暗角
 //   → SMAA EffectPass（在色調映射之後的 LDR 畫面上偵測邊緣）
 // - 內部 buffer 用 HalfFloat（HDR，發光材質強度 > 1 才有意義）；顯示卡不支援時退回 8 位元。
-// - renderer 本身不做色調映射（NoToneMapping），AgX 由 ToneMappingEffect 執行；曝光沿用 renderer.toneMappingExposure。
+// - renderer 本身不做色調映射（NoToneMapping），由 ToneMappingEffect 執行；曝光沿用 renderer.toneMappingExposure
+//   （= 色調檔的曝光 × 玩家「畫面亮度」的 2^EV）。Bloom 閾值比較的是曝光前的值，所以調曝光不影響 Bloom 抓到哪些像素。
 // - 色差預設 0，Dash、受擊時以 pulseAberration() 脈衝（PulseEnvelope，純邏輯可測試）。色差在主合成 pass 內，
 //   偏移為 0 時著色器跳過額外取樣，不需要切換 pass（切換會讓著色器重新編譯）。
 // - 畫質：Bloom、SMAA 的開關改變時重建效果 pass（只在切換畫質時發生，會重新編譯後處理著色器）。
@@ -27,10 +29,27 @@ import {
 } from 'postprocessing';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import type { QualityPreset, SmaaQuality } from '@/core/quality';
+import { LuminanceProbePass } from '@/fx/LuminanceProbe';
+import { DAYLIGHT_LOOK } from '@/world/LookProfile';
+
+const TONE_MAPPING_MODES: Record<ToneMappingId, ToneMappingMode> = {
+  agx: ToneMappingMode.AGX,
+  neutral: ToneMappingMode.NEUTRAL,
+};
+
+/** 畫面亮度（EV，玩家設定）→ 曝光倍率。 */
+export function exposureFromEv(ev: number): number {
+  return Math.pow(2, Number.isFinite(ev) ? ev : 0);
+}
+
+/** 色調映射模式（全部色調檔共用；改變會重新編譯合成著色器，只在調參面板比較時切換）。 */
+export type ToneMappingId = 'agx' | 'neutral';
 
 export interface PostFxConfig {
-  /** 曝光（renderer.toneMappingExposure）。 */
+  /** 曝光（renderer.toneMappingExposure；玩家的「畫面亮度」再乘 2^EV）。 */
   exposure: number;
+  /** 色調映射模式（M2-00 比較後選定，見計畫的實作紀錄）。 */
+  toneMapping: ToneMappingId;
   bloomIntensity: number;
   /** 亮度閾值（線性 HDR 亮度）：一般受光表面低於此值，只有發光處會泛光。 */
   bloomThreshold: number;
@@ -49,14 +68,10 @@ export interface PostFxConfig {
 }
 
 export const POSTFX_CONFIG: PostFxConfig = {
-  exposure: 1,
-  bloomIntensity: 1.1,
-  bloomThreshold: 0.8,
-  bloomSmoothing: 0.12,
-  bloomRadius: 0.7,
+  // 曝光、Bloom、暗角來自「晴空」色調檔（M2-00）。
+  ...DAYLIGHT_LOOK.post,
+  toneMapping: 'neutral',
   bloomLevels: 7,
-  vignetteOffset: 0.32,
-  vignetteDarkness: 0.55,
   aberrationMax: 0.006,
   aberrationCenter: 0.18,
   dashAberration: 0.55,
@@ -133,7 +148,7 @@ const SMAA_PRESETS: Record<SmaaQuality, SMAAPreset> = {
 /** 依畫質列出效果 pass 的組成（純函式，給測試與除錯顯示）。 */
 export function describePasses(q: Pick<QualityPreset, 'bloom' | 'smaa'>): string[] {
   const main = ['chromaticAberration', ...(q.bloom ? ['bloom'] : []), 'toneMapping', 'vignette'];
-  return ['render', 'viewmodel*', `effects(${main.join('+')})`, ...(q.smaa ? ['smaa'] : [])];
+  return ['render', 'viewmodel*', 'probe', `effects(${main.join('+')})`, ...(q.smaa ? ['smaa'] : [])];
 }
 
 export interface ViewmodelPassHandle {
@@ -165,6 +180,10 @@ export class PostFX implements GameSystem {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly camera: THREE.Camera;
   private readonly viewmodelPasses: Pass[] = [];
+  /** 定標監看的讀回 pass（場景與 viewmodel 之後、效果之前）。 */
+  readonly probe: LuminanceProbePass;
+  /** 玩家設定「畫面亮度」（EV，−1～+1）。 */
+  private exposureEv = 0;
   private effectPasses: EffectPass[] = [];
   private bloom: BloomEffect | null = null;
   private ca!: ChromaticAberrationEffect;
@@ -188,6 +207,8 @@ export class PostFX implements GameSystem {
     this.composer = new EffectComposer(r, { frameBufferType: this.frameBufferType, multisampling: 0, stencilBuffer: false });
     this.renderPass = new RenderPass(options.scene, options.camera);
     this.composer.addPass(this.renderPass);
+    this.probe = new LuminanceProbePass();
+    this.composer.addPass(this.probe);
     this.buildEffectPasses();
   }
 
@@ -225,7 +246,7 @@ export class PostFX implements GameSystem {
           levels: Math.max(1, Math.round(cfg.bloomLevels)),
         })
       : null;
-    this.toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    this.toneMapping = new ToneMappingEffect({ mode: TONE_MAPPING_MODES[cfg.toneMapping] ?? ToneMappingMode.NEUTRAL });
     this.vignette = new VignetteEffect({ offset: cfg.vignetteOffset, darkness: cfg.vignetteDarkness });
     const effects = [this.ca, ...(this.bloom ? [this.bloom] : []), this.toneMapping, this.vignette];
     const main = new EffectPass(this.camera, ...effects);
@@ -252,7 +273,10 @@ export class PostFX implements GameSystem {
   /** 把設定寫入效果（調參面板 onChange；bloomLevels 需要 rebuild()）。 */
   applyConfig(): void {
     const cfg = this.config;
-    this.renderer.toneMappingExposure = cfg.exposure;
+    this.renderer.toneMappingExposure = cfg.exposure * exposureFromEv(this.exposureEv);
+    const mode = TONE_MAPPING_MODES[cfg.toneMapping] ?? ToneMappingMode.NEUTRAL;
+    // 改變色調映射模式會重新編譯合成著色器（只在調參面板比較時發生）。
+    if (this.toneMapping.mode !== mode) this.toneMapping.mode = mode;
     if (this.bloom) {
       this.bloom.intensity = cfg.bloomIntensity;
       this.bloom.luminanceMaterial.threshold = cfg.bloomThreshold;
@@ -262,6 +286,17 @@ export class PostFX implements GameSystem {
     this.vignette.offset = cfg.vignetteOffset;
     this.vignette.darkness = cfg.vignetteDarkness;
     this.ca.modulationOffset = cfg.aberrationCenter;
+  }
+
+  /** 玩家設定「畫面亮度」（EV，夾在 −1～+1）。 */
+  setExposureEv(ev: number): void {
+    this.exposureEv = Math.min(1, Math.max(-1, Number.isFinite(ev) ? ev : 0));
+    this.renderer.toneMappingExposure = this.config.exposure * exposureFromEv(this.exposureEv);
+  }
+
+  /** 目前的曝光倍率（色調檔 × 畫面亮度）。 */
+  get effectiveExposure(): number {
+    return this.config.exposure * exposureFromEv(this.exposureEv);
   }
 
   /** 重建效果 pass（例如改了 bloomLevels）。 */

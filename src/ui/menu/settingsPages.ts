@@ -5,7 +5,7 @@ import { SETTINGS_SCHEMA, type SettingSpec, type SettingsKey } from '@/core/Sett
 import { tDynamic } from '@/i18n';
 import type { StringKey } from '@/i18n/zh-TW';
 
-export type ValueFormat = 'percent' | 'degrees' | 'multiplier' | 'decimal2' | 'integer';
+export type ValueFormat = 'percent' | 'degrees' | 'multiplier' | 'decimal2' | 'integer' | 'ev';
 export type ControlKind = 'slider' | 'number' | 'toggle' | 'choice' | 'select';
 
 export interface SettingItem {
@@ -44,6 +44,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     labelKey: 'settings.tab.display',
     items: [
       { key: 'fovHorizontal', format: 'degrees' },
+      { key: 'brightness', format: 'ev' },
       { key: 'quality' },
       { key: 'renderScale', control: 'select' },
       { key: 'shadows' },
@@ -127,6 +128,10 @@ export function formatSettingValue(key: SettingsKey, value: number, format?: Val
       return `×${value.toFixed(2)}`;
     case 'integer':
       return String(Math.round(value));
+    case 'ev': {
+      const v = Math.round(value * 10) / 10;
+      return `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)} EV`;
+    }
     case 'decimal2':
       return value.toFixed(Math.max(2, decimalsOf(spec.step)));
   }

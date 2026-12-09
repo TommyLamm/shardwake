@@ -84,6 +84,8 @@ export interface Settings {
   shadows: QualityToggle;
   /** Bloom 覆寫（M1-14）：auto／off／on。 */
   bloom: QualityToggle;
+  /** 畫面亮度（M2-00）：曝光補償，EV（−1～+1，0 = 色調檔的曝光；每 +1 亮一倍）。 */
+  brightness: number;
   /** 顯示畫面角落的 FPS／frame time。 */
   showFps: boolean;
 }
@@ -137,6 +139,7 @@ export const SETTINGS_SCHEMA = {
   },
   shadows: { type: 'enum', default: 'auto', options: QUALITY_TOGGLES, optionLabels: ['跟隨畫質', '關', '開'], label: '陰影' },
   bloom: { type: 'enum', default: 'auto', options: QUALITY_TOGGLES, optionLabels: ['跟隨畫質', '關', '開'], label: 'Bloom 光暈' },
+  brightness: { type: 'number', default: 0, min: -1, max: 1, step: 0.1, label: '畫面亮度' },
   showFps: { type: 'boolean', default: true, label: '顯示 FPS' },
 } as const satisfies Record<SettingsKey, SettingSpec>;
 

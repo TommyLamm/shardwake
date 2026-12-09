@@ -12,6 +12,7 @@ import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { h } from '@/ui/dom';
 import { HUD_CONFIG, type HudConfig } from '@/ui/HudConfig';
 import { hudLayout, UpdateThrottle, type HudLayout } from '@/ui/hudMath';
+import { hudCssVariables } from '@/ui/readability';
 
 export type HudAnchor = 'top' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomCenter' | 'bottomRight' | 'center';
 export const HUD_ANCHORS: readonly HudAnchor[] = ['top', 'topLeft', 'topRight', 'bottomLeft', 'bottomCenter', 'bottomRight', 'center'];
@@ -69,6 +70,8 @@ export class Hud implements GameSystem {
     this.regions = regions;
     this.safe = h('div', { class: 'sw-hud-safe' }, HUD_ANCHORS.filter((a) => a !== 'center').map((a) => regions[a]));
     this.root = h('div', { class: 'sw-hud', attrs: { 'aria-hidden': 'true' } }, [this.safe, regions.center]);
+    // 可讀性（M2-00）：文字色、底板與描邊來自 HUD_PALETTE（明亮畫面上對純白背景 ≥ 4.5:1）。
+    for (const [k, v] of Object.entries(hudCssVariables())) this.root.style.setProperty(k, v);
     options.container.appendChild(this.root);
   }
 

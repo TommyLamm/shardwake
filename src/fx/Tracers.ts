@@ -1,7 +1,7 @@
 // 曳光（M1-11）：從槍口到命中點的拉長發光四邊形（面向相機），一個 draw call。
 // speed > 0 時是一段往前飛的光束（長度 length），speed = 0 時整條立即出現（磁軌狙擊）；都在 life 內快速淡出。
 import * as THREE from 'three';
-import { GLSL_BILLBOARD_SIDE, GLSL_CULL, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, GLSL_BILLBOARD_SIDE, GLSL_CULL, GLSL_FX_RIM, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
 import { RingAllocator } from '@/fx/ring';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -11,6 +11,7 @@ attribute vec3 aEnd;
 attribute vec4 aParams; // 出生時間、存在時間、寬度、速度
 attribute vec4 aColor;  // rgb、拖尾長度（0 = 從起點畫到頭）
 uniform float uTime;
+uniform float uRim;
 varying vec2 vUv;
 varying vec3 vColor;
 ${GLSL_BILLBOARD_SIDE}
@@ -29,7 +30,8 @@ void main() {
   float s = mix(tail, head, position.x);
   vec3 p = aStart + axis * s;
   vec3 side = billboardSide(axis, p);
-  vec3 world = p + side * (position.y * aParams.z * 0.5);
+  // 有深色外緣時四邊形加寬（核心寬度不變，見片段著色器）。
+  vec3 world = p + side * (position.y * aParams.z * 0.5 * (1.0 + uRim));
   float t = age / life;
   vUv = position.xy;
   vColor = aColor.rgb * (1.0 - t * t);
@@ -40,11 +42,14 @@ void main() {
 const fragmentShader = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vColor;
+${GLSL_FX_RIM}
 void main() {
-  float across = 1.0 - smoothstep(0.0, 1.0, abs(vUv.y));
+  float y = abs(vUv.y) * (1.0 + uRim);
+  float across = 1.0 - smoothstep(0.0, 1.0, y);
   float along = mix(0.25, 1.0, vUv.x);
   float a = across * across * along;
-  gl_FragColor = vec4(vColor * a, a);
+  float rim = (1.0 - smoothstep(0.55, 1.0, abs(vUv.y))) * along;
+  gl_FragColor = fxRim(vColor * a, a, rim);
 }
 `;
 
@@ -82,8 +87,8 @@ export class Tracers {
       name: 'fx:tracers',
       vertexShader,
       fragmentShader,
-      uniforms: { uTime: { value: 0 } },
-      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, ...FX_LOOK_UNIFORMS },
+      blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
     });

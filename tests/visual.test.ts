@@ -100,8 +100,8 @@ describe('畫質預設', () => {
     expect(postPassesChanged(high, low)).toBe(true);
     expect(postPassesChanged(high, { ...high, renderScale: 0.6, shadows: false })).toBe(false);
     expect(postPassesChanged(high, { ...high, smaaQuality: 'low' })).toBe(true);
-    expect(describePasses(high)).toEqual(['render', 'viewmodel*', 'effects(chromaticAberration+bloom+toneMapping+vignette)', 'smaa']);
-    expect(describePasses(low)).toEqual(['render', 'viewmodel*', 'effects(chromaticAberration+toneMapping+vignette)']);
+    expect(describePasses(high)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+bloom+toneMapping+vignette)', 'smaa']);
+    expect(describePasses(low)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+toneMapping+vignette)']);
   });
 
   it('設定：新欄位「畫面色差」預設開啟；舊存檔（沒有這個欄位）補預設值，其餘值保留', () => {

@@ -1,4 +1,4 @@
-// 調參面板「視覺」資料夾（M1-09）：畫質預設、後處理、燈光、環境反射、天空與霧、全息看板、材質、圖樣、監看與測試按鈕。
+// 調參面板「視覺」資料夾（M1-09）：色調檔與定標監看（M2-00）、畫質預設、後處理、燈光、環境反射、天空與霧、全息看板、材質、圖樣、監看與測試按鈕。
 // 玩家可選的畫質等級與「畫面色差」在「設定」資料夾（存檔）；這裡的數值是開發調校用（不存檔）。
 import * as THREE from 'three';
 import { SystemOrder, type GameSystem } from '@/core/Game';
@@ -6,6 +6,7 @@ import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityPreset } from '@/core/qual
 import type { ConfigSchema, DebugPanel } from '@/debug/DebugPanel';
 import { describePasses, type PostFX, type PostFxConfig } from '@/fx/PostFX';
 import type { WarmupReport } from '@/fx/Warmup';
+import type { LookController } from '@/fx/Look';
 import type { HoloConfig } from '@/world/HoloBoards';
 import type { LightingConfig, SceneLighting } from '@/world/Lighting';
 import { PATTERNS, type LevelMaterialDef } from '@/world/MaterialDefs';
@@ -25,7 +26,8 @@ export const QUALITY_PANEL: ConfigSchema<QualityPreset> = {
 };
 
 export const POSTFX_PANEL: ConfigSchema<PostFxConfig> = {
-  exposure: { label: '曝光', min: 0.1, max: 4, step: 0.01 },
+  exposure: { label: '曝光', min: 0.1, max: 4, step: 0.01, description: '色調映射前；Bloom 閾值比較的是曝光前的值' },
+  toneMapping: { label: '色調映射', options: { Neutral: 'neutral', AgX: 'agx' }, description: '全部色調檔共用；切換會重新編譯合成著色器（比較用）' },
   bloomIntensity: { label: 'Bloom 強度', min: 0, max: 5, step: 0.01 },
   bloomThreshold: { label: 'Bloom 閾值', min: 0, max: 3, step: 0.01, description: '線性亮度；一般受光表面要低於此值' },
   bloomSmoothing: { label: 'Bloom 平滑', min: 0, max: 1, step: 0.01 },
@@ -71,6 +73,25 @@ export const SKY_PANEL: ConfigSchema<SkyConfig> = {
   structureHazeLow: { label: '巨構霧化・低處', min: 0, max: 1, step: 0.01 },
   structureHazeHigh: { label: '巨構霧化・高處', min: 0, max: 1, step: 0.01 },
   windowIntensity: { label: '窗格強度', min: 0, max: 10, step: 0.05 },
+  intensity: { label: '天空亮度倍率', min: 0, max: 2, step: 0.01, description: '天空的 HDR 值（不含恆星光盤）要低於 Bloom 閾值' },
+  sunDiscSize: { label: '恆星光盤 角半徑°', min: 0.1, max: 10, step: 0.05 },
+  sunDiscIntensity: { label: '恆星光盤亮度', min: 0, max: 50, step: 0.1 },
+  sunGlow: { label: '恆星光暈', min: 0, max: 2, step: 0.01 },
+  sunGlowPower: { label: '光暈集中度', min: 1, max: 200, step: 1 },
+  planetAzimuth: { label: '巨星方位°', min: 0, max: 360, step: 1 },
+  planetElevation: { label: '巨星仰角°', min: -10, max: 90, step: 0.5 },
+  planetRadius: { label: '巨星角半徑°', min: 1, max: 45, step: 0.5 },
+  planetColorA: { label: '巨星條紋 A', params: { view: 'color' } },
+  planetColorB: { label: '巨星條紋 B', params: { view: 'color' } },
+  planetStrength: { label: '巨星可見度', min: 0, max: 1, step: 0.01 },
+  planetBands: { label: '巨星條紋數', min: 0, max: 40, step: 0.5 },
+  planetHaze: { label: '巨星大氣霧化', min: 0, max: 1, step: 0.01 },
+  beltColor: { label: '碎片帶顏色', params: { view: 'color' } },
+  beltStrength: { label: '碎片帶強度', min: 0, max: 2, step: 0.01 },
+  beltTilt: { label: '碎片帶傾角°', min: 0, max: 90, step: 0.5 },
+  beltAzimuth: { label: '碎片帶方位°', min: 0, max: 360, step: 1 },
+  beltWidth: { label: '碎片帶寬°', min: 0.1, max: 20, step: 0.1 },
+  beltSparkle: { label: '碎片閃點', min: 0, max: 1, step: 0.01 },
 };
 
 export const HOLO_PANEL: ConfigSchema<HoloConfig> = {
@@ -115,11 +136,54 @@ export interface VisualPanelDeps {
   applyQuality: () => void;
   warmup: () => void;
   getWarmupReport: () => WarmupReport | null;
+  /** 色調檔（M2-00）。 */
+  look: LookController;
 }
 
 /** 註冊「視覺」資料夾；回傳更新監看值的 Game 系統。 */
 export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
-  const { panel, postfx, lighting, sky, library } = d;
+  const { panel, postfx, lighting, sky, library, look } = d;
+  // ── 色調檔與定標監看（M2-00）──
+  const lookState = { profile: look.profileId, glowScale: look.glowScale, auto: false };
+  const profileOptions: Record<string, string> = {};
+  for (const p of Object.values(look.profiles)) profileOptions[p.label] = p.id;
+  const lookBinding = panel.bindConfig(
+    '視覺/色調檔',
+    lookState,
+    {
+      profile: { label: '色調檔', options: profileOptions, description: '切換會重設燈光、天空、後處理與材質數值' },
+      glowScale: { label: '全域發光倍率', min: 0, max: 2, step: 0.01, description: '0 = 只看受光表面（定標用）' },
+      auto: { label: '自動監看', description: '每秒讀回一次 HDR 緩衝（目前畫面）' },
+    },
+    {
+      expanded: true,
+      onChange: (key) => {
+        if (key === 'profile') {
+          look.setProfile(lookState.profile);
+          lookState.glowScale = look.glowScale;
+          panel.refreshAll();
+        } else if (key === 'glowScale') look.setGlowScale(lookState.glowScale);
+      },
+    },
+  );
+  const fmt = (s: { overRatio: number; max: number } | null): string =>
+    s ? `${(s.overRatio * 100).toFixed(3)}%・最亮 ${s.max.toFixed(3)}` : '—';
+  const cal = { threshold: '', lit: '—', full: '—' };
+  panel.bindButtons('視覺/色調檔', [
+    { title: '量測：受光表面（發光 0、隱藏天空）', onClick: () => void look.measure({ glow: 0, hideSky: true }) },
+    { title: '量測：目前畫面', onClick: () => void look.measure({}) },
+    { title: '匯出目前色調檔（主控台）', onClick: () => console.info(JSON.stringify(look.exportCurrent(), null, 2)) },
+  ]);
+  panel.bindConfig(
+    '視覺/色調檔',
+    cal,
+    {
+      threshold: { label: 'Bloom 閾值', readonly: true },
+      lit: { label: '受光 > 閾值', readonly: true },
+      full: { label: '畫面 > 閾值', readonly: true },
+    },
+  );
+  let autoTimer = 0;
   for (const level of QUALITY_LEVELS) {
     panel.bindConfig(`視覺/畫質預設/${LEVEL_LABELS[level]}`, QUALITY_PRESETS[level], QUALITY_PANEL, {
       onChange: () => d.applyQuality(),
@@ -192,8 +256,22 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
   return {
     name: 'visualMonitor',
     order: SystemOrder.debug,
-    update() {
+    update(_dt, frame) {
       if (!panel.isOpen) return;
+      if (lookState.auto) {
+        autoTimer += frame.realDt;
+        if (autoTimer >= 1) {
+          autoTimer = 0;
+          look.measure({});
+        }
+      }
+      cal.threshold = `${postfx.config.bloomThreshold.toFixed(2)}（受光上限 ${(postfx.config.bloomThreshold * 0.7).toFixed(2)}）`;
+      cal.lit = fmt(look.lastLit);
+      cal.full = fmt(look.lastFull);
+      if (lookState.profile !== look.profileId) {
+        lookState.profile = look.profileId;
+        lookBinding.refresh();
+      }
       const q = QUALITY_PRESETS[d.getQualityLevel() as keyof typeof QUALITY_PRESETS];
       m.quality = `${d.getQualityLevel()}・${q ? `${Math.round(q.renderScale * 100)}%` : ''}`;
       m.passes = q ? describePasses(q).join(' → ') : '';

@@ -1,7 +1,7 @@
 // 命中火花（M1-11）：GPU 粒子，一個 draw call。每顆火花在生成時寫入位置、初速、出生時間、存在時間、大小與顏色，
 // 之後由頂點著色器依 uTime 算拋物線（重力）與淡出，並沿速度方向拉長成條狀（面向相機）。容量固定，滿了覆蓋最舊的。
 import * as THREE from 'three';
-import { GLSL_BILLBOARD_SIDE, GLSL_CULL, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, GLSL_BILLBOARD_SIDE, GLSL_CULL, GLSL_FX_RIM, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
 import { RingAllocator } from '@/fx/ring';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -13,6 +13,7 @@ attribute vec3 aColor;
 uniform float uTime;
 uniform float uGravity;
 uniform float uStretch;
+uniform float uRim;
 varying vec2 vUv;
 varying vec3 vColor;
 ${GLSL_BILLBOARD_SIDE}
@@ -32,7 +33,7 @@ void main() {
   vec3 side = billboardSide(axis, p);
   float size = aParams.z * (1.0 - 0.5 * t);
   float len = size + speed * uStretch;
-  vec3 world = p + axis * (position.x * len) + side * (position.y * size);
+  vec3 world = p + axis * (position.x * len) + side * (position.y * size * (1.0 + uRim));
   vUv = position.xy;
   vColor = aColor * (1.0 - t) * (1.0 - t);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -42,9 +43,14 @@ void main() {
 const fragmentShader = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vColor;
+${GLSL_FX_RIM}
 void main() {
-  float a = (1.0 - smoothstep(0.2, 1.0, abs(vUv.y))) * (1.0 - smoothstep(0.4, 1.0, abs(vUv.x)));
-  gl_FragColor = vec4(vColor * a, a);
+  float y = abs(vUv.y) * (1.0 + uRim);
+  float a = (1.0 - smoothstep(0.2, 1.0, y)) * (1.0 - smoothstep(0.4, 1.0, abs(vUv.x)));
+  float rim = (1.0 - smoothstep(0.6, 1.0, abs(vUv.y))) * (1.0 - smoothstep(0.55, 1.0, abs(vUv.x)));
+  // 火花淡出時外緣一起淡出（vColor 已乘上淡出）。
+  float fade = clamp(max(vColor.r, max(vColor.g, vColor.b)), 0.0, 1.0);
+  gl_FragColor = fxRim(vColor * a, a, rim * fade);
 }
 `;
 
@@ -84,8 +90,8 @@ export class Sparks {
       name: 'fx:sparks',
       vertexShader,
       fragmentShader,
-      uniforms: { uTime: { value: 0 }, uGravity: { value: 1 }, uStretch: { value: 0.012 } },
-      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uGravity: { value: 1 }, uStretch: { value: 0.012 }, ...FX_LOOK_UNIFORMS },
+      blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
     });

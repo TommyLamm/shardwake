@@ -1,4 +1,5 @@
-// 靶標外觀（M1-12）：全部程序生成。每個靶標 = 一個受光本體網格（合併幾何、每個靶標自己的材質複本，命中時改 emissive 閃白）
+// 靶標外觀（M1-12）：全部程序生成。每個靶標 = 一個受光本體網格（合併幾何、每個靶標自己的材質複本，命中時改 emissive 閃光；
+// M2-00 起閃光顏色跟著色調檔，晴空為飽和的黃色，深色本體在白牆與天空前輪廓清楚）
 // + 一個發光細節網格（共用 MaterialLibrary.glowMaterial，弱點用橘色標示）。同種靶標共用幾何；材質參數相同，
 // 只會編譯一次著色器（MeshStandardMaterial + MeshBasicMaterial，載入預熱時已在場景中）。
 // 敵方能量球沿用 M1-11 的 PlasmaBolts（同一個著色器），一個 draw call。
@@ -291,9 +292,19 @@ export class TargetVisuals {
     return mesh;
   }
 
-  /** 設定命中閃白（0..1 × 強度）。 */
+  /** 設定命中閃光（0..1 × 強度）。 */
   static setFlash(material: THREE.MeshStandardMaterial, intensity: number): void {
     material.emissiveIntensity = intensity;
+  }
+
+  /**
+   * 命中閃光的顏色（M2-00，色調檔 fx.hitFlashColor）：亮背景上白色閃光會和白牆混在一起，晴空改成飽和色。
+   * 只改 emissive 顏色（uniform），不會重新編譯。
+   */
+  setFlashColor(color: number): void {
+    this.baseMaterial.emissive.setHex(color);
+    this.droneBaseMaterial.emissive.setHex(color);
+    for (const m of this.materials) if (m instanceof THREE.MeshStandardMaterial) m.emissive.setHex(color);
   }
 
   /** 移除所有靶標網格（保留能量球網格）；換關卡時呼叫。 */

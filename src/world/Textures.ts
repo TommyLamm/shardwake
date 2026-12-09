@@ -1,4 +1,4 @@
-// 程序貼圖（M1-09）：金屬面板接縫、格線（保留速度感）、危險條紋、六角網格、發光線條遮罩。
+// 程序貼圖（M1-09；M2-00 起亮底上用深色接縫與中灰格線、發光線下壓暗底色）：金屬面板接縫、格線（保留速度感）、危險條紋、六角網格、發光線條遮罩。
 // - 像素由純函式產生（generatePattern，不需要 Canvas／DOM，可無頭測試、結果可重現）。
 //   一張貼圖代表 tileMeters（5 m）見方，與 LevelBuilder 的「公尺 / tileMeters」世界 UV 對齊，相鄰面的接縫接得起來。
 // - 每個圖樣輸出四層：albedo（灰階或彩色，乘材質底色）、surface（G = 粗糙度倍率、B = 金屬度倍率）、
@@ -48,6 +48,10 @@ export interface PanelPattern {
   glowWidth: number;
   /** 面板接縫也發光的比例（0–1，乘在接縫遮罩上）。 */
   seamGlow: number;
+  /** 接縫的暗化比例（0–1；M1-09 為 0.55，亮底上加深接縫）。 */
+  seamDark: number;
+  /** 發光線下的底色倍率（1 = 不變；亮底上 < 1，讓低強度的有色發光線看得出顏色，M2-00）。 */
+  glowAlbedo: number;
   /** 法線強度。 */
   bump: number;
   /** 粗糙度倍率：面板／接縫。 */
@@ -259,9 +263,11 @@ function panelPixels(p: PanelPattern, size: number, tile: number): Layers {
         a += bolt * 0.12;
         h += bolt * 0.35;
       }
-      a *= 1 - seam * 0.55;
+      a *= 1 - seam * p.seamDark;
       const tileEdge = Math.min(distToLine(u, tile), distToLine(v, tile));
-      const glow = Math.max(lineMask(tileEdge, p.glowWidth, px), seam * p.seamGlow);
+      const glowLine = lineMask(tileEdge, p.glowWidth, px);
+      a *= 1 + (p.glowAlbedo - 1) * glowLine;
+      const glow = Math.max(glowLine, seam * p.seamGlow);
       const idx = y * size + x;
       L.height[idx] = h;
       writePixel(L, idx, a, a, a, p.roughPanel + (cell - 0.5) * 0.1 + seam * (p.roughSeam - p.roughPanel), 1, glow);

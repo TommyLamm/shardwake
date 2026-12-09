@@ -1,4 +1,7 @@
-// 天空與霧（M1-09）：漸層天空球（深藍 → 紫，地平線帶狀霧光）、星點、遠景巨構剪影（破碎晶格結構與發光窗格）、指數霧。
+// 天空與霧（M1-09；M2-00 起顏色來自色調檔）：漸層天空球（晴空：天頂淡藍 → 地平線白色霧光；夜間：深藍 → 紫）、
+// 碎片帶（碎晶航跡）、氣態巨星、恆星光盤與光暈（方向與方向光一致），都畫在同一個天空球著色器內（強度 0 時跳過）；
+// 星點（只在夜間顯示）、遠景巨構剪影（晴空為淺灰、隨距離融入霧色，窗格很弱；夜間為深色剪影加發光窗格）、指數霧。
+// 地平線以下是亮霧（往深坑下看是霧海）。天空的 HDR 值乘 intensity，保持在 Bloom 閾值以下，只有恆星光盤會泛光。
 // - 天空球與星點跟著相機移動，頂點著色器輸出 z = w（畫在遠裁切面上），最後畫（renderOrder 大），被遮住的像素由深度測試略過。
 // - 巨構剪影是固定在世界中的合併網格（結構一個、窗格一個 draw call），距場地中心 380–520 m（相機遠裁切 900 m 內）；
 //   不受霧影響，改以頂點色做「越低越接近地平線霧色」的大氣透視。窗格顏色 × 強度 > 1，Bloom 會抓到。
@@ -7,54 +10,40 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
+import { LIGHTING_CONFIG } from '@/world/Lighting';
+import { DAYLIGHT_LOOK, type LookSky } from '@/world/LookProfile';
 
-export interface SkyConfig {
-  zenith: number;
-  horizon: number;
-  /** 地平線以下的顏色。 */
-  ground: number;
-  /** 漸層指數（越大，地平線顏色占越高）。 */
-  gradientPower: number;
-  /** 地平線帶狀霧光：顏色、強度、銳利度。 */
-  bandColor: number;
-  bandStrength: number;
-  bandSharpness: number;
-  /** 星點：數量、亮度、大小（像素）、閃爍。 */
+const _worldUp = new THREE.Vector3(0, 1, 0);
+
+/** 天空設定 = 色調檔的天空欄位（LookSky）+ 星點數量與種子（幾何，不隨色調檔改變）。 */
+export interface SkyConfig extends LookSky {
   starCount: number;
-  starBrightness: number;
-  starSize: number;
-  starTwinkle: number;
-  /** 指數霧：顏色與密度。 */
-  fogColor: number;
-  fogDensity: number;
-  /** 巨構剪影：結構顏色、與地平線霧色混合的比例（低處／高處）、窗格強度。 */
-  structureColor: number;
-  structureHazeLow: number;
-  structureHazeHigh: number;
-  windowIntensity: number;
   seed: number;
 }
 
 export const SKY_CONFIG: SkyConfig = {
-  zenith: 0x050a1e,
-  horizon: 0x3a1f5c,
-  ground: 0x07060f,
-  gradientPower: 0.55,
-  bandColor: 0x8a3a9a,
-  bandStrength: 0.35,
-  bandSharpness: 14,
+  // 顏色、霧、遠景、恆星光盤、氣態巨星與碎片帶來自「晴空」色調檔（M2-00）；切換色調檔時由 LookController 改寫。
+  ...DAYLIGHT_LOOK.sky,
   starCount: 1600,
-  starBrightness: 1.2,
-  starSize: 2.2,
-  starTwinkle: 0.35,
-  fogColor: 0x1a1430,
-  fogDensity: 0.0042,
-  structureColor: 0x0a0c1c,
-  structureHazeLow: 0.55,
-  structureHazeHigh: 0.12,
-  windowIntensity: 3,
   seed: 0x5ca1ab1e,
 };
+
+/** 方位（度，0 = 北 −Z，順時針）與仰角（度）→ 天空方向（單位向量，從觀察者指向天空）。 */
+export function skyDirection(azimuthDeg: number, elevationDeg: number, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  const az = THREE.MathUtils.degToRad(azimuthDeg);
+  const el = THREE.MathUtils.degToRad(elevationDeg);
+  const c = Math.cos(el);
+  return out.set(Math.sin(az) * c, Math.sin(el), -Math.cos(az) * c).normalize();
+}
+
+/** 碎片帶所在大圓的法線：升交點在 azimuth 方向的地平線上，對地平線傾斜 tilt 度。 */
+export function beltNormal(azimuthDeg: number, tiltDeg: number, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  const node = skyDirection(azimuthDeg, 0, new THREE.Vector3());
+  const across = skyDirection(azimuthDeg + 90, 0, new THREE.Vector3());
+  const t = THREE.MathUtils.degToRad(tiltDeg);
+  const inPlane = across.multiplyScalar(Math.cos(t)).add(new THREE.Vector3(0, Math.sin(t), 0));
+  return out.crossVectors(node, inPlane).normalize();
+}
 
 export interface StarData {
   /** 單位方向（xyz 攤平）。 */
@@ -271,6 +260,7 @@ void main() {
 }
 `;
 
+// 天空球（M1-09 的漸層與霧光帶；M2-00 加上碎片帶、氣態巨星與恆星光盤，都畫在同一個著色器內，強度 0 時跳過）。
 const SKY_FRAGMENT = /* glsl */ `
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
@@ -279,7 +269,35 @@ uniform vec3 uBand;
 uniform float uPower;
 uniform float uBandStrength;
 uniform float uBandSharpness;
+uniform float uIntensity;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunCos;
+uniform float uSunDisc;
+uniform float uSunGlow;
+uniform float uSunGlowPower;
+uniform vec3 uPlanetDir;
+uniform vec3 uPlanetRight;
+uniform vec3 uPlanetUp;
+uniform float uPlanetSin;
+uniform vec3 uPlanetA;
+uniform vec3 uPlanetB;
+uniform float uPlanetStrength;
+uniform float uPlanetBands;
+uniform float uPlanetHaze;
+uniform vec3 uBeltNormal;
+uniform vec3 uBeltColor;
+uniform float uBeltStrength;
+uniform float uBeltSin;
+uniform float uBeltSparkle;
 varying vec3 vDir;
+
+float skyHash(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+
 void main() {
   vec3 d = normalize(vDir);
   float y = d.y;
@@ -287,6 +305,42 @@ void main() {
     ? mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), uPower))
     : mix(uHorizon, uGround, clamp(-y * 6.0, 0.0, 1.0));
   col += uBand * uBandStrength * exp(-abs(y) * uBandSharpness);
+  // 碎片帶：沿大圓的柔和光帶 + 細碎的閃點（碎晶），接近地平線淡出。
+  if (uBeltStrength > 0.0) {
+    float bd = dot(d, uBeltNormal) / max(uBeltSin, 1e-4);
+    float core = exp(-bd * bd);
+    float streak = 0.6 + 0.4 * sin(dot(d, vec3(37.0, 11.0, 23.0)) + bd * 3.0);
+    float cell = skyHash(floor(d * 260.0));
+    float spark = step(1.0 - uBeltSparkle * 0.3, cell) * exp(-bd * bd * 0.35);
+    float fade = smoothstep(-0.03, 0.15, y);
+    col = mix(col, uBeltColor, clamp((core * streak * 0.7 + spark) * uBeltStrength * fade, 0.0, 1.0));
+  }
+  // 氣態巨星：投影圓盤上的球面法線、條紋、受恆星照亮的一側，邊緣與整體加上大氣霧化（往天空色混）。
+  if (uPlanetStrength > 0.0) {
+    float facing = dot(d, uPlanetDir);
+    float cu = dot(d, uPlanetRight) / uPlanetSin;
+    float cv = dot(d, uPlanetUp) / uPlanetSin;
+    float r2 = cu * cu + cv * cv;
+    if (facing > 0.0 && r2 < 1.0) {
+      vec3 n = vec3(cu, cv, sqrt(1.0 - r2));
+      vec3 sp = normalize(vec3(dot(uSunDir, uPlanetRight), dot(uSunDir, uPlanetUp), -dot(uSunDir, uPlanetDir)));
+      float lit = clamp(dot(n, sp) * 0.9 + 0.2, 0.06, 1.0);
+      float lat = cv * 0.96 + cu * 0.28;
+      float bands = sin(lat * uPlanetBands * 1.5708 + 1.4 * sin(lat * 7.0 + cu * 2.3));
+      vec3 surf = mix(uPlanetA, uPlanetB, 0.5 + 0.5 * bands) * lit;
+      float limb = pow(1.0 - n.z, 2.5);
+      surf = mix(surf, col, clamp(uPlanetHaze + limb * 0.6, 0.0, 1.0));
+      float edge = 1.0 - smoothstep(0.97, 1.0, r2);
+      col = mix(col, surf, edge * uPlanetStrength);
+    }
+  }
+  col *= uIntensity;
+  // 恆星光盤與光暈（方向與方向光一致；光盤是 HDR，會泛光）。
+  float sd = dot(d, uSunDir);
+  if (uSunDisc > 0.0 || uSunGlow > 0.0) {
+    float disc = smoothstep(uSunCos - 0.00012, uSunCos + 0.00012, sd);
+    col += uSunColor * (uSunDisc * disc + uSunGlow * pow(max(sd, 0.0), uSunGlowPower));
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -327,6 +381,8 @@ export interface SkyOptions {
   scene: THREE.Scene;
   camera: THREE.Camera;
   config?: SkyConfig;
+  /** 方向光的方位與仰角（恆星光盤畫在同一個方向）；省略時用 LIGHTING_CONFIG。 */
+  sun?: { readonly sunAzimuth: number; readonly sunElevation: number; readonly sunColor: number };
   structure?: MegastructureConfig;
   /** 像素比（星點大小），預設 1。 */
   getPixelRatio?: () => number;
@@ -348,6 +404,8 @@ export class Sky implements GameSystem {
   private readonly baseColors: Float32Array;
   private readonly heights: Float32Array;
   private hazeKey = '';
+  /** 全域發光倍率（色調檔；乘在巨構窗格上）。 */
+  glowScale = 1;
 
   constructor(private readonly options: SkyOptions) {
     const cfg = (this.config = options.config ?? SKY_CONFIG);
@@ -364,6 +422,27 @@ export class Sky implements GameSystem {
         uPower: { value: 1 },
         uBandStrength: { value: 0 },
         uBandSharpness: { value: 1 },
+        uIntensity: { value: 1 },
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunColor: { value: new THREE.Color() },
+        uSunCos: { value: 1 },
+        uSunDisc: { value: 0 },
+        uSunGlow: { value: 0 },
+        uSunGlowPower: { value: 8 },
+        uPlanetDir: { value: new THREE.Vector3(0, 0, -1) },
+        uPlanetRight: { value: new THREE.Vector3(1, 0, 0) },
+        uPlanetUp: { value: new THREE.Vector3(0, 1, 0) },
+        uPlanetSin: { value: 0.2 },
+        uPlanetA: { value: new THREE.Color() },
+        uPlanetB: { value: new THREE.Color() },
+        uPlanetStrength: { value: 0 },
+        uPlanetBands: { value: 8 },
+        uPlanetHaze: { value: 0 },
+        uBeltNormal: { value: new THREE.Vector3(0, 1, 0) },
+        uBeltColor: { value: new THREE.Color() },
+        uBeltStrength: { value: 0 },
+        uBeltSin: { value: 0.05 },
+        uBeltSparkle: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -434,29 +513,55 @@ export class Sky implements GameSystem {
     u.uPower!.value = cfg.gradientPower;
     u.uBandStrength!.value = cfg.bandStrength;
     u.uBandSharpness!.value = cfg.bandSharpness;
+    u.uIntensity!.value = cfg.intensity;
+    const sun = this.options.sun ?? LIGHTING_CONFIG;
+    skyDirection(sun.sunAzimuth, sun.sunElevation, u.uSunDir!.value as THREE.Vector3);
+    (u.uSunColor!.value as THREE.Color).setHex(sun.sunColor);
+    u.uSunCos!.value = Math.cos(THREE.MathUtils.degToRad(cfg.sunDiscSize));
+    u.uSunDisc!.value = cfg.sunDiscIntensity;
+    u.uSunGlow!.value = cfg.sunGlow;
+    u.uSunGlowPower!.value = cfg.sunGlowPower;
+    const pd = skyDirection(cfg.planetAzimuth, cfg.planetElevation, u.uPlanetDir!.value as THREE.Vector3);
+    const right = (u.uPlanetRight!.value as THREE.Vector3).crossVectors(pd, _worldUp);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    (u.uPlanetUp!.value as THREE.Vector3).crossVectors(right, pd).normalize();
+    u.uPlanetSin!.value = Math.sin(THREE.MathUtils.degToRad(cfg.planetRadius));
+    (u.uPlanetA!.value as THREE.Color).setHex(cfg.planetColorA);
+    (u.uPlanetB!.value as THREE.Color).setHex(cfg.planetColorB);
+    u.uPlanetStrength!.value = cfg.planetStrength;
+    u.uPlanetBands!.value = cfg.planetBands;
+    u.uPlanetHaze!.value = cfg.planetHaze;
+    beltNormal(cfg.beltAzimuth, cfg.beltTilt, u.uBeltNormal!.value as THREE.Vector3);
+    (u.uBeltColor!.value as THREE.Color).setHex(cfg.beltColor);
+    u.uBeltStrength!.value = cfg.beltStrength;
+    u.uBeltSin!.value = Math.sin(THREE.MathUtils.degToRad(cfg.beltWidth));
+    u.uBeltSparkle!.value = cfg.beltSparkle;
     const su = this.stars.material.uniforms;
     su.uSize!.value = cfg.starSize;
     su.uTwinkle!.value = cfg.starTwinkle;
     su.uBrightness!.value = cfg.starBrightness;
+    // 星點只在亮度 > 0 時畫（晴空隱藏，不佔 draw call）。
+    this.stars.visible = cfg.starBrightness > 0;
     this.fog.color.setHex(cfg.fogColor);
     this.fog.density = cfg.fogDensity;
     const scene = this.options.scene;
     scene.fog = this.fog;
     if (!(scene.background instanceof THREE.Color)) scene.background = new THREE.Color();
-    (scene.background as THREE.Color).setHex(cfg.horizon);
-    this.windows.material.color.setScalar(cfg.windowIntensity);
+    (scene.background as THREE.Color).setHex(cfg.horizon).multiplyScalar(cfg.intensity);
+    this.windows.material.color.setScalar(cfg.windowIntensity * this.glowScale);
     this.applyHaze();
   }
 
   private applyHaze(): void {
     const cfg = this.config;
-    const key = `${cfg.structureColor}:${cfg.horizon}:${cfg.fogColor}:${cfg.structureHazeLow}:${cfg.structureHazeHigh}`;
+    const key = `${cfg.structureColor}:${cfg.horizon}:${cfg.fogColor}:${cfg.structureHazeLow}:${cfg.structureHazeHigh}:${cfg.intensity}`;
     if (key === this.hazeKey) return;
     this.hazeKey = key;
     const attr = this.structures.geometry.getAttribute('color') as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
     const base = new THREE.Color(cfg.structureColor);
-    const haze = new THREE.Color(cfg.horizon).lerp(new THREE.Color(cfg.fogColor), 0.5);
+    const haze = new THREE.Color(cfg.horizon).multiplyScalar(cfg.intensity).lerp(new THREE.Color(cfg.fogColor), 0.5);
     const c = new THREE.Color();
     for (let i = 0; i < this.heights.length; i++) {
       const t = this.heights[i]!;
