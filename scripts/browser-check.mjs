@@ -2,6 +2,8 @@
 //   boot        直接開遊戲：載入完成、開始遊玩、HUD 顯示、主控台沒有錯誤。
 //   loot        M2-01：生成 9 種原型（含 4 種新原型與 PULSE 過熱式）裝備後開火；過熱式顯示熱量條；切換後著色器程式數不增加。
 //               有 --shots 時存下 4 種新原型的遊戲內畫面 M2-01-ingame-*.png。
+//   elements    M2-02：靶場的防禦層假人：電弧打護盾、腐蝕打裝甲、熱能燃燒、冷凍凍結；打穿防禦層、套用狀態、元素傷害數字；
+//               著色器程式數不增加。有 --shots 時存下 M2-02-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo。
@@ -145,6 +147,95 @@ try {
       if (programs1 > programs0) throw new Error(`切換 9 種原型後著色器程式數 ${programs0} → ${programs1}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `${rows.map((r) => `${r.name} ${r.fires} 發`).join('、')}；著色器程式 ${programs0} → ${programs1}`;
+    });
+
+    await scenario('elements', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(1500);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 總覽：射擊線前看三個防禦層假人（護盾環、裝甲板、層條）。
+      await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        sw.player.teleport({ x: -67.8, y: 0.05, z: 40.5 }, 0, 0);
+        sw.input.view.set(0.02, -0.08);
+      })()`);
+      await sleep(900);
+      saveShot('M2-02-overview.png', await page.screenshot());
+      // [截圖名稱, 元素, 目標, 站位 x]
+      const cases = [
+        ['arc-shield', 'arc', 'dummy-shield', -72],
+        ['corrosive-armor', 'corrosive', 'dummy-armor', -66],
+        ['thermal-burn', 'thermal', 'dummy-layered', -60],
+        ['cryo-freeze', 'cryo', 'dummy-armor', -66],
+      ];
+      const rows = [];
+      for (const [label, element, targetId, standX] of cases) {
+        await page.evaluate(`(async () => {
+          const sw = window.__shardwake;
+          sw.targets.resetAll();
+          sw.statusEffects.clear();
+          const t = sw.targets.dummies.find((d) => d.id === '${targetId}');
+          const c = t.getCenter({ x: 0, y: 0, z: 0 });
+          const feet = { x: ${standX}, y: 0.05, z: 38.5 };
+          sw.player.teleport(feet, 0, 0);
+          const item = sw.loot.generate({ level: 30, seed: 2024, archetype: 'assaultRifle', manufacturer: 'cyros', rarity: 'rare' });
+          item.affixes = [];
+          const def = sw.loot.toWeaponDef(item);
+          def.element = { type: '${element}', chance: 1, potency: 1.5 };
+          def.spread.hip = 0; def.spread.ads = 0; def.spread.perShot = 0; def.spread.max = 0;
+          def.recoil.pitchPerShot = [0, 0]; def.recoil.yawPerShot = [0, 0]; def.recoil.maxClimb = 0;
+          sw.weapons.equip(sw.weapons.activeSlot, def);
+          await new Promise((res) => setTimeout(res, 600));
+          const eyeY = sw.player.position.y + sw.player.state.eyeHeight;
+          const dx = c.x - sw.player.position.x, dz = c.z - sw.player.position.z;
+          const yaw = Math.atan2(-dx, -dz);
+          const pitch = Math.atan2(c.y - 0.05 - eyeY, Math.hypot(dx, dz));
+          sw.input.view.set(yaw, pitch);
+          const ev = { applied: {}, broken: [], tinted: 0, status: 0 };
+          const offs = [
+            sw.bus.on('status:applied', (e) => (ev.applied[e.type] = (ev.applied[e.type] ?? 0) + 1)),
+            sw.bus.on('target:layerBroken', (e) => ev.broken.push(e.layer)),
+            sw.bus.on('combat:damage', (i) => { if (i.element === '${element}') ev.tinted++; if (i.kind === 'status') ev.status++; }),
+          ];
+          const bit = sw.actionBit.fire;
+          let n = 0;
+          sw.input.setFrameSource((f) => { n++; f.held |= bit; if (n === 1) f.pressed |= bit; return n < 110; });
+          window.__swElements = { ev, offs, t };
+        })()`);
+        // 開火中截圖（特效正在發生）。
+        await sleep(label === 'cryo-freeze' ? 1000 : 750);
+        saveShot(`M2-02-${label}.png`, await page.screenshot());
+        const r = await page.evaluate(`(async () => {
+          const sw = window.__shardwake;
+          await new Promise((res) => setTimeout(res, 600));
+          sw.input.setFrameSource(null);
+          const { ev, offs, t } = window.__swElements;
+          const st = sw.statusEffects.peek(t);
+          const out = { ...ev, shield: t.defense?.shield ?? 0, armor: t.defense?.armor ?? 0, burn: st?.burnCount ?? 0, frozen: !!st?.frozen, errors: sw.frameGuard.errors };
+          for (const off of offs) off();
+          return out;
+        })()`);
+        rows.push({ label, ...r });
+        await sleep(400);
+      }
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const errs = realErrors(page);
+      await page.close();
+      const get = (l) => rows.find((r) => r.label === l);
+      const problems = [];
+      if (!get('arc-shield').broken.includes('shield')) problems.push('電弧沒有打穿護盾');
+      if (!get('corrosive-armor').broken.includes('armor') || !get('corrosive-armor').applied.corrode) problems.push('腐蝕沒有打穿裝甲或套用腐蝕');
+      if (!get('thermal-burn').applied.burn || get('thermal-burn').status <= 0) problems.push('熱能沒有燃燒傷害');
+      if (!get('cryo-freeze').applied.freeze) problems.push('冷凍沒有凍結');
+      if (rows.some((r) => r.tinted <= 0 || r.errors)) problems.push('沒有元素傷害或有迴圈例外');
+      if (problems.length) throw new Error(`${problems.join('、')}：${JSON.stringify(rows)}`);
+      if (programs1 > programs0) throw new Error(`元素特效讓著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `${rows.map((r) => `${r.label}：狀態 ${JSON.stringify(r.applied)} 打穿 ${r.broken.join('/') || '—'}`).join('；')}；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

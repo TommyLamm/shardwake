@@ -16,6 +16,7 @@
 //   reloadPerShell 有值時為逐發裝填：reloadTactical／reloadEmpty 是開始裝第一發前的準備時間，
 //   每發 reloadPerShell 秒、在每發的 reloadAmmoPoint 比例時入膛。
 // - handling.adsZoom：開鏡放大倍率（tan(FOV/2) 除以此值；1 = 不縮放）。
+import { ELEMENT_IDS, type ElementId } from '@/combat/Damage';
 import { RAD2DEG } from '@/core/math';
 
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump';
@@ -96,6 +97,21 @@ export interface ProjectileDef {
   selfKnockback: number;
   /** 自身受到的範圍傷害倍率（原型為 0）。 */
   selfDamageMult: number;
+  /**
+   * 追蹤（M2-02 詞綴「追蹤彈」）：發射時鎖定視線錐 coneDeg 內、range 公尺內最接近準心的目標，
+   * 飛行中每秒最多轉 turnRate 度朝目標中心。省略 = 直線（受重力）。
+   */
+  homing?: { turnRate: number; coneDeg: number; range: number };
+}
+
+/**
+ * 元素（M2-02）：每一筆傷害都是這個元素（防禦層倍率見 combat/DamagePipeline.ts），並以 chance（每顆彈丸）觸發狀態；
+ * potency 為狀態強度倍率（詞綴等級）。
+ */
+export interface WeaponElementDef {
+  type: ElementId;
+  chance: number;
+  potency: number;
 }
 
 /** 彈匣式彈藥。 */
@@ -252,6 +268,8 @@ export interface WeaponDef {
   audio: AudioDef;
   model: WeaponModelDef;
   perks: WeaponPerkRef[];
+  /** 元素（M2-02；省略 = 動能）。 */
+  element?: WeaponElementDef;
 }
 
 /** 彈匣式武器（M1 的 5 把原型；測試與資料表用）。 */
@@ -388,6 +406,17 @@ const PROJECTILE_RULES: readonly [string, Check][] = [
   ['projectile.selfDamageMult', num(0, 10)],
 ];
 
+const HOMING_RULES: readonly [string, Check][] = [
+  ['projectile.homing.turnRate', num(0, 3600)],
+  ['projectile.homing.coneDeg', num(0, 180)],
+  ['projectile.homing.range', num(0, 1000)],
+];
+
+const ELEMENT_RULES: readonly [string, Check][] = [
+  ['element.chance', num(0, 1)],
+  ['element.potency', num(0, 10)],
+];
+
 function checkPair(def: unknown, path: string, errors: string[], min: number, max: number): void {
   const v = get(def, path);
   if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) {
@@ -491,6 +520,19 @@ export function validateWeaponDef(def: unknown): ValidationResult {
   }
   if (d.projectile !== undefined) {
     for (const [path, check] of PROJECTILE_RULES) {
+      const e = check(path, get(def, path));
+      if (e) errors.push(e);
+    }
+    if (get(def, 'projectile.homing') !== undefined) {
+      for (const [path, check] of HOMING_RULES) {
+        const e = check(path, get(def, path));
+        if (e) errors.push(e);
+      }
+    }
+  }
+  if (get(def, 'element') !== undefined) {
+    if (!(ELEMENT_IDS as readonly unknown[]).includes(get(def, 'element.type'))) errors.push(`element.type 必須是 ${ELEMENT_IDS.join('／')}`);
+    for (const [path, check] of ELEMENT_RULES) {
       const e = check(path, get(def, path));
       if (e) errors.push(e);
     }

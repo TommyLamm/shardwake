@@ -72,11 +72,15 @@ export function writeColor(arr: Float32Array, offset: number, color: THREE.Color
 /** 畫在畫面外的退化頂點（實例過期時）。 */
 export const GLSL_CULL = 'gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return;';
 
-/** 以 axis 為軸、面向相機的側向單位向量。 */
+/**
+ * 以 axis 為軸、面向相機的側向單位向量。四邊形 = axis × position.x + side × position.y，
+ * side = toCam × axis 讓三角形（逆時針）的正面朝向相機（M2-02 修正：之前是 axis × toCam，正面朝外被背面剔除，
+ * 火花、曳光與電漿球從 M1-11 起其實都畫不出來）。
+ */
 export const GLSL_BILLBOARD_SIDE = /* glsl */ `
 vec3 billboardSide(vec3 axis, vec3 p) {
   vec3 toCam = normalize(cameraPosition - p);
-  vec3 side = cross(axis, toCam);
+  vec3 side = cross(toCam, axis);
   float l = length(side);
   return l > 1e-5 ? side / l : vec3(1.0, 0.0, 0.0);
 }

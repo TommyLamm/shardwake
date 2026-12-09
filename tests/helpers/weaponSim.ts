@@ -12,7 +12,7 @@ import type { Physics, Vec3Like } from '@/physics/Physics';
 import type { Ballistics } from '@/weapons/Ballistics';
 import { defaultWeaponSystemConfig, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
 import type { WeaponDef } from '@/weapons/WeaponDef';
-import { WeaponManager, type WeaponPlayer, type WeaponSettings } from '@/weapons/WeaponManager';
+import { WeaponManager, type PerkHost, type WeaponPlayer, type WeaponSettings } from '@/weapons/WeaponManager';
 import { ScriptedInput } from './movementSim';
 
 export class FakePlayer implements WeaponPlayer {
@@ -57,6 +57,8 @@ export interface WeaponSimOptions {
   settings?: Partial<WeaponSettings>;
   player?: WeaponPlayer;
   seed?: number;
+  /** 詞綴的玩家端動作（M2-02）。 */
+  perkHost?: PerkHost;
 }
 
 export class WeaponSim {
@@ -95,6 +97,7 @@ export class WeaponSim {
       mouse: this.mouse,
       camera: this.camera,
       ...(options.loadout ? { loadout: options.loadout } : {}),
+      ...(options.perkHost ? { perkHost: options.perkHost } : {}),
     });
     for (const name of WEAPON_EVENTS) {
       this.bus.on(name, (payload) => {

@@ -87,7 +87,7 @@ describe('武器生成器：分佈', () => {
       expect(p.rarity).toBe('prototype');
       const u = UNIQUES[p.uniqueId!]!;
       expect([p.archetype, p.manufacturer, p.name]).toEqual([u.archetype, u.manufacturer, u.name]);
-      expect(p.affixes).toEqual([{ kind: 'unique', id: u.affix, roll: 1 }]);
+      expect(p.affixes).toEqual([{ kind: 'unique', id: u.affix, roll: 1, tier: 3 }]);
     }
     const fallback = generate({ level: 5, seed: 3, rarity: 'prototype', archetype: 'shotgun' });
     expect(fallback.rarity).toBe('legendary');
@@ -126,7 +126,7 @@ describe('武器生成器：WeaponDef', () => {
       const d = RARITIES[r];
       expect(it.affixes.filter((a) => a.kind === 'normal')).toHaveLength(d.affixSlots);
       expect(it.affixes.filter((a) => a.kind === 'legendary')).toHaveLength(d.legendarySlots);
-      expect(it.affixes.every((a) => a.id === null && a.roll >= 0 && a.roll <= 1)).toBe(true);
+      expect(it.affixes.every((a) => a.id !== null && a.roll >= 0 && a.roll <= 1 && a.tier >= 1 && a.tier <= 3)).toBe(true);
     }
     expect([0, 1, 2, 3, 3].map((n, i) => RARITIES[RARITY_IDS[i]!].affixSlots)).toEqual([0, 1, 2, 3, 3]);
     expect(RARITIES.legendary.legendarySlots).toBe(1);
@@ -194,8 +194,8 @@ describe('ItemInstance 序列化', () => {
     expect(validateSerializedItem({ ...s, rolls: { ...s.rolls, damage: 2 } }).join()).toContain('rolls.damage');
     expect(validateSerializedItem({ ...s, archetype: 'x' }).join()).toContain('archetype');
     expect(validateSerializedItem(null)).toHaveLength(1);
-    // 存的是擲骰值，不是最終數值：序列化後很小。
-    expect(JSON.stringify(s).length).toBeLessThan(600);
+    // 存的是擲骰值，不是最終數值：序列化後很小（M2-02 起含詞綴 id 與等級）。
+    expect(JSON.stringify(s).length).toBeLessThan(800);
   });
 });
 

@@ -12,13 +12,14 @@ export const ITEM_FORMAT = 1;
 export type AffixSlotKind = 'normal' | 'legendary' | 'unique';
 
 /**
- * 詞綴欄位（M2-01 依稀有度保留空位，M2-02 填入 id）：id 為 null 表示空欄位；roll 為詞綴自己的正規化擲骰值（0–1，
- * 生成時就決定，M2-02 用它決定詞綴的等級與數值，所以之後填入詞綴不會改變既有的亂數序列）。
+ * 詞綴欄位（M2-01 依稀有度保留空位，M2-02 填入 id 與等級）：id 為 null 表示空欄位；roll 為詞綴自己的正規化擲骰值（0–1，
+ * 在等級的數值範圍內內插）；tier 為詞綴等級 1–3（傳說與原型專屬固定 3；空欄位 0）。
  */
 export interface AffixSlot {
   kind: AffixSlotKind;
   id: string | null;
   roll: number;
+  tier: number;
 }
 
 /** 擲骰值：每個數值一個（0–1）；quirk 為拾荒聯合的怪癖選擇。 */
@@ -96,6 +97,7 @@ export function validateSerializedItem(raw: unknown): string[] {
       if (s.kind !== 'normal' && s.kind !== 'legendary' && s.kind !== 'unique') errors.push(`affixes[${i}].kind 不認得`);
       if (s.id !== null && typeof s.id !== 'string') errors.push(`affixes[${i}].id 必須是字串或 null`);
       if (!isRoll(s.roll)) errors.push(`affixes[${i}].roll 必須在 0–1`);
+      if (!isNum(s.tier) || !Number.isInteger(s.tier) || s.tier < 0 || s.tier > 3) errors.push(`affixes[${i}].tier 必須是 0–3 的整數`);
     });
   if (r.uniqueId !== undefined && typeof r.uniqueId !== 'string') errors.push('uniqueId 必須是字串');
   if (typeof r.name !== 'string') errors.push('name 必須是字串');

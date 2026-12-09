@@ -9,6 +9,12 @@
 // - 近戰：眼睛前方球形 overlap（敵人）→ 錐形與視線過濾 → 依距離與偏離角挑一個目標。
 // 傷害經 EventBus 的 `combat:damage`（DamageInfo，物件重複使用）發出；hitscan 每顆彈丸另發 `weapon:hitscan`（曳光、彈孔），
 // 爆炸發 `weapon:explosion`，投射物生成／命中／逾時發 `weapon:projectile`。M1-11 的投射物外觀讀 ballistics.projectiles。
+// M2-02：
+// - ShotContext 帶開火當下的詞綴持續修正（stats：傷害倍率、爆頭加成、穿透、必定弱點）與元素；投射物生成時複製一份。
+// - 傷害：computeDamage 另乘詞綴倍率、目標易傷與凍結爆頭；目標套用防禦層與元素倍率後，實際傷害寫回 DamageInfo.amount／layer；
+//   之後依序呼叫 perk 的 onHit、onCrit、onKill，再交給 onWeaponDamage（StatusEffects 觸發狀態）。
+// - 追蹤投射物（projectile.homing）：生成時鎖定視線錐內最近準心的目標，飛行中限速轉向。
+// - 詞綴動作：blast（範圍爆炸，不傷害自己）、ricochet（跳向附近目標，發 `weapon:ricochet`）、findTargetsNear（電弧連鎖）。
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
   computeDamage,
@@ -16,6 +22,7 @@ import {
   createDamageInfo,
   hitboxOf,
   splashMultiplier,
+  type DamageBreakdown,
   type DamageCalcInput,
   type DamageInfo,
   type DamageKind,
@@ -30,7 +37,9 @@ import type { Physics, Vec3Like } from '@/physics/Physics';
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
 import type { WeaponDef } from '@/weapons/WeaponDef';
-import type { PerkContext, WeaponPerkHooks } from '@/weapons/perks';
+import { STATUS_CONFIG, type StatusConfig } from '@/combat/StatusEffects';
+import { copyLiveStats, createLiveStats, type LiveStats, type PerkContext, type PerkImpact, type WeaponPerkHooks } from '@/weapons/perks';
+import type { WeaponElementDef } from '@/weapons/WeaponDef';
 
 /** 一次開火的共用資訊（同一發的所有彈丸共用）。 */
 export interface ShotContext {
@@ -40,6 +49,10 @@ export interface ShotContext {
   def: Readonly<WeaponDef>;
   perks: readonly WeaponPerkHooks[];
   perkCtx: PerkContext | null;
+  /** 詞綴的持續修正（開火當下；null = 沒有修正）。 */
+  stats?: Readonly<LiveStats> | null;
+  /** 元素（null = 動能；預設取 def.element）。 */
+  element?: Readonly<WeaponElementDef> | null;
 }
 
 /** hitscan 命中的一個目標。 */
@@ -82,6 +95,13 @@ export interface Projectile {
   readonly origin: Vec3Like;
   age: number;
   traveled: number;
+  /** 開火當下的詞綴修正與元素（M2-02）。 */
+  readonly stats: LiveStats;
+  element: Readonly<WeaponElementDef> | null;
+  /** 追蹤目標（M2-02；null = 直線）。 */
+  homing: Damageable | null;
+  /** 開火武器的 hook ctx（M2-02：投射物命中也觸發詞綴）。 */
+  perkCtx: PerkContext | null;
 }
 
 export interface BallisticsOptions {
@@ -94,6 +114,12 @@ export interface BallisticsOptions {
   applyPlayerImpulse?: (dv: Readonly<Vec3Like>) => void;
   /** 玩家自身的受擊目標（selfDamageMult > 0 時使用；M1-12 提供）。 */
   getSelfTarget?: () => Damageable | null;
+  /**
+   * 每筆武器傷害之後（M2-02：StatusEffects 依元素觸發狀態）。raw 為防禦層之前的傷害量；element 為這一發的元素。
+   */
+  onWeaponDamage?: (info: Readonly<DamageInfo>, raw: number, element: Readonly<WeaponElementDef> | null) => void;
+  /** 狀態數值（凍結爆頭倍率；預設 STATUS_CONFIG）。 */
+  statusConfig?: StatusConfig;
 }
 
 const _ballShapes = new Map<number, RAPIER.Ball>();
@@ -173,10 +199,17 @@ export class Ballistics {
         origin: v3(),
         age: 0,
         traveled: 0,
+        stats: createLiveStats(),
+        element: null,
+        homing: null,
+        perkCtx: null,
       }),
       onRelease: (p) => {
         p.def = null as unknown as WeaponDef;
         p.perks = [];
+        p.element = null;
+        p.homing = null;
+        p.perkCtx = null;
       },
       whenExhausted: 'recycleOldest',
     });
@@ -221,7 +254,9 @@ export class Ballistics {
     res.distance = range;
     const n = this.physics.raycastAll(origin, dir, range, QueryMask.hitscan);
     const hits = this.physics.rayAllResults;
-    const maxTargets = 1 + Math.max(0, Math.floor(def.damage.penetration));
+    const stats = shot.stats ?? null;
+    const maxTargets = 1 + Math.max(0, Math.floor(def.damage.penetration + (stats?.penetrationAdd ?? 0)));
+    const forceCrit = stats?.forceCrit === true;
     this.hitTargets.clear();
     let stopped = false;
     for (let i = 0; i < n && !stopped; i++) {
@@ -242,8 +277,9 @@ export class Ballistics {
       const target = hitbox.target;
       if (!target.alive || this.hitTargets.has(target)) continue;
       this.hitTargets.add(target);
-      const amount = this.directDamage(def, hitbox, h.distance);
-      const info = this.deal(hitbox, amount, 'hitscan', h.point, h.normal, dir, h.distance, shot);
+      const hb = forceCrit ? this.critHitbox(hitbox) : hitbox;
+      const amount = this.directDamage(def, hb, h.distance, stats);
+      const info = this.deal(hb, amount, 'hitscan', h.point, h.normal, dir, h.distance, shot);
       const rec = this.targetSlot(res, res.targetCount++);
       rec.target = target;
       rec.zone = hitbox.zone;
@@ -271,7 +307,37 @@ export class Ballistics {
     ev.surface = res.surface;
     ev.targets = res.targetCount;
     this.bus?.emit('weapon:hitscan', ev);
+    this.impactHooks(shot, res.end, res.normal, res.hitWorld, res.targetCount);
     return res;
+  }
+
+  /** perk 的 onImpact（每顆彈丸的終點、投射物命中點）。 */
+  private impactHooks(shot: Readonly<ShotContext>, point: Readonly<Vec3Like>, normal: Readonly<Vec3Like>, hitWorld: boolean, targets: number): void {
+    const ctx = shot.perkCtx;
+    if (!ctx || shot.perks.length === 0) return;
+    const im = this.impactInfo;
+    copy(im.point as Vec3Like, point);
+    copy(im.normal as Vec3Like, normal);
+    im.hitWorld = hitWorld;
+    im.targets = targets;
+    for (const h of shot.perks) h.onImpact?.(ctx, im);
+  }
+
+  private readonly impactInfo: PerkImpact = { point: v3(), normal: { x: 0, y: 1, z: 0 }, hitWorld: false, targets: 0 };
+  private readonly forcedCrit: { kind: 'hitbox'; target: Damageable; zone: 'crit'; multiplier: number } = {
+    kind: 'hitbox',
+    target: null as unknown as Damageable,
+    zone: 'crit',
+    multiplier: 1,
+  };
+
+  /** 「必定命中弱點」：把命中換成目標的弱點（部位倍率沿用原本的 hitbox）。 */
+  private critHitbox(hb: Hitbox): Hitbox {
+    if (hb.zone === 'crit') return hb;
+    const c = this.forcedCrit;
+    c.target = hb.target;
+    c.multiplier = hb.multiplier ?? 1;
+    return c;
   }
 
   private targetSlot(res: HitscanResult, i: number): HitscanTargetHit {
@@ -309,6 +375,11 @@ export class Ballistics {
     p.velocity.z = dir.z * pd.speed;
     p.age = 0;
     p.traveled = 0;
+    if (shot.stats) copyLiveStats(shot.stats, p.stats);
+    else copyLiveStats(NEUTRAL_STATS, p.stats);
+    p.element = shot.element !== undefined ? shot.element : (shot.def.element ?? null);
+    p.homing = pd.homing ? this.findHomingTarget(origin, dir, pd.homing) : null;
+    p.perkCtx = shot.perkCtx;
     this.emitProjectile('spawn', p);
     if (advance > 0) {
       if (this.advance(p, advance)) this.projectiles.release(p);
@@ -338,6 +409,7 @@ export class Ballistics {
       t = Math.max(0, pd.lifetime - p.age);
       expire = true;
     }
+    if (p.homing && pd.homing) this.steer(p, pd.homing.turnRate, t);
     const g = pd.gravity;
     const seg = this.tmpA;
     seg.x = p.velocity.x * t;
@@ -398,12 +470,183 @@ export class Ballistics {
     dir.z = p.velocity.z / speed;
     this.emitProjectile('impact', p);
     const hitbox = hitboxOf(this.physics, handle);
+    let hitTarget = 0;
     if (hitbox && hitbox.target.alive) {
-      const amount = this.directDamage(def, hitbox, p.traveled);
+      const amount = this.directDamage(def, hitbox, p.traveled, p.stats);
       this.deal(hitbox, amount, 'projectile', center, normal, dir, p.traveled, shot);
+      hitTarget = 1;
     }
     this.explode(center, normal, pd.splashRadius, pd, shot);
+    this.impactHooks(shot, center, normal, !hitbox, hitTarget);
   }
+
+  // ── 追蹤（M2-02）─────────────────────────────────────
+
+  /** 鎖定：origin 周圍 range 內、與 dir 夾角 ≤ coneDeg、有視線的目標中，夾角最小的一個。 */
+  findHomingTarget(origin: Readonly<Vec3Like>, dir: Readonly<Vec3Like>, h: Readonly<{ coneDeg: number; range: number }>): Damageable | null {
+    const n = this.findTargetsNear(origin, h.range, this.nearTmp, false);
+    const cosCone = Math.cos((Math.min(180, Math.max(0, h.coneDeg)) * Math.PI) / 180);
+    let best: Damageable | null = null;
+    let bestCos = cosCone;
+    const c = this.tmpB;
+    for (let i = 0; i < n; i++) {
+      const t = this.nearTmp[i]!;
+      t.getCenter(c);
+      const dx = c.x - origin.x;
+      const dy = c.y - origin.y;
+      const dz = c.z - origin.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 1e-4) continue;
+      const cos = (dx * dir.x + dy * dir.y + dz * dir.z) / d;
+      if (cos < bestCos) continue;
+      if (!this.lineOfSight(origin, c, d)) continue;
+      bestCos = cos;
+      best = t;
+    }
+    this.nearTmp.length = 0;
+    return best;
+  }
+
+  /** 把投射物的速度方向朝追蹤目標轉，每秒最多 turnRate 度（速率不變）。 */
+  private steer(p: Projectile, turnRate: number, dt: number): void {
+    const t = p.homing;
+    if (!t || !t.alive) {
+      p.homing = null;
+      return;
+    }
+    const c = t.getCenter(this.tmpC);
+    const v = p.velocity;
+    const speed = Math.hypot(v.x, v.y, v.z);
+    if (speed < 1e-6) return;
+    let dx = c.x - p.position.x;
+    let dy = c.y - p.position.y;
+    let dz = c.z - p.position.z;
+    const dl = Math.hypot(dx, dy, dz);
+    if (dl < 1e-4) return;
+    dx /= dl;
+    dy /= dl;
+    dz /= dl;
+    const vx = v.x / speed;
+    const vy = v.y / speed;
+    const vz = v.z / speed;
+    const cos = Math.min(1, Math.max(-1, vx * dx + vy * dy + vz * dz));
+    const angle = Math.acos(cos);
+    const max = (turnRate * Math.PI * dt) / 180;
+    if (angle <= max || angle < 1e-6) {
+      v.x = dx * speed;
+      v.y = dy * speed;
+      v.z = dz * speed;
+      return;
+    }
+    // 在 v 與 d 的平面上轉 max 弧度（球面線性內插）。
+    const k = max / angle;
+    const s = Math.sin(angle);
+    const a = Math.sin((1 - k) * angle) / s;
+    const b = Math.sin(k * angle) / s;
+    v.x = (vx * a + dx * b) * speed;
+    v.y = (vy * a + dy * b) * speed;
+    v.z = (vz * a + dz * b) * speed;
+  }
+
+  // ── 詞綴動作（M2-02）───────────────────────────────────
+
+  /**
+   * center 周圍 radius 內存活的目標（每個目標一次），寫入 out；los = true 時需要 center 到目標中心的視線。回傳數量。
+   * out 會被清空。
+   */
+  findTargetsNear(center: Readonly<Vec3Like>, radius: number, out: Damageable[], los = true): number {
+    out.length = 0;
+    if (!(radius > 0)) return 0;
+    const n = this.physics.overlap(ballShape(radius), center, CollisionGroup.ENEMY, undefined, null, Infinity, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    const c = this.tmpA;
+    for (let i = 0; i < n; i++) {
+      const hb = hitboxOf(this.physics, this.physics.overlapResults[i]!.handle);
+      if (!hb || !hb.target.alive || out.includes(hb.target)) continue;
+      if (los) {
+        hb.target.getCenter(c);
+        const d = Math.hypot(c.x - center.x, c.y - center.y, c.z - center.z);
+        if (!this.lineOfSight(center, c, d)) continue;
+      }
+      out.push(hb.target);
+    }
+    return out.length;
+  }
+
+  /** 範圍爆炸（詞綴：爆裂彈、落地震波、過熱放電）：不擊退、不傷害自己；邊緣傷害為 minMult。發 `weapon:explosion`。 */
+  blast(center: Readonly<Vec3Like>, normal: Readonly<Vec3Like>, radius: number, damage: number, shot: Readonly<ShotContext>, minMult = 0.5): void {
+    const pd = this.blastDef;
+    pd.splashRadius = radius;
+    pd.splashDamage = damage;
+    pd.splashMinMult = minMult;
+    this.explode(center, normal, radius, pd, shot);
+  }
+
+  private readonly blastDef: NonNullable<WeaponDef['projectile']> = {
+    speed: 1,
+    gravity: 0,
+    radius: 0,
+    lifetime: 1,
+    splashRadius: 0,
+    splashDamage: 0,
+    splashMinMult: 0.5,
+    selfKnockback: 0,
+    selfDamageMult: 0,
+  };
+
+  /**
+   * 跳彈：從 point 跳向 range 內最近（有視線、不是 exclude）的目標，造成 damage（身體）。發 `weapon:ricochet`（特效）。
+   * 回傳是否命中。
+   */
+  ricochet(point: Readonly<Vec3Like>, range: number, damage: number, shot: Readonly<ShotContext>, exclude: Damageable | null = null): boolean {
+    const n = this.findTargetsNear(point, range, this.nearTmp, true);
+    let best: Damageable | null = null;
+    let bestD = Infinity;
+    const c = this.tmpB;
+    for (let i = 0; i < n; i++) {
+      const t = this.nearTmp[i]!;
+      if (t === exclude) continue;
+      t.getCenter(c);
+      const d = Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    this.nearTmp.length = 0;
+    if (!best) return false;
+    const to = best.getCenter(this.ricoTo);
+    const from = this.ricoFrom;
+    copy(from, point);
+    const dir = this.tmpDir;
+    const l = Math.max(1e-6, bestD);
+    dir.x = (to.x - from.x) / l;
+    dir.y = (to.y - from.y) / l;
+    dir.z = (to.z - from.z) / l;
+    const neg = this.tmpC;
+    neg.x = -dir.x;
+    neg.y = -dir.y;
+    neg.z = -dir.z;
+    const ev = this.evRicochet;
+    ev.weaponId = shot.weaponId;
+    copy(ev.from, from);
+    copy(ev.to, to);
+    this.bus?.emit('weapon:ricochet', ev);
+    const hb = this.bodyHitbox;
+    hb.target = best;
+    this.deal(hb, damage * (best.status?.vulnerability ?? 1), 'hitscan', to, neg, dir, bestD, shot);
+    return true;
+  }
+
+  private readonly nearTmp: Damageable[] = [];
+  private readonly ricoFrom = v3();
+  private readonly ricoTo = v3();
+  private readonly evRicochet: GameEvents['weapon:ricochet'] = { weaponId: '', from: v3(), to: v3() };
+  private readonly bodyHitbox: { kind: 'hitbox'; target: Damageable; zone: 'body'; multiplier: number } = {
+    kind: 'hitbox',
+    target: null as unknown as Damageable,
+    zone: 'body',
+    multiplier: 1,
+  };
 
   /**
    * 爆炸（範圍傷害與自身擊退）：center 為爆炸點，normal 為命中表面法線（爆炸點沿法線抬起 explosionLift 再做視線檢查）。
@@ -456,7 +699,7 @@ export class Ballistics {
         negDir.x = -dir.x;
         negDir.y = -dir.y;
         negDir.z = -dir.z;
-        this.deal(hb, this.splashDamage(pd, hb, d, radius), 'splash', tc, negDir, dir, d, shot);
+        this.deal(hb, this.splashDamage(pd, hb, d, radius, shot.stats ?? null), 'splash', tc, negDir, dir, d, shot);
         count++;
       }
       targets.clear();
@@ -563,8 +806,11 @@ export class Ballistics {
 
   // ── 傷害 ───────────────────────────────────────────────
 
-  /** 直擊（hitscan／投射物）的傷害：computeDamage（基礎 → 距離衰減 → 弱點 → 部位倍率）。 */
-  private directDamage(def: Readonly<WeaponDef>, hitbox: Hitbox, distance: number): number {
+  /**
+   * 直擊（hitscan／投射物）的傷害：computeDamage（基礎 → 距離衰減 → 弱點 ×（1 + 詞綴爆頭加成）× 凍結爆頭 → 部位倍率
+   * → 詞綴傷害倍率 × 目標易傷）。
+   */
+  private directDamage(def: Readonly<WeaponDef>, hitbox: Hitbox, distance: number, stats: Readonly<LiveStats> | null = null): number {
     const c = this.calc;
     const d = def.damage;
     c.base = d.base;
@@ -576,11 +822,18 @@ export class Ballistics {
     c.zone = hitbox.zone;
     c.zoneMultiplier = hitbox.multiplier ?? 1;
     c.splash = null;
+    this.applyModifiers(hitbox.target, stats);
     return computeDamage(c, this.breakdown).amount;
   }
 
-  /** 範圍傷害：computeDamage 的範圍模式（半徑衰減、不算弱點）。 */
-  private splashDamage(pd: NonNullable<WeaponDef['projectile']>, hitbox: Hitbox, distance: number, radius: number): number {
+  /** 範圍傷害：computeDamage 的範圍模式（半徑衰減、不算弱點；詞綴倍率與易傷照算）。 */
+  private splashDamage(
+    pd: NonNullable<WeaponDef['projectile']>,
+    hitbox: Hitbox,
+    distance: number,
+    radius: number,
+    stats: Readonly<LiveStats> | null = null,
+  ): number {
     const c = this.calc;
     const sp = this.splashCalc;
     sp.radius = radius;
@@ -591,7 +844,23 @@ export class Ballistics {
     c.zone = hitbox.zone;
     c.zoneMultiplier = hitbox.multiplier ?? 1;
     c.splash = sp;
+    this.applyModifiers(hitbox.target, stats);
     return computeDamage(c, this.breakdown).amount;
+  }
+
+  /** M2-02 的修正：詞綴（傷害倍率、爆頭加成）與目標狀態（易傷、凍結爆頭）。 */
+  private applyModifiers(target: Damageable, stats: Readonly<LiveStats> | null): void {
+    const c = this.calc;
+    c.damageMult = stats?.damageMult ?? 1;
+    c.critBonus = stats?.critBonus ?? 0;
+    const st = target.status;
+    c.vulnerability = st?.vulnerability ?? 1;
+    c.frozenCritMult = st?.frozen ? (this.options.statusConfig ?? STATUS_CONFIG).cryo.frozenCritMult : 1;
+  }
+
+  /** 最後一次傷害計算的各階段（除錯面板、測試）。 */
+  get lastBreakdown(): Readonly<DamageBreakdown> {
+    return this.breakdown;
   }
 
   /** 結算一筆傷害：perk 修正 → target.applyDamage → perk onHit → `combat:damage`。回傳重複使用的 DamageInfo。 */
@@ -619,11 +888,22 @@ export class Ballistics {
     info.kind = kind;
     info.shotId = shot.shotId;
     info.distance = distance;
+    const element = shot.element !== undefined ? shot.element : (shot.def?.element ?? null);
+    info.element = element?.type ?? null;
+    info.layer = null;
     const ctx = shot.perkCtx;
     if (ctx) for (const h of shot.perks) if (h.modifyDamage) info.amount = Math.max(0, h.modifyDamage(ctx, info));
+    const raw = info.amount;
     const outcome = hitbox.target.applyDamage(info);
     info.isKill = outcome.killed;
-    if (ctx) for (const h of shot.perks) h.onHit?.(ctx, info);
+    if (outcome.amount !== undefined) info.amount = outcome.amount;
+    info.layer = outcome.layer ?? null;
+    if (ctx) {
+      for (const h of shot.perks) h.onHit?.(ctx, info);
+      if (info.isCrit) for (const h of shot.perks) h.onCrit?.(ctx, info);
+      if (info.isKill) for (const h of shot.perks) h.onKill?.(ctx, info);
+    }
+    if (element && hitbox.target !== this.options.getSelfTarget?.()) this.options.onWeaponDamage?.(info, raw, element);
     this.damageEvents++;
     this.bus?.emit('combat:damage', info);
     return info;
@@ -649,7 +929,9 @@ export class Ballistics {
     s.weaponId = p.weaponId;
     s.def = p.def;
     s.perks = p.perks;
-    s.perkCtx = null;
+    s.perkCtx = p.perkCtx;
+    s.stats = p.stats;
+    s.element = p.element;
     return s;
   }
 
@@ -665,6 +947,8 @@ export class Ballistics {
     this.bus.emit('weapon:projectile', ev);
   }
 }
+
+const NEUTRAL_STATS: Readonly<LiveStats> = createLiveStats();
 
 function copy(dst: Vec3Like, src: Readonly<Vec3Like>): void {
   dst.x = src.x;

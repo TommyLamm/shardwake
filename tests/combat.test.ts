@@ -254,7 +254,7 @@ describe('假人受擊（Rapier）', () => {
       info.amount = 1200;
       info.dir.z = -1;
       const out = dummy.applyDamage(info);
-      expect(out).toEqual({ dealt: 1000, killed: true });
+      expect(out).toMatchObject({ dealt: 1000, killed: true, layer: 'hull' });
       expect(dummy.alive).toBe(false);
       expect(killed).toEqual(['d0:dummy']);
       // 死亡的假人不擋子彈。

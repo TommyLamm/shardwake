@@ -11,8 +11,16 @@
 // 渲染（render）：開鏡進度插值 → CameraRig.fovZoom（FOV 縮放）與 mouse.scale（開鏡靈敏度：焦距換算 × 使用者倍率）。
 //
 // 武器的狀態（HUD 讀 state）：idle／firing／reloading／swapping／meleeing。
+//
+// M2-02 詞綴：
+// - 每步開始時更新 hook 看到的玩家狀態（空中、速度、開鏡靜止時間、生命比例），對目前武器呼叫 modifyStats 得到 liveStats：
+//   射速（Weapon）、散布、後座、開鏡時間（這裡）、傷害倍率、爆頭加成、穿透、必定弱點（ShotContext → Ballistics）。
+// - 移動事件（player:slideStart／dash／wallRunStart／grappleRelease／land）轉成目前武器的 onSlide／onDash／onWallRun／
+//   onGrappleRelease／onLand。
+// - hook 的世界動作（爆炸、跳彈、震波）排進佇列，在目前這筆傷害結算完後執行（每次最多 MAX_ACTIONS_PER_FLUSH 個，避免連鎖爆量）；
+//   回盾、重置 Dash、套用狀態、標記交給 options.perkHost。
 import * as THREE from 'three';
-import type { Hitbox } from '@/combat/Damage';
+import type { Damageable, ElementId, Hitbox } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
@@ -23,9 +31,10 @@ import { isHeld, wasPressed, type InputFrame } from '@/input/InputFrame';
 import type { Vec3Like } from '@/physics/Physics';
 import { defaultLoadout } from '@/weapons/archetypes';
 import type { Ballistics, ShotContext } from '@/weapons/Ballistics';
-import { Weapon, type ReloadEndReason, type ReloadKind, type WeaponListener } from '@/weapons/Weapon';
+import { createPerkPlayerState, resetLiveStats, type PerkActions, type PerkPlayerState } from '@/weapons/perks';
+import { Weapon, type PerkEnv, type ReloadEndReason, type ReloadKind, type WeaponListener } from '@/weapons/Weapon';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { adsSensitivityRatio, magSize, shotInterval, zoomedFov, type WeaponDef } from '@/weapons/WeaponDef';
+import { adsSensitivityRatio, magSize, zoomedFov, type WeaponDef, type WeaponElementDef } from '@/weapons/WeaponDef';
 import { RecoilState, adsEase, aimDirection, baseSpread, sampleSpreadOffset } from '@/weapons/weaponMath';
 
 export const WEAPON_SLOTS = 5;
@@ -82,7 +91,35 @@ export interface WeaponManagerOptions {
   mouse?: { scale: number } | null;
   /** 開鏡縮放：每畫面寫入 fovZoom（CameraRig）。 */
   camera?: ZoomTarget | null;
+  /** 詞綴對玩家與狀態的效果（M2-02；main.ts 接 PlayerHealth、Abilities、StatusEffects）。 */
+  perkHost?: PerkHost | null;
 }
+
+/** 詞綴動作中，不經過 Ballistics 的部分（M2-02）。 */
+export interface PerkHost {
+  /** 玩家的生命與護盾比例（modifyStats 的「生命比例」）。 */
+  vitals?(): { healthFraction: number; shieldFraction: number };
+  restoreShield?(amount: number): void;
+  grantDash?(n: number): void;
+  applyStatus?(target: Damageable, element: ElementId, raw: number, potency: number, weaponId: string): void;
+  mark?(target: Damageable, vulnerability: number, duration: number): void;
+  /** 玩家腳底位置（落地震波）。 */
+  feet?(out: Vec3Like): Vec3Like | null;
+}
+
+type QueuedAction = {
+  kind: 'explode' | 'ricochet' | 'shockwave';
+  weapon: Weapon | null;
+  readonly point: Vec3Like;
+  radius: number;
+  damage: number;
+  element: ElementId | null;
+  exclude: Damageable | null;
+};
+
+/** 每次清空佇列最多執行的詞綴動作（避免爆炸擊殺 → 回填 → 爆炸的無限連鎖）。 */
+export const MAX_ACTIONS_PER_FLUSH = 24;
+const ACTION_QUEUE = 24;
 
 /** 錄影重播的起始狀態（M1-15；JSON 相容）。 */
 export interface WeaponReplayState {
@@ -162,6 +199,8 @@ const _kick = { pitch: 0, yaw: 0 };
 const _absorb = { pitch: 0, yaw: 0 };
 const _target = { x: 0, y: 0, z: 0 };
 const _neg = { x: 0, y: 0, z: 0 };
+const _up = { x: 0, y: 1, z: 0 };
+const _feet = { x: 0, y: 0, z: 0 };
 
 export class WeaponManager implements GameSystem {
   readonly name = 'weapons';
@@ -220,6 +259,16 @@ export class WeaponManager implements GameSystem {
   /** 這一步的開火回呼（重複使用，避免每步建立閉包）。 */
   private readonly shootFn: (time: number, spread: number) => void;
   private currentFrame: Readonly<InputFrame> | null = null;
+  /** 詞綴 hook 的環境（M2-02；所有武器共用）。 */
+  readonly perkPlayer: PerkPlayerState = createPerkPlayerState();
+  readonly perkEnv: PerkEnv;
+  private readonly actionQueue: QueuedAction[] = [];
+  private actionCount = 0;
+  private flushing = false;
+  private readonly actionShot: ShotContext;
+  private readonly actionElement: WeaponElementDef = { type: 'thermal', chance: 1, potency: 1 };
+  /** 統計（監看、測試）：執行過與丟棄的詞綴動作。 */
+  readonly actionStats = { run: 0, dropped: 0 };
 
   constructor(private readonly options: WeaponManagerOptions) {
     this.config = options.config ?? WEAPON_SYSTEM_CONFIG;
@@ -296,8 +345,14 @@ export class WeaponManager implements GameSystem {
     this.activeSlot = Math.max(0, this.slots.findIndex((w) => w !== null));
     this.lastSlot = this.activeSlot;
     this.shot = { shotId: 0, weaponId: '', source: 'player', def: null as unknown as WeaponDef, perks: [], perkCtx: null };
-    this.meleeShot = { shotId: 0, weaponId: 'melee', source: 'player', def: null as unknown as WeaponDef, perks: [], perkCtx: null };
+    this.meleeShot = { shotId: 0, weaponId: 'melee', source: 'player', def: null as unknown as WeaponDef, perks: [], perkCtx: null, stats: null, element: null };
     this.shootFn = (time, spread) => this.shoot(time, spread);
+    this.actionShot = { shotId: 0, weaponId: '', source: 'player', def: null as unknown as WeaponDef, perks: [], perkCtx: null, stats: null, element: null };
+    for (let i = 0; i < ACTION_QUEUE; i++) {
+      this.actionQueue.push({ kind: 'explode', weapon: null, point: { x: 0, y: 0, z: 0 }, radius: 0, damage: 0, element: null, exclude: null });
+    }
+    this.perkEnv = { player: this.perkPlayer, actions: this.createActions(), random: () => this.rng.float() };
+    for (const w of this.slots) if (w) w.env = this.perkEnv;
     this.state = {
       slot: this.activeSlot,
       weaponId: '',
@@ -327,6 +382,11 @@ export class WeaponManager implements GameSystem {
       this.unsubs.push(
         bus.on('player:respawn', () => this.onRespawn()),
         bus.on('physics:reset', () => this.options.ballistics?.clear()),
+        bus.on('player:slideStart', () => this.movementHook('onSlide')),
+        bus.on('player:dash', () => this.movementHook('onDash')),
+        bus.on('player:wallRunStart', () => this.movementHook('onWallRun')),
+        bus.on('player:grappleRelease', () => this.movementHook('onGrappleRelease')),
+        bus.on('player:land', ({ impactSpeed }) => this.landHook(impactSpeed)),
       );
     }
     this.publish(null);
@@ -367,6 +427,7 @@ export class WeaponManager implements GameSystem {
     const old = this.slots[slot];
     if (old?.reloading) old.cancelReload(this.time, 'other');
     const w = def ? new Weapon(def, this.listener, this.config) : null;
+    if (w) w.env = this.perkEnv;
     this.slots[slot] = w;
     if (slot === this.activeSlot && !w) {
       const next = this.slots.findIndex((x) => x !== null);
@@ -427,6 +488,9 @@ export class WeaponManager implements GameSystem {
     const settings = this.options.getSettings?.();
     const moveState = player.state.state;
     this.lowered = moveState === 'mantle';
+    // 詞綴：更新 hook 看到的玩家狀態，重算目前武器的持續修正。
+    this.updatePerkPlayer(player, dt);
+    this.updateLiveStats(t0);
 
     // 2. 衝刺轉射擊、手動衝刺鍵。
     const weapon0 = this.active;
@@ -467,11 +531,12 @@ export class WeaponManager implements GameSystem {
       e.forced = target === 0 && adsHeld && blocked;
       this.options.bus?.emit('weapon:ads', e);
     }
-    const adsTime = this.active?.def.handling.adsTime ?? 0.2;
+    const adsTime = (this.active?.def.handling.adsTime ?? 0.2) * (this.active?.liveStats.adsTimeMult ?? 1);
     this.ads = adsTime > 0 ? moveTowards(this.ads, this.adsTarget, dt / adsTime) : this.adsTarget;
 
     // 投射物（這一步新開火的投射物在生成時自己推進剩下的時間）。
     this.options.ballistics?.step(dt);
+    this.flushActions();
 
     // 4. 目前武器。
     const weapon = this.active;
@@ -493,6 +558,7 @@ export class WeaponManager implements GameSystem {
     }
 
     // 5. 後座回正到步結束、寫入視角偏移。
+    this.flushActions();
     this.finishStep(t1);
     this.publish(player);
   }
@@ -523,10 +589,136 @@ export class WeaponManager implements GameSystem {
   // ── 內部：射擊 ─────────────────────────────────────────
 
   private baseSpreadFor(def: Readonly<WeaponDef>, player: WeaponPlayer | null): number {
-    if (!player) return baseSpread(def.spread, this.ads, 0, false);
+    const mult = this.active?.def === def ? this.active.liveStats.spreadMult : 1;
+    if (!player) return baseSpread(def.spread, this.ads, 0, false) * mult;
     const st = player.state;
     const airborne = !st.grounded && st.state !== 'wallRun';
-    return baseSpread(def.spread, this.ads, st.speed / Math.max(0.01, this.config.spreadMoveRefSpeed), airborne);
+    return baseSpread(def.spread, this.ads, st.speed / Math.max(0.01, this.config.spreadMoveRefSpeed), airborne) * mult;
+  }
+
+  // ── 內部：詞綴（M2-02）──────────────────────────────────
+
+  private updatePerkPlayer(player: WeaponPlayer, dt: number): void {
+    const p = this.perkPlayer;
+    const st = player.state;
+    p.present = true;
+    p.state = st.state;
+    p.airborne = !st.grounded && st.state !== 'wallRun';
+    p.speed = st.speed;
+    p.ads = this.ads;
+    p.steadyTime = this.ads >= 0.99 && st.speed < 0.6 && st.grounded ? p.steadyTime + dt : 0;
+    const v = this.options.perkHost?.vitals?.();
+    p.healthFraction = v?.healthFraction ?? 1;
+    p.shieldFraction = v?.shieldFraction ?? 1;
+  }
+
+  private updateLiveStats(time: number): void {
+    const w = this.active;
+    if (!w) return;
+    const stats = resetLiveStats(w.liveStats);
+    if (w.perkHooks.length === 0) return;
+    const ctx = w.perkContext(time);
+    for (const h of w.perkHooks) h.modifyStats?.(ctx, stats);
+  }
+
+  private movementHook(hook: 'onSlide' | 'onDash' | 'onWallRun' | 'onGrappleRelease'): void {
+    const w = this.active;
+    if (!w || w.perkHooks.length === 0) return;
+    w.firePerk(hook, this.time);
+    this.flushActions();
+  }
+
+  private landHook(impactSpeed: number): void {
+    const w = this.active;
+    if (!w || w.perkHooks.length === 0) return;
+    const ctx = w.perkContext(this.time);
+    for (const h of w.perkHooks) h.onLand?.(ctx, impactSpeed);
+    this.flushActions();
+  }
+
+  private createActions(): PerkActions {
+    const host = (): PerkHost | null => this.options.perkHost ?? null;
+    const enqueue = (kind: QueuedAction['kind'], point: Readonly<Vec3Like> | null, radius: number, damage: number, element: ElementId | null, exclude: Damageable | null): void => {
+      if (this.actionCount >= this.actionQueue.length) {
+        this.actionStats.dropped++;
+        return;
+      }
+      const a = this.actionQueue[this.actionCount++]!;
+      a.kind = kind;
+      a.weapon = this.active;
+      if (point) Object.assign(a.point, point);
+      a.radius = radius;
+      a.damage = damage;
+      a.element = element;
+      a.exclude = exclude;
+    };
+    return {
+      explode: (point, radius, damage, element) => enqueue('explode', point, radius, damage, element, null),
+      ricochet: (point, range, damage, element, exclude) => enqueue('ricochet', point, range, damage, element, exclude),
+      shockwave: (radius, damage, element) => enqueue('shockwave', null, radius, damage, element ?? null, null),
+      restoreShield: (amount) => host()?.restoreShield?.(amount),
+      grantDash: (n) => host()?.grantDash?.(n),
+      applyStatus: (target, element, raw, potency) => host()?.applyStatus?.(target, element, raw, potency, this.active?.id ?? ''),
+      mark: (target, vulnerability, duration) => host()?.mark?.(target, vulnerability, duration),
+    };
+  }
+
+  /** 執行排隊的詞綴動作（爆炸、跳彈、震波）。動作造成的傷害可能再排入新動作，同一次最多 MAX_ACTIONS_PER_FLUSH 個。 */
+  flushActions(): void {
+    if (this.flushing || this.actionCount === 0) return;
+    const bal = this.options.ballistics;
+    this.flushing = true;
+    let run = 0;
+    try {
+      while (this.actionCount > 0) {
+        // 取出第一個（往前移動；佇列很短）。
+        const a = this.actionQueue[0]!;
+        const kind = a.kind;
+        const weapon = a.weapon;
+        const point = _target;
+        Object.assign(point, a.point);
+        const radius = a.radius;
+        const damage = a.damage;
+        const element = a.element;
+        const exclude = a.exclude;
+        this.actionQueue.copyWithin(0, 1, this.actionCount);
+        this.actionCount--;
+        this.actionQueue[this.actionCount] = a;
+        if (run >= MAX_ACTIONS_PER_FLUSH) {
+          this.actionStats.dropped++;
+          continue;
+        }
+        run++;
+        this.actionStats.run++;
+        if (!bal || !weapon) continue;
+        const shot = this.actionShot;
+        shot.shotId = ++this.shotId;
+        shot.weaponId = weapon.id;
+        shot.def = weapon.def;
+        shot.perks = weapon.perkHooks;
+        shot.perkCtx = weapon.perkHooks.length > 0 ? weapon.perkContext(this.time) : null;
+        shot.stats = null;
+        shot.element = this.elementSpec(weapon.def, element);
+        if (kind === 'explode') bal.blast(point, _up, radius, damage, shot);
+        else if (kind === 'ricochet') bal.ricochet(point, radius, damage, shot, exclude);
+        else {
+          const feet = this.options.perkHost?.feet?.(_feet) ?? null;
+          if (feet) bal.blast(feet, _up, radius, damage, shot, 0.4);
+        }
+      }
+    } finally {
+      this.flushing = false;
+    }
+  }
+
+  /** 動作的元素：與武器相同時沿用武器的機率與強度，否則必定觸發、強度 1。 */
+  private elementSpec(def: Readonly<WeaponDef>, element: ElementId | null): WeaponElementDef | null {
+    if (!element) return null;
+    const e = this.actionElement;
+    e.type = element;
+    e.chance = def.element?.type === element ? def.element.chance : 1;
+    e.potency = def.element?.type === element ? def.element.potency : 1;
+    return e;
   }
 
   private shoot(time: number, spread: number): void {
@@ -547,6 +739,8 @@ export class WeaponManager implements GameSystem {
     shot.def = def;
     shot.perks = weapon.perkHooks;
     shot.perkCtx = weapon.perkHooks.length > 0 ? weapon.perkContext(time) : null;
+    shot.stats = weapon.liveStats;
+    shot.element = def.element ?? null;
     // 整體散布：一次隨機偏移套在整個彈丸圖案上；沒有圖案的多彈丸各自隨機。
     sampleSpreadOffset(this.rng, spread, _offset);
     aimDirection(yaw, pitch, _offset.x, _offset.y, _center);
@@ -570,7 +764,9 @@ export class WeaponManager implements GameSystem {
         else bal.hitscan(_eye, dir, shot, i);
       }
     }
-    const kick = this.recoil.kick(time, def.recoil, this.ads, shotInterval(def), this.rng, _kick);
+    // 「必定弱點」只作用一發。
+    if (weapon.liveStats.forceCrit) weapon.liveStats.forceCrit = false;
+    const kick = this.recoil.kick(time, def.recoil, this.ads, weapon.baseInterval(), this.rng, _kick, weapon.liveStats.recoilMult);
     const e = this.ev.fire;
     e.weaponId = def.id;
     e.slot = this.activeSlot;
@@ -592,6 +788,7 @@ export class WeaponManager implements GameSystem {
     e.recoilPitch = kick.pitch;
     e.recoilYaw = kick.yaw;
     this.options.bus?.emit('weapon:fire', e);
+    this.flushActions();
   }
 
   private finishStep(t1: number): void {
@@ -858,6 +1055,8 @@ export class WeaponManager implements GameSystem {
     this.prevYaw = this.prevPitch = this.aimYaw = this.aimPitch = 0;
     this.lowered = false;
     this.currentFrame = null;
+    this.actionCount = 0;
+    this.perkPlayer.steadyTime = 0;
     this.options.ballistics?.clear();
     this.publish(this.options.getPlayer());
   }

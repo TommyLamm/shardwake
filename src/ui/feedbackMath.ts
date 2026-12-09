@@ -53,12 +53,44 @@ export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: numb
 
 // ── 傷害數字 ───────────────────────────────────────────
 
+/** 傷害數字的顏色種類（M2-02）：元素優先，其次防禦層（機體沿用一般／爆頭色）。 */
+export type NumberTint = 'arc' | 'thermal' | 'corrosive' | 'cryo' | 'shield' | 'armor';
+
+/** 依元素與防禦層決定顏色種類：有元素用元素色；否則打在護盾或裝甲用防禦層色；機體為 null。 */
+export function numberTint(element: string | null | undefined, layer: string | null | undefined): NumberTint | null {
+  if (element === 'arc' || element === 'thermal' || element === 'corrosive' || element === 'cryo') return element;
+  if (layer === 'shield' || layer === 'armor') return layer;
+  return null;
+}
+
+/** 顏色種類 → 設定中的顏色。 */
+export function tintColor(cfg: DamageNumberConfig, tint: NumberTint): string {
+  switch (tint) {
+    case 'arc':
+      return cfg.colorArc;
+    case 'thermal':
+      return cfg.colorThermal;
+    case 'corrosive':
+      return cfg.colorCorrosive;
+    case 'cryo':
+      return cfg.colorCryo;
+    case 'shield':
+      return cfg.colorShield;
+    case 'armor':
+      return cfg.colorArmor;
+  }
+}
+
 export interface DamageNumber {
   active: boolean;
   /** 合併鍵（目標物件）與是否爆頭（不同種類分開顯示）。 */
   key: unknown;
   crit: boolean;
   kill: boolean;
+  /** 顏色種類（M2-02）：元素 id、'shield'／'armor'，null = 一般（白／爆頭黃）。不同種類分開顯示。 */
+  tint: NumberTint | null;
+  /** 狀態傷害（持續傷害、電弧連鎖；字較小）。 */
+  status: boolean;
   amount: number;
   /** 錨點（世界座標）。 */
   x: number;
@@ -87,7 +119,23 @@ export class DamageNumberModel {
   constructor(capacity: number) {
     this.items = [];
     for (let i = 0; i < Math.max(1, capacity); i++) {
-      this.items.push({ active: false, key: null, crit: false, kill: false, amount: 0, x: 0, y: 0, z: 0, jitter: 0, born: 0, lastAdd: 0, bump: 0, serial: 0 });
+      this.items.push({
+        active: false,
+        key: null,
+        crit: false,
+        kill: false,
+        tint: null,
+        status: false,
+        amount: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        jitter: 0,
+        born: 0,
+        lastAdd: 0,
+        bump: 0,
+        serial: 0,
+      });
     }
   }
 
@@ -109,10 +157,20 @@ export class DamageNumberModel {
     y: number,
     z: number,
     merge: boolean,
+    tint: NumberTint | null = null,
+    status = false,
   ): DamageNumber {
     if (merge && cfg.mergeWindow > 0) {
       for (const it of this.items) {
-        if (it.active && it.key === key && it.crit === crit && time - it.lastAdd <= cfg.mergeWindow && time - it.born < cfg.life + cfg.mergeWindow * 8) {
+        if (
+          it.active &&
+          it.key === key &&
+          it.crit === crit &&
+          it.tint === tint &&
+          it.status === status &&
+          time - it.lastAdd <= cfg.mergeWindow &&
+          time - it.born < cfg.life + cfg.mergeWindow * 8
+        ) {
           it.amount += amount;
           it.lastAdd = time;
           it.bump = 1;
@@ -136,6 +194,8 @@ export class DamageNumberModel {
     slot.key = key;
     slot.crit = crit;
     slot.kill = kill;
+    slot.tint = tint;
+    slot.status = status;
     slot.amount = amount;
     slot.x = x;
     slot.y = y;
@@ -200,10 +260,11 @@ export function damageNumberStyle(cfg: DamageNumberConfig, n: Readonly<DamageNum
   const appear = 1 + 0.6 * (1 - smoothstep(0, 0.08, age));
   const kind = n.kill ? cfg.killScale : 1;
   const crit = n.crit ? cfg.critScale : 1;
+  const small = n.status && !n.kill ? cfg.statusScale : 1;
   const dist = distance > cfg.refDistance ? Math.max(cfg.minScale, cfg.refDistance / distance) : 1;
-  o.scale = appear * kind * crit * dist * (1 + cfg.mergeBump * n.bump);
+  o.scale = appear * kind * crit * small * dist * (1 + cfg.mergeBump * n.bump);
   o.opacity = 1 - smoothstep(0.65, 1, fadeAge / life);
-  o.color = n.kill ? cfg.colorKill : n.crit ? cfg.colorCrit : cfg.colorNormal;
+  o.color = n.kill ? cfg.colorKill : n.tint ? tintColor(cfg, n.tint) : n.crit ? cfg.colorCrit : cfg.colorNormal;
   return o;
 }
 

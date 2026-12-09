@@ -74,8 +74,18 @@ export interface TargetFlashConfig {
   duration: number;
 }
 
+/** 防禦層假人（M2-02）：護盾與裝甲量（機體沿用假人血量）。 */
+export interface DefenseDummyConfig {
+  shield: number;
+  armor: number;
+  /** 三層假人（護盾 + 裝甲 + 機體）的護盾與裝甲。 */
+  layeredShield: number;
+  layeredArmor: number;
+}
+
 export interface TargetConfig {
   dummy: DummyConfig;
+  defense: DefenseDummyConfig;
   mover: MoverConfig;
   drone: DroneConfig;
   flash: TargetFlashConfig;
@@ -84,6 +94,7 @@ export interface TargetConfig {
 export const TARGET_CONFIG: TargetConfig = {
   dummy: { maxHealth: 1000, regenDelay: 2.5, resetDelay: 1.5, fallTime: 0.35, riseTime: 0.3, fallAngle: 84, headMultiplier: 1 },
   mover: { speedMin: 3, speedMax: 8, changeMin: 0.8, changeMax: 2.2, reverseChance: 0.5 },
+  defense: { shield: 800, armor: 800, layeredShield: 500, layeredArmor: 500 },
   drone: {
     count: 3,
     maxHealth: 150,
@@ -121,6 +132,7 @@ export const MAX_DRONES = 6;
 export function defaultTargetConfig(): TargetConfig {
   return {
     dummy: { ...TARGET_CONFIG.dummy },
+    defense: { ...TARGET_CONFIG.defense },
     mover: { ...TARGET_CONFIG.mover },
     drone: { ...TARGET_CONFIG.drone },
     flash: { ...TARGET_CONFIG.flash },
@@ -135,6 +147,13 @@ export const DUMMY_PANEL: ConfigSchema<DummyConfig> = {
   riseTime: { label: '站起動畫 s', min: 0.05, max: 2, step: 0.05 },
   fallAngle: { label: '倒下角度°', min: 0, max: 90, step: 1 },
   headMultiplier: { label: '頭部部位倍率', min: 0.1, max: 5, step: 0.05, description: '乘在武器弱點倍率上' },
+};
+
+export const DEFENSE_DUMMY_PANEL: ConfigSchema<DefenseDummyConfig> = {
+  shield: { label: '護盾假人：護盾', min: 0, max: 20000, step: 50 },
+  armor: { label: '裝甲假人：裝甲', min: 0, max: 20000, step: 50 },
+  layeredShield: { label: '三層假人：護盾', min: 0, max: 20000, step: 50 },
+  layeredArmor: { label: '三層假人：裝甲', min: 0, max: 20000, step: 50 },
 };
 
 export const MOVER_PANEL: ConfigSchema<MoverConfig> = {
@@ -189,6 +208,11 @@ export interface DummyPlacement {
   yaw: number;
 }
 
+/** 防禦層假人的擺放（M2-02）：layers 為這個假人有的防禦層。 */
+export interface DefenseDummyPlacement extends DummyPlacement {
+  layers: 'shield' | 'armor' | 'layered';
+}
+
 export interface RailPlacement {
   id: string;
   /** 軌道的 z、y 與 x 範圍。 */
@@ -200,6 +224,8 @@ export interface RailPlacement {
 
 export interface TargetLayout {
   dummies: readonly DummyPlacement[];
+  /** 防禦層假人（M2-02；沒有時為空）。 */
+  defenseDummies?: readonly DefenseDummyPlacement[];
   rails: readonly RailPlacement[];
   /** 無人機戰區（範圍與待命位置）。zoneId 為 TRAINING_ZONES 的區域 id，玩家在區內才啟動。 */
   arena: {
@@ -223,6 +249,12 @@ export const TRAINING_TARGET_LAYOUT: TargetLayout = {
     { id: 'dummy-25', pos: [-60, 0, FZ - 25], yaw: 0 },
     { id: 'dummy-50', pos: [-68, 0, FZ - 50], yaw: 0 },
     { id: 'dummy-75', pos: [-62, 0, FZ - 75], yaw: 0 },
+  ],
+  // 防禦層假人（M2-02）：射擊線前 7 m，x 避開從射擊道中央（x −64）看向 10／25／50／75 m 假人的視線。
+  defenseDummies: [
+    { id: 'dummy-shield', pos: [-75.5, 0, FZ - 7], yaw: 0, layers: 'shield' },
+    { id: 'dummy-armor', pos: [-67.8, 0, FZ - 7], yaw: 0, layers: 'armor' },
+    { id: 'dummy-layered', pos: [-60.3, 0, FZ - 7], yaw: 0, layers: 'layered' },
   ],
   rails: [
     { id: 'mover-18', z: FZ - 18, y: 0, xMin: -77, xMax: -53 },

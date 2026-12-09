@@ -222,6 +222,16 @@ export class PlayerHealth implements Damageable, GameSystem {
     s.shieldRecharging = false;
   }
 
+  /** 回復護盾（詞綴「爆頭回盾」，M2-02）：不中斷回復延遲、不超過上限；死亡中無效。回傳實際回復量。 */
+  restoreShield(amount: number): number {
+    const s = this.state;
+    if (!s.alive || s.dying || !(amount > 0)) return 0;
+    this.syncMax();
+    const add = Math.min(amount, Math.max(0, s.maxShield - s.shield));
+    s.shield += add;
+    return add;
+  }
+
   /** 完全重設（換關卡）：存活、回滿、沒有淡出。 */
   reset(): void {
     const s = this.state;

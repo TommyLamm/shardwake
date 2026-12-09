@@ -1,6 +1,6 @@
 // 戰鬥回饋的數值（M1-12）：命中標記、浮動傷害數字、受擊方向指示、護盾破裂、低生命暗角，以及受擊時的鏡頭震動與色差。
 // 全部集中在這裡，調參面板「戰鬥/回饋」可調；玩家可關閉的開關在設定（damageNumbers、damageNumberMerge、hitMarkers）。
-// M2-02 會加入元素與防禦層的顏色（numbers.colors 擴充）。
+// M2-02：傷害數字加入元素與防禦層的顏色（擊殺紅 > 元素色 > 護盾／裝甲色 > 爆頭黃 > 一般白）與狀態傷害的字級。
 import type { ConfigSchema } from '@/debug/DebugPanel';
 
 export interface HitMarkerConfig {
@@ -48,6 +48,16 @@ export interface DamageNumberConfig {
   colorNormal: string;
   colorCrit: string;
   colorKill: string;
+  /** 防禦層（M2-02）：打在護盾、裝甲上的數字。 */
+  colorShield: string;
+  colorArmor: string;
+  /** 元素（M2-02）：電弧、熱能、腐蝕、冷凍。 */
+  colorArc: string;
+  colorThermal: string;
+  colorCorrosive: string;
+  colorCryo: string;
+  /** 狀態傷害（持續傷害、電弧連鎖）的字級倍率。 */
+  statusScale: number;
 }
 
 export interface DamageIndicatorConfig {
@@ -139,6 +149,13 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
     colorNormal: '#f2f7ff',
     colorCrit: '#ffd23a',
     colorKill: '#ff6a5a',
+    colorShield: '#4fa8ff',
+    colorArmor: '#ffc63a',
+    colorArc: '#b9a3ff',
+    colorThermal: '#ff8a3a',
+    colorCorrosive: '#a6e23a',
+    colorCryo: '#8ff0ff',
+    statusScale: 0.8,
   },
   indicator: {
     slots: 6,
@@ -216,6 +233,13 @@ export const DAMAGE_NUMBER_PANEL: ConfigSchema<DamageNumberConfig> = {
   colorNormal: { label: '一般顏色' },
   colorCrit: { label: '爆頭顏色' },
   colorKill: { label: '擊殺顏色' },
+  colorShield: { label: '護盾顏色' },
+  colorArmor: { label: '裝甲顏色' },
+  colorArc: { label: '電弧顏色' },
+  colorThermal: { label: '熱能顏色' },
+  colorCorrosive: { label: '腐蝕顏色' },
+  colorCryo: { label: '冷凍顏色' },
+  statusScale: { label: '狀態傷害字級', min: 0.4, max: 1.5, step: 0.05 },
 };
 
 export const INDICATOR_PANEL: ConfigSchema<DamageIndicatorConfig> = {

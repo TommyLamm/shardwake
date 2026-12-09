@@ -918,6 +918,72 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -2, priority: 80, maxInstances: 3, spatial: true },
   ),
 
+  // ── 元素與狀態（M2-02；在目標位置播放）──
+  'status.burn': sound(
+    'status',
+    recipe(0.5, [
+      noise('pink', { gain: 0.9, env: { attack: 0.02, decay: 0.3 }, filter: { type: 'bandpass', freq: 700, freqEnd: 2200, sweep: 0.15, q: 0.8 } }),
+      thud(140, 0.08, 0.5),
+    ]),
+    { gainDb: -9, priority: 45, minInterval: 0.12, maxInstances: 2, spatial: true },
+  ),
+  'status.corrode': sound(
+    'status',
+    recipe(0.45, [
+      noise('white', { gain: 0.7, env: { attack: 0.01, decay: 0.3 }, filter: { type: 'highpass', freq: 3500 }, amFreq: 43, amDepth: 0.8 }),
+      tone('sine', 380, { freqEnd: 240, glide: 0.1, gain: 0.25, env: { decay: 0.15 } }),
+    ]),
+    { gainDb: -10, priority: 44, minInterval: 0.12, maxInstances: 2, spatial: true },
+  ),
+  'status.freeze': sound(
+    'status',
+    recipe(
+      0.8,
+      [
+        click(5200, 0.05, 0.9),
+        tone('sine', 3400, { gain: 0.35, env: { decay: 0.4 }, partials: [1.41, 2.12, 2.87] }),
+        noise('white', { gain: 0.5, env: { decay: 0.25 }, filter: { type: 'highpass', freq: 6000 } }),
+      ],
+      { reverb: { mix: 0.25, decay: 0.7 } },
+    ),
+    { gainDb: -5, priority: 70, minInterval: 0.15, spatial: true },
+  ),
+  'status.thaw': sound('status', recipe(0.4, [click(2600, 0.04, 0.7), noise('white', { gain: 0.4, env: { decay: 0.2 }, filter: { type: 'bandpass', freq: 4200, q: 1.5 } })]), {
+    gainDb: -10,
+    priority: 40,
+    minInterval: 0.15,
+    spatial: true,
+  }),
+  'status.arc': sound(
+    'status',
+    recipe(0.3, [
+      noise('white', { gain: 0.9, env: { decay: 0.12 }, filter: { type: 'bandpass', freq: 2600, q: 1.2 }, amFreq: 110, amDepth: 0.9 }),
+      tone('square', 180, { freqEnd: 90, glide: 0.08, gain: 0.25, env: { decay: 0.1 } }),
+    ]),
+    { gainDb: -8, priority: 55, minInterval: 0.06, maxInstances: 3, spatial: true },
+  ),
+  ricochet: sound('status', recipe(0.35, [tone('sine', 3800, { freqEnd: 1700, glide: 0.25, gain: 0.5, env: { decay: 0.25 } }), click(4200, 0.02, 0.6)]), {
+    gainDb: -10,
+    priority: 40,
+    minInterval: 0.05,
+    maxInstances: 2,
+    spatial: true,
+  }),
+  'armor.break': sound(
+    'status',
+    recipe(
+      0.8,
+      [
+        click(1500, 0.06, 1),
+        thud(170, 0.12, 1),
+        tone('sine', 920, { gain: 0.4, env: { decay: 0.45 }, partials: [1.53, 2.38, 3.4] }),
+        noise('brown', { gain: 0.6, env: { decay: 0.2 }, filter: { type: 'lowpass', freq: 1800 } }),
+      ],
+      { reverb: { mix: 0.25, decay: 0.8 } },
+    ),
+    { gainDb: -3, priority: 86, minInterval: 0.2, spatial: true },
+  ),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

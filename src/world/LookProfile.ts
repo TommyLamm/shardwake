@@ -492,6 +492,15 @@ export function glowLuminance(color: number, intensity: number, glowScale = 1): 
   return luminance(hexToLinear(color)) * intensity * glowScale;
 }
 
+/** 新發光的目標亮度（Bloom 閾值 0.8 × 2 再留 10% 餘量；M2-02 起的元素特效、防禦層與槍模共用）。 */
+export const GLOW_TARGET = 1.76;
+
+/** 讓 color × 強度的亮度至少達到 target 的強度（至少 base）。 */
+export function calibratedGlow(color: number, base = 0, target = GLOW_TARGET): number {
+  const l = luminance(hexToLinear(color));
+  return Math.max(base, l > 1e-4 ? target / l : base);
+}
+
 /**
  * 受光表面正對太陽時的 HDR 亮度估算（Lambert 漫射 + 半球光 + 環境反射，忽略鏡面高光）：
  * albedo × ((1 − metal) × (太陽 + 半球天光) / π + 環境 × envRadiance)。

@@ -3,10 +3,15 @@
 // generate({ level, rarity?, archetype?, manufacturer?, seed })：
 //   亂數序列的消耗順序固定（稀有度、原型武器、原型、廠商、8 個數值、怪癖、4 個詞綴欄位、名稱），而且「指定條件」時仍照樣抽取，
 //   所以同種子、同條件 → 完全相同的物品；指定其中一項條件不會改變其他欄位的擲骰值。
-//   稀有度決定數值擲骰下限與詞綴欄位數（M2-02 填入詞綴）；原型稀有度從 uniques.ts 挑一把（沒有符合條件的原型武器時降為傳說）。
+//   稀有度決定數值擲骰下限與詞綴欄位數；原型稀有度從 uniques.ts 挑一把（沒有符合條件的原型武器時降為傳說）。
+//   M2-02：詞綴由 affixes/roll.ts 的 rollAffixes 用獨立的亂數填入（不改變上面的序列）；名稱形容詞依詞綴的 nameKey。
 // toWeaponDef(item)：範本深複製 → 數值擲骰（範圍內插；傷害乘等級曲線）→ 廠商傾向 → 怪癖 → PULSE 過熱換算 → 取整 →
 //   id、名稱、槍模（廠商風格、稀有度發光色與細節）。結果通過 M1-10 的 validateWeaponDef。
+//   M2-02：怪癖之後、PULSE 換算之前套用詞綴（數值修正、元素、perk）。
 import { Rng, hashSeed } from '@/core/Rng';
+import { applyAffixes, itemAffixLines, nameKeyOf, rollAffixes } from '@/loot/affixes/roll';
+import type { ElementId } from '@/combat/Damage';
+import '@/loot/affixes/perks';
 import { ITEM_FORMAT, type AffixSlot, type ItemInstance, type ItemRolls } from '@/loot/ItemInstance';
 import { LOOT_CONFIG, clampLevel, levelScale, type LootConfig } from '@/loot/tables/config';
 import { MANUFACTURERS, MANUFACTURER_IDS, type ManufacturerDef, type ManufacturerId, type Quirk, type StatMod } from '@/loot/tables/manufacturers';
@@ -116,13 +121,22 @@ export function generate(options: Readonly<GenerateOptions>, tables: Readonly<Lo
 
   const affixes: AffixSlot[] = [];
   let k = 0;
-  if (unique) affixes.push({ kind: 'unique', id: unique.affix, roll: 1 });
+  if (unique) affixes.push({ kind: 'unique', id: unique.affix, roll: 1, tier: 3 });
   else {
-    for (let i = 0; i < rdef.affixSlots; i++) affixes.push({ kind: 'normal', id: null, roll: q4(affixRolls[k++ % AFFIX_DRAWS]!) });
-    for (let i = 0; i < rdef.legendarySlots; i++) affixes.push({ kind: 'legendary', id: null, roll: q4(affixRolls[k++ % AFFIX_DRAWS]!) });
+    for (let i = 0; i < rdef.affixSlots; i++) affixes.push({ kind: 'normal', id: null, roll: q4(affixRolls[k++ % AFFIX_DRAWS]!), tier: 0 });
+    for (let i = 0; i < rdef.legendarySlots; i++) affixes.push({ kind: 'legendary', id: null, roll: q4(affixRolls[k++ % AFFIX_DRAWS]!), tier: 0 });
   }
+  rollAffixes(affixes, {
+    seed,
+    archetype,
+    rarity,
+    itemLevel: level,
+    type: tables.types[archetype],
+    maker: tables.manufacturers[manufacturer],
+  });
 
-  const name = unique ? unique.name : itemName(archetype, manufacturer, rolls, uName, tables);
+  const nameKey = nameKeyOf(affixes) ?? dominantStat(rolls);
+  const name = unique ? unique.name : itemName(archetype, manufacturer, rolls, uName, tables, nameKey);
   const uid = `w${hex8(seed)}${hex8(hashSeed(`${archetype}|${manufacturer}|${rarity}|${level}|${unique?.id ?? ''}`))}`;
   const item: ItemInstance = {
     uid,
@@ -150,7 +164,7 @@ export function dominantStat(rolls: Readonly<ItemRolls>): StatId {
   return best;
 }
 
-/** 名稱：「廠商簡稱「形容詞」原型簡稱」；形容詞依擲骰最高的數值（M2-02 起依詞綴）。 */
+/** 名稱：「廠商簡稱「形容詞」原型簡稱」；形容詞依詞綴的 nameKey（沒有詞綴時依擲骰最高的數值）。 */
 export function itemName(
   archetype: ArchetypeId,
   manufacturer: ManufacturerId,
@@ -255,6 +269,10 @@ export function toWeaponDef(item: Readonly<ItemInstance>, tables: Readonly<LootT
   applyMods(def, maker.mods);
   const quirk = quirkOf(item, tables);
   if (quirk) applyMods(def, quirk.mods);
+  def.perks = [];
+  delete def.element;
+  // 詞綴（M2-02）：在 PULSE 過熱換算之前，彈匣與換彈類詞綴會一起換算。
+  applyAffixes(def, item);
 
   // PULSE：彈匣換成過熱式彈藥。
   let vents = tpl.model.vents === true;
@@ -295,7 +313,6 @@ export function toWeaponDef(item: Readonly<ItemInstance>, tables: Readonly<LootT
     colors: { body: maker.colors.body, accent: maker.colors.accent, glow: rarity.color },
   };
   if (vents) def.model.vents = true;
-  def.perks = [];
   return def;
 }
 
@@ -307,6 +324,10 @@ export interface ItemSummary {
   heat: boolean;
   dps: number;
   quirk: string | null;
+  /** 詞綴說明（每個詞綴一行，帶實際數值；M2-02）。 */
+  affixes: string[];
+  /** 元素（沒有時 null）。 */
+  element: ElementId | null;
 }
 
 export function summarizeItem(item: Readonly<ItemInstance>, tables: Readonly<LootTables> = LOOT_TABLES): ItemSummary {
@@ -322,5 +343,7 @@ export function summarizeItem(item: Readonly<ItemInstance>, tables: Readonly<Loo
     heat: def.ammo.type === 'heat',
     dps: Math.round(perShot * shotsPerSec),
     quirk: quirkOf(item, tables)?.name ?? null,
+    affixes: itemAffixLines(item, def.ammo.type === 'heat'),
+    element: def.element?.type ?? null,
   };
 }

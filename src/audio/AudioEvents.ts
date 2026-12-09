@@ -263,6 +263,21 @@ export class AudioEventBinder implements GameSystem {
     on('target:killed', (e) => {
       if (e.kind === 'drone') this.play('explosion.small', 0, e.point);
     });
+    // 元素、狀態與防禦層（M2-02）：在目標位置播放；持續傷害每一跳不出聲（只在套用時）。
+    on('status:applied', (e) => {
+      if (e.type === 'freeze') this.play('status.freeze', 0, e.point);
+      else if (e.type === 'burn') this.play('status.burn', 0, e.point);
+      else if (e.type === 'corrode') this.play('status.corrode', 0, e.point);
+    });
+    on('status:ended', (e) => {
+      if (e.type === 'freeze') this.play('status.thaw', 0, e.point);
+    });
+    on('status:arc', (e) => this.play('status.arc', 0, e.to));
+    on('weapon:ricochet', (e) => this.play('ricochet', 0, e.from));
+    on('target:layerBroken', (e) => {
+      if (e.layer === 'shield') this.play('shieldBreak', -4, e.point);
+      else if (e.layer === 'armor') this.play('armor.break', 0, e.point);
+    });
     on('enemy:fire', (e) => this.play('enemy.fire', 0, e.position));
     on('enemy:projectile', (e) => {
       if (e.phase === 'impact') this.play('enemy.impact', 0, e.position);

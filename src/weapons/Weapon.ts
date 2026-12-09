@@ -11,9 +11,25 @@
 // - 過熱式彈藥（ammo.type = 'heat'）：熱量以時間戳計算（heatAt），每發加熱、停火後冷卻；滿了就過熱並強制散熱
 //   （換彈狀態 kind = 'vent'，取代換彈，期間熱量線性降到 0）；按換彈可手動散熱（可被開火中斷）。ammo 為「到過熱前還能打幾發」。
 // - 射速爬升（fire.spinUp）：spin 以射擊時間戳累積，停火後衰減（spinAt），下一發的間隔依目前射速。
+// M2-02：
+// - 詞綴的持續修正（liveStats，WeaponManager 每步以 modifyStats 重算）：射速倍率乘在射擊間隔上，連發數加 burstAdd。
+// - hook：onFire、onReload、onMagEmpty（打空彈匣或過熱）；hook 的環境（玩家狀態、動作、亂數）由 WeaponManager 寫入 env。
+// - 武器操作（PerkWeaponOps）：refill（補回彈匣比例；過熱式降熱量）、refund（退回發數）。
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { magSize, reserveOf, shotInterval, type HeatAmmoDef, type WeaponDef } from '@/weapons/WeaponDef';
-import { resolvePerks, type PerkContext, type WeaponPerkHooks } from '@/weapons/perks';
+import { magSize, reserveOf, type HeatAmmoDef, type WeaponDef } from '@/weapons/WeaponDef';
+import {
+  NO_PERK_ACTIONS,
+  createLiveStats,
+  createPerkPlayerState,
+  resolvePerks,
+  type LiveStats,
+  type PerkActions,
+  type PerkContext,
+  type PerkEventHook,
+  type PerkPlayerState,
+  type PerkWeaponOps,
+  type WeaponPerkHooks,
+} from '@/weapons/perks';
 import { recoverLinear } from '@/weapons/weaponMath';
 
 export type ReloadKind = 'tactical' | 'empty' | 'shell' | 'vent';
@@ -67,6 +83,17 @@ export interface ReloadState {
   forced: boolean;
 }
 
+/** hook 的環境（WeaponManager 提供；預設為沒有玩家、沒有動作）。 */
+export interface PerkEnv {
+  player: PerkPlayerState;
+  actions: PerkActions;
+  random: () => number;
+}
+
+export function defaultPerkEnv(): PerkEnv {
+  return { player: createPerkPlayerState(), actions: NO_PERK_ACTIONS, random: Math.random };
+}
+
 const MAX_EVENTS_PER_STEP = 4096;
 /**
  * 步邊界的容差：剛好落在步結束（t1）的事件留給下一步處理。模擬時間是逐步累加的浮點數，
@@ -116,10 +143,14 @@ export class Weapon {
   /** 射速爬升：上一發後的 spin（0..1）。 */
   spin = 0;
   perkHooks: WeaponPerkHooks[];
+  /** 詞綴的持續修正（WeaponManager 每步重算；沒有詞綴時保持「沒有修正」）。 */
+  readonly liveStats: LiveStats = createLiveStats();
+  /** hook 的環境（WeaponManager 寫入）。 */
+  env: PerkEnv = defaultPerkEnv();
   /** 這一步是否試著開火但打不出來（空倉點擊只發一次）。 */
   private dryFiredForPress = false;
   private lastStepEnd = 0;
-  private readonly perkCtx: { def: WeaponDef; ammo: number; time: number };
+  private readonly perkCtx: PerkContext;
 
   constructor(
     def: WeaponDef,
@@ -130,7 +161,44 @@ export class Weapon {
     this.ammo = magSize(def);
     this.reserve = reserveOf(def);
     this.perkHooks = resolvePerks(def.perks);
-    this.perkCtx = { def, ammo: this.ammo, time: 0 };
+    // hook 的 ctx：唯讀檢視（每次呼叫前更新 time）。
+    const w = this;
+    let ctxTime = 0;
+    const ops: PerkWeaponOps = {
+      refill: (f) => this.refillFraction(f, ctxTime),
+      refund: (n) => this.refund(n, ctxTime),
+    };
+    this.perkCtx = {
+      get def() {
+        return w._def;
+      },
+      get ammo() {
+        return w.ammo;
+      },
+      get mag() {
+        return magSize(w._def);
+      },
+      get time() {
+        return ctxTime;
+      },
+      set time(t: number) {
+        ctxTime = t;
+      },
+      get heat() {
+        return w.heatAt(ctxTime);
+      },
+      get spin() {
+        return w.spinAt(ctxTime);
+      },
+      get player() {
+        return w.env.player;
+      },
+      get actions() {
+        return w.env.actions;
+      },
+      weapon: ops,
+      random: () => w.env.random(),
+    } as PerkContext;
   }
 
   get def(): WeaponDef {
@@ -141,7 +209,6 @@ export class Weapon {
   set def(def: WeaponDef) {
     this._def = def;
     this.perkHooks = resolvePerks(def.perks);
-    this.perkCtx.def = def;
     this.clampAmmo();
   }
 
@@ -185,13 +252,24 @@ export class Weapon {
     return Math.max(0, this.spin - s.decay * Math.max(0, time - this.nextShotTime));
   }
 
+  /** 射速倍率（詞綴；夾在 0.1–5）。 */
+  private get rateMult(): number {
+    const m = this.liveStats.fireRateMult;
+    return m > 0.1 ? Math.min(5, m) : 0.1;
+  }
+
+  /** 基本射擊間隔（s；含詞綴射速倍率）。 */
+  baseInterval(): number {
+    return 60 / Math.max(1e-6, this._def.fire.rpm * this.rateMult);
+  }
+
   /** spin 為 s 時的射擊間隔（s）。 */
   private intervalAt(spin: number): number {
     const def = this._def;
     const s = def.fire.spinUp;
-    if (!s) return shotInterval(def);
+    if (!s) return this.baseInterval();
     const mult = s.startMult + (1 - s.startMult) * Math.min(1, Math.max(0, spin));
-    return 60 / Math.max(1e-6, def.fire.rpm * mult);
+    return 60 / Math.max(1e-6, def.fire.rpm * mult * this.rateMult);
   }
 
   /** 過熱式：熱量 h 時到過熱前還能打的發數。 */
@@ -540,11 +618,12 @@ export class Weapon {
       }
       this.ammo = this.shotsLeft(this.heat);
     } else this.ammo--;
+    const emptied = heat ? this.overheated : this.ammo <= 0;
     this.shotsFired++;
     this.lastShotTime = ts;
     this.bloom = Math.min(this.bloom + def.spread.perShot, def.spread.max);
     // 節奏（射速爬升：這一發之後的 spin 決定下一發的間隔）。
-    let interval = shotInterval(def);
+    let interval = this.baseInterval();
     if (fire.spinUp) {
       const s0 = this.spinAt(ts);
       this.spin = Math.min(1, s0 + this.intervalAt(s0) / fire.spinUp.time);
@@ -553,7 +632,7 @@ export class Weapon {
     if (fire.mode === 'burst') {
       const inner = 60 / (fire.burstRpm ?? fire.rpm);
       if (this.burstLeft <= 0) {
-        this.burstLeft = Math.max(1, Math.floor(fire.burstCount ?? 1));
+        this.burstLeft = Math.max(1, Math.floor((fire.burstCount ?? 1) + this.liveStats.burstAdd));
         this.burstStart = ts;
         this.bufferUntil = Number.NEGATIVE_INFINITY;
       }
@@ -567,6 +646,48 @@ export class Weapon {
     }
     this.firePerk('onFire', ts);
     ctx.shoot(ts, spread);
+    // 打空（擊殺回填等在 shoot 中補回時不算）。
+    if (emptied && (heat ? this.overheated : this.ammo <= 0)) this.firePerk('onMagEmpty', ts);
+  }
+
+  /** 補回彈匣 fraction（至少 1 發，不超過彈匣；有限備彈時從備彈扣）；過熱式為降低熱量。回傳補回的發數。 */
+  refillFraction(fraction: number, time: number = this.lastStepEnd): number {
+    const f = Math.min(1, Math.max(0, fraction));
+    if (!(f > 0)) return 0;
+    const h = this.heatDef;
+    if (h) {
+      if (this.reload.active && this.reload.kind === 'vent') return 0;
+      this.settleHeat(time);
+      const before = this.ammo;
+      this.heat = Math.max(0, this.heat - f);
+      this.heatTime = Math.max(this.heatTime, time);
+      if (this.overheated && this.heat <= 1e-9) this.overheated = false;
+      this.ammo = this.shotsLeft(this.heat);
+      return this.ammo - before;
+    }
+    const mag = magSize(this._def);
+    const want = Math.max(1, Math.ceil(mag * f - 1e-9));
+    const take = Math.max(0, Math.min(want, mag - this.ammo, this.reserve));
+    if (take <= 0) return 0;
+    this.ammo += take;
+    if (Number.isFinite(this.reserve)) this.reserve -= take;
+    // 換彈中補滿：直接結束換彈（逐發裝填保留已入膛）。
+    if (this.reload.active && this.ammo >= mag) this.cancelReload(time, 'other');
+    return take;
+  }
+
+  /** 退回 n 發（機率不耗彈）：彈匣式加回彈匣（不超過上限）；過熱式退回熱量。 */
+  refund(n: number, time: number = this.lastStepEnd): void {
+    if (!(n > 0)) return;
+    const h = this.heatDef;
+    if (h) {
+      if (this.overheated || (this.reload.active && this.reload.kind === 'vent')) return;
+      this.settleHeat(time);
+      this.heat = Math.max(0, this.heat - h.heatPerShot * n);
+      this.ammo = this.shotsLeft(this.heat);
+      return;
+    }
+    this.ammo = Math.min(magSize(this._def), this.ammo + Math.floor(n));
   }
 
   /** 重設到滿彈、沒有進行中的動作（重生、除錯）。 */
@@ -612,14 +733,14 @@ export class Weapon {
     this.clampAmmo();
   }
 
-  /** perk hook 用的唯讀狀態。 */
+  /** perk hook 用的唯讀狀態（同一個物件；time 設為給定的時間）。 */
   perkContext(time: number): PerkContext {
-    this.perkCtx.ammo = this.ammo;
-    this.perkCtx.time = time;
+    (this.perkCtx as { time: number }).time = time;
     return this.perkCtx;
   }
 
-  private firePerk(hook: 'onFire' | 'onReload', time: number): void {
+  /** 呼叫所有 hook 的某個事件（onFire、onReload、onMagEmpty、onSlide、onDash、onWallRun、onGrappleRelease）。 */
+  firePerk(hook: PerkEventHook, time: number): void {
     if (this.perkHooks.length === 0) return;
     const ctx = this.perkContext(time);
     for (const h of this.perkHooks) h[hook]?.(ctx);

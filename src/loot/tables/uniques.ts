@@ -32,7 +32,7 @@ export const UNIQUES: Record<string, UniqueDef> = {
   forgeHeart: {
     id: 'forgeHeart',
     name: '熔爐之心',
-    description: '槍管轉到滿速後，每發附帶熱能並在命中處留下熔渣。',
+    description: '槍管轉到滿速後，每發都點燃目標，每隔幾次命中在命中處留下熔渣。',
     archetype: 'machineGun',
     manufacturer: 'anvilcore',
     rolls: { damage: 1, capacity: 0.9 },
@@ -65,7 +65,7 @@ export const UNIQUES: Record<string, UniqueDef> = {
   severedShadow: {
     id: 'severedShadow',
     name: '斷影',
-    description: '空中或滑鏟時一輪連發變成 5 發，命中弱點重置 Dash。',
+    description: '空中或滑鏟時一輪連發變成 5 發，命中弱點回充 1 格 Dash。',
     archetype: 'burstRifle',
     manufacturer: 'umbra',
     rolls: { handling: 1, stability: 0.95 },

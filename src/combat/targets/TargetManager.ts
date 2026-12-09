@@ -19,6 +19,7 @@ import {
   type TargetConfig,
   type TargetLayout,
 } from '@/combat/targets/TargetConfig';
+import { DefensePools, type LayerMultipliers } from '@/combat/DamagePipeline';
 import { DroneTarget, DummyTarget, TrainingTarget } from '@/combat/targets/Targets';
 import { TargetVisuals, type GlowProvider } from '@/combat/targets/TargetVisuals';
 import type { EventBus } from '@/core/EventBus';
@@ -60,6 +61,10 @@ export interface TargetManagerOptions {
   weaponName?: (id: string) => string;
   seed?: number;
   boltCapacity?: number;
+  /** 防禦層倍率表（M2-02；面板改這張表）。 */
+  layerTable?: LayerMultipliers;
+  /** 清除一個靶標的狀態效果（重置、面板）。 */
+  clearStatus?: (target: Damageable) => void;
 }
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
@@ -90,9 +95,11 @@ export class TargetManager implements GameSystem {
   private readonly snapshotObj: DpsSnapshot = { dps: 0, total: 0, hits: 0, crits: 0, critRate: 0, duration: 0, weaponId: '' };
   private readonly evKilled: GameEvents['target:killed'] = { id: '', kind: '', point: v3(), weaponId: '', isCrit: false };
   private readonly evReset: GameEvents['target:reset'] = { id: '', kind: '' };
+  private readonly evBroken: GameEvents['target:layerBroken'] = { id: '', layer: 'shield', point: v3() };
   private readonly playerEye = v3();
   private hasPlayerEye = false;
   private rails: THREE.Object3D[] = [];
+  private readonly defenseKinds = new WeakMap<DummyTarget, 'shield' | 'armor' | 'layered'>();
 
   constructor(private readonly options: TargetManagerOptions) {
     this.config = options.config ?? TARGET_CONFIG;
@@ -136,6 +143,15 @@ export class TargetManager implements GameSystem {
       const t = new DummyTarget(d.id, { x: d.pos[0], y: d.pos[1], z: d.pos[2] }, d.yaw, cfg.dummy, cfg.flash, vis?.createDummy(false) ?? null);
       this.dummies.push(t);
     }
+    for (const d of L.defenseDummies ?? []) {
+      const view = vis?.createDummy(false) ?? null;
+      const t = new DummyTarget(d.id, { x: d.pos[0], y: d.pos[1], z: d.pos[2] }, d.yaw, cfg.dummy, cfg.flash, view);
+      t.defense = new DefensePools();
+      this.defenseKinds.set(t, d.layers);
+      this.applyDefenseConfig(t);
+      if (vis && view) vis.addDefense(view, t.defense.maxShield > 0, t.defense.maxArmor > 0);
+      this.dummies.push(t);
+    }
     for (const r of L.rails) {
       const rng = new Rng(`shardwake:target:${r.id}`);
       const start = (r.xMin + r.xMax) / 2;
@@ -164,6 +180,8 @@ export class TargetManager implements GameSystem {
     }
     for (const t of this.all) {
       t.onKilled = (target, info) => this.onKilled(target, info);
+      t.onLayerBroken = (target, layer, info) => this.onLayerBroken(target, layer, info);
+      if (this.options.layerTable) t.layerTable = this.options.layerTable;
       t.attach(this.options.physics);
     }
     this.updateDroneActivation();
@@ -186,6 +204,8 @@ export class TargetManager implements GameSystem {
   destroy(): void {
     for (const t of this.all) {
       t.onKilled = null;
+      t.onLayerBroken = null;
+      this.options.clearStatus?.(t);
       t.detach();
     }
     this.dummies.length = 0;
@@ -203,6 +223,7 @@ export class TargetManager implements GameSystem {
   /** 調參面板改了數值：血量上限、部位倍率、無人機數量。 */
   applyConfig(): void {
     for (const t of this.all) t.applyConfig();
+    for (const t of this.dummies) if (t.defense) this.applyDefenseConfig(t);
     this.updateDroneActivation();
   }
 
@@ -210,7 +231,9 @@ export class TargetManager implements GameSystem {
   resetAll(): void {
     for (const t of this.all) {
       t.life.reset();
+      t.resetDefense();
       t.flash = 0;
+      this.options.clearStatus?.(t);
     }
     for (const d of this.drones) d.respawn();
     this.bolts.clear();
@@ -302,6 +325,26 @@ export class TargetManager implements GameSystem {
   }
 
   // ── 內部 ─────────────────────────────────────────────
+
+  /** 防禦層假人的護盾與裝甲上限（面板）。 */
+  private applyDefenseConfig(t: DummyTarget): void {
+    const c = this.config.defense;
+    const kind = this.defenseKinds.get(t);
+    if (!t.defense || !kind) return;
+    if (kind === 'shield') t.defense.setMax(c.shield, 0);
+    else if (kind === 'armor') t.defense.setMax(0, c.armor);
+    else t.defense.setMax(c.layeredShield, c.layeredArmor);
+  }
+
+  private onLayerBroken(target: TrainingTarget, layer: 'shield' | 'armor' | 'hull', info: Readonly<DamageInfo>): void {
+    const ev = this.evBroken;
+    ev.id = target.id;
+    ev.layer = layer;
+    ev.point.x = info.point.x;
+    ev.point.y = info.point.y;
+    ev.point.z = info.point.z;
+    this.options.bus?.emit('target:layerBroken', ev);
+  }
 
   private updateDroneActivation(): void {
     const enabled = this.options.dronesEnabled?.() ?? true;

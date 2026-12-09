@@ -1,6 +1,7 @@
 // 命中確認（M1-12）：把玩家這一步造成的所有傷害（霰彈每顆彈丸、穿透、範圍）彙總成一個結果，
 // 每個固定步最多發一次 `combat:hit`（命中標記、M1-13 的命中音效）。優先順序：擊殺 > 爆頭 > 一般命中。
 // 只計入 source 為玩家、目標不是玩家自己的傷害（isPlayerHit 判定，呼叫端可換）。
+// M2-02：狀態傷害（持續傷害、電弧連鎖；kind 'status'）不算命中，只有擊殺會發（不讓燃燒每一跳都出命中標記與音效）。
 import type { DamageInfo, Damageable } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
@@ -70,6 +71,7 @@ export class HitConfirmSystem implements GameSystem {
 
   constructor(private readonly options: HitConfirmSystemOptions) {
     this.off = options.bus.on('combat:damage', (info) => {
+      if (info.kind === 'status' && !info.isKill) return;
       if (isPlayerHit(info, options.getSelf?.() ?? null)) this.confirm.add(info);
     });
   }

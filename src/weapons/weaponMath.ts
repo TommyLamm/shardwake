@@ -117,10 +117,12 @@ export class RecoilState {
     interval: number,
     rng: Rng,
     out: { pitch: number; yaw: number },
+    /** 詞綴的後座倍率（M2-02；預設 1）。 */
+    scale = 1,
   ): { pitch: number; yaw: number } {
     const first = this.isFirstShot(time, recoil, interval);
     this.lastWasFirst = first;
-    const mult = (first ? recoil.firstShotMult : 1) * lerp(1, recoil.adsMult, clamp01(adsProgress));
+    const mult = (first ? recoil.firstShotMult : 1) * lerp(1, recoil.adsMult, clamp01(adsProgress)) * scale;
     let dp = rng.range(recoil.pitchPerShot[0], recoil.pitchPerShot[1]) * mult;
     // yaw 資料是「往右為正」，視角是「往左為正」。
     const dy = -(rng.range(recoil.yawPerShot[0], recoil.yawPerShot[1]) + recoil.yawBias) * mult;

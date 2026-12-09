@@ -86,6 +86,15 @@ export class ChargeTimer {
     this.charges = this.max;
     this.elapsed = 0;
   }
+
+  /** 立即回充 n 格（詞綴，M2-02；不超過上限）。回傳實際回充的格數。 */
+  grant(n: number): number {
+    const max = this.max;
+    const add = Math.max(0, Math.min(max - this.charges, Math.floor(n)));
+    this.charges += add;
+    if (this.charges >= max) this.elapsed = 0;
+    return add;
+  }
 }
 
 /** 燃料（單位：秒）。回充延遲由呼叫端判斷（例如著地多久）。 */

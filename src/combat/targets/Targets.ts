@@ -2,7 +2,16 @@
 // （身體 'body'、頭部／核心 'crit'）。邏輯在固定步（TargetManager.step），外觀在 render（插值）；沒有 visuals 時可無頭測試。
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { registerHitbox, type DamageInfo, type DamageOutcome, type Damageable, type HitZone } from '@/combat/Damage';
+import {
+  registerHitbox,
+  type DamageInfo,
+  type DamageOutcome,
+  type DamageStatusView,
+  type Damageable,
+  type DefenseLayer,
+  type HitZone,
+} from '@/combat/Damage';
+import { applyLayers, createLayerResult, DefensePools, LAYER_MULTIPLIERS, type LayerMultipliers } from '@/combat/DamagePipeline';
 import { DroneMotion, RailMotion, TargetLife, type Bounds3 } from '@/combat/targets/targetMath';
 import type { DroneConfig, DummyConfig, MoverConfig, TargetFlashConfig } from '@/combat/targets/TargetConfig';
 import { DRONE_SHAPE, DUMMY_SHAPE, TargetVisuals, type DroneView, type DummyView } from '@/combat/targets/TargetVisuals';
@@ -18,6 +27,11 @@ const COLLIDER_POS: Vec3Like = { x: 0, y: 0, z: 0 };
 
 /** 擊殺時通知（TargetManager 發事件、特效）。 */
 export type KillHandler = (target: TrainingTarget, info: Readonly<DamageInfo>) => void;
+/** 打穿護盾或裝甲時通知（M2-02）。 */
+export type LayerBrokenHandler = (target: TrainingTarget, layer: DefenseLayer, info: Readonly<DamageInfo>) => void;
+
+/** applyLayers 的結果（所有靶標共用；applyDamage 不會重入）。 */
+const LAYER_RESULT = createLayerResult();
 
 interface ColliderRec {
   collider: RAPIER.Collider;
@@ -34,6 +48,13 @@ export abstract class TrainingTarget implements Damageable {
   /** 最後一次擊殺的傷害方向（水平；倒下方向）。 */
   readonly killDir = new THREE.Vector3(0, 0, -1);
   onKilled: KillHandler | null = null;
+  onLayerBroken: LayerBrokenHandler | null = null;
+  /** 狀態效果（StatusEffects 寫入；M2-02）：易傷、裝甲削弱、緩速。 */
+  status: DamageStatusView | null = null;
+  /** 護盾與裝甲（M2-02 的防禦層假人；null = 只有機體）。 */
+  defense: DefensePools | null = null;
+  /** 防禦層倍率表（調參面板直接改這張表）。 */
+  layerTable: Readonly<LayerMultipliers> = LAYER_MULTIPLIERS;
   protected readonly colliders: ColliderRec[] = [];
   protected physics: Physics | null = null;
 
@@ -57,10 +78,29 @@ export abstract class TrainingTarget implements Damageable {
 
   abstract getCenter(out: Vec3Like): Vec3Like;
 
+  /** 速度倍率（緩速、凍結；1 = 正常）。 */
+  get speedMult(): number {
+    const m = this.status?.speedMult ?? 1;
+    return m >= 0 && m <= 1 ? m : 1;
+  }
+
   applyDamage(info: Readonly<DamageInfo>): DamageOutcome {
     if (!this.alive) return { dealt: 0, killed: false };
-    const out = this.life.damage(info.amount);
+    // 防禦層（M2-02）：護盾 → 裝甲 → 機體，各層依元素倍率；機體的部分交給生命。
+    const pools = this.defense;
+    const r = applyLayers(pools, info.amount, info.element ?? 'kinetic', this.status?.armorShred ?? 0, this.layerTable, LAYER_RESULT);
+    const amount = r.amount;
+    const layer = r.layer;
+    const broke = r.broke;
+    const hit = this.life.damage(r.hull);
+    if (r.hull <= 0 && amount > 0) {
+      // 只打到護盾或裝甲：仍算受傷（延後回滿）。
+      this.life.sinceDamage = 0;
+      this.life.hits++;
+    }
+    const out: DamageOutcome = { dealt: (amount - r.hull) + hit.dealt, killed: hit.killed, amount, layer };
     this.flash = 1;
+    if (broke) this.onLayerBroken?.(this, broke, info);
     if (out.killed) {
       this.killDir.set(info.dir.x, 0, info.dir.z);
       if (this.killDir.lengthSq() < 1e-8) this.killDir.set(0, 0, -1);
@@ -117,6 +157,18 @@ export abstract class TrainingTarget implements Damageable {
 
   /** 部位倍率改變（調參面板）：重新登記 hitbox。 */
   abstract applyConfig(): void;
+
+  /** 防禦層：重置時補滿；未受傷 regenDelay 後補滿（跟機體一樣）。 */
+  protected stepDefense(regenDelay: number): void {
+    const d = this.defense;
+    if (!d || !this.life.alive) return;
+    if (this.life.sinceDamage >= regenDelay && (d.shield < d.maxShield || d.armor < d.maxArmor)) d.refill();
+  }
+
+  /** 全部回滿（重置、面板）。 */
+  resetDefense(): void {
+    this.defense?.refill();
+  }
 
   abstract render(alpha: number): void;
 
@@ -205,12 +257,15 @@ export class DummyTarget extends TrainingTarget {
     this.life.rules.regenDelay = this.cfg.regenDelay;
     this.life.rules.resetDelay = this.cfg.resetDelay;
     const ev = this.life.step(dt);
+    if (ev === 'reset') this.resetDefense();
+    this.stepDefense(this.cfg.regenDelay);
     this.updateFlash(dt, this.flashCfg);
     const c = this.cfg;
     if (!this.life.alive) this.fall = clamp(this.life.deadTime / Math.max(1e-3, c.fallTime), 0, 1);
     else this.fall = 1 - clamp(this.life.sinceReset / Math.max(1e-3, c.riseTime), 0, 1);
     if (this.rail && this.moverCfg && this.life.alive) {
-      this.rail.step(dt, this.moverCfg);
+      const slow = this.speedMult;
+      if (slow > 0) this.rail.step(dt * slow, this.moverCfg);
       this.position.x = this.rail.x;
       this.moveColliders(this.position.x, this.position.y, this.position.z);
     }
@@ -230,6 +285,7 @@ export class DummyTarget extends TrainingTarget {
     _qYaw.setFromAxisAngle(_up, this.yaw);
     g.quaternion.copy(_qFall).multiply(_qYaw);
     TargetVisuals.setFlash(v.material, this.flash * this.flash * this.flashCfg.intensity);
+    TargetVisuals.updateDefense(v, this.defense, this.status, this.life.fraction);
   }
 }
 
@@ -363,6 +419,7 @@ export class DroneTarget extends TrainingTarget {
     if (!this.active) return out;
     const ev = this.life.step(dt);
     if (ev === 'reset') {
+      this.resetDefense();
       this.respawn();
       out.reset = true;
       return out;
@@ -371,7 +428,9 @@ export class DroneTarget extends TrainingTarget {
     const wasEngaged = this.engaged;
     this.engaged = player !== null;
     if (this.engaged && !wasEngaged) this.fireTimer = this.rng.range(this.cfg.firstShotMin, Math.max(this.cfg.firstShotMin, this.cfg.firstShotMax));
-    this.motion.step(dt, this.cfg, player, this.home, bounds, others);
+    // 緩速與凍結（M2-02）：移動與開火計時都變慢；凍結時停在原地、不開火。
+    const slow = this.speedMult;
+    if (slow > 0) this.motion.step(dt * slow, this.cfg, player, this.home, bounds, others);
     // 面向：有玩家時朝玩家，沒有時朝移動方向（水平）。
     if (player) {
       this.facing.set(player.x - p.x, player.y - p.y, player.z - p.z);
@@ -384,7 +443,7 @@ export class DroneTarget extends TrainingTarget {
     this.syncColliders();
     let fire = false;
     if (this.engaged) {
-      this.fireTimer -= dt;
+      this.fireTimer -= dt * slow;
       if (this.fireTimer <= 0) fire = true;
     }
     out.fire = fire;
@@ -422,6 +481,7 @@ export class DroneTarget extends TrainingTarget {
     const s = 0.2 + 0.8 * smoothstep(0, 1, this.appear);
     g.scale.setScalar(s);
     TargetVisuals.setFlash(v.material, this.flash * this.flash * this.flashCfg.intensity);
+    TargetVisuals.updateDefense(v, this.defense, this.status, this.life.fraction);
   }
 }
 

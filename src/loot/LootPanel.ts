@@ -9,6 +9,7 @@ import { RARITIES, RARITY_IDS, rarityShares, type RarityId } from '@/loot/tables
 import { ARCHETYPE_IDS, WEAPON_TYPES, type ArchetypeId } from '@/loot/tables/weaponTypes';
 import { generate, summarizeItem, toWeaponDef, type GenerateOptions } from '@/loot/WeaponGenerator';
 import type { WeaponManager } from '@/weapons/WeaponManager';
+import { bindAffixPanel } from '@/loot/affixes/panel';
 import { WEAPON_MODEL_CONFIG } from '@/weapons/WeaponModelFactory';
 
 export interface LootPanelOptions {
@@ -86,7 +87,7 @@ export function bindLootPanel(options: LootPanelOptions): GameSystem & { last: I
     detail: { label: '稀有度／等級', readonly: true },
     stats: { label: '數值', readonly: true },
     rolls: { label: '擲骰', readonly: true },
-    affixes: { label: '詞綴欄位', readonly: true },
+    affixes: { label: '詞綴', readonly: true, params: { multiline: true, rows: 5 } },
     save: { label: '存檔大小', readonly: true },
     batch: { label: '批次：稀有度', readonly: true },
     batchArch: { label: '批次：原型', readonly: true },
@@ -119,7 +120,7 @@ export function bindLootPanel(options: LootPanelOptions): GameSystem & { last: I
       result.rolls = Object.entries(item.rolls)
         .map(([k, v]) => `${k} ${v.toFixed(2)}`)
         .join(' ');
-      result.affixes = item.affixes.length ? item.affixes.map((a) => `${a.kind}:${a.id ?? '（空）'}`).join('、') : '無';
+      result.affixes = s.affixes.length ? s.affixes.join('\n') : '無';
       result.save = `${JSON.stringify(serializeItem(item)).length} 字元`;
       if (cond.autoSeed) cond.seed = (cond.seed + 1) >>> 0;
       condBinding.refresh();
@@ -155,6 +156,7 @@ export function bindLootPanel(options: LootPanelOptions): GameSystem & { last: I
   panel.bindConfig('生成器/等級曲線', LOOT_CONFIG, {
     damageGrowth: { label: '傷害成長／級', min: 1, max: 1.2, step: 0.001, description: '傷害 = 基礎 × 成長^(等級 − 1)' },
   });
+  bindAffixPanel(panel);
   panel.bindConfig('武器表現/槍模材質', WEAPON_MODEL_CONFIG, {
     minGlowLuminance: { label: '發光條最低亮度', min: 0, max: 6, step: 0.01, description: 'M2-00 定標：Bloom 閾值 × 2 = 1.6（新建槍模時套用）' },
     heatColor: { label: '散熱鰭片發光色' },

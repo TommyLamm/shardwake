@@ -55,6 +55,9 @@ import { HitConfirmSystem } from '@/combat/HitConfirm';
 import { PlayerHealth } from '@/combat/PlayerHealth';
 import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import { Ballistics } from '@/weapons/Ballistics';
+import { StatusEffects } from '@/combat/StatusEffects';
+import { StatusFx } from '@/fx/StatusFx';
+import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
 import { ALL_ARCHETYPES } from '@/weapons/archetypes';
@@ -344,6 +347,13 @@ async function boot(ui: BootUi): Promise<void> {
     onRespawn: () => onPlayerRespawn(),
   });
   game.addSystem(health);
+  // 狀態效果（M2-02）：燃燒、腐蝕、緩速／凍結、電弧連鎖、弱點標記；電弧找附近目標用 Ballistics 的重疊查詢。
+  const statusEffects = new StatusEffects({
+    bus,
+    findNearby: (center, radius, out) => ballistics.findTargetsNear(center, radius, out, true),
+  });
+  game.addSystem(statusEffects);
+  bus.on('level:unloaded', () => statusEffects.clear());
   // 武器（M1-10）：射擊起點是玩家這一步的眼睛，視線用 input.view（含後座偏移）；開鏡縮放寫入 CameraRig.fovZoom。
   const ballistics = new Ballistics({
     physics,
@@ -357,6 +367,8 @@ async function boot(ui: BootUi): Promise<void> {
     },
     applyPlayerImpulse: (dv) => player.addImpulse(dv),
     getSelfTarget: () => health,
+    onWeaponDamage: (info, raw, element) => void statusEffects.onWeaponDamage(info, raw, element),
+    statusConfig: statusEffects.config,
   });
   const weapons = new WeaponManager({
     getFrame: () => input.frame,
@@ -369,6 +381,21 @@ async function boot(ui: BootUi): Promise<void> {
     setToggle: (action, on) => input.builder.setToggle(action, on),
     mouse: input.mouse,
     camera: cameraRig,
+    // 詞綴（M2-02）：回盾、回充 Dash、套用狀態、標記、落地震波的位置。
+    perkHost: {
+      vitals: () => ({ healthFraction: health.healthFraction, shieldFraction: health.shieldFraction }),
+      restoreShield: (amount) => void health.restoreShield(amount),
+      grantDash: (n) => void player.abilities.dash.grant(n),
+      applyStatus: (target, element, raw, potency, weaponId) => void statusEffects.apply(target, element, raw, potency, 'player', weaponId),
+      mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
+      feet: (out) => {
+        if (!player.enabled) return null;
+        out.x = player.position.x;
+        out.y = player.position.y;
+        out.z = player.position.z;
+        return out;
+      },
+    },
   });
   weaponsRef = weapons;
   game.addSystem(weapons);
@@ -416,6 +443,10 @@ async function boot(ui: BootUi): Promise<void> {
   registerWarmup(weaponFx.root);
   game.addSystem(weaponFx);
   bus.on('level:unloaded', () => weaponFx.clear());
+  // 元素與狀態特效（M2-02）：自己的粒子與光束實例（與 WeaponFx 同一組著色器），加入預熱。
+  const statusFx = new StatusFx({ scene, bus, status: statusEffects, getQuality: () => settings.get('quality') });
+  registerWarmup(statusFx.root);
+  game.addSystem(statusFx);
   // ── HUD（M1-14）──────────────────────────────────────
   // 全畫面層與 7 個錨點區域；依 iframe 短邊縮放（尺寸改變、切換顯示模式時重新計算）。準星與命中標記掛在 hud.root。
   const hud = new Hud({ container: app, config: HUD_CONFIG });
@@ -484,6 +515,7 @@ async function boot(ui: BootUi): Promise<void> {
     // 封面模式用自己的開關，不改玩家設定。
     dronesEnabled: () => coverDrones ?? settings.get('trainingDrones'),
     weaponName,
+    clearStatus: (t) => statusEffects.clearTarget(t),
   });
   if (level.id === TRAINING_GROUND_ID) targets.build();
   bus.on('level:loaded', ({ id }) => {
@@ -706,6 +738,8 @@ async function boot(ui: BootUi): Promise<void> {
     getYaw: () => input.view.viewYaw,
   });
   game.addSystem(combatPanel);
+  // 元素、防禦層與狀態效果（M2-02）。
+  game.addSystem(bindElementPanel({ panel, status: statusEffects, targets, fx: statusFx }));
   // ── 音效（M1-13）──────────────────────────────────────
   // AudioContext 在玩家第一次操作（點擊、按鍵）時才建立；Web Audio 不可用時以靜音進行。各系統只發事件，由 AudioEventBinder 轉成音效。
   const audio = new AudioEngine({ config: AUDIO_CONFIG });
@@ -943,6 +977,7 @@ async function boot(ui: BootUi): Promise<void> {
     resetPlayerTo,
     teleport: teleportActive,
     clearEffects: () => {
+      statusEffects.clear();
       damageNumbers.clear();
       damageOverlay.clear();
     },
@@ -1094,6 +1129,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ loot: { panel: lootPanel, generate, toWeaponDef }, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
+        ...{ statusEffects, statusFx },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard },

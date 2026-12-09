@@ -1,7 +1,8 @@
 // 全遊戲的事件表（集中在這一個檔案）。之後每份計畫把自己的事件加在對應段落，
 // 事件名稱用「領域:動作」，payload 一律是普通物件（或 void），由 EventBus 同步派送。
 // 熱迴圈內每步都會發的事件，payload 應重複使用同一個物件，避免配置記憶體。
-import type { DamageInfo } from '@/combat/Damage';
+import type { DamageInfo, DefenseLayer, ElementId } from '@/combat/Damage';
+import type { StatusType } from '@/combat/StatusEffects';
 import type { Settings, SettingsKey } from '@/core/Settings';
 import type { TimeTrialResult } from '@/tools/TimeTrial';
 
@@ -195,6 +196,8 @@ export interface GameEvents {
     position: { x: number; y: number; z: number };
     velocity: { x: number; y: number; z: number };
   };
+  /** 跳彈（M2-02 詞綴）：從 from 跳到 to 的目標（特效）。 */
+  'weapon:ricochet': { weaponId: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } };
   /** 爆炸（投射物命中）：targets 為受到範圍傷害的目標數，selfKnockback 為玩家受到的擊退速度（m/s；0 = 不在範圍內）。 */
   'weapon:explosion': {
     shotId: number;
@@ -259,6 +262,20 @@ export interface GameEvents {
     position: { x: number; y: number; z: number };
     normal: { x: number; y: number; z: number };
   };
+
+  /** 目標的防禦層被打穿（M2-02：護盾或裝甲歸零）；point 為目標中心。 */
+  'target:layerBroken': { id: string; layer: DefenseLayer; point: { x: number; y: number; z: number } };
+
+  // ── combat：狀態效果（M2-02；StatusEffects 發出，特效與音效使用）。payload 物件重複使用。──
+  /**
+   * 套用狀態：burn／corrode（stacks 為層數）、chill（stacks 為寒氣百分比）、freeze（凍結）、shock（電擊）、mark（弱點標記）。
+   * element 為觸發的元素（標記為 null）；point 為目標中心。
+   */
+  'status:applied': { targetId: string; type: StatusType; stacks: number; element: ElementId | null; point: { x: number; y: number; z: number } };
+  /** 狀態結束：burn／corrode 燒完、chill 消退、freeze 解凍、mark 到期（目標死亡時一併結束）。 */
+  'status:ended': { targetId: string; type: StatusType; point: { x: number; y: number; z: number } };
+  /** 電弧連鎖跳到一個目標：from 為上一個目標（或命中點），to 為這個目標中心。 */
+  'status:arc': { targetId: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } };
 
   // ── tools：計時賽（M1-15；M5-05 排行榜接 course:finish）────
   /** 進入起點門、開始計時。 */

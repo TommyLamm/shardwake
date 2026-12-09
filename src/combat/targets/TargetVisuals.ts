@@ -5,7 +5,10 @@
 // 敵方能量球沿用 M1-11 的 PlasmaBolts（同一個著色器），一個 draw call。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { DamageStatusView } from '@/combat/Damage';
+import type { DefensePools } from '@/combat/DamagePipeline';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
+import { calibratedGlow } from '@/world/LookProfile';
 
 /** 提供共用發光材質（MaterialLibrary 實作）。 */
 export interface GlowProvider {
@@ -30,6 +33,22 @@ export interface TargetVisualStyle {
   boltIntensity: number;
   boltGlowRadius: number;
   boltTrail: number;
+  /** 防禦層（M2-02）：護盾外殼（發光環，藍）、裝甲板（受光，黃）、層條（發光）。 */
+  shieldGlow: number;
+  shieldGlowIntensity: number;
+  armorColor: number;
+  armorGlow: number;
+  armorGlowIntensity: number;
+  hullGlow: number;
+  hullGlowIntensity: number;
+  barBackColor: number;
+  /** 狀態染色（本體顏色往這些顏色靠；受光顏色，保持暗色，不會被 Bloom 抓到）與最大比例。 */
+  burnTint: number;
+  corrodeTint: number;
+  chillTint: number;
+  frozenTint: number;
+  markTint: number;
+  tintStrength: number;
 }
 
 export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
@@ -47,7 +66,37 @@ export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
   boltIntensity: 2.4,
   boltGlowRadius: 0.42,
   boltTrail: 3.2,
+  shieldGlow: 0x4fa8ff,
+  shieldGlowIntensity: calibratedGlow(0x4fa8ff),
+  armorColor: 0x9a7420,
+  armorGlow: 0xffc63a,
+  armorGlowIntensity: calibratedGlow(0xffc63a),
+  hullGlow: 0xf2f7ff,
+  hullGlowIntensity: calibratedGlow(0xf2f7ff),
+  barBackColor: 0x10141c,
+  burnTint: 0x6a1e0e,
+  corrodeTint: 0x2f4a0c,
+  chillTint: 0x5a8aa0,
+  frozenTint: 0x9ccfe0,
+  markTint: 0x7a2a5a,
+  tintStrength: 0.75,
 };
+
+/** 防禦層假人的外觀（護盾環、裝甲板、三條層條）。 */
+export interface DefenseView {
+  readonly shield: THREE.Mesh;
+  readonly armor: THREE.Group;
+  readonly bars: THREE.Group;
+  readonly shieldFill: THREE.Mesh;
+  readonly armorFill: THREE.Mesh;
+  readonly hullFill: THREE.Mesh;
+}
+
+/** 層條寬度（m）。 */
+const BAR_WIDTH = 0.9;
+const BAR_HEIGHT = 0.07;
+const _c = new THREE.Color();
+const _c2 = new THREE.Color();
 
 /** 假人的尺寸（受擊碰撞體也用這組數字，外觀與命中範圍一致）。 */
 export const DUMMY_SHAPE = {
@@ -76,14 +125,15 @@ export interface DummyView {
   readonly body: THREE.Mesh;
   readonly glow: THREE.Mesh;
   readonly material: THREE.MeshStandardMaterial;
+  /** 本體原色（狀態染色的起點）。 */
+  readonly baseColor: number;
+  /** 狀態染色用的樣式。 */
+  readonly style: TargetVisualStyle;
+  /** 防禦層外觀（M2-02；只有防禦層假人）。 */
+  defense: DefenseView | null;
 }
 
-export interface DroneView {
-  readonly group: THREE.Group;
-  readonly body: THREE.Mesh;
-  readonly glow: THREE.Mesh;
-  readonly material: THREE.MeshStandardMaterial;
-}
+export type DroneView = DummyView;
 
 function place(g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
   if (rx || ry || rz) g.rotateX(rx).rotateY(ry).rotateZ(rz);
@@ -255,7 +305,94 @@ export class TargetVisuals {
     const trim = new THREE.Mesh(sled ? this.geo.moverTrim : this.geo.dummyTrim, this.trimMaterial());
     group.add(body, crit, trim);
     this.root.add(group);
-    return { group, body, glow: crit, material };
+    return { group, body, glow: crit, material, baseColor: this.style.bodyColor, style: this.style, defense: null };
+  }
+
+  /**
+   * 防禦層假人的外觀（M2-02）：護盾 = 包住假人的藍色發光環（不透明細環，不需要透明材質，共用發光著色器）；
+   * 裝甲 = 胸口與肩上的黃色受光板 + 黃色細邊；頭上的層條（護盾藍、裝甲黃、機體白）。
+   */
+  addDefense(view: DummyView, shield: boolean, armor: boolean): DefenseView {
+    const s = this.style;
+    const st = DUMMY_SHAPE;
+    const rings: THREE.BufferGeometry[] = [];
+    for (const [y, r] of [
+      [0.35, 0.5],
+      [0.95, 0.56],
+      [1.5, 0.46],
+    ] as const)
+      rings.push(place(new THREE.TorusGeometry(r, 0.016, 6, 40), 0, y, 0, Math.PI / 2));
+    for (let i = 0; i < 3; i++) {
+      const arc = new THREE.TorusGeometry(0.98, 0.012, 6, 40, Math.PI);
+      arc.scale(0.55, 1, 1);
+      rings.push(place(arc, 0, 0.9, 0, 0, (i * Math.PI) / 3, 0));
+    }
+    const shieldGeo = merge(rings, 'target:shield-shell');
+    this.extraGeometries.push(shieldGeo);
+    const shieldMesh = new THREE.Mesh(shieldGeo, this.glow.glowMaterial(s.shieldGlow, s.shieldGlowIntensity));
+    shieldMesh.name = 'target:shield';
+    shieldMesh.visible = shield;
+
+    const armorGroup = new THREE.Group();
+    armorGroup.name = 'target:armor';
+    const plateGeo = merge(
+      [
+        place(new THREE.BoxGeometry(0.5, 0.42, 0.1), 0, st.torsoY + 0.05, st.torsoRadius + 0.02),
+        place(new THREE.BoxGeometry(0.46, 0.3, 0.1), 0, st.torsoY + 0.05, -st.torsoRadius - 0.02),
+        place(new THREE.BoxGeometry(0.2, 0.1, 0.36), -0.3, st.torsoY + 0.36, 0, 0, 0, 0.35),
+        place(new THREE.BoxGeometry(0.2, 0.1, 0.36), 0.3, st.torsoY + 0.36, 0, 0, 0, -0.35),
+      ],
+      'target:armor-plates',
+    );
+    const edgeGeo = merge(
+      [
+        place(new THREE.BoxGeometry(0.52, 0.025, 0.025), 0, st.torsoY + 0.27, st.torsoRadius + 0.08),
+        place(new THREE.BoxGeometry(0.52, 0.025, 0.025), 0, st.torsoY - 0.17, st.torsoRadius + 0.08),
+      ],
+      'target:armor-edge',
+    );
+    this.extraGeometries.push(plateGeo, edgeGeo);
+    const plateMat = this.baseMaterial.clone();
+    plateMat.name = 'target:armor';
+    plateMat.color.setHex(s.armorColor);
+    plateMat.emissiveIntensity = 0;
+    this.materials.push(plateMat);
+    const plates = new THREE.Mesh(plateGeo, plateMat);
+    plates.castShadow = true;
+    armorGroup.add(plates, new THREE.Mesh(edgeGeo, this.glow.glowMaterial(s.armorGlow, s.armorGlowIntensity)));
+    armorGroup.visible = armor;
+
+    // 層條：頭上約 2.05 m，一層一條（沒有的層不顯示）；底板用受光暗色材質。
+    const bars = new THREE.Group();
+    bars.name = 'target:layer-bars';
+    const backGeo = new THREE.BoxGeometry(BAR_WIDTH + 0.06, BAR_HEIGHT + 0.04, 0.02);
+    const fillGeo = new THREE.BoxGeometry(BAR_WIDTH, BAR_HEIGHT, 0.03).translate(BAR_WIDTH / 2, 0, 0.005);
+    this.extraGeometries.push(backGeo, fillGeo);
+    const backMat = this.baseMaterial.clone();
+    backMat.name = 'target:bar-back';
+    backMat.color.setHex(s.barBackColor);
+    this.materials.push(backMat);
+    const rows: [boolean, number, number][] = [
+      [shield, s.shieldGlow, s.shieldGlowIntensity],
+      [armor, s.armorGlow, s.armorGlowIntensity],
+      [true, s.hullGlow, s.hullGlowIntensity],
+    ];
+    const fills: THREE.Mesh[] = [];
+    let y = 2.05 + (rows.filter((r) => r[0]).length - 1) * (BAR_HEIGHT + 0.06);
+    for (const [on, color, intensity] of rows) {
+      const fill = new THREE.Mesh(fillGeo, this.glow.glowMaterial(color, intensity));
+      fills.push(fill);
+      if (!on) continue;
+      const back = new THREE.Mesh(backGeo, backMat);
+      back.position.set(0, y, 0);
+      fill.position.set(-BAR_WIDTH / 2, y, 0);
+      bars.add(back, fill);
+      y -= BAR_HEIGHT + 0.06;
+    }
+    view.group.add(shieldMesh, armorGroup, bars);
+    const d: DefenseView = { shield: shieldMesh, armor: armorGroup, bars, shieldFill: fills[0]!, armorFill: fills[1]!, hullFill: fills[2]! };
+    view.defense = d;
+    return d;
   }
 
   createDrone(): DroneView {
@@ -269,7 +406,7 @@ export class TargetVisuals {
     const trim = new THREE.Mesh(this.geo.droneTrim, this.trimMaterial());
     group.add(body, crit, trim);
     this.root.add(group);
-    return { group, body, glow: crit, material };
+    return { group, body, glow: crit, material, baseColor: this.style.droneColor, style: this.style, defense: null };
   }
 
   /** 移動靶軌道（發光細條與兩端擋塊）。 */
@@ -290,6 +427,28 @@ export class TargetVisuals {
     mesh.name = 'target:rail';
     this.root.add(mesh);
     return mesh;
+  }
+
+  /**
+   * 防禦層與狀態的外觀（M2-02；每個 render）：層條長度、護盾環與裝甲板在打穿後隱藏；本體顏色依狀態染色
+   * （只改 color uniform，不會重新編譯）。hull 為機體比例。
+   */
+  static updateDefense(view: DummyView, pools: DefensePools | null, status: DamageStatusView | null, hull = 1): void {
+    const d = view.defense;
+    if (d && pools) {
+      const sf = pools.maxShield > 0 ? pools.shield / pools.maxShield : 0;
+      const af = pools.maxArmor > 0 ? pools.armor / pools.maxArmor : 0;
+      d.shieldFill.scale.x = Math.max(1e-3, sf);
+      d.armorFill.scale.x = Math.max(1e-3, af);
+      d.hullFill.scale.x = Math.max(1e-3, hull);
+      d.shield.visible = pools.maxShield > 0 && sf > 0;
+      d.armor.visible = pools.maxArmor > 0 && af > 0;
+    }
+    const s = view.style;
+    _c.setHex(view.baseColor);
+    const tint = statusTint(status, s);
+    if (tint) _c.lerp(_c2.setHex(tint[0]), Math.min(1, tint[1]) * s.tintStrength);
+    if (!view.material.color.equals(_c)) view.material.color.copy(_c);
   }
 
   /** 設定命中閃光（0..1 × 強度）。 */
@@ -324,4 +483,16 @@ export class TargetVisuals {
     this.bolts.dispose();
     this.root.removeFromParent();
   }
+}
+
+/** 狀態的染色顏色與比例（凍結 > 燃燒 > 腐蝕 > 寒氣 > 標記）；沒有狀態時 null。 */
+export function statusTint(status: DamageStatusView | null, s: Readonly<TargetVisualStyle>): [number, number] | null {
+  if (!status) return null;
+  const st = status as DamageStatusView & { burnCount?: number; corrodeCount?: number; chill?: number; markTime?: number };
+  if (status.frozen) return [s.frozenTint, 1];
+  if ((st.burnCount ?? 0) > 0) return [s.burnTint, 0.55 + 0.09 * Math.min(5, st.burnCount ?? 0)];
+  if ((st.corrodeCount ?? 0) > 0) return [s.corrodeTint, 0.55 + 0.09 * Math.min(5, st.corrodeCount ?? 0)];
+  if ((st.chill ?? 0) > 0) return [s.chillTint, Math.min(1, st.chill ?? 0)];
+  if ((st.markTime ?? 0) > 0) return [s.markTint, 0.6];
+  return null;
 }

@@ -8,7 +8,7 @@ import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { FEEDBACK_CONFIG, type DamageNumberConfig } from '@/ui/FeedbackConfig';
-import { DamageNumberModel, damageNumberStyle, formatDamage, type DamageNumberStyle } from '@/ui/feedbackMath';
+import { DamageNumberModel, damageNumberStyle, formatDamage, numberTint, type DamageNumberStyle } from '@/ui/feedbackMath';
 
 export interface DamageNumbersOptions {
   container: HTMLElement;
@@ -72,6 +72,8 @@ export class DamageNumbers implements GameSystem {
         info.point.y,
         info.point.z,
         options.isMerge?.() ?? true,
+        numberTint(info.element, info.layer),
+        info.kind === 'status',
       );
     });
   }

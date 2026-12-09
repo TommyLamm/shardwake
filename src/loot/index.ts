@@ -3,3 +3,4 @@ export * from '@/loot/ItemInstance';
 export * from '@/loot/tables';
 export * from '@/loot/WeaponGenerator';
 export * from '@/loot/warmup';
+export * from '@/loot/affixes';
