@@ -219,6 +219,8 @@ export interface MovementConfig {
   dashDuration: number;
   /** 結束時沿 Dash 方向的水平速度下限（m/s）；原本沿該方向更快時保留。 */
   dashExitMinSpeed: number;
+  /** 無敵時間（s，M3-01）：Dash 開始後這段時間內不受敵方傷害（投射物穿過、範圍攻擊躲過）；0 = 沒有。 */
+  dashInvulnTime: number;
 
   // ── 抓鉤（M1-07）──
   /** 鉤爪飛行速度（m/s）。 */
@@ -357,6 +359,7 @@ export const MOVEMENT_CONFIG: MovementConfig = {
   dashDistance: 7,
   dashDuration: 0.15,
   dashExitMinSpeed: 12,
+  dashInvulnTime: 0.1,
 
   grappleHookSpeed: 150,
   grappleRange: 45,
@@ -518,6 +521,7 @@ export const MOVEMENT_PANEL: readonly { folder: string; schema: ConfigSchema<Mov
       dashDistance: { label: '位移距離', min: 0, max: 20, step: 0.1, description: 'm' },
       dashDuration: { label: '動作時間', min: 0.02, max: 1, step: 0.01, description: 's；期間無重力' },
       dashExitMinSpeed: { label: '結束速度下限', min: 0, max: 30, step: 0.1, description: 'm/s（沿 Dash 方向）' },
+      dashInvulnTime: { label: '無敵時間', min: 0, max: 0.5, step: 0.01, description: 's（Dash 開始後不受敵方傷害；0 = 關閉）' },
     },
   },
   {

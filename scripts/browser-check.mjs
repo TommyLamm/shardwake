@@ -16,10 +16,14 @@
 //   gear        M2-06：地上的推進器模組（額外 Dash）→ 準星指向顯示模組卡（含「裝備後」預覽）→ 長按 E 裝備 → Dash 充能 2 → 3、
 //               HUD 顯示 3 格 → 開背包看模組欄與詳細 → 暫停後重新整理，模組欄與 Dash 充能仍在；著色器程式數不增加、沒有主控台錯誤。
 //               有 --shots 時存下 M2-06-*.png。
+//   ai          M3-01：導航網格已生成（< 300 ms、含跳躍連結）；AI 測試區生成 9 個測試敵人（步兵、飛行機、重擊者）→ 發現玩家、
+//               交戰、開火與預警；全部擊毀（擊毀事件與 target:killed）；著色器程式數不增加；除錯顯示（導航網格、視野錐、路徑、狀態標籤）
+//               開啟後沒有錯誤。有 --shots 時存下 M3-01-ai.png 與 M3-01-ai-debug.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
 //               M2-05：再以 #debug&nolock 重新載入，開背包、雙擊裝備、關閉回到遊玩。
+//               M3-01：同一頁在 crossOriginIsolated = false 下導航網格已生成，生成 6 個測試敵人後 AI 正常思考。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -876,6 +880,83 @@ try {
       return `「${pick.cardName}」模組卡預覽「${pick.preview.split(' / ')[0]}」；長按 E 裝備後 Dash ${ground.dashBefore} → ${pick.dash}、HUD ${pick.pips} 格；背包模組欄與卸下預覽 ${inv.preview} 列；重新整理後仍在；著色器程式 ${programs0} → ${programs1}`;
     });
 
+    await scenario('ai', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const fight = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const nav = sw.nav.report;
+        const ev = (window.__aiEv = { tele: { charge: 0, ground: 0, laser: 0 }, alerts: 0, killed: 0, targetKilled: 0, states: {} });
+        sw.bus.on('enemy:telegraph', (e) => { if (e.phase === 'start') ev.tele[e.kind]++; });
+        sw.bus.on('enemy:alert', () => ev.alerts++);
+        sw.bus.on('enemy:killed', () => ev.killed++);
+        sw.bus.on('target:killed', (e) => { if (e.kind === 'enemy') ev.targetKilled++; });
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.player.teleport({ x: 50, y: 0, z: 14 }, 0, 0);
+        sw.input.view.set(0, -0.05);
+        await wait(200);
+        const spawned = sw.ai.spawnMixed(9);
+        await wait(7000);
+        const es = sw.enemies.enemies;
+        for (const e of es) ev.states[e.brain.state] = (ev.states[e.brain.state] ?? 0) + 1;
+        const engaged = es.filter((e) => e.brain.machine.isIn('combat')).length;
+        let stuck = 0;
+        for (const e of es) stuck += e.loco.stuckCount;
+        const bolts = sw.enemies.bolts.stats.spawned;
+        const calls = sw.renderer.info.render.calls;
+        return { nav: nav && { ok: nav.ok, ms: Math.round(nav.ms), tris: nav.navTriangles, links: nav.links }, spawned, engaged, stuck, bolts, calls, ev,
+          drawn: sw.enemyVisuals.drawn, thinks: Math.round(sw.enemies.stats.thinksPerSec), stepMs: +sw.enemies.stats.stepMsAvg.toFixed(3) };
+      })()`);
+      if (shotsDir) saveShot('M3-01-ai.png', await page.screenshot());
+      const kill = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const info = { amount: 1e6, isCrit: false, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: -1 }, source: 'player',
+          weaponId: 'test', isKill: false, target: null, zone: 'body', kind: 'hitscan', shotId: 0, distance: 10, element: null, layer: null };
+        const before = window.__aiEv.killed;
+        const alive = sw.enemies.aliveCount;
+        for (const e of [...sw.enemies.enemies]) e.applyDamage(info);
+        await wait(1200);
+        return { left: sw.enemies.count, alive, killed: window.__aiEv.killed - before, targetKilled: window.__aiEv.targetKilled, totalKilled: window.__aiEv.killed };
+      })()`);
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 除錯顯示：全部打開、再生成幾個敵人。
+      const dbg = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        Object.assign(sw.aiDebug.flags, { navMesh: true, links: true, flyGraph: true, cones: true, paths: true, states: true, hearing: true });
+        sw.ai.spawnMixed(3);
+        await wait(1500);
+        const labels = [...document.querySelectorAll('.ai-debug-labels > div')].filter((d) => d.style.display !== 'none').map((d) => d.textContent);
+        return { labels: labels.length, sample: labels[0] ?? '' };
+      })()`);
+      if (shotsDir) saveShot('M3-01-ai-debug.png', await page.screenshot());
+      await page.evaluate(`(() => { const sw = window.__shardwake; Object.keys(sw.aiDebug.flags).forEach((k) => (sw.aiDebug.flags[k] = false)); sw.enemies.clear(); })()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (!fight.nav?.ok || fight.nav.ms >= 300 || fight.nav.links !== 2) problems.push(`導航網格 ${JSON.stringify(fight.nav)}`);
+      if (fight.spawned !== 9) problems.push(`生成 ${fight.spawned}／9`);
+      if (fight.engaged < 3) problems.push(`交戰中只有 ${fight.engaged} 個 ${JSON.stringify(fight.ev.states)}`);
+      if (fight.bolts <= 0) problems.push('沒有敵方投射物');
+      if (fight.ev.tele.charge + fight.ev.tele.ground + fight.ev.tele.laser <= 0) problems.push('沒有攻擊預警');
+      if (fight.stuck > 3) problems.push(`卡住 ${fight.stuck} 次`);
+      if (kill.killed !== kill.alive || kill.totalKilled !== fight.spawned || kill.targetKilled !== kill.totalKilled || kill.left !== 0)
+        problems.push(`擊毀 ${JSON.stringify(kill)}`);
+      if (programs1 > programs0) problems.push(`著色器程式數 ${programs0} → ${programs1}`);
+      if (dbg.labels < 1) problems.push('除錯狀態標籤沒有顯示');
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('；'));
+      return `導航網格 ${fight.nav.ms} ms（${fight.nav.tris} 三角形、${fight.nav.links} 條連結）；9 個敵人 ${fight.engaged} 個交戰、預警 ${JSON.stringify(fight.ev.tele)}、投射物 ${fight.bolts}、警報 ${fight.ev.alerts}、AI ${fight.stepMs} ms/步；全部擊毀；著色器程式 ${programs0} → ${programs1}；除錯標籤「${dbg.sample}」`;
+    });
+
     await scenario('cover', async () => {
       const page = await browser.newPage(`${server.url}#cover`);
       await page.waitFor(`document.documentElement.dataset.swCover === 'ready'`, { timeout: 90000 });
@@ -1051,7 +1132,13 @@ try {
                         const equipped = sw.weapons.slots[sw.inventoryScreen.targetSlot]?.def.id === sw.loot.inventory.slotItem(sw.inventoryScreen.targetSlot)?.uid;
                         document.querySelector('.sw-inv-close').click();
                         await wait(100);
-                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu });
+                        // M3-01：iframe（crossOriginIsolated = false）內的導航網格與敵人。
+                        const nav = sw.nav.report;
+                        const spawned = sw.ai.spawnMixed(6);
+                        await wait(1500);
+                        const ai = { navOk: !!nav?.ok, navMs: Math.round(nav?.ms ?? -1), spawned, alive: sw.enemies.aliveCount, thinks: sw.enemies.enemies.reduce((n, e) => n + e.thinks, 0), coi: globalThis.crossOriginIsolated, sab: typeof SharedArrayBuffer };
+                        sw.enemies.clear();
+                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, ai });
                         sw.save.deleteSave();
                         return out;
                       })()`,
@@ -1072,9 +1159,10 @@ try {
         await page.close();
         if (!inv.open || inv.shown.mode !== 'paused' || inv.shown.menu !== 'inventory' || inv.shown.tiles < 1 || !inv.equipped || inv.closed !== 'playing' || inv.menu !== 'none')
           throw new Error(`iframe 內背包異常 ${JSON.stringify(inv)}`);
+        if (!inv.ai.navOk || inv.ai.spawned !== 6 || inv.ai.alive < 6 || inv.ai.thinks < 30 || inv.ai.coi !== false) throw new Error(`iframe 內 AI 異常 ${JSON.stringify(inv.ai)}`);
         const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
         if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
-        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩`;
+        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）`;
       });
     } finally {
       sim.kill();

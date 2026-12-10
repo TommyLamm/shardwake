@@ -904,6 +904,52 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     minInterval: 0.03,
     spatial: true,
   }),
+  // ── 敵人預警與攻擊（M3-01）：預警音要在混戰中聽得出來（高優先），上行音高 = 蓄力、警報脈衝 = 地面範圍與雷射鎖定。──
+  'enemy.charge': sound(
+    'enemy',
+    recipe(0.55, [
+      tone('saw', 300, { freqEnd: 1400, glide: 0.45, gain: 0.35, env: { attack: 0.05, hold: 0.3, decay: 0.15 }, filter: { type: 'lowpass', freq: 2600 } }),
+      tone('sine', 600, { freqEnd: 2200, glide: 0.45, gain: 0.3, env: { attack: 0.05, hold: 0.3, decay: 0.15 }, amFreq: 18, amDepth: 0.5 }),
+    ]),
+    { gainDb: -6, priority: 88, minInterval: 0.08, maxInstances: 3, spatial: true },
+  ),
+  'enemy.warn': sound(
+    'enemy',
+    recipe(0.5, [tone('square', 880, { gain: 0.3, env: { attack: 0.005, hold: 0.25, decay: 0.15 }, amFreq: 12, amDepth: 1, filter: { type: 'lowpass', freq: 3200 } }), thud(140, 0.2, 0.5)]),
+    { gainDb: -5, priority: 90, minInterval: 0.08, maxInstances: 3, spatial: true },
+  ),
+  'enemy.lock': sound('enemy', recipe(0.25, [click(3200, 0.02, 0.8), tone('sine', 1760, { gain: 0.45, env: { decay: 0.18 } })]), {
+    gainDb: -4,
+    priority: 92,
+    minInterval: 0.05,
+    maxInstances: 3,
+    spatial: true,
+  }),
+  'enemy.slam': sound(
+    'explosion',
+    recipe(
+      1,
+      [
+        tone('sine', 90, { freqEnd: 35, glide: 0.15, gain: 1.1, env: { decay: 0.45 }, drive: 1 }),
+        noise('brown', { gain: 0.9, env: { decay: 0.4 }, filter: { type: 'lowpass', freq: 1200, freqEnd: 300, sweep: 0.2 } }),
+        click(900, 0.04, 0.8),
+      ],
+      { reverb: { mix: 0.25, decay: 0.9 } },
+    ),
+    { gainDb: -3, priority: 85, minInterval: 0.1, maxInstances: 3, spatial: true },
+  ),
+  'enemy.alert': sound('enemy', recipe(0.3, [tone('square', 520, { freqEnd: 780, glide: 0.06, gain: 0.3, env: { decay: 0.16 }, filter: { type: 'lowpass', freq: 2400 } })]), {
+    gainDb: -10,
+    priority: 50,
+    minInterval: 0.25,
+    maxInstances: 2,
+    spatial: true,
+  }),
+  dodge: sound('status', recipe(0.3, [noise('white', { gain: 0.6, env: { attack: 0.01, decay: 0.18 }, filter: { type: 'bandpass', freq: 2400, freqEnd: 900, sweep: 0.2, q: 0.8 } })]), {
+    gainDb: -10,
+    priority: 60,
+    minInterval: 0.1,
+  }),
   'explosion.small': sound(
     'explosion',
     recipe(

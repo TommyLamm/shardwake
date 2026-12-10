@@ -23,6 +23,8 @@ export interface HostileBolt {
   readonly origin: Vec3Like;
   age: number;
   traveled: number;
+  /** 已經穿過閃避中的玩家（M3-01）。 */
+  dodged: boolean;
 }
 
 /** 玩家膠囊：軸線段 a（下）→ b（上）與半徑。 */
@@ -39,6 +41,9 @@ export interface HostileBoltsOptions {
   /** 玩家膠囊（沒有玩家或玩家死亡時回傳 null）。 */
   getPlayerCapsule?: () => Readonly<CapsuleLike> | null;
   getPlayerTarget?: () => Damageable | null;
+  /** 玩家閃避無敵中（M3-01 Dash 無敵）：投射物穿過玩家，每顆只呼叫一次 onDodge。 */
+  isPlayerEvading?: () => boolean;
+  onDodge?: (bolt: HostileBolt) => void;
 }
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
@@ -70,6 +75,7 @@ export class HostileBolts {
         origin: v3(),
         age: 0,
         traveled: 0,
+        dodged: false,
       }),
       whenExhausted: 'recycleOldest',
     });
@@ -108,6 +114,7 @@ export class HostileBolts {
     b.velocity.z = (dir.z / l) * speed;
     b.age = 0;
     b.traveled = 0;
+    b.dodged = false;
     this.stats.spawned++;
     const ev = this.evFire;
     ev.source = source;
@@ -163,6 +170,14 @@ export class HostileBolts {
         worldT = Math.max(0, (hit.distance - b.radius * 0.5) / len);
         wn = hit.normal;
       }
+    }
+    if (playerT !== null && (worldT === null || playerT <= worldT) && this.options.isPlayerEvading?.()) {
+      // 閃避中：穿過玩家繼續飛（每顆只算一次躲過）。
+      if (!b.dodged) {
+        b.dodged = true;
+        this.options.onDodge?.(b);
+      }
+      playerT = null;
     }
     if (playerT !== null && (worldT === null || playerT <= worldT)) {
       this.moveTo(b, seg, playerT, len, t);

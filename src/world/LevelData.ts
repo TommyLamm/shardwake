@@ -128,6 +128,20 @@ export interface LevelLabel {
   color?: number;
 }
 
+/**
+ * 導航連結（M3-01）：地面敵人跳上／跳下的連結（Detour off-mesh connection）。start／end 是兩端的地面點（腳底），
+ * 兩端都要落在可行走的導航網格上（離網格 radius 以內）。bidirectional 為 false 時只能 start → end（例如往下跳）。
+ */
+export interface NavLink {
+  id: string;
+  start: Vec3Tuple;
+  end: Vec3Tuple;
+  /** 雙向（預設 true）。 */
+  bidirectional?: boolean;
+  /** 端點的吸附半徑（公尺），預設 0.6。 */
+  radius?: number;
+}
+
 export interface LevelData {
   id: string;
   name: string;
@@ -139,6 +153,8 @@ export interface LevelData {
   killVolumes: readonly KillVolume[];
   zones: readonly Zone[];
   labels: readonly LevelLabel[];
+  /** 導航連結（M3-01，選填）。 */
+  navLinks?: readonly NavLink[];
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;
@@ -278,6 +294,11 @@ export function validateLevelData(data: LevelData, knownMaterials?: ReadonlySet<
   uniq('checkpoints', data.checkpoints);
   uniq('killVolumes', data.killVolumes);
   uniq('zones', data.zones);
+  uniq('navLinks', data.navLinks ?? []);
+  for (const l of data.navLinks ?? []) {
+    if (!finiteTuple(l.start) || !finiteTuple(l.end)) errors.push(`navLinks「${l.id}」：start／end 不合法`);
+    if (l.radius !== undefined && !(l.radius > 0)) errors.push(`navLinks「${l.id}」：radius 必須 > 0`);
+  }
   if (data.spawnPoints.length === 0) errors.push('至少需要一個 spawnPoint');
   for (const s of data.spawnPoints) if (!finiteTuple(s.pos)) errors.push(`spawnPoints「${s.id}」：pos 不合法`);
   for (const c of data.checkpoints) if (!finiteTuple(c.pos)) errors.push(`checkpoints「${c.id}」：pos 不合法`);

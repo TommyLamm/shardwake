@@ -25,6 +25,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'rapier', test: /[\\/]node_modules[\\/]@dimforge[\\/]/ },
+            // M3-01：recast-navigation（導航網格，WASM 同樣以 base64 內嵌，約 1 MB）。
+            { name: 'recast', test: /[\\/]node_modules[\\/]@recast-navigation[\\/]/ },
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
           ],
         },

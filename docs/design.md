@@ -80,9 +80,10 @@
 
 ## 技術概要
 
-- TypeScript、Vite、Three.js、Rapier（單執行緒 WASM）、pmndrs postprocessing、Tweakpane、Vitest。
+- TypeScript、Vite、Three.js、Rapier（單執行緒 WASM）、recast-navigation（單執行緒 WASM，M3-01）、pmndrs postprocessing、Tweakpane、Vitest。
 - 固定 120 Hz 模擬加上畫面插值；滑鼠視角每個畫面直接套用。
 - 遊戲邏輯與渲染分離（`InputFrame` → 模擬 → 事件 → 鏡頭／音效／特效／HUD），可以無頭測試，也能錄製重播。
+- 敵人 AI（M3-01，`src/ai/`）：組件式敵人（防禦層、感知、移動、攻擊、決策）由 `EnemyDef` 資料組成；地面導航用 recast-navigation（單執行緒 WASM，不需要 SharedArrayBuffer）在關卡載入時生成導航網格，飛行單位用轉向、射線避障與 3D 路點圖；思考分頻（近 30 Hz、遠 10 Hz），強力攻擊一律有預警（`validateEnemyDef` 強制）。
 - 效能目標：GTX 1650、1080p、高畫質 ≥ 30 FPS（p99 frame time < 50 ms）。固定 120 Hz 模擬與畫面插值讓低幀率下的手感與物理結果不變。
 - 畫質優先：守住上面的目標之內，盡量提高高畫質的畫面品質（陰影、後處理、貼圖解析度、細節層、特效與粒子量），不為了更高的幀率降低預設畫質；中、低畫質給較弱的電腦。
 - headless 量測的對照標準（同一張 GTX 1650，`npm run perf` 的同步吞吐量，不含合成器與 vsync）：高畫質 1080p 平均 ≤ 25 ms、p99 ≤ 33 ms，留給合成器、vsync 與長時間遊玩的餘裕。（2026-12-09 由「≥ 120 FPS」放寬；M1-09～M2-00 的紀錄仍以舊目標寫成。）

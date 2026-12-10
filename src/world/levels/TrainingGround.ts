@@ -12,7 +12,7 @@
 //   半管          x[0,20]     z[-5,-45]：半徑 5 m、長 40 m（trimesh）
 //   攀爬測試牆    x[20,80]    z[50,80]：0.8／1.2／2.0／3.0／4.0 m
 //   浮台群        x[20,80]    z[24,50]：高 3 m，間距 4／7／10／14 m
-//   無人機戰區    x[20,80]    z[-34,24]：開放空間 + 掩體（M1-12）
+//   無人機戰區    x[20,80]    z[-34,24]：開放空間 + 掩體（M1-12）；也是 AI 測試區（M3-01：跳台與跳躍連結、敵人生成點）
 //   高塔          x[20,80]    z[-34,-80]：20／30／40 m，塔頂與塔間為抓鉤練習區
 import type {
   Checkpoint,
@@ -112,6 +112,41 @@ const ARENA_COVERS: readonly (readonly [number, number, number])[] = [
   [62, 14, 20],
   [72, -26, 45],
 ];
+/**
+ * AI 測試區（M3-01）：在無人機戰區內。跳台（2.2 m，沒有斜坡，地面敵人只能走跳躍連結上下）、
+ * 地面敵人生成點（戰區北半部，玩家從南側的戰區入口進來）與飛行敵人的生成高度。
+ */
+export const AI_TEST_AREA = {
+  zoneId: 'arena',
+  /** 生成範圍（x、z 的最小／最大）。 */
+  min: [24, -31] as const,
+  max: [77, 20] as const,
+  ledge: { min: [60, -18] as const, max: [66, -12] as const, height: 2.2 },
+  groundSpawns: [
+    [28, -27],
+    [38, -28],
+    [44, -22],
+    [60, -24],
+    [68, -16],
+    [74, -12],
+    [36, -12],
+    [56, -10],
+  ] as readonly (readonly [number, number])[],
+  /** 飛行敵人的生成高度（地面以上，m）。 */
+  flyHeight: [6, 10] as const,
+} as const;
+
+/** 跳台的跳躍連結（南側、西側各一條，雙向）：地面點在跳台外 1.4 m、台上點在台緣內 0.8 m（避開導航網格的邊緣內縮）。 */
+const AI_LEDGE_LINKS = (() => {
+  const l = AI_TEST_AREA.ledge;
+  const cx = (l.min[0] + l.max[0]) / 2;
+  const cz = (l.min[1] + l.max[1]) / 2;
+  return [
+    { id: 'ai-ledge-south', start: [cx, 0, l.max[1] + 1.4] as Vec3Tuple, end: [cx, l.height, l.max[1] - 0.8] as Vec3Tuple, bidirectional: true },
+    { id: 'ai-ledge-west', start: [l.min[0] - 1.4, 0, cz] as Vec3Tuple, end: [l.min[0] + 0.8, l.height, cz] as Vec3Tuple, bidirectional: true },
+  ];
+})();
+
 /** 高塔（x, z, 高度）。 */
 const TOWERS: readonly (readonly [number, number, number])[] = [
   [32, -50, TOWER_HEIGHTS[0]],
@@ -241,6 +276,9 @@ function buildPrimitives(): LevelPrimitive[] {
     block('arena-wall-0', 'cover', 52, -30, [10, 4, 1]),
     block('arena-wall-1', 'cover', 40, 18, [1, 4, 8]),
   );
+  // AI 測試區的跳台（M3-01）。
+  const ledge = AI_TEST_AREA.ledge;
+  P.push(boxMinMax('ai-ledge', 'cover', [ledge.min[0], 0, ledge.min[1]], [ledge.max[0], ledge.height, ledge.max[1]]));
 
   // ── 高塔（6 × 6 m）與抓鉤練習 ──
   TOWERS.forEach(([tx, tz, h]) => {
@@ -366,6 +404,12 @@ function buildGlowStrips(): LevelPrimitive[] {
     strip('glow-spawn-w', 'glowCyan', [-6 - t, 0.22, 56], [-6, 0.31, 68]),
     strip('glow-spawn-e', 'glowCyan', [6, 0.22, 56], [6 + t, 0.31, 68]),
   );
+  // AI 測試區跳台的頂緣（橘）：南、西兩側有跳躍連結。
+  const ledge = AI_TEST_AREA.ledge;
+  P.push(
+    strip('glow-ai-ledge-s', 'glowOrange', [ledge.min[0], ledge.height - 0.1, ledge.max[1]], [ledge.max[0], ledge.height + 0.01, ledge.max[1] + t]),
+    strip('glow-ai-ledge-w', 'glowOrange', [ledge.min[0] - t, ledge.height - 0.1, ledge.min[1]], [ledge.min[0], ledge.height + 0.01, ledge.max[1]]),
+  );
   // 戰區掩體頂緣（與掩體同旋轉）。
   ARENA_COVERS.forEach(([cx, cz, yaw], i) => {
     P.push({
@@ -400,7 +444,8 @@ function buildLabels(): LevelLabel[] {
       (h, i): LevelLabel => ({ text: `${h.toFixed(1)} m`, pos: [30 + i * 10, h + 0.9, 63.2], yaw: 0, height: 0.7 }),
     ),
     { text: '浮台群', sub: '間距 4／7／10／14 m（二段跳或 Dash）', pos: [50, 9, 33], yaw: 0, height: 1.2 },
-    { text: '無人機戰區', pos: [50, 7, 23], yaw: 0, height: 1.4 },
+    { text: '無人機戰區', sub: 'AI 測試區：調參面板「AI」生成敵人', pos: [50, 7, 23], yaw: 0, height: 1.4 },
+    { text: '跳台', sub: '跳躍連結（南、西）', pos: [63, 3.6, -11.9], yaw: 0, height: 0.6, color: 0xffc080 },
     { text: '高塔', sub: '20／30／40 m・頂端抓鉤練習', pos: [50, 7, -35], yaw: 0, height: 1.3 },
     // 中央廣場的方向指示（面向出生平台）。
     { text: '◀ 跑牆長廊・靶場', pos: [-14, 3.2, 30], yaw: 30, height: 0.8, color: 0xff9cf4 },
@@ -509,6 +554,7 @@ export function createTrainingGroundData(): LevelData {
     killVolumes: [{ id: 'void', pos: [0, KILL_Y - 30, 0], size: [400, 60, 400] }],
     zones: TRAINING_ZONES,
     labels: buildLabels(),
+    navLinks: AI_LEDGE_LINKS,
   };
 }
 

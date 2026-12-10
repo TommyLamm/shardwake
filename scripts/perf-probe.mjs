@@ -6,6 +6,7 @@
 //   3. 取樣式記憶體配置剖析：熱迴圈每畫面配置的位元組與前幾名配置來源。
 // 用法：npm run build && npm run perf -- [--browser chrome|edge] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
 //        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
+//        [--enemies 30]（M3-01：AI 測試區維持 N 個混合測試敵人；被擊毀時補上，不掉落）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -106,7 +107,10 @@ const SYNC = (frames) => String.raw`(() => {
   let now = performance.now();
   const times = [];
   let calls = 0, tris = 0;
+  let enemySum = 0;
   for (let i = 0; i < ${frames}; i++) {
+    if (window.__perfEnemyTopUp && i % 30 === 0) window.__perfEnemyTopUp();
+    enemySum += sw.enemies ? sw.enemies.aliveCount : 0;
     now += 1000 / hz;
     const t0 = performance.now();
     sw.game.frame(now);
@@ -116,7 +120,7 @@ const SYNC = (frames) => String.raw`(() => {
     calls = Math.max(calls, sw.renderer.info.render.calls);
     tris = Math.max(tris, sw.renderer.info.render.triangles);
   }
-  return { times, calls, tris, programs: sw.renderer.info.programs.length, geometries: sw.renderer.info.memory.geometries, textures: sw.renderer.info.memory.textures };
+  return { times, calls, tris, programs: sw.renderer.info.programs.length, geometries: sw.renderer.info.memory.geometries, textures: sw.renderer.info.memory.textures, enemies: +(enemySum / ${frames}).toFixed(1) };
 })()`;
 
 function stats(list) {
@@ -153,6 +157,23 @@ try {
       return sp.weaponCount;
     })()`);
     console.log(`地面武器：${report.drops} 把`);
+  }
+  const enemyCount = Number(opt('enemies', 0));
+  if (enemyCount > 0) {
+    report.enemies = await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      sw.ai.AI_CONFIG.lootDrops = false;
+      sw.ai.AI_CONFIG.maxActive = Math.max(sw.ai.AI_CONFIG.maxActive, ${enemyCount});
+      const made = sw.ai.spawnMixed(${enemyCount});
+      // 維持數量：被擊毀（屍體移除）後補上（rAF 量測用計時器，同步吞吐量每 30 畫面補一次）。
+      window.__perfEnemyTopUp = () => {
+        const n = ${enemyCount} - sw.enemies.count;
+        if (n > 0) sw.ai.spawnMixed(n);
+      };
+      window.__perfEnemies = setInterval(window.__perfEnemyTopUp, 250);
+      return { requested: ${enemyCount}, spawned: made, nav: sw.nav.report };
+    })()`);
+    console.log(`敵人：${report.enemies.spawned}／${enemyCount}（導航網格 ${report.enemies.nav?.ms?.toFixed?.(0) ?? '?'} ms）`);
   }
   console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
@@ -264,7 +285,7 @@ try {
     await page.evaluate(SYNC(60)); // 暖機
     const r = await page.evaluate(SYNC(syncFrames));
     const st = stats(r.times);
-    report.sync[q] = { ...st, fpsAtMean: +(1000 / st.mean).toFixed(0), calls: r.calls, triangles: r.tris, programs: r.programs, geometries: r.geometries, textures: r.textures };
+    report.sync[q] = { ...st, fpsAtMean: +(1000 / st.mean).toFixed(0), calls: r.calls, triangles: r.tris, programs: r.programs, geometries: r.geometries, textures: r.textures, enemies: r.enemies };
     console.log(`同步 ${q}：`, JSON.stringify(report.sync[q]));
   }
   // 4. 成本拆解（--matrix）：高畫質下個別關閉陰影／Bloom、降低渲染比例。

@@ -4,6 +4,8 @@
 // - 護盾：最後一次受傷 shieldRegenDelay 秒後，以每秒 shieldRegenRate 回復。生命：healthRegenDelay 秒後以 healthRegenRate 慢速回復（原型）。
 // - 生命歸零 → 死亡（dying）：deathFadeTime 秒淡出後呼叫 onRespawn（呼叫端負責傳送到出生點），護盾與生命回滿、發出 `player:revived`，
 //   之後 reviveFadeTime 秒淡入。死亡中不再受傷。
+// - 閃避無敵（M3-01）：startEvade(duration)（Dash 開始時由 main 呼叫，時間為 MovementConfig.dashInvulnTime）期間，
+//   投射物、範圍與近戰傷害一律躲過：不扣血、不發 `player:damaged`，改發 `player:dodged`（狀態效果的持續傷害不算）。
 // - 無敵模式（config.invulnerable，調參面板）：照常發出 `player:damaged`（blocked = true，受擊方向指示仍會出現），不扣護盾與生命。
 // - 護盾容量、回復延遲與速度（M2-06）：有 options.stats 時讀它的最終值（基礎值仍是 config，調參面板可調），
 //   容量變小時護盾夾到新上限，變大時由回復補上。
@@ -115,6 +117,11 @@ export class PlayerHealth implements Damageable, GameSystem {
   private readonly evDied: GameEvents['player:died'] = { source: '', weaponId: '', deaths: 0 };
   private readonly evRevived: GameEvents['player:revived'] = { deaths: 0 };
   private readonly evShield: GameEvents['player:shield'] = { phase: 'recharge', shield: 0 };
+  private readonly evDodged: GameEvents['player:dodged'] = { source: '', weaponId: '' };
+  /** 閃避無敵剩餘時間（s）。 */
+  private evadeTimer = 0;
+  /** 累計躲過的傷害次數（監看、測試）。 */
+  dodges = 0;
 
   constructor(private readonly options: PlayerHealthOptions = {}) {
     this.config = options.config ?? PLAYER_HEALTH_CONFIG;
@@ -173,12 +180,35 @@ export class PlayerHealth implements Damageable, GameSystem {
     return out;
   }
 
+  /** 閃避無敵中（Dash 開始後的短時間）。 */
+  get evading(): boolean {
+    return this.evadeTimer > 0 && this.state.alive;
+  }
+
+  /** 開始閃避無敵 duration 秒（已在無敵中時取較長者；0 = 不動作）。 */
+  startEvade(duration: number): void {
+    if (duration > 0 && Number.isFinite(duration)) this.evadeTimer = Math.max(this.evadeTimer, duration);
+  }
+
+  /** 躲過一次攻擊（發 `player:dodged`；HostileBolts 的投射物穿過玩家時也呼叫）。 */
+  dodge(source: string, weaponId: string): void {
+    this.dodges++;
+    const ev = this.evDodged;
+    ev.source = source;
+    ev.weaponId = weaponId;
+    this.options.bus?.emit('player:dodged', ev);
+  }
+
   /** 套用一筆傷害（info 只在呼叫期間有效）。 */
   applyDamage(info: Readonly<DamageInfo>): DamageOutcome {
     const s = this.state;
     if (!s.alive) return { dealt: 0, killed: false };
     const amount = Math.max(0, info.amount);
     if (!(amount > 0)) return { dealt: 0, killed: false };
+    if (this.evadeTimer > 0 && info.kind !== 'status' && info.source !== 'player') {
+      this.dodge(info.source, info.weaponId);
+      return { dealt: 0, killed: false };
+    }
     const c = this.config;
     const ev = this.evDamaged;
     ev.amount = amount;
@@ -263,6 +293,7 @@ export class PlayerHealth implements Damageable, GameSystem {
     s.fade = 0;
     this.deathTimer = 0;
     this.reviveTimer = Infinity;
+    this.evadeTimer = 0;
   }
 
   fixedUpdate(dt: number): void {
@@ -275,6 +306,7 @@ export class PlayerHealth implements Damageable, GameSystem {
     const s = this.state;
     const c = this.config;
     s.time += dt;
+    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - dt);
     this.syncMax();
     if (s.dying) {
       this.deathTimer += dt;

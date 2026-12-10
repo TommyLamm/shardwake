@@ -112,7 +112,21 @@ import { SceneLighting } from '@/world/Lighting';
 import { ENVIRONMENT_CONFIG, MaterialLibrary, setupEnvironment } from '@/world/Materials';
 import { Sky } from '@/world/Sky';
 import { LevelDebug } from '@/world/LevelDebug';
-import { TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGround';
+import { AI_TEST_AREA, TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGround';
+import {
+  AI_CONFIG,
+  AiDebug,
+  bindAiPanel,
+  EnemyManager,
+  EnemyVisuals,
+  FlyGraph,
+  NavWorld,
+  spawnInArea,
+  TEST_ENEMIES,
+  validateEnemyDef,
+  type AiSpawnArea,
+} from '@/ai';
+import { Rng } from '@/core/Rng';
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
@@ -122,6 +136,17 @@ interface BootUi {
   app: HTMLElement;
   bootScreen: BootScreen;
   errorScreen: ErrorScreen;
+}
+
+/** 導航（M3-01，recast-navigation WASM）：失敗時不中止遊戲，只是不能生成地面敵人。 */
+async function initNav(): Promise<void> {
+  const t0 = performance.now();
+  try {
+    await NavWorld.init();
+    console.info(`[shardwake] recast-navigation 已初始化（${(performance.now() - t0).toFixed(0)} ms，不需要 SharedArrayBuffer）`);
+  } catch (err) {
+    console.warn('[shardwake] 導航初始化失敗：地面敵人停用', err);
+  }
 }
 
 async function initPhysics(): Promise<void> {
@@ -237,6 +262,7 @@ async function boot(ui: BootUi): Promise<void> {
   // ── 物理與關卡（M1-04）─────────────────────────────────
   bootScreen.stage(t('boot.stage.physics'));
   await runStage('物理引擎初始化', 'physics', initPhysics);
+  await initNav();
   const physics = new Physics({ bus });
   const scene = new THREE.Scene();
   // ── 視覺（M1-09）：後處理、環境反射、燈光、天空與霧、材質庫 ─────────
@@ -529,6 +555,8 @@ async function boot(ui: BootUi): Promise<void> {
   };
   const weaponName = (id: string): string => weapons.slots.find((w) => w?.id === id)?.def.name ?? id;
   let coverDrones: boolean | null = null;
+  // AI 測試時暫停訓練無人機（AI_CONFIG.pauseDronesWithEnemies）。
+  let enemiesRef: EnemyManager | null = null;
   const targets = new TargetManager({
     physics,
     bus,
@@ -539,7 +567,8 @@ async function boot(ui: BootUi): Promise<void> {
     getPlayerTarget: () => health,
     getZoneId: () => currentDataLevel()?.zone?.id ?? null,
     // 封面模式用自己的開關，不改玩家設定。
-    dronesEnabled: () => coverDrones ?? settings.get('trainingDrones'),
+    dronesEnabled: () =>
+      (coverDrones ?? settings.get('trainingDrones')) && !(AI_CONFIG.pauseDronesWithEnemies && (enemiesRef?.count ?? 0) > 0),
     weaponName,
     clearStatus: (t) => statusEffects.clearTarget(t),
   });
@@ -549,6 +578,76 @@ async function boot(ui: BootUi): Promise<void> {
     health.reset();
   });
   game.addSystem(targets);
+  // ── AI 框架與導航（M3-01）────────────────────────────
+  // 關卡載入時生成導航網格（recast-navigation）與飛行路點圖；敵人由調參面板「AI/測試區」或之後的導演（M3-03）生成。
+  for (const def of TEST_ENEMIES) {
+    const errors = validateEnemyDef(def, AI_CONFIG);
+    if (errors.length > 0) console.warn(`[shardwake] 敵人資料不合法：${errors.join('；')}`);
+  }
+  const nav = new NavWorld();
+  const flyGraph = new FlyGraph();
+  const enemyVisuals = new EnemyVisuals(library, undefined, 48, AI_CONFIG.boltCapacity);
+  for (const def of TEST_ENEMIES) enemyVisuals.register(def);
+  scene.add(enemyVisuals.root);
+  const enemies = new EnemyManager({
+    physics,
+    bus,
+    nav,
+    flyGraph,
+    visuals: enemyVisuals,
+    getPlayer: getTargetPlayer,
+    getPlayerVelocity: () => player.velocity,
+    getPlayerYaw: () => input.view.viewYaw,
+    getPlayerTarget: () => health,
+    isPlayerEvading: () => health.evading,
+    onDodge: (source, weaponId) => health.dodge(source, weaponId),
+    onLoot: (source, at) => loot.spawner.drop(source, at),
+    clearStatus: (t) => statusEffects.clearTarget(t),
+    getCameraPosition: () => camera.position,
+  });
+  enemiesRef = enemies;
+  game.addSystem(enemies);
+  const rebuildNav = (): void => {
+    const data = currentDataLevel()?.data ?? null;
+    if (!data) return;
+    const r = nav.build(data);
+    if (r.ok) {
+      console.info(`[shardwake] 導航網格：${r.ms.toFixed(0)} ms、${r.navTriangles} 個三角形、${r.links} 條跳躍連結`);
+    } else if (NavWorld.ready) console.warn(`[shardwake] 導航網格生成失敗：${r.error ?? ''}`);
+    // 飛行路點圖：訓練場只鋪在 AI 測試區（其他區域沒有飛行敵人），其他關卡鋪滿關卡幾何範圍。
+    const bounds = data.id === TRAINING_GROUND_ID ? { min: AI_TEST_AREA.min, max: AI_TEST_AREA.max } : { min: nav.boundsMin, max: nav.boundsMax };
+    const f = flyGraph.build(physics, bounds.min, bounds.max, 0);
+    console.info(`[shardwake] 飛行路點圖：${f.ms.toFixed(0)} ms、${f.nodes} 個路點、${f.edges} 條邊`);
+    enemies.rebindNav();
+    aiDebug.invalidate();
+  };
+  const aiDebug = new AiDebug({
+    scene,
+    manager: enemies,
+    camera,
+    container: app,
+    getSize: () => viewport,
+    bus,
+  });
+  game.addSystem(aiDebug);
+  rebuildNav();
+  bus.on('level:loaded', () => rebuildNav());
+  bus.on('level:unloaded', () => {
+    nav.dispose();
+    flyGraph.dispose();
+  });
+  // Dash 無敵時間（MovementConfig.dashInvulnTime，調參面板「移動/Dash」）。
+  bus.on('player:dash', () => health.startEvade(player.config.dashInvulnTime));
+  const aiArea = (): AiSpawnArea | null =>
+    currentDataLevel()?.data.id === TRAINING_GROUND_ID
+      ? { ground: AI_TEST_AREA.groundSpawns, y: 0, flyHeight: AI_TEST_AREA.flyHeight }
+      : null;
+  // 自動化（效能探針、瀏覽器檢查）：在 AI 測試區生成 n 個混合測試敵人。
+  const aiRng = new Rng(0x5eed_ab);
+  const spawnMixed = (n: number): number => {
+    const area = aiArea();
+    return area ? spawnInArea(enemies, TEST_ENEMIES, n, area, aiRng) : 0;
+  };
   const hitConfirm = new HitConfirmSystem({ bus, getSelf: () => health });
   game.addSystem(hitConfirm);
   const feedback = FEEDBACK_CONFIG;
@@ -688,6 +787,7 @@ async function boot(ui: BootUi): Promise<void> {
     if (player.enabled) player.respawn(target);
     ballistics.clear();
     targets.clearBolts();
+    enemies.onPlayerRespawn();
     damageOverlay.clear();
   };
   bus.on('level:unloaded', () => {
@@ -708,12 +808,17 @@ async function boot(ui: BootUi): Promise<void> {
   // 擊殺特效：無人機爆炸（不留焦痕）、假人頭部火花。
   const up = { x: 0, y: 1, z: 0 };
   bus.on('target:killed', (e) => {
-    if (e.kind === 'drone') {
+    if (e.kind === 'drone' || e.kind === 'enemy') {
       weaponFx.spawnExplosion(e.point, up, targets.config.drone.explosionRadius, { scorch: false });
       cameraRig.addTraumaAt(e.point, feedback.camera.droneKillTrauma, targets.config.drone.explosionRadius * 6);
     } else {
       weaponFx.spawnImpact(e.point, up, 'metal', { scale: 2.5, decal: false });
     }
+  });
+  // 敵人範圍重擊落地（M3-01）：地面衝擊（不留焦痕）與鏡頭震動。
+  bus.on('enemy:slam', (e) => {
+    weaponFx.spawnExplosion(e.position, up, e.radius * 0.35, { scorch: false });
+    cameraRig.addTraumaAt(e.position, e.hitPlayer ? 0.55 : 0.35, e.radius * 3);
   });
   // 敵方能量球的命中特效（橘色能量火花、不留彈孔）。
   bus.on('enemy:projectile', (e) => {
@@ -799,6 +904,17 @@ async function boot(ui: BootUi): Promise<void> {
   game.addSystem(bindMovementPanel(panel, player));
   const movementDebug = new MovementDebug({ scene, player, panel });
   game.addSystem(movementDebug);
+  game.addSystem(
+    bindAiPanel({
+      panel,
+      manager: enemies,
+      defs: TEST_ENEMIES,
+      getArea: aiArea,
+      getPlayerFeet: () => (player.enabled ? player.position : null),
+      rebuildNav,
+      getDodges: () => health.dodges,
+    }),
+  );
   // 抓鉤繩索（M1-07）。
   const grappleRope = new GrappleRope({ scene, player, camera, panel });
   game.addSystem(grappleRope);
@@ -1033,11 +1149,13 @@ async function boot(ui: BootUi): Promise<void> {
     player.respawn(target);
     ballistics.clear();
     targets.clearBolts();
+    enemies.bolts.clear();
     damageOverlay.clear();
   };
   const restartTraining = (): void => {
     resetPlayerTo(levels.current?.getSpawn() ?? spawn);
     health.reset();
+    enemies.clear();
     targets.resetAll();
     targets.dps.reset();
     for (const w of weapons.slots) w?.reset(weapons.time);
@@ -1333,6 +1451,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
+        ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
     }
@@ -1359,11 +1478,14 @@ async function boot(ui: BootUi): Promise<void> {
     lighting.applyQuality(high);
     postfx.applyQuality(high);
   }
+  // 敵人外觀（M3-01）：每種敵人的網格放一個實例在出生點前方，讓受光、發光與陰影深度的著色器在載入時編譯。
+  enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   try {
     await warmup('載入');
   } catch (err) {
     console.warn('[shardwake] 著色器預熱失敗，改為首次繪製時編譯', err);
   }
+  enemyVisuals.endWarmup();
 
   game.setMode('title');
   syncMode(game.mode);

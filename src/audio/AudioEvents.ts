@@ -261,8 +261,18 @@ export class AudioEventBinder implements GameSystem {
     });
     on('player:revived', () => this.play('revive'));
     on('target:killed', (e) => {
-      if (e.kind === 'drone') this.play('explosion.small', 0, e.point);
+      if (e.kind === 'drone' || e.kind === 'enemy') this.play('explosion.small', 0, e.point);
     });
+    // 敵人（M3-01）：預警開始（蓄力上行音、地面範圍與雷射的警報脈衝）、雷射鎖定、重擊落地、發現玩家、閃避。
+    on('enemy:telegraph', (e) => {
+      if (e.phase === 'start') this.play(e.kind === 'charge' ? 'enemy.charge' : 'enemy.warn', 0, e.position);
+      else if (e.phase === 'lock') this.play('enemy.lock', 0, e.position);
+    });
+    on('enemy:slam', (e) => this.play('enemy.slam', 0, e.position));
+    on('enemy:alert', (e) => {
+      if (!e.shared) this.play('enemy.alert', 0, e.position);
+    });
+    on('player:dodged', () => this.play('dodge'));
     // 元素、狀態與防禦層（M2-02）：在目標位置播放；持續傷害每一跳不出聲（只在套用時）。
     on('status:applied', (e) => {
       if (e.type === 'freeze') this.play('status.freeze', 0, e.point);

@@ -271,6 +271,38 @@ export interface GameEvents {
   /** 目標的防禦層被打穿（M2-02：護盾或裝甲歸零）；point 為目標中心。 */
   'target:layerBroken': { id: string; layer: DefenseLayer; point: { x: number; y: number; z: number } };
 
+  // ── ai：敵人（M3-01；M3-02 的敵人、M3-03 的導演沿用）。payload 物件重複使用。──
+  /** 敵人生成：defId 為 EnemyDef.id。 */
+  'enemy:spawned': { id: string; defId: string; position: { x: number; y: number; z: number } };
+  /**
+   * 敵人被擊毀（另外也會發 `target:killed`，kind 為 'enemy'，讓擊殺音效、模組詞綴與統計沿用）；point 為中心。
+   * loot 為 EnemyDef.loot（掉落來源；null = 不掉落）。
+   */
+  'enemy:killed': { id: string; defId: string; point: { x: number; y: number; z: number }; weaponId: string; isCrit: boolean; loot: string | null };
+  /** 敵人移除（屍體消失、清除、超出上限）。 */
+  'enemy:removed': { id: string; defId: string };
+  /** 決策狀態改變（除錯與 M3-03 導演）：from／to 為 Brain 的狀態 id（calm.patrol、combat.engage…）。 */
+  'enemy:state': { id: string; defId: string; from: string; to: string };
+  /** 敵人確認玩家（警報）；shared = 由同伴警報分享而來。 */
+  'enemy:alert': { id: string; defId: string; position: { x: number; y: number; z: number }; shared: boolean };
+  /**
+   * 攻擊預警：start（開始預警，duration 為預警時間）、lock（雷射停止追蹤）、release（出手）、cancel（死亡、凍結、失去目標而中止）。
+   * kind：charge（蓄力光）、ground（地面範圍標記，radius 為半徑）、laser（雷射瞄準線）。position 為預警中心（槍口或地面中心）。
+   */
+  'enemy:telegraph': {
+    id: string;
+    attackId: string;
+    kind: 'charge' | 'ground' | 'laser';
+    phase: 'start' | 'lock' | 'release' | 'cancel';
+    position: { x: number; y: number; z: number };
+    duration: number;
+    radius: number;
+  };
+  /** 範圍重擊落地（特效、鏡頭震動）：radius 為半徑，hitPlayer 表示打到玩家。 */
+  'enemy:slam': { id: string; attackId: string; position: { x: number; y: number; z: number }; radius: number; hitPlayer: boolean };
+  /** 玩家以 Dash 無敵躲過一次敵方攻擊（M3-01）。 */
+  'player:dodged': { source: string; weaponId: string };
+
   // ── combat：狀態效果（M2-02；StatusEffects 發出，特效與音效使用）。payload 物件重複使用。──
   /**
    * 套用狀態：burn／corrode（stacks 為層數）、chill（stacks 為寒氣百分比）、freeze（凍結）、shock（電擊）、mark（弱點標記）。
