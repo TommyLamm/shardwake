@@ -10,8 +10,9 @@
 // {
 //   format: 1, savedAt, gameVersion,
 //   profile: { createdAt, playTime },                 // ms 時間戳；遊玩秒數
-//   inventory: [SerializedItem…],                     // 背包（物品只存正規化擲骰值，見 ItemInstance.ts）
-//   equipped: { weapons: [SerializedItem | null…], activeSlot },   // 武器欄（null = M1 原型武器）；M2-06 加模組欄
+//   inventory: [SerializedItem | SerializedModule…],  // 背包（物品只存正規化擲骰值，見 ItemInstance.ts、gear/ModuleItem.ts）
+//   equipped: { weapons: [SerializedItem | null…], activeSlot,      // 武器欄（null = M1 原型武器）
+//               modules: { shield, thruster, grapple } },          // M2-06 模組欄（SerializedModule | null；缺少時全部為空）
 //   currencies: { credits },                          // 晶幣；之後的貨幣（晶核碎片…）加在同一個物件
 //   ammo: { normal, special, heavy },                 // 備彈池（單位）
 //   unlocks: [],                                      // 預留（M4、M5）
@@ -23,9 +24,26 @@
 // - 不認得的頂層欄位與 profile／equipped 裡不認得的欄位原樣保留並寫回；progression 整個原樣保留。
 // - 無法解讀的物品（較新版本的原型、物品格式）原樣保留在 inventory 末尾，不會被刪掉。
 // - format 比目前新：不讀取也不寫入（SaveSystem 進入保護模式），避免舊版本覆蓋新版本的存檔。
+// - M2-06 的模組（inventory 裡 kind 'module' 的物品、equipped.modules）是「加欄位」的相容變更，格式仍是 1：
+//   M2-05 以前的版本把模組當成無法解讀的物品原樣保留、把 equipped.modules 當成不認得的欄位保留，不會刪掉。
+//   沒有 modules 的舊存檔讀成三個空的模組欄。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
+import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
+import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
 import { parseItem, serializeItem, type ItemInstance, type SerializedItem } from '@/loot/ItemInstance';
-import { ITEM_MIGRATIONS, SAVE_MIGRATIONS, cloneJson, isFormatNumber, isJsonObject, migrateItem, migrateSave, type ItemMigration, type JsonObject, type SaveMigration } from '@/save/migrations';
+import {
+  ITEM_MIGRATIONS,
+  MODULE_ITEM_MIGRATIONS,
+  SAVE_MIGRATIONS,
+  cloneJson,
+  isFormatNumber,
+  isJsonObject,
+  migrateItem,
+  migrateSave,
+  type ItemMigration,
+  type JsonObject,
+  type SaveMigration,
+} from '@/save/migrations';
 
 export const SAVE_KEY = 'save:v1';
 export const SAVE_BACKUP_KEY = 'save:v1:backup';
@@ -37,7 +55,7 @@ export const SAVE_FORMAT = 1;
 export const READABLE_SAVE_FORMATS: readonly number[] = [1];
 
 /** 統計欄位（只加不減的計數）。 */
-export const SAVE_STAT_IDS = ['weaponsLooted', 'creditsEarned', 'chestsOpened', 'targetsKilled'] as const;
+export const SAVE_STAT_IDS = ['weaponsLooted', 'creditsEarned', 'chestsOpened', 'targetsKilled', 'modulesLooted'] as const;
 export type SaveStatId = (typeof SAVE_STAT_IDS)[number];
 
 export interface SaveProfile {
@@ -52,6 +70,8 @@ export interface SaveEquipped {
   weapons: (ItemInstance | null)[];
   /** 目前手上的武器欄。 */
   activeSlot: number;
+  /** 模組欄（M2-06；null = 空欄）。 */
+  modules: Record<ModuleSlotId, ModuleItem | null>;
 }
 
 /** 讀到但不認得的資料：原樣保留，寫回時放回原處。 */
@@ -64,11 +84,13 @@ export interface SavePreserved {
   equipped: JsonObject;
   /** 無法解讀的物品（寫回 inventory 末尾）。 */
   items: unknown[];
+  /** equipped.modules 中不認得的模組欄（較新版本）。 */
+  modules: JsonObject;
 }
 
 export interface SaveData {
   profile: SaveProfile;
-  inventory: ItemInstance[];
+  inventory: GearItem[];
   equipped: SaveEquipped;
   /** 貨幣（credits = 晶幣）；不認得的貨幣也保留。 */
   currencies: Record<string, number>;
@@ -88,7 +110,7 @@ export interface SaveMeta {
 }
 
 export function emptyPreserved(): SavePreserved {
-  return { fields: {}, profile: {}, equipped: {}, items: [] };
+  return { fields: {}, profile: {}, equipped: {}, items: [], modules: {} };
 }
 
 /** 新存檔。 */
@@ -98,7 +120,7 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
   return {
     profile: { createdAt: now, playTime: 0 },
     inventory: [],
-    equipped: { weapons: Array.from({ length: weaponSlots }, () => null), activeSlot: 0 },
+    equipped: { weapons: Array.from({ length: weaponSlots }, () => null), activeSlot: 0, modules: emptyModules() },
     currencies: { credits: 0 },
     ammo: {},
     unlocks: [],
@@ -111,7 +133,11 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
 
 const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot']);
 const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
-const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot']);
+const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
+
+export function emptyModules(): Record<ModuleSlotId, ModuleItem | null> {
+  return { shield: null, thruster: null, grapple: null };
+}
 
 function pickUnknown(obj: JsonObject, known: ReadonlySet<string>): JsonObject {
   const out: JsonObject = {};
@@ -143,6 +169,7 @@ export interface ParseSaveOptions {
   format?: number;
   migrations?: Readonly<Record<number, SaveMigration>>;
   itemMigrations?: Readonly<Record<number, ItemMigration>>;
+  moduleMigrations?: Readonly<Record<number, ItemMigration>>;
   /** 沒有 createdAt 時使用的時間。 */
   now?: number;
 }
@@ -162,10 +189,23 @@ export type ParseSaveResult =
   | { kind: 'newer'; format: number }
   | { kind: 'invalid'; error: string };
 
-/** 解讀一個物品（先遷移）；失敗回傳 null。 */
+/** 解讀一把武器（先遷移）；失敗回傳 null。 */
 function readItem(raw: unknown, itemMigrations: Readonly<Record<number, ItemMigration>>): ItemInstance | null {
+  if (isJsonObject(raw) && raw.kind === 'module') return null;
   const migrated = migrateItem(raw, itemMigrations);
   return migrated === null ? null : parseItem(migrated);
+}
+
+/** 解讀一個模組（先依模組物品格式遷移）；失敗回傳 null。 */
+function readModule(raw: unknown, moduleMigrations: Readonly<Record<number, ItemMigration>>): ModuleItem | null {
+  if (!isJsonObject(raw) || raw.kind !== 'module') return null;
+  const migrated = migrateItem(raw, moduleMigrations, MODULE_ITEM_FORMAT);
+  return migrated === null ? null : parseModule(migrated);
+}
+
+/** 背包裡的物品：依 kind 分派。 */
+function readGearItem(raw: unknown, items: Readonly<Record<number, ItemMigration>>, modules: Readonly<Record<number, ItemMigration>>): GearItem | null {
+  return isJsonObject(raw) && raw.kind === 'module' ? readModule(raw, modules) : readItem(raw, items);
 }
 
 /**
@@ -188,16 +228,18 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
   if (s.profile !== undefined && !isJsonObject(s.profile)) return { kind: 'invalid', error: 'profile 必須是物件' };
 
   const itemMigrations = options.itemMigrations ?? ITEM_MIGRATIONS;
+  const moduleMigrations = options.moduleMigrations ?? MODULE_ITEM_MIGRATIONS;
   const preserved: SavePreserved = {
     fields: cloneJson(pickUnknown(s, KNOWN_TOP)),
     profile: isJsonObject(s.profile) ? cloneJson(pickUnknown(s.profile, KNOWN_PROFILE)) : {},
     equipped: cloneJson(pickUnknown(s.equipped, KNOWN_EQUIPPED)),
     items: [],
+    modules: {},
   };
 
-  const inventory: ItemInstance[] = [];
+  const inventory: GearItem[] = [];
   s.inventory.forEach((rawItem, i) => {
-    const item = readItem(rawItem, itemMigrations);
+    const item = readGearItem(rawItem, itemMigrations, moduleMigrations);
     if (item) inventory.push(item);
     else {
       preserved.items.push(rawItem);
@@ -213,6 +255,26 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
     warnings.push(`equipped.weapons[${i}] 無法解讀，移到背包末尾保留`);
     return null;
   });
+  // 模組欄（M2-06）：缺少時全部為空；無法解讀的模組移到背包末尾保留；放錯欄的模組放回背包；不認得的欄原樣保留。
+  const modules = emptyModules();
+  const rawModules = s.equipped.modules;
+  if (isJsonObject(rawModules)) {
+    for (const [key, rawItem] of Object.entries(rawModules)) {
+      if (!(MODULE_SLOT_IDS as readonly string[]).includes(key)) {
+        preserved.modules[key] = cloneJson(rawItem);
+        continue;
+      }
+      if (rawItem === null) continue;
+      const item = readModule(rawItem, moduleMigrations);
+      if (!item) {
+        preserved.items.push(rawItem);
+        warnings.push(`equipped.modules.${key} 無法解讀，移到背包末尾保留`);
+      } else if (item.slot !== key) {
+        inventory.push(item);
+        warnings.push(`equipped.modules.${key} 放錯模組欄，移回背包`);
+      } else modules[key as ModuleSlotId] = item;
+    }
+  } else if (rawModules !== undefined && rawModules !== null) warnings.push('equipped.modules 不是物件，改用空的模組欄');
   const activeSlot = Number.isInteger(s.equipped.activeSlot) && (s.equipped.activeSlot as number) >= 0 ? (s.equipped.activeSlot as number) : 0;
 
   const now = options.now ?? Date.now();
@@ -246,7 +308,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
     data: {
       profile,
       inventory,
-      equipped: { weapons, activeSlot },
+      equipped: { weapons, activeSlot, modules },
       currencies,
       ammo,
       unlocks,
@@ -264,9 +326,14 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
 
 /** 寫入用的 JSON 物件（format = SAVE_FORMAT）。 */
 export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: number = SAVE_FORMAT): JsonObject {
-  const items: unknown[] = d.inventory.map((it) => serializeItem(it));
+  const items: unknown[] = d.inventory.map((it) => (it.kind === 'module' ? serializeModule(it) : serializeItem(it)));
   for (const raw of d.preserved.items) items.push(raw);
   const weapons: (SerializedItem | null)[] = d.equipped.weapons.map((it) => (it ? serializeItem(it) : null));
+  const modules: JsonObject = { ...d.preserved.modules };
+  for (const slot of MODULE_SLOT_IDS) {
+    const m = d.equipped.modules?.[slot] ?? null;
+    modules[slot] = m ? serializeModule(m) : null;
+  }
   return {
     ...d.preserved.fields,
     format,
@@ -279,7 +346,7 @@ export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: num
       playTime: Math.round(d.profile.playTime * 10) / 10,
     },
     inventory: items,
-    equipped: { ...d.preserved.equipped, weapons, activeSlot: d.equipped.activeSlot },
+    equipped: { ...d.preserved.equipped, weapons, activeSlot: d.equipped.activeSlot, modules },
     currencies: { ...d.currencies },
     ammo: { ...d.ammo },
     unlocks: [...d.unlocks],

@@ -8,6 +8,8 @@
 //   4. 靜止判定：剛體睡眠、或速度低於 settleSpeed 持續 settleTime 秒、或飛行超過 maxFlightTime 秒。
 //      靜止後檢查有沒有卡在牆裡、下方有沒有地面；不合格就移回 origin（respawned）。靜止的物品移除剛體，只保留姿態。
 //   5. 飛行途中掉進 killVolume 或低於 minY：立刻移回 origin。
+// - 裝備模組（M2-06）：與武器相同的流程（BatchedMesh、光柱、互動：點按 = 放入背包、長按 = 裝備到模組欄；options.takeModule 決定結果），
+//   與武器共用 maxWeapons 上限（「實體物品」）。
 // - 武器：在互動系統登記（點按 = 放入背包、長按 = 裝備；由 options.takeWeapon 決定結果），靜止後顯示稀有度光柱與地面光圈。
 // - 彈藥、晶幣、修復球：玩家靠近（magnetRadius）且能收下時被吸過去，碰到（collectRadius）就收下（options.collect）。
 // - 上限：武器 maxWeapons 個，超過時先移除最舊、稀有度最低的已靜止武器；拾取物 maxPickups 個，超過時移除最舊的。
@@ -24,6 +26,9 @@ import { t } from '@/i18n';
 import type { Interactable, InteractionSystem } from '@/interaction';
 import { GroundVisuals, type GroundGeometry, type PickupShape } from '@/loot/GroundVisuals';
 import type { ItemInstance } from '@/loot/ItemInstance';
+import { generateModule } from '@/gear/ModuleGenerator';
+import type { GearItem, ModuleItem } from '@/gear/ModuleItem';
+import { buildModuleGeometry, moduleModelKey } from '@/gear/ModuleModel';
 import {
   createPityState,
   DROP_CONFIG,
@@ -106,7 +111,8 @@ export const LOOT_SPAWNER_CONFIG: LootSpawnerConfig = {
 export interface GroundItem {
   readonly id: number;
   readonly kind: LootKind;
-  readonly item: ItemInstance | null;
+  /** 武器或模組（M2-06）；拾取物為 null。 */
+  readonly item: GearItem | null;
   readonly rarity: RarityId | null;
   readonly pool: AmmoPoolId | null;
   readonly amount: number;
@@ -154,6 +160,8 @@ export interface LootSpawnerOptions {
   beamMinTier: () => number;
   /** 拾取武器：equip = 長按裝備。回傳 true = 從地上移除。 */
   takeWeapon: (item: ItemInstance, equip: boolean, ground: GroundItem) => boolean;
+  /** 拾取模組（M2-06）：equip = 長按裝備到模組欄。回傳 true = 從地上移除。省略時模組不能拾取。 */
+  takeModule?: (item: ModuleItem, equip: boolean, ground: GroundItem) => boolean;
   /** 拾取物能不能收下（彈藥滿了、生命滿了時回傳 false，物品留在地上）。 */
   canCollect: (kind: LootKind, pool: AmmoPoolId | null) => boolean;
   /** 收下拾取物；回傳實際加入的量。 */
@@ -184,6 +192,11 @@ const _a = { x: 0, y: 0, z: 0 };
 const _b = { x: 0, y: 0, z: 0 };
 const _player = { x: 0, y: 0, z: 0 };
 const IDENT = { x: 0, y: 0, z: 0, w: 1 };
+
+/** 實體物品（武器、模組）：剛體姿態、BatchedMesh、光柱、互動；其餘是會被吸過去的拾取物。 */
+function isSolid(g: { readonly kind: LootKind }): boolean {
+  return g.kind === 'weapon' || g.kind === 'module';
+}
 
 export class LootSpawner implements GameSystem {
   readonly name = 'loot';
@@ -220,8 +233,21 @@ export class LootSpawner implements GameSystem {
     return n;
   }
 
+  get moduleCount(): number {
+    let n = 0;
+    for (const g of this.items) if (g.kind === 'module') n++;
+    return n;
+  }
+
+  /** 武器 + 模組（共用 maxWeapons 上限）。 */
+  get solidCount(): number {
+    let n = 0;
+    for (const g of this.items) if (isSolid(g)) n++;
+    return n;
+  }
+
   get pickupCount(): number {
-    return this.items.length - this.weaponCount;
+    return this.items.length - this.solidCount;
   }
 
   get flyingCount(): number {
@@ -250,12 +276,16 @@ export class LootSpawner implements GameSystem {
     for (const pool of roll.ammo) this.spawnPickup('ammo', at, { source, pool });
     for (const c of roll.credits) this.spawnPickup('credits', at, { source, amount: c });
     for (let i = 0; i < roll.orbs; i++) this.spawnPickup('orb', at, { source, amount: this.config.orbHeal });
+    for (const m of roll.modules) {
+      const item = generateModule({ level: m.level, seed: m.seed, rarity: m.rarity, acquiredAt: 0 });
+      this.spawnModule(item, at, { source });
+    }
     return roll;
   }
 
   /** 生成一把地面武器。 */
   spawnWeapon(item: ItemInstance, at: Readonly<Vec3Like>, opts: SpawnOptions = {}): GroundItem | null {
-    while (this.weaponCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
+    while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
     const def = toWeaponDef(item);
     let geom = this.visuals.acquireGeometry(def.model);
     if (!geom && this.evictWeapon()) geom = this.visuals.acquireGeometry(def.model);
@@ -275,8 +305,31 @@ export class LootSpawner implements GameSystem {
     return g;
   }
 
+  /** 生成一個地面模組（M2-06）。 */
+  spawnModule(item: ModuleItem, at: Readonly<Vec3Like>, opts: SpawnOptions = {}): GroundItem | null {
+    while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
+    const key = moduleModelKey(item.slot, item.rarity);
+    const build = (): THREE.BufferGeometry => buildModuleGeometry(item.slot, item.rarity);
+    let geom = this.visuals.acquireCustomGeometry(key, build);
+    if (!geom && this.evictWeapon()) geom = this.visuals.acquireCustomGeometry(key, build);
+    if (!geom) return null;
+    const instance = this.visuals.addWeapon(geom);
+    if (instance < 0) {
+      this.visuals.releaseGeometry(geom);
+      return null;
+    }
+    const g = this.makeItem('module', item, item.rarity, null, 1, opts.source ?? 'drop', geom.halfExtents);
+    g.geom = geom;
+    g.instance = instance;
+    g.beam = this.beams.alloc();
+    this.launch(g, at, opts);
+    this.registerWeapon(g);
+    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
+    return g;
+  }
+
   /** 生成一個拾取物（彈藥盒、晶幣、修復球）。 */
-  spawnPickup(kind: Exclude<LootKind, 'weapon'>, at: Readonly<Vec3Like>, opts: SpawnOptions & { pool?: AmmoPoolId; amount?: number } = {}): GroundItem | null {
+  spawnPickup(kind: Exclude<LootKind, 'weapon' | 'module'>, at: Readonly<Vec3Like>, opts: SpawnOptions & { pool?: AmmoPoolId; amount?: number } = {}): GroundItem | null {
     while (this.pickupCount >= Math.max(1, this.config.maxPickups)) if (!this.evictPickup()) break;
     const slot = this.visuals.addPickup();
     if (slot < 0) return null;
@@ -295,7 +348,7 @@ export class LootSpawner implements GameSystem {
 
   private makeItem(
     kind: LootKind,
-    item: ItemInstance | null,
+    item: GearItem | null,
     rarity: RarityId | null,
     pool: AmmoPoolId | null,
     amount: number,
@@ -464,7 +517,7 @@ export class LootSpawner implements GameSystem {
       .setSolverGroups(COLLISION_PRESETS.loot)
       .setRestitution(cfg.restitution)
       .setFriction(cfg.friction)
-      .setDensity(g.kind === 'weapon' ? 400 : 200);
+      .setDensity(isSolid(g) ? 400 : 200);
     const collider = world.createCollider(colDesc, body);
     physics.markDirty();
     g.body = body;
@@ -498,8 +551,8 @@ export class LootSpawner implements GameSystem {
       },
       enabled: () => g.age >= this.config.weaponPickupDelay && g.state !== 'magnet',
       prompt: () => ({ press: t('loot.press'), hold: t('loot.hold') }),
-      onPress: () => this.takeWeapon(g, item, false),
-      onHold: () => this.takeWeapon(g, item, true),
+      onPress: () => (item.kind === 'module' ? this.takeModule(g, item, false) : this.takeWeapon(g, item, false)),
+      onHold: () => (item.kind === 'module' ? this.takeModule(g, item, true) : this.takeWeapon(g, item, true)),
     };
     g.interactable = it;
     g.unregister = inter.register(it);
@@ -509,6 +562,15 @@ export class LootSpawner implements GameSystem {
   takeWeapon(g: GroundItem, item: ItemInstance, equip: boolean): boolean {
     if (!this.items.includes(g)) return false;
     if (!this.options.takeWeapon(item, equip, g)) return false;
+    this.stats.collected++;
+    this.remove(g);
+    return true;
+  }
+
+  /** 拾取模組（M2-06；互動系統呼叫；測試也可直接呼叫）。 */
+  takeModule(g: GroundItem, item: ModuleItem, equip: boolean): boolean {
+    if (!this.items.includes(g)) return false;
+    if (!this.options.takeModule?.(item, equip, g)) return false;
     this.stats.collected++;
     this.remove(g);
     return true;
@@ -548,7 +610,7 @@ export class LootSpawner implements GameSystem {
         if (body.isSleeping() || g.slowTime >= cfg.settleTime || g.age >= cfg.maxFlightTime) this.settle(g);
         continue;
       }
-      if (g.kind === 'weapon') continue;
+      if (isSolid(g)) continue;
       // 拾取物：吸附與收下。
       if (!player || g.age < cfg.pickupDelay) {
         if (g.state === 'magnet') this.dropMagnet(g);
@@ -636,7 +698,7 @@ export class LootSpawner implements GameSystem {
     this.removeBody(g);
     g.state = 'settled';
     g.groundY = gr.y;
-    if (g.kind !== 'weapon') g.pos.y = gr.y + this.config.pickupHover;
+    if (!isSolid(g)) g.pos.y = gr.y + this.config.pickupHover;
     this.finishSettle(g);
   }
 
@@ -654,6 +716,10 @@ export class LootSpawner implements GameSystem {
       // 側躺在地上：槍模的 x 軸朝上。
       g.quat.setFromEuler(_e.set(0, this.rng.float() * Math.PI * 2, Math.PI / 2, 'YXZ'));
       g.pos.set(o.x, y + g.half.x + 0.01, o.z);
+    } else if (g.kind === 'module') {
+      // 模組平放（只轉 yaw）。
+      g.quat.setFromEuler(_e.set(0, this.rng.float() * Math.PI * 2, 0, 'YXZ'));
+      g.pos.set(o.x, y + g.half.y + 0.01, o.z);
     } else {
       g.pos.set(o.x, y + this.config.pickupHover, o.z);
     }
@@ -662,7 +728,7 @@ export class LootSpawner implements GameSystem {
 
   private finishSettle(g: GroundItem): void {
     this.stats.settled++;
-    if (g.kind === 'weapon') {
+    if (isSolid(g)) {
       this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
       this.writeBeam(g, this.time);
     }
@@ -713,7 +779,7 @@ export class LootSpawner implements GameSystem {
     let bestKey = Infinity;
     for (let i = 0; i < this.items.length; i++) {
       const g = this.items[i]!;
-      if (g.kind !== 'weapon') continue;
+      if (!isSolid(g)) continue;
       const tier = g.rarity ? RARITIES[g.rarity].tier : 0;
       const key = (g.state === 'flying' ? 1000 : 0) + tier * 100000 + i * 0.001;
       if (key < bestKey) {
@@ -728,7 +794,7 @@ export class LootSpawner implements GameSystem {
   }
 
   private evictPickup(): boolean {
-    const g = this.items.find((x) => x.kind !== 'weapon' && x.state !== 'magnet') ?? this.items.find((x) => x.kind !== 'weapon');
+    const g = this.items.find((x) => !isSolid(x) && x.state !== 'magnet') ?? this.items.find((x) => !isSolid(x));
     if (!g) return false;
     this.remove(g);
     this.stats.despawned++;
@@ -761,7 +827,7 @@ export class LootSpawner implements GameSystem {
     this.beamTier = tier;
     let pickups = 0;
     for (const g of this.items) {
-      if (g.kind === 'weapon') {
+      if (isSolid(g)) {
         if (g.state === 'flying') this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
         else if (tierChanged && g.beam >= 0 && g.rarity) {
           this.beams.setAlpha(g.beam, RARITIES[g.rarity].tier >= tier ? 1 : 0, 1);

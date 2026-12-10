@@ -97,6 +97,8 @@ export interface Damageable {
   applyDamage(info: Readonly<DamageInfo>): DamageOutcome;
   /** 狀態效果（M2-02：StatusEffects 第一次套用時寫入；沒有狀態時為 null 或省略）。 */
   status?: DamageStatusView | null;
+  /** 被拉向 toward（speed m/s；M2-06 抓鉤模組詞綴；不能移動的目標省略）。 */
+  pull?(toward: Readonly<Vec3Like>, speed: number): void;
 }
 
 /** 碰撞體對應的目標與部位。 */

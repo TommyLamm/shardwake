@@ -104,7 +104,8 @@ export interface CompareCell {
   lowerBetter: boolean;
 }
 
-function cell(label: string, v: number, o: number | null, fmt: (v: number) => string, lowerBetter = false): CompareCell {
+/** 一列比較（背包的模組比較也使用）。 */
+export function compareCell(label: string, v: number, o: number | null, fmt: (v: number) => string, lowerBetter = false): CompareCell {
   const finiteV = Number.isFinite(v) ? v : 0;
   const finiteO = o !== null && Number.isFinite(o) ? o : 0;
   let bar: number;
@@ -135,7 +136,7 @@ export function statCells(s: ItemSummary, other: ItemSummary | null): CompareCel
   for (const row of STAT_ROWS) {
     if (row.when && !row.when(s)) continue;
     const comparable = other && (row.when ? row.when(other) : true);
-    out.push(cell(t(row.key), row.get(s), comparable ? row.get(other) : null, row.fmt, row.lowerBetter));
+    out.push(compareCell(t(row.key), row.get(s), comparable ? row.get(other) : null, row.fmt, row.lowerBetter));
   }
   return out;
 }
@@ -145,14 +146,14 @@ const dpsFmt = (v: number): string => String(Math.round(v));
 /** 詳細數值（按住比較鍵）：爆發／持續 DPS 與各參考目標的擊殺時間。 */
 export function detailCells(e: WeaponEstimate, other: WeaponEstimate | null, config: InventoryConfig = INVENTORY_CONFIG): CompareCell[] {
   const out: CompareCell[] = [
-    cell(t('inv.detail.burstDps'), e.burstDps, other ? other.burstDps : null, dpsFmt),
-    cell(t('inv.detail.sustainedDps'), e.sustainedDps, other ? other.sustainedDps : null, dpsFmt),
+    compareCell(t('inv.detail.burstDps'), e.burstDps, other ? other.burstDps : null, dpsFmt),
+    compareCell(t('inv.detail.sustainedDps'), e.sustainedDps, other ? other.sustainedDps : null, dpsFmt),
   ];
   const ttkFmt = (v: number): string => formatTtk(v, config.ttkCap);
   for (const target of config.ttkTargets) {
     const v = e.ttk[target.id] ?? Infinity;
     const o = other ? (other.ttk[target.id] ?? Infinity) : null;
-    const c = cell(t('inv.detail.ttk', { target: target.name }), v, o, ttkFmt, true);
+    const c = compareCell(t('inv.detail.ttk', { target: target.name }), v, o, ttkFmt, true);
     // 擊殺時間的數值條改用「越短越長」：以兩者較大值為基準的反比。
     const fv = Number.isFinite(v) ? v : config.ttkCap;
     const fo = o === null ? null : Number.isFinite(o) ? o : config.ttkCap;

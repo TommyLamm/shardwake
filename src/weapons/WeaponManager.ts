@@ -107,6 +107,8 @@ export interface PerkHost {
   mark?(target: Damageable, vulnerability: number, duration: number): void;
   /** 玩家腳底位置（落地震波）。 */
   feet?(out: Vec3Like): Vec3Like | null;
+  /** 全域的武器傷害倍率（M2-06：玩家數值 weaponDamage，例如護盾模組「護盾全滿時傷害加成」）；省略時為 1。 */
+  damageMult?(): number;
 }
 
 type QueuedAction = {
@@ -625,6 +627,8 @@ export class WeaponManager implements GameSystem {
     const w = this.active;
     if (!w) return;
     const stats = resetLiveStats(w.liveStats);
+    const mult = this.options.perkHost?.damageMult?.() ?? 1;
+    if (Number.isFinite(mult) && mult !== 1) stats.damageMult *= Math.max(0, mult);
     if (w.perkHooks.length === 0) return;
     const ctx = w.perkContext(time);
     for (const h of w.perkHooks) h.modifyStats?.(ctx, stats);
@@ -670,6 +674,17 @@ export class WeaponManager implements GameSystem {
       applyStatus: (target, element, raw, potency) => host()?.applyStatus?.(target, element, raw, potency, this.active?.id ?? ''),
       mark: (target, vulnerability, duration) => host()?.mark?.(target, vulnerability, duration),
     };
+  }
+
+  /**
+   * 玩家周圍的震波（M2-06 的裝備模組：破盾震波、脫鉤震波）：與詞綴的落地震波相同（不傷害自己、發 weapon:explosion），
+   * 傷害記在目前手上的武器（沒有武器時不觸發）。立即執行；回傳是否觸發。
+   */
+  shockwave(radius: number, damage: number, element: ElementId | null = null): boolean {
+    if (!this.active || !(radius > 0) || !(damage > 0)) return false;
+    this.perkEnv.actions.shockwave(radius, damage, element);
+    this.flushActions();
+    return true;
   }
 
   /** 執行排隊的詞綴動作（爆炸、跳彈、震波）。動作造成的傷害可能再排入新動作，同一次最多 MAX_ACTIONS_PER_FLUSH 個。 */

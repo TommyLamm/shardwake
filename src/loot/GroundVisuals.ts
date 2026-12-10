@@ -141,6 +141,25 @@ export class GroundVisuals {
     }
     const geom = mesh.geometry.clone();
     built.dispose();
+    return this.place(key, geom);
+  }
+
+  /**
+   * 取得（必要時建立）自訂的地面幾何（M2-06 的模組）：build 回傳非索引、含 position／normal／color 的幾何
+   * （與低細節槍模相同的屬性，共用 BatchedMesh 與材質）。
+   */
+  acquireCustomGeometry(key: string, build: () => THREE.BufferGeometry): GroundGeometry | null {
+    const g = this.geometries.get(key);
+    if (g) {
+      g.refs++;
+      return g;
+    }
+    return this.place(key, build());
+  }
+
+  /** 把幾何放進槽位（置中、放大 modelScale）；用完 geom 會被釋放。 */
+  private place(key: string, geom: THREE.BufferGeometry): GroundGeometry | null {
+    let g: GroundGeometry | undefined;
     geom.computeBoundingBox();
     _box.copy(geom.boundingBox!);
     _box.getCenter(_ctr);

@@ -9,6 +9,11 @@
 // - 鎖定：不能分解、不能標記垃圾（鎖定時清除垃圾標記）。垃圾標記只用在背包內的物品。
 // - 分解：鎖定、裝備中的物品不能分解；得到晶核碎片（INVENTORY_CONFIG.salvage）。一鍵分解所有垃圾。
 // - 每個操作回傳 InventoryResult；成功時 Backpack.version 遞增（觸發節流存檔與介面更新），並發出事件。
+// - M2-06 裝備模組：背包物品可以是武器或模組（GearItem）。模組裝備到自己的模組欄（equipModule；原本的模組放回原位置、
+//   不需要空位），卸下（unequipModule）需要空位。模組欄的模組不能分解、不能標記垃圾，可以鎖定。
+import { isModuleItem, isWeaponItem, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
+import { MODULE_CONFIG, MODULE_SLOT_IDS, isModuleSlotId, type ModuleSlotId } from '@/gear/ModuleTables';
+import { moduleScore } from '@/gear/ModuleGenerator';
 import { INVENTORY_CONFIG, salvageShards, type InventoryConfig } from '@/inventory/InventoryConfig';
 import type { Backpack } from '@/loot/Backpack';
 import type { ItemInstance } from '@/loot/ItemInstance';
@@ -32,9 +37,11 @@ export type InventoryResult = { ok: true; shards?: number; count?: number } | { 
 export type InventoryEvent =
   | { type: 'equip'; item: ItemInstance; slot: number; replaced: ItemInstance | null }
   | { type: 'unequip'; item: ItemInstance; slot: number }
-  | { type: 'lock'; item: ItemInstance; locked: boolean }
-  | { type: 'junk'; item: ItemInstance; junk: boolean }
-  | { type: 'salvage'; items: readonly ItemInstance[]; shards: number }
+  | { type: 'equipModule'; item: ModuleItem; slot: ModuleSlotId; replaced: ModuleItem | null }
+  | { type: 'unequipModule'; item: ModuleItem; slot: ModuleSlotId }
+  | { type: 'lock'; item: GearItem; locked: boolean }
+  | { type: 'junk'; item: GearItem; junk: boolean }
+  | { type: 'salvage'; items: readonly GearItem[]; shards: number }
   | { type: 'denied'; reason: InventoryDenied };
 
 export type InventoryListener = (e: InventoryEvent) => void;
@@ -60,10 +67,12 @@ export interface InventoryQuery {
   archetype: ArchetypeId | 'all';
   element: ElementFilter;
   mark: MarkFilter;
+  /** 模組欄篩選（M2-06）。 */
+  moduleSlot: ModuleSlotId | 'all';
 }
 
 export function defaultQuery(): InventoryQuery {
-  return { category: 'all', sort: 'rarity', rarities: [], archetype: 'all', element: 'all', mark: 'all' };
+  return { category: 'all', sort: 'rarity', rarities: [], archetype: 'all', element: 'all', mark: 'all', moduleSlot: 'all' };
 }
 
 /** 把存起來的偏好整理成合法的查詢（不認得的值改用預設）。 */
@@ -77,6 +86,7 @@ export function sanitizeQuery(raw: unknown): InventoryQuery {
   if (r.archetype === 'all' || ARCHETYPE_IDS.includes(r.archetype as ArchetypeId)) q.archetype = r.archetype as ArchetypeId | 'all';
   if (typeof r.element === 'string' && ['all', 'kinetic', 'arc', 'thermal', 'corrosive', 'cryo'].includes(r.element)) q.element = r.element as ElementFilter;
   if (MARK_FILTERS.includes(r.mark as MarkFilter)) q.mark = r.mark as MarkFilter;
+  if (r.moduleSlot === 'all' || isModuleSlotId(r.moduleSlot)) q.moduleSlot = r.moduleSlot as ModuleSlotId | 'all';
   return q;
 }
 
@@ -85,39 +95,49 @@ export type ElementOf = (item: Readonly<ItemInstance>) => ElementId | null;
 /** 物品的排序用 DPS。 */
 export type DpsOf = (item: Readonly<ItemInstance>) => number;
 
-const tierOf = (it: Readonly<ItemInstance>): number => RARITIES[it.rarity]?.tier ?? 0;
+const tierOf = (it: Readonly<GearItem>): number => RARITIES[it.rarity]?.tier ?? 0;
 
-/** 篩選與排序（回傳新陣列；同分時維持背包內的順序）。 */
+/** 篩選與排序（回傳新陣列；同分時維持背包內的順序）。武器的類型與元素篩選、模組的模組欄篩選只作用在各自的物品上。 */
 export function queryItems(
-  items: readonly ItemInstance[],
+  items: readonly GearItem[],
   q: Readonly<InventoryQuery>,
   helpers: { elementOf?: ElementOf; dpsOf?: DpsOf } = {},
-): ItemInstance[] {
-  if (q.category === 'module') return [];
+): GearItem[] {
   const rar = q.rarities.length > 0 ? new Set(q.rarities) : null;
-  const indexed: { it: ItemInstance; i: number }[] = [];
+  const indexed: { it: GearItem; i: number }[] = [];
   items.forEach((it, i) => {
+    if (q.category === 'weapon' && !isWeaponItem(it)) return;
+    if (q.category === 'module' && !isModuleItem(it)) return;
     if (rar && !rar.has(it.rarity)) return;
-    if (q.archetype !== 'all' && it.archetype !== q.archetype) return;
     if (q.mark === 'locked' && !it.locked) return;
     if (q.mark === 'junk' && !it.junk) return;
     if (q.mark === 'unmarked' && (it.locked || it.junk)) return;
-    if (q.element !== 'all') {
-      const el = helpers.elementOf ? helpers.elementOf(it) : null;
-      if ((q.element === 'kinetic' ? null : q.element) !== el) return;
+    if (isWeaponItem(it)) {
+      if (q.archetype !== 'all' && it.archetype !== q.archetype) return;
+      if (q.element !== 'all') {
+        const el = helpers.elementOf ? helpers.elementOf(it) : null;
+        if ((q.element === 'kinetic' ? null : q.element) !== el) return;
+      }
+    } else {
+      // 模組沒有類型與元素：指定了武器類型或元素時不顯示模組。
+      if (q.archetype !== 'all' || q.element !== 'all') return;
+      if (q.moduleSlot !== 'all' && it.slot !== q.moduleSlot) return;
     }
     indexed.push({ it, i });
   });
-  const typeIndex = (a: ArchetypeId): number => ARCHETYPE_IDS.indexOf(a);
-  const dps = helpers.dpsOf;
-  const cmp = (a: ItemInstance, b: ItemInstance): number => {
+  // 類型排序：武器依原型，模組排在武器之後依模組欄。
+  const typeIndex = (a: GearItem): number => (isWeaponItem(a) ? ARCHETYPE_IDS.indexOf(a.archetype) : ARCHETYPE_IDS.length + MODULE_SLOT_IDS.indexOf(a.slot));
+  const dpsHelper = helpers.dpsOf;
+  // DPS 排序：模組沒有 DPS，排在武器之後（彼此依模組分數）。
+  const dps = dpsHelper ? (it: GearItem): number => (isWeaponItem(it) ? dpsHelper(it) : -1 + moduleScore(it) * 1e-3) : undefined;
+  const cmp = (a: GearItem, b: GearItem): number => {
     switch (q.sort) {
       case 'rarity':
         return tierOf(b) - tierOf(a) || b.itemLevel - a.itemLevel || b.acquiredAt - a.acquiredAt;
       case 'level':
         return b.itemLevel - a.itemLevel || tierOf(b) - tierOf(a) || b.acquiredAt - a.acquiredAt;
       case 'type':
-        return typeIndex(a.archetype) - typeIndex(b.archetype) || tierOf(b) - tierOf(a) || b.itemLevel - a.itemLevel;
+        return typeIndex(a) - typeIndex(b) || tierOf(b) - tierOf(a) || b.itemLevel - a.itemLevel;
       case 'acquired':
         return b.acquiredAt - a.acquiredAt;
       case 'dps':
@@ -161,7 +181,7 @@ export class Inventory {
     return this.backpack.version;
   }
 
-  get items(): readonly ItemInstance[] {
+  get items(): readonly GearItem[] {
     return this.backpack.items;
   }
 
@@ -209,12 +229,30 @@ export class Inventory {
     return -1;
   }
 
-  /** 背包或武器欄裡的物品。 */
-  find(uid: string): ItemInstance | null {
+  /** 模組欄裡的模組（空欄 null）。 */
+  moduleAt(slot: ModuleSlotId): ModuleItem | null {
+    return this.backpack.moduleAt(slot);
+  }
+
+  /** 模組所在的模組欄（不在模組欄時 null）。 */
+  moduleSlotOf(uid: string): ModuleSlotId | null {
+    for (const slot of MODULE_SLOT_IDS) if (this.backpack.moduleAt(slot)?.uid === uid) return slot;
+    return null;
+  }
+
+  /** 物品是否裝備中（武器欄或模組欄）。 */
+  isEquipped(uid: string): boolean {
+    return this.slotOf(uid) >= 0 || this.moduleSlotOf(uid) !== null;
+  }
+
+  /** 背包、武器欄或模組欄裡的物品。 */
+  find(uid: string): GearItem | null {
     const i = this.backpack.indexOf(uid);
     if (i >= 0) return this.backpack.items[i] ?? null;
     const s = this.slotOf(uid);
-    return s >= 0 ? this.slotItem(s) : null;
+    if (s >= 0) return this.slotItem(s);
+    const m = this.moduleSlotOf(uid);
+    return m ? this.backpack.moduleAt(m) : null;
   }
 
   subscribe(listener: InventoryListener): () => void {
@@ -231,14 +269,18 @@ export class Inventory {
     return { ok: false, reason };
   }
 
-  /** 把物品（背包或另一欄）裝備到欄位。 */
+  /** 把物品（背包或另一欄）裝備到欄位。模組一律裝備到自己的模組欄（slot 不使用）。 */
   equip(uid: string, slot: number): InventoryResult {
+    const found = this.find(uid);
+    if (isModuleItem(found)) return this.equipModule(uid);
     if (!Number.isInteger(slot) || slot < 0 || slot >= this.weapons.slots.length) return this.deny('slot');
     const bpIndex = this.backpack.indexOf(uid);
     const fromSlot = bpIndex < 0 ? this.slotOf(uid) : -1;
     if (bpIndex < 0 && fromSlot < 0) return this.deny('missing');
     if (fromSlot === slot) return this.deny('same');
-    const item = bpIndex >= 0 ? this.backpack.items[bpIndex]! : this.slotItem(fromSlot)!;
+    const picked = bpIndex >= 0 ? this.backpack.items[bpIndex]! : this.slotItem(fromSlot)!;
+    if (!isWeaponItem(picked)) return this.deny('invalid');
+    const item: ItemInstance = picked;
     let def: WeaponDef;
     try {
       def = this.toDef(item);
@@ -266,6 +308,34 @@ export class Inventory {
       if (replaced) this.backpack.insertAt(bpIndex, replaced);
     }
     this.emit({ type: 'equip', item, slot, replaced: fromSlot >= 0 ? null : replaced });
+    return { ok: true };
+  }
+
+  /** 把背包裡的模組裝備到它的模組欄；原本的模組放回這個模組的位置（交換，不需要空位）。 */
+  equipModule(uid: string): InventoryResult {
+    const bpIndex = this.backpack.indexOf(uid);
+    if (bpIndex < 0) return this.deny(this.moduleSlotOf(uid) ? 'same' : 'missing');
+    const item = this.backpack.items[bpIndex]!;
+    if (!isModuleItem(item)) return this.deny('invalid');
+    const slot = item.slot;
+    const replaced = this.backpack.moduleAt(slot);
+    this.backpack.remove(uid);
+    if (item.junk) item.junk = false;
+    this.backpack.setModule(slot, item);
+    if (replaced) this.backpack.insertAt(bpIndex, replaced);
+    this.emit({ type: 'equipModule', item, slot, replaced });
+    return { ok: true };
+  }
+
+  /** 卸下模組欄的模組（放回背包，需要空位）。 */
+  unequipModule(slot: ModuleSlotId): InventoryResult {
+    if (!isModuleSlotId(slot)) return this.deny('slot');
+    const item = this.backpack.moduleAt(slot);
+    if (!item) return this.deny('missing');
+    if (this.backpack.full) return this.deny('full');
+    this.backpack.setModule(slot, null);
+    this.backpack.insertAt(0, item);
+    this.emit({ type: 'unequipModule', item, slot });
     return { ok: true };
   }
 
@@ -300,7 +370,7 @@ export class Inventory {
 
   setJunk(uid: string, junk: boolean): InventoryResult {
     const i = this.backpack.indexOf(uid);
-    if (i < 0) return this.deny(this.slotOf(uid) >= 0 ? 'equipped' : 'missing');
+    if (i < 0) return this.deny(this.isEquipped(uid) ? 'equipped' : 'missing');
     const item = this.backpack.items[i]!;
     if (item.junk === junk) return { ok: true };
     if (junk && item.locked) return this.deny('locked');
@@ -315,20 +385,21 @@ export class Inventory {
     return item ? this.setJunk(uid, !item.junk) : this.deny('missing');
   }
 
-  /** 分解得到的晶核碎片。 */
-  salvageValue(item: Readonly<ItemInstance>): number {
-    return salvageShards(item.rarity, item.itemLevel, this.config.salvage);
+  /** 分解得到的晶核碎片（模組再乘 MODULE_CONFIG.salvageMult）。 */
+  salvageValue(item: Readonly<GearItem>): number {
+    const base = salvageShards(item.rarity, item.itemLevel, this.config.salvage);
+    return isModuleItem(item) ? Math.max(1, Math.round(base * MODULE_CONFIG.salvageMult)) : base;
   }
 
   /** 分解前是否需要二次確認（沒有標記垃圾、稀有度 ≥ confirmFromTier）。 */
-  needsConfirm(item: Readonly<ItemInstance>): boolean {
+  needsConfirm(item: Readonly<GearItem>): boolean {
     return !item.junk && (RARITIES[item.rarity]?.tier ?? 0) >= this.config.salvage.confirmFromTier;
   }
 
   /** 能不能分解（回傳拒絕原因；可以時 null）。 */
   salvageBlock(uid: string): InventoryDenied | null {
     const i = this.backpack.indexOf(uid);
-    if (i < 0) return this.slotOf(uid) >= 0 ? 'equipped' : 'missing';
+    if (i < 0) return this.isEquipped(uid) ? 'equipped' : 'missing';
     return this.backpack.items[i]!.locked ? 'locked' : null;
   }
 
@@ -342,7 +413,7 @@ export class Inventory {
   }
 
   /** 背包內標記為垃圾（且沒有鎖定）的物品。 */
-  junkItems(): ItemInstance[] {
+  junkItems(): GearItem[] {
     return this.backpack.items.filter((it) => it.junk && !it.locked);
   }
 

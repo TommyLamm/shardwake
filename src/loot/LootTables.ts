@@ -5,6 +5,7 @@
 // - 保底（PityState）：每把武器擲一次稀有度；連續 softStart 次沒有史詩以上時，史詩以上的權重每次再乘 (1 + softStep × 超過次數)；
 //   連續 hardCap − 1 次都沒有時，下一把必定是史詩以上。抽到史詩以上就歸零。只有 countsForPity 的來源計入（Boss 的保證不計）。
 // - 武器的種子由同一個亂數產生（每把不同），等級 = 來源等級 + 來源加成 ± levelVariance（夾在物品等級範圍內）。
+// - 裝備模組（M2-06）：modules 數量，稀有度用同一組權重（保底次數視為 0、不更新保底），種子交給模組生成器。
 // - 彈藥依「需求」挑池子：weight × (目前持有的武器有用到 ? 1 : unusedPoolWeight) × (needFloor + 1 − 填滿比例)。
 // 命名：生成器的資料表集合已叫 LootTables（WeaponGenerator.ts），掉落表的型別與常數用 Drop* 前綴；檔名照計畫為 LootTables.ts。
 import type { Rng } from '@/core/Rng';
@@ -40,6 +41,8 @@ export interface DropSourceDef {
   creditValue: number;
   /** 修復球數量。 */
   orbs: DropCount;
+  /** 裝備模組數量（M2-06；稀有度用同一組權重，不計入保底）。 */
+  modules: DropCount;
 }
 
 export interface PityConfig {
@@ -89,6 +92,7 @@ export const DROP_CONFIG: DropConfig = {
       credits: { chance: 0.65, min: 1, max: 2 },
       creditValue: 6,
       orbs: { chance: 0.12, min: 1, max: 1 },
+      modules: { chance: 0.1, min: 1, max: 1 },
     },
     elite: {
       name: '精英',
@@ -101,6 +105,7 @@ export const DROP_CONFIG: DropConfig = {
       credits: { chance: 1, min: 2, max: 4 },
       creditValue: 10,
       orbs: { chance: 0.5, min: 1, max: 1 },
+      modules: { chance: 0.4, min: 1, max: 1 },
     },
     boss: {
       name: 'Boss',
@@ -113,6 +118,7 @@ export const DROP_CONFIG: DropConfig = {
       credits: { chance: 1, min: 5, max: 8 },
       creditValue: 18,
       orbs: { chance: 1, min: 2, max: 3 },
+      modules: { chance: 1, min: 1, max: 2 },
     },
     chest: {
       name: '寶箱',
@@ -125,6 +131,7 @@ export const DROP_CONFIG: DropConfig = {
       credits: { chance: 1, min: 2, max: 4 },
       creditValue: 8,
       orbs: { chance: 0.4, min: 1, max: 1 },
+      modules: { chance: 0.5, min: 1, max: 1 },
     },
   },
   pity: { minTier: 3, softStart: 12, softStep: 0.35, hardCap: 40 },
@@ -166,6 +173,8 @@ export interface DropRoll {
   /** 每堆晶幣的面額。 */
   credits: number[];
   orbs: number;
+  /** 裝備模組（M2-06；欄位由模組生成器依種子決定）。 */
+  modules: WeaponDrop[];
 }
 
 /** 依數量規則擲骰。 */
@@ -253,7 +262,7 @@ export function rollDrops(
 ): DropRoll {
   const source = cfg.sources[sourceId];
   const difficulty = ctx.difficulty ?? 0;
-  const out: DropRoll = { weapons: [], ammo: [], credits: [], orbs: 0 };
+  const out: DropRoll = { weapons: [], ammo: [], credits: [], orbs: 0, modules: [] };
   const nWeapons = rollCount(rng, source.weapons);
   const variance = Math.max(0, Math.floor(cfg.levelVariance));
   for (let i = 0; i < nWeapons; i++) {
@@ -282,5 +291,12 @@ export function rollDrops(
   const value = source.creditValue * (1 + Math.max(0, cfg.creditGrowth) * (level - 1));
   for (let i = 0; i < nCredits; i++) out.credits.push(Math.max(1, Math.round(value * rng.range(0.8, 1.2))));
   out.orbs = rollCount(rng, source.orbs);
+  // 模組（M2-06）：在其他掉落之後擲骰（不改變 M2-03 的亂數序列）；稀有度不計入保底、沒有保證。
+  const nModules = source.modules ? rollCount(rng, source.modules) : 0;
+  for (let i = 0; i < nModules; i++) {
+    const rarity = pickRarity(rng, dropRarityWeights(source, difficulty, 0, cfg, rarities));
+    const mLevel = clampLevel(ctx.level + source.levelBonus + (variance > 0 ? rng.int(-variance, variance) : 0), lootCfg);
+    out.modules.push({ rarity, level: mLevel, seed: rng.nextUint32() });
+  }
   return out;
 }

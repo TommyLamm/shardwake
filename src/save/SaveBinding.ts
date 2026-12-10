@@ -1,4 +1,4 @@
-// 存檔接線（M2-04）：把背包、武器欄、晶幣、晶核碎片（M2-05）、備彈池與掉落保底接到 SaveSystem，決定何時寫入，
+// 存檔接線（M2-04）：把背包、武器欄、模組欄（M2-06）、晶幣、晶核碎片（M2-05）、備彈池與掉落保底接到 SaveSystem，決定何時寫入，
 // 並提供 HUD 訊息、選單提示與調參面板「存檔」。main.ts 只呼叫 setupSave()。
 //
 // 寫入時機（節流見 SAVE_CONFIG.minInterval）：
@@ -15,7 +15,7 @@ import type { Backpack } from '@/loot/Backpack';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import type { PityState } from '@/loot/LootTables';
 import { toWeaponDef } from '@/loot/WeaponGenerator';
-import { SAVE_KEY, type SaveData } from '@/save/schema';
+import { SAVE_KEY, emptyModules, type SaveData } from '@/save/schema';
 import { SAVE_CONFIG, type SaveParticipant, type SaveStatus, type SaveSystem } from '@/save/SaveSystem';
 import type { MessageOptions } from '@/ui/hudMath';
 import { AMMO_POOL_IDS, type AmmoPools } from '@/weapons/AmmoPools';
@@ -52,6 +52,7 @@ export function loadoutParticipant(o: LoadoutParticipantOptions): SaveParticipan
       for (let i = 0; i < slots; i++) out.push(backpack.equippedAt(i, weapons.slots[i]?.def.id));
       data.equipped.weapons = out;
       data.equipped.activeSlot = Math.max(0, weapons.activeSlot);
+      data.equipped.modules = { ...backpack.modules };
       data.currencies.credits = backpack.credits;
       data.currencies.shards = backpack.shards;
       const amounts: Record<string, number> = { ...data.ammo };
@@ -90,7 +91,7 @@ export function loadoutParticipant(o: LoadoutParticipantOptions): SaveParticipan
         const item = data.equipped.weapons[i];
         if (item) items.push(item);
       }
-      backpack.restore(items, equipped, data.currencies.credits ?? 0, data.currencies.shards ?? 0);
+      backpack.restore(items, equipped, data.currencies.credits ?? 0, data.currencies.shards ?? 0, data.equipped.modules ?? emptyModules());
       const active = data.equipped.activeSlot;
       if (active >= 0 && active < slots && weapons.slots[active] && active !== weapons.activeSlot) weapons.selectSlot(active);
       for (const id of AMMO_POOL_IDS) {
@@ -166,6 +167,7 @@ export function setupSave(o: SaveSetupOptions): GameSystem & { readonly particip
   };
   bus.on('loot:pickup', (e) => {
     if (e.kind === 'weapon') stat('weaponsLooted');
+    else if (e.kind === 'module') stat('modulesLooted');
     else if (e.kind === 'credits') stat('creditsEarned', e.amount);
   });
   bus.on('chest:open', () => stat('chestsOpened'));

@@ -1,14 +1,19 @@
 // 能力計時器、修正介面與唯讀狀態（M1-07）。
 //
 // - 通用計時器：ChargeTimer（多格充能、依序回充；Dash）、FuelTank（燃料；噴射）、Cooldown（冷卻；抓鉤）。
-// - AbilityModifiers：裝備模組（M2-06）與技能（M5-01）透過它修正能力數值（加值與倍率），不直接改 MovementConfig。
-//   實際值 = (基礎值 + Σadd) × Πmul；次數類（dashCharges、doubleJumpCount）取整數。基礎值仍可在調參面板調整。
+// - 能力數值的實際值（M2-06 起）由 stats/StatAggregator 的玩家數值計算：基礎 MovementConfig → 裝備模組 → 技能 → 增益，
+//   有快取；次數類（dashCharges、doubleJumpCount）取整數。不直接改 MovementConfig，基礎值仍可在調參面板調整。
+// - AbilityModifiers：M1-07 的修正介面，現在寫入玩家數值的 buff 層（相容舊用法）；獨立使用時仍以 (基礎 + Σadd) × Πmul 計算。
 // - Abilities：PlayerController 擁有的能力資料（二段跳次數、噴射燃料、Dash 充能、抓鉤冷卻與鉤爪），
 //   每步更新唯讀狀態 `state` 給 HUD（M1-14）、音效（M1-13）、鏡頭（M1-08）讀取；事件見 core/events.ts 的 M1-07 段。
 // 各能力的移動邏輯在 abilityStates.ts（二段跳、噴射、Dash、抓鉤狀態），鉤爪飛行在 Grapple.ts。
 import * as THREE from 'three';
 import type { MovementConfig } from '@/player/MovementConfig';
 import { GrappleHook, type GrapplePhase } from '@/player/Grapple';
+import { ABILITY_STATS, createPlayerStats, type AbilityStat, type PlayerStats } from '@/stats/PlayerStats';
+import type { StatLayer } from '@/stats/StatAggregator';
+
+export { ABILITY_STATS, type AbilityStat };
 
 const EPS = 1e-9;
 
@@ -186,37 +191,7 @@ export class Cooldown {
 }
 
 // ── 能力修正介面 ─────────────────────────────────────────
-
-/** 可被修正的能力數值（MovementConfig 的欄位）。 */
-export const ABILITY_STATS = [
-  'doubleJumpCount',
-  'doubleJumpSpeed',
-  'doubleJumpRedirect',
-  'jetThrust',
-  'jetMaxRiseSpeed',
-  'jetHorizontalAccel',
-  'jetHorizontalMaxSpeed',
-  'jetFuel',
-  'jetRechargeDelay',
-  'jetRechargeRate',
-  'dashCharges',
-  'dashRechargeTime',
-  'dashDistance',
-  'dashDuration',
-  'dashExitMinSpeed',
-  'grappleHookSpeed',
-  'grappleRange',
-  'grappleMissCooldown',
-  'grapplePullAccel',
-  'grappleSteerAccel',
-  'grappleMaxSpeed',
-  'grappleGravityScale',
-  'grappleJumpBoost',
-  'grappleMaxTime',
-  'grappleCooldown',
-] as const satisfies readonly (keyof MovementConfig)[];
-
-export type AbilityStat = (typeof ABILITY_STATS)[number];
+// M2-06 起實際值由 stats/StatAggregator（玩家數值，基礎 → 裝備 → 技能 → 增益）計算；ABILITY_STATS 移到 stats/PlayerStats.ts。
 
 /** 取整數的數值（次數）。 */
 const INTEGER_STATS: ReadonlySet<AbilityStat> = new Set<AbilityStat>(['doubleJumpCount', 'dashCharges']);
@@ -235,6 +210,16 @@ export class AbilityModifiers {
   private readonly list: AbilityModifier[] = [];
   /** 每次增減修正時加一（快取用）。 */
   revision = 0;
+  private readonly removers = new Map<AbilityModifier, () => void>();
+
+  /**
+   * stats：接到玩家數值彙整時，add／removeSource／clear 改寫入它的 layer 層（Abilities.modifiers 使用；
+   * 來源 id 加上 `mod:` 前綴）。沒有接時是獨立的修正清單（apply 計算）。
+   */
+  constructor(
+    private readonly stats: PlayerStats | null = null,
+    private readonly layer: StatLayer = 'buff',
+  ) {}
 
   get count(): number {
     return this.list.length;
@@ -245,11 +230,19 @@ export class AbilityModifiers {
     const m = { ...modifier };
     this.list.push(m);
     this.revision++;
+    if (this.stats) {
+      const mod: { stat: AbilityStat; add?: number; mul?: number } = { stat: m.stat };
+      if (m.add !== undefined) mod.add = m.add;
+      if (m.mul !== undefined) mod.mul = m.mul;
+      this.removers.set(m, this.stats.addModifier(mod, this.layer, m.source !== undefined ? `mod:${m.source}` : undefined));
+    }
     return () => {
       const i = this.list.indexOf(m);
       if (i >= 0) {
         this.list.splice(i, 1);
         this.revision++;
+        this.removers.get(m)?.();
+        this.removers.delete(m);
       }
     };
   }
@@ -258,8 +251,11 @@ export class AbilityModifiers {
   removeSource(source: string): number {
     let n = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
-      if (this.list[i]!.source === source) {
+      const m = this.list[i]!;
+      if (m.source === source) {
         this.list.splice(i, 1);
+        this.removers.get(m)?.();
+        this.removers.delete(m);
         n++;
       }
     }
@@ -269,11 +265,13 @@ export class AbilityModifiers {
 
   clear(): void {
     if (this.list.length === 0) return;
+    for (const r of this.removers.values()) r();
+    this.removers.clear();
     this.list.length = 0;
     this.revision++;
   }
 
-  /** 套用修正後的值（不小於 0；次數取整數）。 */
+  /** 套用修正後的值（不小於 0；次數取整數）。獨立清單使用；接上玩家數值時請讀 Abilities.stat。 */
   apply(stat: AbilityStat, base: number): number {
     if (this.list.length === 0) return INTEGER_STATS.has(stat) ? Math.floor(base + EPS) : base;
     let add = 0;
@@ -331,7 +329,10 @@ export interface AbilityState {
 
 /** 能力資料容器：計時器、鉤爪、修正與唯讀狀態（邏輯在 abilityStates.ts）。 */
 export class Abilities {
-  readonly modifiers = new AbilityModifiers();
+  /** 玩家數值（M2-06）：基礎值是 MovementConfig，裝備模組、技能、增益在各自的層修正。 */
+  readonly stats: PlayerStats;
+  /** M1-07 的修正介面（寫入 stats 的 buff 層；裝備模組直接用 stats.setSource）。 */
+  readonly modifiers: AbilityModifiers;
   readonly dash: ChargeTimer;
   readonly jet: FuelTank;
   readonly grappleCooldown = new Cooldown();
@@ -363,7 +364,12 @@ export class Abilities {
   /** 抓鉤狀態 step 中決定的脫鉤原因（按跳）；其餘原因在轉換規則中判斷。 */
   grappleReleaseReason: 'jump' | null = null;
 
-  constructor(private readonly config: MovementConfig) {
+  constructor(
+    private readonly config: MovementConfig,
+    stats?: PlayerStats | null,
+  ) {
+    this.stats = stats ?? createPlayerStats({ movement: config });
+    this.modifiers = new AbilityModifiers(this.stats, 'buff');
     this.dash = new ChargeTimer(
       () => this.stat('dashCharges'),
       () => this.stat('dashRechargeTime'),
@@ -382,9 +388,9 @@ export class Abilities {
     this.publish(false);
   }
 
-  /** 修正後的能力數值。 */
+  /** 修正後的能力數值（玩家數值的最終值，有快取）。 */
   stat(key: AbilityStat): number {
-    return this.modifiers.apply(key, this.config[key]);
+    return this.stats.get(key);
   }
 
   /** 重置空中跳躍次數（著地、跑牆、抓鉤附著、重生）。 */

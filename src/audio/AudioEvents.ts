@@ -308,10 +308,10 @@ export class AudioEventBinder implements GameSystem {
 
     // ── 掉落與拾取（M2-03）──
     on('loot:drop', (e) => {
-      if (e.kind === 'weapon' && e.rarity) this.play(`loot.drop.${e.rarity}`, 0, e.position);
+      if ((e.kind === 'weapon' || e.kind === 'module') && e.rarity) this.play(`loot.drop.${e.rarity}`, 0, e.position);
     });
     on('loot:pickup', (e) => {
-      if (e.kind === 'weapon') this.play(e.equipped ? 'loot.equip' : 'loot.pickup');
+      if (e.kind === 'weapon' || e.kind === 'module') this.play(e.equipped ? 'loot.equip' : 'loot.pickup');
       else if (e.kind === 'ammo') this.play('pickup.ammo');
       else if (e.kind === 'credits') this.play('pickup.credits');
       else this.play('pickup.orb');

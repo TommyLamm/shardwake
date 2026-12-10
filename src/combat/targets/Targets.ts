@@ -335,6 +335,25 @@ export class DroneTarget extends TrainingTarget {
     return this.motion.position;
   }
 
+  /**
+   * 被抓鉤拉向 toward（M2-06 的「拉扯」模組詞綴）：速度設為朝 toward、speed m/s，之後由移動邏輯以最大加速度減速。
+   * 距離 toward 小於 stopDistance 時不拉。
+   */
+  pull(toward: Readonly<Vec3Like>, speed: number, stopDistance = 2.5): void {
+    if (!this.alive || !this.active || !(speed > 0)) return;
+    const p = this.motion.position;
+    const dx = toward.x - p.x;
+    const dy = toward.y - p.y;
+    const dz = toward.z - p.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d <= stopDistance) return;
+    const v = this.motion.velocity;
+    const k = speed / d;
+    v.x = dx * k;
+    v.y = dy * k * 0.5;
+    v.z = dz * k;
+  }
+
   getCenter(out: Vec3Like): Vec3Like {
     const p = this.motion.position;
     out.x = p.x;

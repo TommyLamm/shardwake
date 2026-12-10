@@ -42,6 +42,7 @@ import { clipVelocity, horizontalSpeed, inputAngleFromForward, jumpSpeedFor, wis
 import { StateMachine } from '@/player/StateMachine';
 import { MoveStateId, registerCoreMovement } from '@/player/states';
 import { angleToWallTangent, registerWallMovement, type WallRunEndReason } from '@/player/wallStates';
+import type { PlayerStats } from '@/stats/PlayerStats';
 import { Abilities, type AbilityState } from '@/player/Abilities';
 import {
   AbilityStateId,
@@ -149,6 +150,8 @@ export interface PlayerControllerOptions {
   getAim?: () => { yaw: number; pitch: number };
   /** 地面目標速度（跑、衝刺、蹲走）的倍率，例如開鏡時的 adsMoveSpeedMult（M1-10）；省略時為 1。 */
   getMoveSpeedScale?: () => number;
+  /** 玩家數值（M2-06：裝備模組、技能、增益修正能力數值）；省略時 Abilities 自己建立一份（只有基礎值）。 */
+  stats?: PlayerStats | null;
 }
 
 /** 這一步讀到的輸入（狀態與轉換規則使用）。 */
@@ -350,7 +353,7 @@ export class PlayerController implements GameSystem {
     this.options = options;
     this.config = options.config ?? MOVEMENT_CONFIG;
     this.jumpBuffer = new InputBuffer(() => this.config.jumpBufferTime);
-    this.abilities = new Abilities(this.config);
+    this.abilities = new Abilities(this.config, options.stats ?? null);
     this.state = {
       position: this.position,
       previousPosition: new THREE.Vector3(),

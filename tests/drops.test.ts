@@ -11,6 +11,7 @@ import { INTERACTION_CONFIG, InteractionSystem, aimScore, type Interactable } fr
 import { Backpack } from '@/loot/Backpack';
 import { GEOMETRY_SLOT_VERTICES, pickupGlow } from '@/loot/GroundVisuals';
 import { lootBeamMinTier } from '@/loot/LootSetup';
+import { generateModule } from '@/gear/ModuleGenerator';
 import { LootSpawner } from '@/loot/LootSpawner';
 import {
   DROP_CONFIG,
@@ -481,6 +482,25 @@ describe('M2-03 地面物品：安全生成與掉出地圖', () => {
     expect(t.spawner.visuals.geometries.size).toBeLessThanOrEqual(t.spawner.visuals.maxGeometries);
     t.run(4);
     expect(t.spawner.flyingCount).toBe(0);
+    t.dispose();
+  });
+
+  it('M2-06 模組：與武器同樣靜止與移回、共用地面武器上限與幾何槽位；沒有 takeModule 時不能拾取', async () => {
+    const t = await make();
+    const m = generateModule({ level: 5, seed: 3, slot: 'thruster', rarity: 'epic' });
+    const g = t.spawner.spawnModule(m, { x: 0, y: 1.5, z: 60 })!;
+    expect(g.kind).toBe('module');
+    expect(t.spawner.moduleCount).toBe(1);
+    expect(t.spawner.visuals.geometries.has('module:thruster:epic')).toBe(true);
+    t.run(4);
+    expect(g.state).toBe('settled');
+    expect(t.insideWorld(g.pos)).toBe(false);
+    expect(t.spawner.takeModule(g, m, false)).toBe(false);
+    const max = t.spawner.config.maxWeapons;
+    for (let i = 0; i < max + 3; i++) t.spawner.spawnWeapon(generate({ level: 5, seed: 300 + i }), { x: 0, y: 1, z: 60 });
+    expect(t.spawner.solidCount).toBe(max);
+    t.spawner.clearAll();
+    expect(t.spawner.spawnModule(generateModule({ level: 5, seed: 4, slot: 'shield' }), { x: 0, y: 1, z: 60 })).not.toBeNull();
     t.dispose();
   });
 

@@ -5,6 +5,8 @@
 // - 生命歸零 → 死亡（dying）：deathFadeTime 秒淡出後呼叫 onRespawn（呼叫端負責傳送到出生點），護盾與生命回滿、發出 `player:revived`，
 //   之後 reviveFadeTime 秒淡入。死亡中不再受傷。
 // - 無敵模式（config.invulnerable，調參面板）：照常發出 `player:damaged`（blocked = true，受擊方向指示仍會出現），不扣護盾與生命。
+// - 護盾容量、回復延遲與速度（M2-06）：有 options.stats 時讀它的最終值（基礎值仍是 config，調參面板可調），
+//   容量變小時護盾夾到新上限，變大時由回復補上。
 // - 模擬以固定步推進（Game 系統 order combat）；所有數值在 PLAYER_HEALTH_CONFIG，調參面板「戰鬥/玩家」可調。
 import { damageSourcePosition, type DamageInfo, type DamageOutcome, type Damageable } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
@@ -90,6 +92,11 @@ export interface PlayerHealthOptions {
   getCenter?: (out: Vec3Like) => Vec3Like | null;
   /** 死亡淡出結束時呼叫（傳送到出生點、清掉投射物等）。 */
   onRespawn?: () => void;
+  /**
+   * 護盾數值的最終值（M2-06：裝備模組、技能、增益修正 maxShield、shieldRegenDelay、shieldRegenRate）；
+   * 省略時直接用 config。
+   */
+  stats?: { get(key: 'maxShield' | 'shieldRegenDelay' | 'shieldRegenRate'): number } | null;
 }
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
@@ -112,10 +119,11 @@ export class PlayerHealth implements Damageable, GameSystem {
   constructor(private readonly options: PlayerHealthOptions = {}) {
     this.config = options.config ?? PLAYER_HEALTH_CONFIG;
     const c = this.config;
+    const maxShield = Math.max(0, options.stats?.get('maxShield') ?? c.maxShield);
     this.state = {
-      shield: c.maxShield,
+      shield: maxShield,
       health: c.maxHealth,
-      maxShield: c.maxShield,
+      maxShield,
       maxHealth: c.maxHealth,
       alive: true,
       dying: false,
@@ -282,16 +290,18 @@ export class PlayerHealth implements Damageable, GameSystem {
     const before = s.sinceDamage;
     s.sinceDamage += dt;
     // 回復從延遲到期的那一刻起算（與步長無關）。
-    if (s.shield < s.maxShield && c.shieldRegenRate > 0) {
-      const active = Math.max(0, s.sinceDamage - Math.max(before, c.shieldRegenDelay));
-      if (s.sinceDamage >= c.shieldRegenDelay && !s.shieldRecharging) {
+    const regenRate = this.shieldRegenRate;
+    const regenDelay = this.shieldRegenDelay;
+    if (s.shield < s.maxShield && regenRate > 0) {
+      const active = Math.max(0, s.sinceDamage - Math.max(before, regenDelay));
+      if (s.sinceDamage >= regenDelay && !s.shieldRecharging) {
         s.shieldRecharging = true;
         this.evShield.phase = 'recharge';
         this.evShield.shield = s.shield;
         this.options.bus?.emit('player:shield', this.evShield);
       }
       if (active > 0) {
-        s.shield = Math.min(s.maxShield, s.shield + c.shieldRegenRate * active);
+        s.shield = Math.min(s.maxShield, s.shield + regenRate * active);
         if (s.shield >= s.maxShield) {
           s.shieldRecharging = false;
           this.evShield.phase = 'full';
@@ -306,10 +316,20 @@ export class PlayerHealth implements Damageable, GameSystem {
     }
   }
 
-  private syncMax(): void {
+  /** 護盾回復延遲與速度的最終值（M2-06）。 */
+  get shieldRegenDelay(): number {
+    return this.options.stats?.get('shieldRegenDelay') ?? this.config.shieldRegenDelay;
+  }
+
+  get shieldRegenRate(): number {
+    return this.options.stats?.get('shieldRegenRate') ?? this.config.shieldRegenRate;
+  }
+
+  /** 依目前的數值更新上限（裝備改變後 HUD 立即反映；呼叫端可在固定步之外呼叫）。 */
+  syncMax(): void {
     const s = this.state;
     const c = this.config;
-    s.maxShield = Math.max(0, c.maxShield);
+    s.maxShield = Math.max(0, this.options.stats?.get('maxShield') ?? c.maxShield);
     s.maxHealth = Math.max(1, c.maxHealth);
     if (s.shield > s.maxShield) s.shield = s.maxShield;
     if (s.health > s.maxHealth) s.health = s.maxHealth;

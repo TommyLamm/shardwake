@@ -54,7 +54,10 @@ import { PlayerController } from '@/player/PlayerController';
 import { bindCombatPanel } from '@/combat/CombatPanel';
 import { makeHitbox, registerHitbox } from '@/combat/Damage';
 import { HitConfirmSystem } from '@/combat/HitConfirm';
-import { PlayerHealth } from '@/combat/PlayerHealth';
+import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
+import { setupGear } from '@/gear/GearSetup';
+import { createPlayerStats } from '@/stats/PlayerStats';
+import { MOVEMENT_CONFIG } from '@/player/MovementConfig';
 import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import { Ballistics } from '@/weapons/Ballistics';
 import { StatusEffects } from '@/combat/StatusEffects';
@@ -62,7 +65,7 @@ import { StatusFx } from '@/fx/StatusFx';
 import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { AmmoPools } from '@/weapons/AmmoPools';
-import { setupLoot } from '@/loot/LootSetup';
+import { TRAINING_LOOT_CONFIG, setupLoot } from '@/loot/LootSetup';
 import { SaveSystem } from '@/save/SaveSystem';
 import { saveNotice, setupSave } from '@/save/SaveBinding';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
@@ -257,7 +260,11 @@ async function boot(ui: BootUi): Promise<void> {
   // 影響模擬的設定：錄影重播期間改用錄影記下的值（M1-15；目前只有自動衝刺），其餘時間是玩家設定。
   let simSettingsOverride: Settings | null = null;
   const simSettings = (): Readonly<Settings> => simSettingsOverride ?? settings.value;
+  // 玩家數值（M2-06）：基礎 = MovementConfig 與 PlayerHealthConfig（調參面板改基礎值會自動失效快取），
+  // 再疊上裝備模組（gear）、之後的技能（skill）與暫時效果（buff）。能力、護盾、移動速度與武器傷害都讀最終值。
+  const playerStats = createPlayerStats({ movement: MOVEMENT_CONFIG, health: PLAYER_HEALTH_CONFIG });
   const player = new PlayerController({
+    stats: playerStats,
     physics,
     bus,
     getFrame: () => input.frame,
@@ -267,7 +274,7 @@ async function boot(ui: BootUi): Promise<void> {
     // 抓鉤脫鉤／落空後關掉「切換模式」的狀態；準星輔助用每畫面的視角。
     setToggle: (action, on) => input.builder.setToggle(action, on),
     getAim: () => aimView,
-    getMoveSpeedScale: () => weaponsRef?.moveSpeedScale ?? 1,
+    getMoveSpeedScale: () => (weaponsRef?.moveSpeedScale ?? 1) * playerStats.get('moveSpeed'),
   });
   const aimView = {
     get yaw(): number {
@@ -348,6 +355,7 @@ async function boot(ui: BootUi): Promise<void> {
   let onPlayerRespawn = (): void => {};
   const health = new PlayerHealth({
     bus,
+    stats: playerStats,
     getCenter: (out) => {
       if (!player.enabled) return null;
       out.x = player.position.x;
@@ -404,6 +412,8 @@ async function boot(ui: BootUi): Promise<void> {
       grantDash: (n) => void player.abilities.dash.grant(n),
       applyStatus: (target, element, raw, potency, weaponId) => void statusEffects.apply(target, element, raw, potency, 'player', weaponId),
       mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
+      // 裝備模組（M2-06）與之後的技能、增益：武器傷害倍率。
+      damageMult: () => playerStats.get('weaponDamage'),
       feet: (out) => {
         if (!player.enabled) return null;
         out.x = player.position.x;
@@ -623,6 +633,24 @@ async function boot(ui: BootUi): Promise<void> {
     isActive: () => game.mode === 'playing' && player.enabled && health.alive,
     settings,
     message: (text, opts) => hudMessages.push(text, opts),
+    previewModule: (slot, item) => gearHandles.preview(slot, item),
+    statsRevision: () => playerStats.revision,
+  });
+  // ── 裝備模組（M2-06）─────────────────────────────────
+  const gearHandles = setupGear({
+    game,
+    bus,
+    panel,
+    physics,
+    stats: playerStats,
+    modules: loot.backpack,
+    health,
+    weapons,
+    player,
+    getView: () => input.view,
+    mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
+    message: (text, opts) => hudMessages.push(text, opts),
+    level: () => TRAINING_LOOT_CONFIG.level,
   });
   // ── 本機存檔（M2-04）──────────────────────────────────
   // 讀檔後把背包、武器欄、晶幣、備彈與保底套用到遊戲；之後拾取、裝備、暫停、離開頁面時自動寫入 shardwake:save:v1。
@@ -1144,6 +1172,7 @@ async function boot(ui: BootUi): Promise<void> {
       inventory: loot.inventory,
       bindings,
       stats: loot.itemStats,
+      previewModule: (slot, item) => gearHandles.preview(slot, item),
       storage: coverMode ? null : storage,
       close: () => closeInventory(true),
       toPause: () => closeInventory(false),
@@ -1211,7 +1240,10 @@ async function boot(ui: BootUi): Promise<void> {
         }
       },
     },
-    { title: '清空背包（不含武器欄）', onClick: () => loot.backpack.restore([], loot.backpack.equipped, loot.backpack.credits, loot.backpack.shards) },
+    {
+      title: '清空背包（不含武器欄與模組欄）',
+      onClick: () => loot.backpack.restore([], loot.backpack.equipped, loot.backpack.credits, loot.backpack.shards, loot.backpack.modules),
+    },
   ]);
   game.addSystem({
     name: 'inventoryMonitor',
@@ -1296,7 +1328,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
-        ...{ statusEffects, statusFx },
+        ...{ statusEffects, statusFx, playerStats, gear: gearHandles },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },

@@ -7,6 +7,7 @@
 // - 點按互動鍵：武器放入背包（滿了提示「背包已滿」並留在地上）。
 // - 長按互動鍵：裝備到目前的欄位；原本的武器如果是撿來的物品就放回背包（背包滿了改丟在腳邊），M1 原型武器直接替換。
 // - 彈藥盒、晶幣、修復球：靠近自動吸過來收下（彈藥滿了、生命滿了時留在地上）。
+// - 裝備模組（M2-06）：點按放入背包；長按裝備到自己的模組欄（原本的模組放回背包，滿了丟在腳邊）。準星指向時顯示模組卡。
 // - 訓練場的訓練無人機被擊毀時依「一般敵人」來源掉落（調參面板可關）；假人不掉落。
 import type * as THREE from 'three';
 import type { EventBus } from '@/core/EventBus';
@@ -26,6 +27,10 @@ import { Backpack } from '@/loot/Backpack';
 import { Chests } from '@/loot/Chests';
 import { bindDropPanel } from '@/loot/DropPanel';
 import type { ItemInstance } from '@/loot/ItemInstance';
+import type { GearPreviewRow } from '@/gear/GearSystem';
+import type { ModuleItem } from '@/gear/ModuleItem';
+import type { ModuleSlotId } from '@/gear/ModuleTables';
+import { ModuleCard, type ModuleCardFocus } from '@/ui/ModuleCard';
 import { LootSpawner } from '@/loot/LootSpawner';
 import { toWeaponDef } from '@/loot/WeaponGenerator';
 import { QueryMask } from '@/physics/groups';
@@ -96,6 +101,10 @@ export interface LootSetupOptions {
   isActive: () => boolean;
   settings: { get<K extends keyof Settings>(key: K): Settings[K] };
   message: (text: string, opts?: MessageOptions) => void;
+  /** 模組卡的「裝備後」預覽（M2-06；省略時不顯示）。 */
+  previewModule?: (slot: ModuleSlotId, item: ModuleItem) => GearPreviewRow[];
+  /** 玩家數值修正的版本（預覽重畫用）。 */
+  statsRevision?: () => number;
 }
 
 export function setupLoot(o: LootSetupOptions) {
@@ -184,6 +193,39 @@ export function setupLoot(o: LootSetupOptions) {
     return true;
   };
 
+  const takeModule = (item: ModuleItem, equip: boolean): boolean => {
+    if (!equip) {
+      if (!backpack.add(item)) {
+        bus.emit('loot:denied', { reason: 'backpackFull' });
+        o.message(t('loot.msg.full', { capacity: backpack.config.capacity, key: inventoryKey() }), { key: 'loot', tone: 'warn' });
+        return false;
+      }
+      item.acquiredAt = Date.now();
+      o.message(t('loot.msg.backpack', { name: item.name, count: backpack.count, capacity: backpack.config.capacity, key: inventoryKey() }), {
+        key: 'loot',
+        tone: 'good',
+      });
+      bus.emit('loot:pickup', { kind: 'module', rarity: item.rarity, name: item.name, amount: 1, equipped: false, pool: null });
+      return true;
+    }
+    item.acquiredAt = Date.now();
+    item.junk = false;
+    const old = backpack.moduleAt(item.slot);
+    backpack.setModule(item.slot, item);
+    if (old) {
+      if (backpack.add(old)) {
+        o.message(t('loot.msg.replaced', { name: item.name, old: old.name }), { key: 'loot', tone: 'good' });
+      } else {
+        spawner.spawnModule(old, feetFront(0.8), { source: 'swap', velocity: { x: 0, y: 1.5, z: 0 } });
+        o.message(t('loot.msg.dropped', { name: item.name, old: old.name }), { key: 'loot', tone: 'warn' });
+      }
+    } else {
+      o.message(t('loot.msg.equipped', { name: item.name }), { key: 'loot', tone: 'good' });
+    }
+    bus.emit('loot:pickup', { kind: 'module', rarity: item.rarity, name: item.name, amount: 1, equipped: true, pool: null });
+    return true;
+  };
+
   const spawner = new LootSpawner({
     physics,
     factory: o.factory,
@@ -199,6 +241,7 @@ export function setupLoot(o: LootSetupOptions) {
     }),
     beamMinTier: () => lootBeamMinTier(o.settings.get('lootBeams')),
     takeWeapon: (item, equip) => takeWeapon(item, equip),
+    takeModule: (item, equip) => takeModule(item, equip),
     canCollect: (kind, pool) => {
       if (kind === 'ammo') return ammo.infinite || (pool !== null && ammo.hasRoom(pool));
       if (kind === 'orb') return o.health.alive && o.health.state.health < o.health.state.maxHealth - 0.5;
@@ -252,7 +295,7 @@ export function setupLoot(o: LootSetupOptions) {
     getFocus: () => {
       const s = interaction.state;
       const g = spawner.groundOf(s.focused);
-      if (!g || !g.item) return null;
+      if (!g || !g.item || g.item.kind !== 'weapon') return null;
       if (defCache.uid !== g.item.uid) {
         defCache.uid = g.item.uid;
         defCache.def = toWeaponDef(g.item);
@@ -275,6 +318,23 @@ export function setupLoot(o: LootSetupOptions) {
     isDetail: () => (o.getFrame().held & ACTION_BIT.compare) !== 0,
     getDetailKey: () => o.bindings.labelFor('compare'),
   });
+  const moduleFocus: ModuleCardFocus = { item: null as unknown as ModuleItem, distance: 0, inRange: false };
+  const moduleCard = new ModuleCard({
+    getFocus: () => {
+      const s = interaction.state;
+      const g = spawner.groundOf(s.focused);
+      if (!g || !g.item || g.item.kind !== 'module') return null;
+      moduleFocus.item = g.item;
+      moduleFocus.distance = s.distance;
+      moduleFocus.inRange = s.inRange;
+      return moduleFocus;
+    },
+    getEquipped: (slot) => backpack.moduleAt(slot),
+    preview: o.previewModule,
+    revision: o.statsRevision,
+    fadeNear: interaction.config.useRange,
+    fadeFar: interaction.config.focusRange,
+  });
   const prompt = new InteractPromptWidget({ getState: () => interaction.state, getKey: () => o.bindings.labelFor('interact') });
   const ammoWidget = new AmmoWidget({
     pools: ammo,
@@ -283,6 +343,7 @@ export function setupLoot(o: LootSetupOptions) {
   });
   o.hud.add(prompt);
   o.hud.add(itemCard);
+  o.hud.add(moduleCard);
   o.hud.add(ammoWidget);
 
   const resetLoadout = (): void => {
@@ -329,7 +390,24 @@ export function setupLoot(o: LootSetupOptions) {
     ammo.reset();
   };
 
-  return { interaction, spawner, backpack, inventory, itemStats, chests, itemCard, prompt, ammoWidget, dropPanel, reset, resetLoadout, takeWeapon, ammoPools: AMMO_POOL_IDS };
+  return {
+    interaction,
+    spawner,
+    backpack,
+    inventory,
+    itemStats,
+    chests,
+    itemCard,
+    moduleCard,
+    prompt,
+    ammoWidget,
+    dropPanel,
+    reset,
+    resetLoadout,
+    takeWeapon,
+    takeModule,
+    ammoPools: AMMO_POOL_IDS,
+  };
 }
 
 export type LootHandles = ReturnType<typeof setupLoot>;

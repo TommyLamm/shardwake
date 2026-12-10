@@ -13,7 +13,7 @@ export type GameMode = 'boot' | 'title' | 'playing' | 'paused';
 export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory';
 
 /** 地面掉落物的種類（M2-03）。 */
-export type LootKind = 'weapon' | 'ammo' | 'credits' | 'orb';
+export type LootKind = 'weapon' | 'module' | 'ammo' | 'credits' | 'orb';
 
 export interface GameEvents {
   // ── core：Game ──────────────────────────────────────────
@@ -295,6 +295,11 @@ export interface GameEvents {
   'interact:use': { kind: string; hold: boolean };
   /** 寶箱打開（訓練場的測試寶箱；M4 的寶箱沿用）。 */
   'chest:open': { id: string; position: { x: number; y: number; z: number } };
+  // ── gear：裝備模組（M2-06）─────────────────────────────────
+  /** 模組詞綴的事件效果觸發（破盾震波、破盾加速、脫鉤震波、鉤擊…；id 為 perk id）。 */
+  'gear:perk': { id: string };
+  /** 模組欄的模組改變（裝備、卸下、讀檔）：uid 為 null 表示空欄。 */
+  'gear:equip': { slot: string; uid: string | null; name: string };
   // ── tools：計時賽（M1-15；M5-05 排行榜接 course:finish）────
   /** 進入起點門、開始計時。 */
   'course:start': { courseId: string };

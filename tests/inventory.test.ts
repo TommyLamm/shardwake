@@ -239,7 +239,10 @@ describe('排序與篩選', () => {
   it('存起來的偏好：不認得的值改用預設', () => {
     expect(sanitizeQuery(null)).toEqual(defaultQuery());
     const q = sanitizeQuery({ category: 'module', sort: 'level', rarities: ['epic', 'bogus', 'common'], archetype: 'nope', element: 'cryo', mark: 'junk', extra: 1 });
-    expect(q).toEqual({ category: 'module', sort: 'level', rarities: ['common', 'epic'], archetype: 'all', element: 'cryo', mark: 'junk' });
+    expect(q).toEqual({ category: 'module', sort: 'level', rarities: ['common', 'epic'], archetype: 'all', element: 'cryo', mark: 'junk', moduleSlot: 'all' });
+    // M2-06：模組欄篩選
+    expect(sanitizeQuery({ moduleSlot: 'thruster' }).moduleSlot).toBe('thruster');
+    expect(sanitizeQuery({ moduleSlot: 'jetpack' }).moduleSlot).toBe('all');
   });
 });
 

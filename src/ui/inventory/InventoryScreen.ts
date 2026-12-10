@@ -1,11 +1,12 @@
 // 背包畫面（M2-05；選單根畫面 'inventory'，遊戲以暫停原因 'inventory' 暫停時顯示）。
 //
-// 版面：左側武器欄（5 欄，點擊設為比較與裝備的目標欄）與模組欄（M2-06 開放前鎖定）；中間分類頁籤、排序、篩選與物品格子；
+// 版面：左側武器欄（5 欄，點擊設為比較與裝備的目標欄）與模組欄（M2-06：護盾、推進器、抓鉤）；中間分類頁籤、排序、篩選與物品格子；
 // 右側物品詳細（數值條 + 與目標欄武器的 ± 比較、元素、詞綴、怪癖）與操作（裝備、卸下、鎖定、標記垃圾、分解）；
 // 下方一鍵分解所有垃圾與操作提示。
 //
 // 操作（全部可以只用滑鼠完成）：
 // - 左鍵點格子：選取並與目標欄比較；雙擊格子：裝備到目標欄；右鍵點格子：標記／取消垃圾。
+// - 模組（M2-06）：選取時與同一模組欄的模組比較，並預覽裝備後的最終數值（例如 Dash 充能 2 → 3）；雙擊裝備到自己的模組欄。
 // - 點武器欄：設為目標欄並顯示該欄的武器。
 // - 按住比較鍵（預設 Z）或按「詳細數值」：顯示爆發／持續 DPS 與各防禦層的擊殺時間。
 // - 背包鍵（預設 Tab／I）或「關閉」：回到遊玩（重新鎖定滑鼠；瀏覽器拒絕時改顯示暫停選單，點擊即可繼續）。Esc：暫停選單。
@@ -29,6 +30,10 @@ import {
   type InventoryQuery,
   type InventoryResult,
 } from '@/inventory/Inventory';
+import type { GearPreviewRow } from '@/gear/GearSystem';
+import { moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
+import { isModuleItem, isWeaponItem, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
+import { MODULE_SLOT_IDS, MODULE_TYPES, isModuleSlotId, type ModuleSlotId } from '@/gear/ModuleTables';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import { MANUFACTURERS } from '@/loot/tables/manufacturers';
 import { RARITIES, RARITY_IDS, type RarityId } from '@/loot/tables/rarity';
@@ -37,6 +42,7 @@ import { ClassSlot, TextSlot, h } from '@/ui/dom';
 import { CompareTable, RARITY_SHORT, rarityMark, rarityTextColor } from '@/ui/inventory/itemView';
 import { ttkTargetsText } from '@/inventory/InventoryConfig';
 import { detailCells, statCells, type ItemStats, type ItemStatsCache } from '@/ui/inventory/itemStats';
+import { moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { Tabs, button } from '@/ui/menu/parts';
 import { readableTint } from '@/ui/readability';
@@ -65,9 +71,11 @@ export interface InventoryScreenOptions {
   toPause(): void;
   now?: () => number;
   win?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
+  /** 模組換到 slot 後的最終數值預覽（M2-06；省略時不顯示預覽）。 */
+  previewModule?: (slot: ModuleSlotId, item: ModuleItem | null) => GearPreviewRow[];
 }
 
-/** 選取：背包或武器欄的物品（uid），或武器欄的 M1 原型（slot:N）。 */
+/** 選取：背包、武器欄或模組欄的物品（uid），武器欄的 M1 原型（slot:N），或空的模組欄（mod:<欄>）。 */
 type Selection = string | null;
 
 interface TileView {
@@ -115,7 +123,7 @@ export class InventoryScreen implements MenuScreen {
   /** 最近一次開啟（onShow 到第一次畫完）的耗時（ms；自動化測試讀取）。 */
   lastOpenMs = 0;
   /** 目前格子中顯示的物品（依排序與篩選；測試讀取）。 */
-  visible: ItemInstance[] = [];
+  visible: GearItem[] = [];
 
   // DOM
   private root: HTMLElement | null = null;
@@ -129,6 +137,14 @@ export class InventoryScreen implements MenuScreen {
   private readonly rarityChips = new Map<RarityId, ClassSlot>();
   private readonly tiles = new Map<string, TileView>();
   private readonly slots: SlotView[] = [];
+  private readonly moduleSlots = new Map<ModuleSlotId, SlotView>();
+  private moduleSelect!: HTMLSelectElement;
+  private typeField!: HTMLElement;
+  private elementField!: HTMLElement;
+  private moduleField!: HTMLElement;
+  private dPreviewWrap!: HTMLElement;
+  private dPreview!: CompareTable;
+  private dPreviewTitle!: HTMLElement;
   private countText!: TextSlot;
   private fullSlot!: ClassSlot;
   private creditsText!: TextSlot;
@@ -202,7 +218,7 @@ export class InventoryScreen implements MenuScreen {
   }
 
   get selectedUid(): string | null {
-    return this.selection && !this.selection.startsWith('slot:') ? this.selection : null;
+    return this.selection && !this.selection.startsWith('slot:') && !this.selection.startsWith('mod:') ? this.selection : null;
   }
 
   // ── MenuScreen ────────────────────────────────────────
@@ -233,15 +249,7 @@ export class InventoryScreen implements MenuScreen {
     const loadout = h('aside', { class: 'sw-inv-loadout' }, [h('h3', { class: 'sw-inv-h', text: t('inv.weapons') })]);
     for (let i = 0; i < this.inv.slotCount; i++) loadout.append(this.buildSlot(i));
     loadout.append(h('h3', { class: 'sw-inv-h', text: t('inv.modules') }));
-    for (const k of ['inv.module.shield', 'inv.module.thruster', 'inv.module.grapple'] as const) {
-      loadout.append(
-        h('div', { class: 'sw-inv-slot is-locked', attrs: { 'aria-disabled': 'true', title: t('inv.module.locked') } }, [
-          h('span', { class: 'sw-inv-slot-key', text: '—' }),
-          h('span', { class: 'sw-inv-slot-name', text: t(k) }),
-          h('span', { class: 'sw-inv-slot-sub', text: t('inv.module.locked') }),
-        ]),
-      );
-    }
+    for (const slot of MODULE_SLOT_IDS) loadout.append(this.buildModuleSlot(slot));
     loadout.append(h('p', { class: 'sw-inv-tip', text: t('inv.tip.slots') }));
 
     // 中：頁籤、排序與篩選、格子
@@ -265,6 +273,11 @@ export class InventoryScreen implements MenuScreen {
       (v) => this.setQuery({ element: v as InventoryQuery['element'] }),
       'element',
     );
+    this.moduleSelect = this.makeSelect(
+      [['all', t('inv.filter.allModules')], ...MODULE_SLOT_IDS.map((m) => [m, MODULE_TYPES[m].name] as [string, string])],
+      (v) => this.setQuery({ moduleSlot: v as InventoryQuery['moduleSlot'] }),
+      'module',
+    );
     this.markSelect = this.makeSelect(
       MARK_FILTERS.map((m) => [m, t(`inv.mark.${m}`)]),
       (v) => this.setQuery({ mark: v as InventoryQuery['mark'] }),
@@ -286,8 +299,9 @@ export class InventoryScreen implements MenuScreen {
     });
     const tools = h('div', { class: 'sw-inv-tools' }, [
       h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.sort') }), this.sortSelect]),
-      h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.type') }), this.typeSelect]),
-      h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.element') }), this.elementSelect]),
+      (this.typeField = h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.type') }), this.typeSelect])),
+      (this.elementField = h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.element') }), this.elementSelect])),
+      (this.moduleField = h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.module') }), this.moduleSelect])),
       h('label', { class: 'sw-inv-field' }, [h('span', { text: t('inv.filter.mark') }), this.markSelect]),
       chips,
       reset,
@@ -307,6 +321,9 @@ export class InventoryScreen implements MenuScreen {
     this.dCompare = new TextSlot(h('div', { class: 'sw-inv-d-compare' }));
     this.dStats = new CompareTable('sw-cmp sw-inv-d-stats');
     this.dDetail = new CompareTable('sw-cmp sw-inv-d-detail');
+    this.dPreview = new CompareTable('sw-cmp sw-inv-d-preview');
+    this.dPreviewTitle = h('div', { class: 'sw-inv-h', text: t('inv.preview.title') });
+    this.dPreviewWrap = h('div', { class: 'sw-inv-d-previewwrap' }, [this.dPreviewTitle, this.dPreview.root]);
     this.dDetailNote = new TextSlot(h('p', { class: 'sw-inv-d-note' }));
     this.dDetailWrap = h('div', { class: 'sw-inv-d-detailwrap' }, [
       h('div', { class: 'sw-inv-h', text: t('inv.detail.title') }),
@@ -330,6 +347,7 @@ export class InventoryScreen implements MenuScreen {
       this.dFlags.el as HTMLElement,
       this.dCompare.el as HTMLElement,
       this.dStats.root,
+      this.dPreviewWrap,
       this.detailToggle,
       this.dDetailWrap,
       this.dElement,
@@ -448,11 +466,19 @@ export class InventoryScreen implements MenuScreen {
     this.targetSlot = slot;
   }
 
-  /** 選取的物品裝備到目標欄。 */
+  /** 選取的物品裝備到目標欄（模組：裝備到自己的模組欄）。 */
   equipSelected(slot = this.targetSlot): InventoryResult | null {
     const uid = this.selectedUid;
     if (!uid) return null;
     const item = this.inv.find(uid);
+    if (isModuleItem(item)) {
+      const r = this.inv.equipModule(uid);
+      if (r.ok) {
+        this.menu?.sound('ui.confirm');
+        this.say(t('inv.msg.equippedModule', { name: item.name, slot: MODULE_TYPES[item.slot].name }), 'good');
+      } else this.denied(r);
+      return r;
+    }
     const r = this.inv.equip(uid, slot);
     if (r.ok) {
       this.menu?.sound('ui.confirm');
@@ -466,6 +492,17 @@ export class InventoryScreen implements MenuScreen {
     const r = this.inv.unequip(slot);
     if (r.ok) {
       this.say(t('inv.msg.unequipped', { name: item?.name ?? '', slot: slot + 1 }), 'good');
+      if (item) this.selection = item.uid;
+    } else this.denied(r);
+    return r;
+  }
+
+  /** 卸下模組欄的模組（放回背包）。 */
+  unequipModuleSlot(slot: ModuleSlotId): InventoryResult {
+    const item = this.inv.moduleAt(slot);
+    const r = this.inv.unequipModule(slot);
+    if (r.ok) {
+      this.say(t('inv.msg.unequippedModule', { name: item?.name ?? '', slot: MODULE_TYPES[slot].name }), 'good');
       if (item) this.selection = item.uid;
     } else this.denied(r);
     return r;
@@ -625,6 +662,30 @@ export class InventoryScreen implements MenuScreen {
     return el;
   }
 
+  private buildModuleSlot(slot: ModuleSlotId): HTMLElement {
+    const key = new TextSlot(h('span', { class: 'sw-inv-slot-key' }));
+    const mark = h('span', { class: 'sw-inv-slot-mark' });
+    const name = new TextSlot(h('span', { class: 'sw-inv-slot-name' }));
+    const sub = new TextSlot(h('span', { class: 'sw-inv-slot-sub' }));
+    const el = button('', () => {
+      const item = this.inv.moduleAt(slot);
+      this.select(item ? item.uid : `mod:${slot}`);
+    }, { class: 'sw-inv-slot sw-inv-mslot', variant: 'ghost' });
+    el.dataset.module = slot;
+    el.append(key.el as HTMLElement, mark, name.el as HTMLElement, sub.el as HTMLElement);
+    this.moduleSlots.set(slot, {
+      el,
+      key,
+      name,
+      sub,
+      mark,
+      target: new ClassSlot(el, 'is-target'),
+      active: new ClassSlot(el, 'is-active-slot'),
+      selected: new ClassSlot(el, 'is-selected'),
+    });
+    return el;
+  }
+
   private syncFilterControls(): void {
     if (!this.root) return;
     const q = this.prefs.query;
@@ -633,6 +694,11 @@ export class InventoryScreen implements MenuScreen {
     this.typeSelect.value = q.archetype;
     this.elementSelect.value = q.element;
     this.markSelect.value = q.mark;
+    this.moduleSelect.value = q.moduleSlot;
+    // 模組頁不顯示武器的類型與元素篩選；武器頁不顯示模組欄篩選。
+    this.typeField.hidden = q.category === 'module';
+    this.elementField.hidden = q.category === 'module';
+    this.moduleField.hidden = q.category === 'weapon';
     for (const [r, slot] of this.rarityChips) slot.set(q.rarities.includes(r));
   }
 
@@ -644,10 +710,13 @@ export class InventoryScreen implements MenuScreen {
     if (this.confirm && now >= this.confirm.until) this.confirm = null;
     if (this.flash && now >= this.flash.until) this.flash = null;
     const q = this.prefs.query;
-    const qKey = `${q.category}|${q.sort}|${q.rarities.join(',')}|${q.archetype}|${q.element}|${q.mark}`;
+    const qKey = `${q.category}|${q.sort}|${q.rarities.join(',')}|${q.archetype}|${q.element}|${q.mark}|${q.moduleSlot}`;
     const targetStats = this.targetStats();
     const targetDps = targetStats ? targetStats.estimate.sustainedDps : 0;
-    const slotIds = Array.from({ length: inv.slotCount }, (_, i) => inv.slotDef(i)?.id ?? '-').join(',');
+    const slotIds =
+      Array.from({ length: inv.slotCount }, (_, i) => inv.slotDef(i)?.id ?? '-').join(',') +
+      '|' +
+      MODULE_SLOT_IDS.map((m) => inv.moduleAt(m)?.uid ?? '-').join(',');
 
     // 標頭
     const headKey = `${inv.version}|${inv.capacity}`;
@@ -715,14 +784,28 @@ export class InventoryScreen implements MenuScreen {
     this.tiles.clear();
     const frag: HTMLElement[] = [];
     for (const it of this.visible) {
-      const s = stats.ofItem(it);
       const r = RARITIES[it.rarity];
-      const dps = s.estimate.sustainedDps;
-      const better = targetDps > 0 ? (dps > targetDps * 1.005 ? 'up' : dps < targetDps * 0.995 ? 'down' : 'same') : 'same';
+      let better: 'up' | 'down' | 'same' = 'same';
+      let typeText: string;
+      let valueText: string;
+      if (isWeaponItem(it)) {
+        const dps = stats.ofItem(it).estimate.sustainedDps;
+        better = targetDps > 0 ? (dps > targetDps * 1.005 ? 'up' : dps < targetDps * 0.995 ? 'down' : 'same') : 'same';
+        typeText = WEAPON_TYPES[it.archetype].name;
+        valueText = `${Math.round(dps)}`;
+      } else {
+        // 模組：與同一模組欄的模組比較分數（基礎擲骰平均 + 詞綴數）。
+        const eq = inv.moduleAt(it.slot);
+        const mine = moduleScore(it);
+        const theirs = eq ? moduleScore(eq) : -1;
+        better = mine > theirs + 1e-6 ? 'up' : mine < theirs - 1e-6 ? 'down' : 'same';
+        typeText = MODULE_TYPES[it.slot].name;
+        valueText = t('inv.tile.affixes', { count: it.affixes.filter((a) => a.id).length });
+      }
       const el = h('button', {
-        class: 'sw-inv-tile',
+        class: `sw-inv-tile${isModuleItem(it) ? ' is-module' : ''}`,
         attrs: { type: 'button', role: 'option', title: `${r.name} · ${it.name}` },
-        dataset: { uid: it.uid, rarity: it.rarity, cmp: better },
+        dataset: { uid: it.uid, rarity: it.rarity, cmp: better, kind: it.kind },
       });
       el.style.setProperty('--r', r.color);
       el.style.setProperty('--rt', rarityTextColor(it.rarity));
@@ -738,9 +821,9 @@ export class InventoryScreen implements MenuScreen {
           h('span', { class: 'sw-inv-tile-lv sw-num', text: `Lv${it.itemLevel}` }),
         ]),
         h('span', { class: 'sw-inv-tile-name', text: it.name }),
-        h('span', { class: 'sw-inv-tile-type', text: WEAPON_TYPES[it.archetype].name }),
+        h('span', { class: 'sw-inv-tile-type', text: typeText }),
         h('span', { class: 'sw-inv-tile-dps sw-num' }, [
-          `${Math.round(dps)}`,
+          valueText,
           h('span', { class: 'sw-inv-tile-cmp', text: better === 'up' ? '▲' : better === 'down' ? '▼' : '' }),
         ]),
       );
@@ -749,7 +832,15 @@ export class InventoryScreen implements MenuScreen {
       frag.push(el);
     }
     this.grid.replaceChildren(...frag);
-    const empty = q.category === 'module' ? t('inv.empty.modules') : inv.count === 0 ? t('inv.empty.none') : this.visible.length === 0 ? t('inv.empty.filtered') : '';
+    const anyModule = inv.items.some((it) => isModuleItem(it));
+    const empty =
+      q.category === 'module' && !anyModule
+        ? t('inv.empty.modules')
+        : inv.count === 0
+          ? t('inv.empty.none')
+          : this.visible.length === 0
+            ? t('inv.empty.filtered')
+            : '';
     this.empty.textContent = empty;
     this.empty.hidden = empty === '';
   }
@@ -780,6 +871,25 @@ export class InventoryScreen implements MenuScreen {
       }
       v.el.title = i === inv.activeSlot ? t('inv.slotActive') : '';
     }
+    for (const [slot, v] of this.moduleSlots) {
+      const item = inv.moduleAt(slot);
+      v.key.set(t(`inv.module.short.${slot}`));
+      v.selected.set(this.selection === (item ? item.uid : `mod:${slot}`));
+      v.mark.replaceChildren(item ? rarityMark(item.rarity) : h('span', { class: 'sw-inv-proto', text: '—' }));
+      if (item) {
+        v.el.style.setProperty('--r', RARITIES[item.rarity].color);
+        v.el.style.setProperty('--rt', rarityTextColor(item.rarity));
+        v.el.dataset.rarity = item.rarity;
+        v.name.set(item.name);
+        v.sub.set(`${RARITIES[item.rarity].name} · Lv${item.itemLevel}`);
+      } else {
+        v.el.style.removeProperty('--r');
+        v.el.style.removeProperty('--rt');
+        delete v.el.dataset.rarity;
+        v.name.set(MODULE_TYPES[slot].name);
+        v.sub.set(t('inv.module.empty'));
+      }
+    }
   }
 
   private renderDetail(): void {
@@ -788,14 +898,23 @@ export class InventoryScreen implements MenuScreen {
     let item: ItemInstance | null = null;
     let def: Readonly<WeaponDef> | null = null;
     let slot = -1;
-    if (sel?.startsWith('slot:')) {
+    this.dPreviewWrap.hidden = true;
+    if (sel?.startsWith('mod:')) {
+      const m = sel.slice(4);
+      if (isModuleSlotId(m)) return this.renderModuleDetail(inv.moduleAt(m), m);
+    } else if (sel?.startsWith('slot:')) {
       slot = Number(sel.slice(5));
       def = inv.slotDef(slot);
       if (inv.slotItem(slot)) def = null; // 欄位已換成物品：選取失效
     } else if (sel) {
-      item = inv.find(sel);
+      const found = inv.find(sel);
+      if (isModuleItem(found)) return this.renderModuleDetail(found, found.slot);
+      item = isWeaponItem(found) ? found : null;
       if (item) slot = inv.slotOf(item.uid);
     }
+    this.dStats.root.hidden = false;
+    this.detailToggle.hidden = false;
+    (this.dAmmo.el as HTMLElement).hidden = false;
     const stats = this.options.stats.of(item, def);
     this.detail.hidden = !stats;
     this.detailEmpty.hidden = Boolean(stats);
@@ -883,6 +1002,83 @@ export class InventoryScreen implements MenuScreen {
       }
     } else if (def) {
       acts.push(h('p', { class: 'sw-inv-tip', text: t('inv.protoTip') }));
+    }
+    this.dActions.replaceChildren(...acts);
+  }
+
+  /** 模組的詳細：基礎數值（與同一模組欄的模組比較）、裝備後的最終數值、詞綴與操作。item 為 null 時是空的模組欄。 */
+  private renderModuleDetail(item: ModuleItem | null, mslot: ModuleSlotId): void {
+    const inv = this.inv;
+    const type = MODULE_TYPES[mslot];
+    const equipped = inv.moduleAt(mslot);
+    const inSlot = Boolean(item && equipped && equipped.uid === item.uid);
+    this.detail.hidden = false;
+    this.detailEmpty.hidden = true;
+    this.dDetailWrap.hidden = true;
+    this.detailToggle.hidden = true;
+    this.dElement.hidden = true;
+    this.dQuirk.hidden = true;
+    (this.dAmmo.el as HTMLElement).hidden = true;
+    const tint = item ? rarityTextColor(item.rarity) : 'var(--sw-text)';
+    this.dRarity.style.color = tint;
+    this.dName.style.color = tint;
+    this.dRarity.replaceChildren(...(item ? [rarityMark(item.rarity), ` ${RARITIES[item.rarity].name} · Lv ${item.itemLevel}`] : [t('inv.module.emptyTitle')]));
+    this.dName.textContent = item ? item.name : type.name;
+    this.detail.style.setProperty('--r', item ? RARITIES[item.rarity].color : '#8fa3ad');
+    this.dSub.set(`${type.name} · ${type.description}`);
+    const flags: string[] = [];
+    if (inSlot) flags.push(t('inv.inModuleSlot', { slot: type.name }));
+    if (item?.locked) flags.push(t('inv.flag.locked'));
+    if (item?.junk) flags.push(t('inv.flag.junk'));
+    this.dFlags.set(flags.join(' · '));
+    if (!item) {
+      this.dCompare.set(t('inv.module.emptyTip', { slot: type.name }));
+      this.dStats.root.hidden = true;
+      this.dAffixes.hidden = true;
+      this.dActions.replaceChildren();
+      return;
+    }
+    const other = inSlot ? null : equipped;
+    this.dCompare.set(inSlot ? t('inv.compare.moduleSelf') : other ? t('inv.compare.module', { name: other.name }) : t('inv.compare.moduleNone', { slot: type.name }));
+    const summary = summarizeModule(item);
+    this.dStats.root.hidden = false;
+    this.dStats.set(moduleStatCells(item, other, summary));
+    // 裝備後的最終數值（裝備中的模組：卸下後的變化）。
+    const preview = this.options.previewModule?.(mslot, inSlot ? null : item) ?? [];
+    this.dPreviewWrap.hidden = preview.length === 0;
+    if (preview.length) {
+      this.dPreviewTitle.textContent = inSlot ? t('inv.preview.unequip') : t('inv.preview.title');
+      this.dPreview.set(previewCells(preview));
+    }
+    this.dAffixes.replaceChildren(...summary.affixes.map((line) => h('li', { text: line })));
+    this.dAffixes.hidden = summary.affixes.length === 0;
+    // 操作
+    const acts: HTMLElement[] = [];
+    const uid = item.uid;
+    if (!inSlot) {
+      acts.push(button(t('inv.act.equipModule', { slot: type.name }), () => this.equipSelected(), { variant: 'primary', sound: 'none', class: 'sw-inv-act-equip' }));
+    } else {
+      const unequip = button(t('inv.act.unequip'), () => this.unequipModuleSlot(mslot), { class: 'sw-inv-act-unequip' });
+      unequip.disabled = inv.full;
+      if (inv.full) unequip.title = t('inv.denied.full', { capacity: inv.capacity });
+      acts.push(unequip);
+    }
+    acts.push(button(item.locked ? t('inv.act.unlock') : t('inv.act.lock'), () => this.toggleLock(uid), { class: 'sw-inv-act-lock' }));
+    if (!inSlot) {
+      const junk = button(item.junk ? t('inv.act.unjunk') : t('inv.act.junk'), () => this.toggleJunk(uid), { class: 'sw-inv-act-junk' });
+      junk.disabled = item.locked;
+      acts.push(junk);
+      const shards = inv.salvageValue(item);
+      const armed = this.armed(`salvage:${uid}`);
+      const sv = button(armed ? t('inv.act.salvageConfirm', { shards }) : t('inv.act.salvage', { shards }), () => this.salvageSelected(), {
+        variant: 'danger',
+        sound: 'none',
+        class: 'sw-inv-act-salvage',
+      });
+      sv.disabled = item.locked;
+      if (item.locked) sv.title = t('inv.denied.locked');
+      sv.classList.toggle('is-armed', armed);
+      acts.push(sv);
     }
     this.dActions.replaceChildren(...acts);
   }

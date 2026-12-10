@@ -18,6 +18,9 @@ export const SAVE_MIGRATIONS: Readonly<Record<number, SaveMigration>> = {};
 /** 物品遷移：目前只有物品格式 1，沒有遷移步驟。 */
 export const ITEM_MIGRATIONS: Readonly<Record<number, ItemMigration>> = {};
 
+/** 模組物品遷移（M2-06；模組物品有自己的格式號 MODULE_ITEM_FORMAT）：目前只有格式 1，沒有遷移步驟。 */
+export const MODULE_ITEM_MIGRATIONS: Readonly<Record<number, ItemMigration>> = {};
+
 export function isJsonObject(x: unknown): x is JsonObject {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
 }

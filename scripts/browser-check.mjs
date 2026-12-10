@@ -13,6 +13,9 @@
 //               → 雙擊裝備 → 鎖定、右鍵標記垃圾、分解、一鍵分解垃圾 → 背包鍵關閉回到遊玩 → 重新整理後背包、武器欄、旗標與碎片一致；
 //               Esc 回到暫停選單；60 件時開啟 < 50 ms。全部用滑鼠事件（click／dblclick／contextmenu）操作。
 //               有 --shots 時存下 M2-05-*.png。
+//   gear        M2-06：地上的推進器模組（額外 Dash）→ 準星指向顯示模組卡（含「裝備後」預覽）→ 長按 E 裝備 → Dash 充能 2 → 3、
+//               HUD 顯示 3 格 → 開背包看模組欄與詳細 → 暫停後重新整理，模組欄與 Dash 充能仍在；著色器程式數不增加、沒有主控台錯誤。
+//               有 --shots 時存下 M2-06-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -763,6 +766,114 @@ try {
       if (problems.length) throw new Error(problems.join('、'));
       const b = JSON.parse(before);
       return `物品卡詳細 ${card.rows} 列；背包 ${opened.tiles} 件開啟 ${opened.ms.toFixed(1)} ms；比較「${cmp.compare}」${cmp.deltas.join(' ')}；雙擊裝備、鎖定、垃圾 ${ops.junkCount} 件、分解 → 碎片 ${ops.shards2}；Esc → 暫停選單；Tab 開關；重新整理後 ${b.items.length} 件與旗標一致；60 件開啟 ${big.times.map((x) => x.toFixed(1)).join('／')} ms（內部 ${big.internal.toFixed(1)} ms）`;
+    });
+
+    await scenario('gear', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      await boot();
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.save.deleteSave(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const ground = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const look = (x, y, z) => {
+          const eyeY = sw.player.position.y + sw.player.state.eyeHeight;
+          const dx = x - sw.player.position.x, dz = z - sw.player.position.z;
+          sw.input.view.set(Math.atan2(-dx, -dz), Math.atan2(y - eyeY, Math.hypot(dx, dz)));
+        };
+        sw.loot.spawner.clearAll();
+        sw.player.teleport({ x: 0, y: 0.35, z: 62 }, 0, 0);
+        await wait(300);
+        const p = sw.player.position;
+        const dashBefore = sw.player.abilities.dash.max;
+        const pipsBefore = document.querySelectorAll('.sw-ability-dash .sw-pip').length;
+        return { dashBefore, pipsBefore, p: { x: p.x, z: p.z } };
+      })()`);
+      // 地上的推進器模組（指定「額外 Dash」詞綴）→ 準星指向 → 長按 E 裝備。
+      const pick = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const look = (x, y, z) => {
+          const eyeY = sw.player.position.y + sw.player.state.eyeHeight;
+          const dx = x - sw.player.position.x, dz = z - sw.player.position.z;
+          sw.input.view.set(Math.atan2(-dx, -dz), Math.atan2(y - eyeY, Math.hypot(dx, dz)));
+        };
+        const p = sw.player.position;
+        const m = sw.gear.generateModule({ level: 12, seed: 6262, rarity: 'epic', slot: 'thruster', affixes: ['thruster.extraDash'] });
+        const g = sw.loot.spawner.spawnModule(m, { x: p.x, y: 0.9, z: p.z - 1.6 }, { eject: false, yaw: 0 });
+        await wait(1200);
+        look(g.pos.x, g.pos.y, g.pos.z);
+        await wait(500);
+        const card = document.querySelector('.sw-card-module');
+        const out = {
+          spawned: !!g,
+          settled: g.state,
+          focused: sw.loot.interaction.state.focused?.kind ?? null,
+          card: !!card && !card.hidden,
+          cardName: card?.querySelector('.sw-card-name')?.textContent ?? '',
+          preview: [...(card?.querySelectorAll('.sw-card-preview .sw-cmp-row') ?? [])].filter((r) => !r.hidden).map((r) => r.textContent).join(' / '),
+        };
+        const bit = sw.actionBit.interact;
+        let n = 0;
+        sw.input.setFrameSource((f) => { n++; f.held |= bit; if (n === 1) f.pressed |= bit; return n < 100; });
+        await wait(1100);
+        sw.input.setFrameSource(null);
+        await wait(300);
+        out.removed = !sw.loot.spawner.items.includes(g);
+        out.equipped = sw.loot.backpack.modules.thruster?.uid === m.uid;
+        out.dash = sw.player.abilities.dash.max;
+        out.stat = sw.playerStats.get('dashCharges');
+        out.pips = document.querySelectorAll('.sw-ability-dash .sw-pip').length;
+        out.uid = m.uid;
+        return out;
+      })()`);
+      saveShot('M2-06-equipped-hud.png', await page.screenshot());
+      // 背包：模組欄與詳細（點模組欄 → 卸下預覽）。
+      const inv = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.openInventory();
+        await wait(400);
+        const slot = document.querySelector('.sw-inv-mslot[data-module="thruster"]');
+        slot?.click();
+        await wait(200);
+        const name = document.querySelector('.sw-inv-d-name, .sw-inv-detail [class*="name"]')?.textContent ?? '';
+        const preview = [...document.querySelectorAll('.sw-inv-d-preview .sw-cmp-row')].filter((r) => !r.hidden).length;
+        return { open: sw.menu.isOpen, slotText: slot?.textContent ?? '', name, preview };
+      })()`);
+      saveShot('M2-06-inventory.png', await page.screenshot());
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.closeInventory(true); })()`);
+      await sleep(300);
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      await page.evaluate(`window.__shardwake.game.pause('user')`);
+      await sleep(300);
+      await page.evaluate(`window.__swMark = 1; location.reload()`);
+      await sleep(300);
+      await boot();
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(600);
+      const after = await page.evaluate(`(() => { const sw = window.__shardwake; return { uid: sw.loot.backpack.modules.thruster?.uid ?? null, dash: sw.player.abilities.dash.max, pips: document.querySelectorAll('.sw-ability-dash .sw-pip').length }; })()`);
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (!pick.spawned || pick.settled !== 'settled' || pick.focused !== 'loot' || !pick.card || !pick.cardName) problems.push(`地上模組或模組卡異常 ${JSON.stringify(pick)}`);
+      if (!pick.preview.includes('Dash')) problems.push(`模組卡沒有 Dash 充能預覽：${pick.preview}`);
+      if (!pick.removed || !pick.equipped || pick.dash !== ground.dashBefore + 1 || pick.stat !== pick.dash || pick.pips !== ground.pipsBefore + 1)
+        problems.push(`長按裝備後 Dash 異常：${JSON.stringify({ ...pick, before: ground })}`);
+      if (!inv.open || inv.name !== pick.cardName || !inv.slotText.includes(pick.cardName) || inv.preview < 1) problems.push(`背包模組欄異常 ${JSON.stringify(inv)}`);
+      if (programs1 > programs0) problems.push(`著色器程式數增加 ${programs0} → ${programs1}`);
+      if (after.uid !== pick.uid || after.dash !== pick.dash || after.pips !== pick.pips) problems.push(`重新整理後模組欄不一致 ${JSON.stringify(after)}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      return `「${pick.cardName}」模組卡預覽「${pick.preview.split(' / ')[0]}」；長按 E 裝備後 Dash ${ground.dashBefore} → ${pick.dash}、HUD ${pick.pips} 格；背包模組欄與卸下預覽 ${inv.preview} 列；重新整理後仍在；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

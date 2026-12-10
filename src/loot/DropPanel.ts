@@ -1,4 +1,4 @@
-// 調參面板「掉落」（M2-03）：在準星前方生成 6 種稀有度、一次掉落 50 把、依來源掉落、清除地面物品、恢復預設武器；
+// 調參面板「掉落」（M2-03）：在準星前方生成 6 種稀有度、3 種模組（M2-06）、一次掉落 50 把、依來源掉落、清除地面物品、恢復預設武器；
 // 掉落表（每個來源的數量與稀有度倍率）、保底、生成器（噴出、靜止、吸附）、光柱、互動、備彈池都可調。
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { ConfigSchema, DebugPanel, ParamSpec } from '@/debug/DebugPanel';
@@ -11,6 +11,8 @@ import { DROP_SOURCES, type DropSource } from '@/loot/LootTables';
 import type { LootSpawner } from '@/loot/LootSpawner';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
 import { generate } from '@/loot/WeaponGenerator';
+import { generateModule } from '@/gear/ModuleGenerator';
+import { MODULE_SLOT_IDS } from '@/gear/ModuleTables';
 import type { Vec3Like } from '@/physics/Physics';
 import { AMMO_POOL_IDS, type AmmoPools } from '@/weapons/AmmoPools';
 
@@ -77,6 +79,16 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
         title: `${cfg.sources[s].name}掉落（前方）`,
         onClick: () => dropFront((p) => void spawner.drop(s, { x: p.x, y: p.y + 1, z: p.z }, { level: levelOf() }), 1),
       })),
+      {
+        title: '3 種模組（前方一排，史詩）',
+        onClick: () =>
+          dropFront((p, i, n, r, yaw) => {
+            const off = (i - (n - 1) / 2) * 1.4;
+            const at = { x: p.x + r.x * off, y: p.y + 0.6, z: p.z + r.z * off };
+            const item = generateModule({ level: levelOf(), seed: (Math.random() * 0x100000000) >>> 0, rarity: 'epic', slot: MODULE_SLOT_IDS[i]!, acquiredAt: 0 });
+            spawner.spawnModule(item, at, { eject: false, source: 'panel', yaw });
+          }, MODULE_SLOT_IDS.length),
+      },
       { title: '清除地面物品', onClick: () => spawner.clearAll() },
       { title: '恢復預設武器', onClick: () => o.resetLoadout() },
       {
@@ -134,6 +146,11 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
       max: { label: '最多', min: 0, max: 10, step: 1 },
     });
     panel.bindConfig(`${base}/修復球`, flat(src.orbs, ['chance', 'min', 'max']), {
+      chance: { label: '機率', min: 0, max: 1, step: 0.01 },
+      min: { label: '最少', min: 0, max: 10, step: 1 },
+      max: { label: '最多', min: 0, max: 10, step: 1 },
+    });
+    panel.bindConfig(`${base}/模組`, flat(src.modules, ['chance', 'min', 'max']), {
       chance: { label: '機率', min: 0, max: 1, step: 0.01 },
       min: { label: '最少', min: 0, max: 10, step: 1 },
       max: { label: '最多', min: 0, max: 10, step: 1 },
@@ -226,7 +243,7 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
       if (acc < 0.25) return;
       acc = 0;
       const sp = spawner;
-      monitor.ground = `武器 ${sp.weaponCount}／拾取物 ${sp.pickupCount}／飛行 ${sp.flyingCount}／移回 ${sp.stats.respawned}`;
+      monitor.ground = `武器 ${sp.weaponCount}／模組 ${sp.moduleCount}／拾取物 ${sp.pickupCount}／飛行 ${sp.flyingCount}／移回 ${sp.stats.respawned}`;
       monitor.pity = `連續 ${sp.pity.misses} 把沒有史詩以上（硬保底 ${cfg.pity.hardCap}）`;
       monitor.backpack = `${o.backpack.count}/${o.backpack.config.capacity}／晶幣 ${o.backpack.credits}`;
       monitor.ammo = o.ammo.infinite ? '無限' : AMMO_POOL_IDS.map((id) => `${o.ammo.config.pools[id].name} ${o.ammo.amounts[id]}`).join(' · ');
