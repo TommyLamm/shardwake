@@ -87,6 +87,14 @@ export class GameStorage {
     return this._reason;
   }
 
+  /**
+   * 是否有可用的 localStorage 後端（M2-04）：有後端時 trySetString 成功即代表已寫入 localStorage，
+   * 即使其他資料曾經寫入失敗而讓 isPersistent 變成 false。
+   */
+  get hasBackend(): boolean {
+    return this.backend !== null;
+  }
+
   getString(key: string): string | null {
     assertVersionedKey(key);
     if (this.memory.has(key)) return this.memory.get(key)!;

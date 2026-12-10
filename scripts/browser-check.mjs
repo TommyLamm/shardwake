@@ -7,10 +7,12 @@
 //   drops       M2-03：地上 50 個掉落物的 draw call 增量（≤ 10）與著色器程式數不變、靜止後沒有掉出地圖或卡進牆裡、
 //               準星指向武器顯示物品卡與提示、點按 E 放入背包、長按 E 裝備、寶箱掉落、彈藥盒補充備彈池。
 //               有 --shots 時存下 6 種稀有度在白牆／天空／地板前、物品卡、寶箱、50 個掉落物的 M2-03-*.png。
+//   save        M2-04：點按 E 放入背包、長按 E 裝備、撿晶幣後暫停（立即存檔）→ 重新整理：背包、武器欄、晶幣、備彈完全一致；
+//               設定頁「存檔」顯示已存檔；主存檔被截斷後重新整理改用備份；刪除存檔後回到原型武器。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo。
-//   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩。
+//   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
 //   nowebgl     以 --disable-3d-apis 停用 WebGL：顯示「無法使用 3D 繪圖」錯誤畫面與重試按鈕，不是白畫面。
@@ -412,6 +414,102 @@ try {
       return `draw calls ${calls0} → ${calls1}（50 個掉落物）；靜止 ${settle.n} 個、移回 ${settle.respawned}；卡片「${pick.cardName}」、背包 +${pick.tapped}、長按裝備；寶箱掉落 ${chest.items} 個；特殊備彈 ${ammo.got}；著色器程式 ${programs0} → ${programs1}`;
     });
 
+    await scenario('save', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      const reload = async () => {
+        await page.evaluate(`window.__swMark = 1; location.reload()`);
+        await sleep(300);
+        await boot();
+      };
+      // 頁面端：目前的背包、武器欄、晶幣、備彈（比較用）。
+      const snap = `(() => {
+        const sw = window.__shardwake;
+        const bp = sw.loot.backpack;
+        return JSON.stringify({
+          items: bp.items.map((i) => i.uid + ':' + i.rarity + ':' + i.acquiredAt),
+          equipped: sw.weapons.slots.map((w, i) => (w ? w.def.id : null) + '|' + (bp.equippedAt(i, w?.def.id)?.uid ?? '-')),
+          credits: bp.credits,
+          ammo: sw.ammoPools.amounts,
+        });
+      })()`;
+      await boot();
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.save.deleteSave(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(500);
+      // 透過拾取流程：點按放入背包 ×3、長按裝備 ×1（原本的原型武器直接替換）、晶幣、關閉無限備彈後消耗一些特殊彈藥。
+      const picked = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const L = sw.loot;
+        const ok = [];
+        for (let i = 0; i < 3; i++) ok.push(L.takeWeapon(L.generate({ level: 15, seed: 9100 + i, rarity: ['rare', 'legendary', 'prototype'][i] }), false));
+        ok.push(L.takeWeapon(L.generate({ level: 15, seed: 9200, rarity: 'epic', archetype: 'shotgun' }), true));
+        L.backpack.addCredits(321);
+        sw.settings.set('trainingInfiniteAmmo', false);
+        sw.ammoPools.amounts.special = 17;
+        return ok;
+      })()`);
+      await sleep(400);
+      await page.evaluate(`window.__shardwake.game.pause('user')`);
+      await sleep(200);
+      const before = await page.evaluate(snap);
+      const st1 = await page.evaluate(`JSON.stringify(window.__shardwake.save.status)`);
+      await reload();
+      const after = await page.evaluate(snap);
+      const st2 = await page.evaluate(`(() => { const s = window.__shardwake.save.status; return { kind: s.kind, from: s.loadedFrom }; })()`);
+      // 設定頁「存檔」。
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.panel.close(); sw.menu.open('settings'); sw.settingsScreen.showPage('save'); })()`);
+      await sleep(400);
+      const pageText = await page.evaluate(`window.__shardwake.savePage.statusText`);
+      saveShot('M2-04-save-page.png', await page.screenshot());
+      // 主存檔被截斷 → 重新整理改用備份（先再存一次，讓備份存在）。
+      // 只改備彈（不觸發節流存檔），立即存兩次讓備份是前一份，再截斷主存檔並馬上重新整理。
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.save.save('test'); sw.ammoPools.amounts.normal = 5; sw.save.save('test'); localStorage.setItem('shardwake:save:v1', localStorage.getItem('shardwake:save:v1').slice(0, 50)); })()`);
+      await reload();
+      const corrupt = await page.evaluate(`(() => { const sw = window.__shardwake; const s = sw.save.status; return { from: s.loadedFrom, hasCorrupt: s.hasCorrupt, credits: sw.loot.backpack.credits, items: sw.loot.backpack.count, raw: !!localStorage.getItem('shardwake:save:v1:corrupt'), notes: [...document.querySelectorAll('.sw-notes')].map((n) => n.textContent).join('|') }; })()`);
+      // 設定頁的按鈕：匯出 → 刪除（第一次只進入確認）→ 再按一次刪除 → 貼上匯出字串 → 匯入（兩次）。
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.game.pause('user'); sw.menu.open('settings'); sw.settingsScreen.showPage('save'); })()`);
+      await sleep(300);
+      const btn = (label) => `[...document.querySelectorAll('.sw-save-page button')].find((b) => b.textContent.startsWith('${label}'))`;
+      await page.evaluate(`${btn('匯出存檔')}.click()`);
+      await sleep(300);
+      const ui = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const field = document.querySelector('.sw-save-field');
+        const exported = field.value;
+        const del = ${btn('刪除存檔')};
+        del.click();
+        const armed = { label: del.textContent, items: sw.loot.backpack.count };
+        del.click();
+        const afterDelete = sw.loot.backpack.count;
+        field.value = exported;
+        const imp = ${btn('匯入存檔')};
+        imp.click();
+        imp.click();
+        return { prefix: exported.slice(0, 15), armed, afterDelete, afterImport: sw.loot.backpack.count, credits: sw.loot.backpack.credits, flash: document.querySelector('.sw-save-flash').textContent };
+      })()`);
+      // 刪除存檔 → 背包清空、武器欄回到原型。
+      const deleted = await page.evaluate(`(() => { const sw = window.__shardwake; sw.save.deleteSave(); sw.settings.set('trainingInfiniteAmmo', true); return { items: sw.loot.backpack.count, credits: sw.loot.backpack.credits, slot0: sw.weapons.slots[0].def.id, keys: Object.keys(localStorage).filter((k) => k.startsWith('shardwake:save')).sort() }; })()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (picked.some((x) => !x)) problems.push(`拾取失敗 ${JSON.stringify(picked)}`);
+      if (before !== after) problems.push(`重新整理後不一致：${before} ≠ ${after}`);
+      if (JSON.parse(st1).kind !== 'ok' || st2.kind !== 'ok' || st2.from !== 'main') problems.push(`存檔狀態 ${st1} → ${JSON.stringify(st2)}`);
+      if (!pageText.startsWith('已存檔')) problems.push(`設定頁狀態「${pageText}」`);
+      if (corrupt.from !== 'backup' || !corrupt.hasCorrupt || !corrupt.raw || corrupt.items !== 3 || corrupt.credits !== 321 || !corrupt.notes.includes('備份')) problems.push(`損毀改用備份異常 ${JSON.stringify(corrupt)}`);
+      if (ui.prefix !== 'SHARDWAKE-SAVE:' || !ui.armed.label.startsWith('再按一次') || ui.armed.items !== 3 || ui.afterDelete !== 0 || ui.afterImport !== 3 || ui.credits !== 321)
+        problems.push(`設定頁按鈕異常 ${JSON.stringify(ui)}`);
+      if (deleted.items !== 0 || deleted.credits !== 0 || deleted.keys.join() !== 'shardwake:save:v1') problems.push(`刪除存檔異常 ${JSON.stringify(deleted)}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      const b = JSON.parse(before);
+      return `背包 ${b.items.length} 件、裝備 ${b.equipped.filter((x) => !x.endsWith('|-')).length} 欄、晶幣 ${b.credits}、特殊備彈 ${b.ammo.special} 重新整理後一致；設定頁「${pageText}」；主存檔截斷後改用備份；設定頁匯出 → 二次確認刪除 → 匯入還原（${ui.flash}）；刪除後回到原型`;
+    });
+
     await scenario('cover', async () => {
       const page = await browser.newPage(`${server.url}#cover`);
       await page.waitFor(`document.documentElement.dataset.swCover === 'ready'`, { timeout: 90000 });
@@ -455,11 +553,26 @@ try {
       const persistent = await page.evaluate(`window.__shardwake.storage.isPersistent`);
       await page.evaluate(`window.__shardwake.settings.set('sensitivity', 1.7)`);
       const kept = await page.evaluate(`window.__shardwake.settings.get('sensitivity')`);
+      // 存檔（M2-04）：狀態 memory，拾取、存檔、匯出照常，選單與設定頁提示「目前無法存檔」。
+      const save = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const took = sw.loot.takeWeapon(sw.loot.generate({ level: 5, seed: 77 }), false);
+        const r = sw.save.save('test');
+        const exported = sw.save.exportString().length;
+        sw.game.pause('user');
+        sw.menu.open('settings');
+        sw.settingsScreen.showPage('save');
+        return { took, ok: r.ok, persistent: r.persistent, kind: sw.save.status.kind, exported, count: sw.loot.backpack.count };
+      })()`);
+      await sleep(400);
+      const saveText = await page.evaluate(`window.__shardwake.savePage.statusText`);
       const errs = realErrors(page);
       await page.close();
       if (persistent !== false || kept !== 1.7) throw new Error(`persistent=${persistent} sensitivity=${kept}`);
+      if (!save.took || !save.ok || save.persistent || save.kind !== 'memory' || save.exported < 20 || save.count !== 1 || !saveText.startsWith('目前無法存檔'))
+        throw new Error(`存檔：${JSON.stringify(save)}「${saveText}」`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
-      return '退回記憶體儲存，可遊玩';
+      return '退回記憶體儲存，可遊玩；存檔狀態「目前無法存檔」，拾取與匯出照常';
     });
 
     await scenario('contextlost', async () => {

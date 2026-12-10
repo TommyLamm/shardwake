@@ -505,6 +505,85 @@
   color: var(--sw-good);
 }
 
+/* 存檔頁（M2-04） */
+.sw-save-page {
+  gap: calc(8px * var(--u));
+  padding: calc(4px * var(--u)) calc(10px * var(--u));
+}
+
+.sw-save-page p {
+  margin: 0;
+}
+
+.sw-save-status {
+  font-size: calc(15px * var(--u));
+  color: var(--sw-good);
+}
+
+.sw-save-status[data-kind='memory'],
+.sw-save-status[data-kind='failed'],
+.sw-save-status[data-kind='protected'] {
+  color: var(--sw-warn);
+}
+
+.sw-save-status[data-kind='disabled'],
+.sw-save-details {
+  color: var(--sw-dim);
+}
+
+.sw-save-summary {
+  font-size: calc(13px * var(--u));
+}
+
+.sw-save-details {
+  font-size: calc(11px * var(--u));
+}
+
+.sw-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--u));
+  margin-top: calc(4px * var(--u));
+}
+
+.sw-save-confirm.is-armed {
+  border-color: var(--sw-warn);
+  color: var(--sw-warn);
+}
+
+.sw-btn-danger.sw-save-confirm.is-armed {
+  border-color: var(--sw-danger);
+  color: #fff;
+  background: rgb(255 90 106 / 35%);
+}
+
+.sw-save-field {
+  width: 100%;
+  min-height: calc(72px * var(--u));
+  box-sizing: border-box;
+  padding: calc(6px * var(--u)) calc(8px * var(--u));
+  font: calc(11px * var(--u)) / 1.4 ui-monospace, Consolas, monospace;
+  color: var(--sw-text);
+  background: #08121c;
+  border: 1px solid var(--sw-line);
+  resize: vertical;
+  word-break: break-all;
+}
+
+.sw-save-field:focus-visible {
+  outline: 1px solid var(--sw-cyan);
+}
+
+.sw-save-flash {
+  min-height: 1.4em;
+  font-size: calc(12px * var(--u));
+  color: var(--sw-cyan);
+}
+
+.sw-save-hint {
+  margin-top: calc(6px * var(--u)) !important;
+}
+
 /* 按鍵配置 */
 .sw-binds {
   display: grid;

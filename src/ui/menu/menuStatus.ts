@@ -17,6 +17,8 @@ export interface MenuStatusState {
   /** 是否使用滑鼠鎖定。 */
   useLock: boolean;
   storagePersistent: boolean;
+  /** 存檔的問題提示（M2-04：保護模式、寫入失敗、從備份讀取；沒有時 null）。 */
+  saveNotice?: string | null;
   /** Web Audio 不可用（靜音進行）。 */
   audioUnavailable?: boolean;
 }
@@ -36,6 +38,7 @@ export function menuStatus(s: MenuStatusState): MenuStatus {
     else if (s.mode === 'paused' && s.lockCooldown && s.useLock) notes.push(t('note.lockCooldown'));
     if (s.mode === 'paused' && (s.pauseReason === 'hidden' || s.pauseReason === 'blur')) notes.push(t('note.autoPaused'));
     if (!s.storagePersistent) notes.push(t('note.storageUnavailable'));
+    if (s.saveNotice) notes.push(s.saveNotice);
     if (!s.useLock) notes.push(t('note.noLock'));
     if (s.audioUnavailable) notes.push(t('note.audioUnavailable'));
     return { notes, hint: null };

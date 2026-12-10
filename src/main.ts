@@ -7,7 +7,8 @@
 // 靶標與戰鬥回饋（M1-12：PlayerHealth、TargetManager（假人、移動靶、訓練無人機、DPS 計看板）、命中標記、傷害數字、受擊畫面回饋）、
 // 程序合成音效（M1-13：AudioEngine（玩家第一次操作才建立 AudioContext）、AudioEventBinder（事件 → 音效）、載入時預渲染）、
 // HUD、選單與設定（M1-14：ui/Hud 與 ui/hud/ 的元件、ui/menu/ 的標題／暫停／設定／按鍵配置／操作說明、i18n 字串表）、
-// 調校工具（M1-15：tools/ 的預設組合、輸入錄製與確定性重播、鬼影、跑酷計時賽、#demo 示範，調參面板「工具」）。
+// 調校工具（M1-15：tools/ 的預設組合、輸入錄製與確定性重播、鬼影、跑酷計時賽、#demo 示範，調參面板「工具」）、
+// 本機存檔（M2-04：save/ 的 SaveSystem 與 setupSave，設定頁「存檔」）。
 // renderer.setAnimationLoop 每畫面呼叫 Game.frame()：beginFrame（滑鼠視角）→ 固定步長模擬 → update → render（PostFX）。
 // 滑鼠鎖定流程見 input/LockFlow.ts：選單的「開始／繼續」按鈕與點擊背景在點擊事件中請求鎖定。
 // 鏡頭由 CameraRig 放在玩家插值後的眼睛位置並疊加鏡頭效果（M1-08）；自由飛行相機保留為除錯用的穿牆飛行。
@@ -61,6 +62,8 @@ import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { AmmoPools } from '@/weapons/AmmoPools';
 import { setupLoot } from '@/loot/LootSetup';
+import { SaveSystem } from '@/save/SaveSystem';
+import { saveNotice, setupSave } from '@/save/SaveBinding';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
 import { ALL_ARCHETYPES } from '@/weapons/archetypes';
 import { warmupWeaponModels } from '@/loot/warmup';
@@ -88,6 +91,7 @@ import { Menu } from '@/ui/menu/Menu';
 import { menuStatus, type MenuStatusState } from '@/ui/menu/menuStatus';
 import { HelpScreen, PauseScreen, SCREEN, TitleScreen, type MenuActions } from '@/ui/menu/screens';
 import { SettingsScreen } from '@/ui/menu/SettingsScreen';
+import { SavePage } from '@/ui/menu/SavePage';
 import { t } from '@/i18n';
 import { setupTuningTools } from '@/tools/TuningTools';
 import { COVER_CONFIG, COVER_PANEL, CoverMode, coverView } from '@/tools/cover';
@@ -615,6 +619,30 @@ async function boot(ui: BootUi): Promise<void> {
     settings,
     message: (text, opts) => hudMessages.push(text, opts),
   });
+  // ── 本機存檔（M2-04）──────────────────────────────────
+  // 讀檔後把背包、武器欄、晶幣、備彈與保底套用到遊戲；之後拾取、裝備、暫停、離開頁面時自動寫入 shardwake:save:v1。
+  // #demo（示範錄影使用預設武器）與 #cover（不寫入玩家資料）不讀寫存檔。
+  const saveSystem = new SaveSystem({
+    storage,
+    gameVersion: GAME_VERSION,
+    enabled: !coverMode && !hasHashFlag(location.hash, 'demo'),
+    weaponSlots: weapons.slots.length,
+  });
+  saveSystem.load();
+  game.addSystem(
+    setupSave({
+      save: saveSystem,
+      bus,
+      panel,
+      backpack: loot.backpack,
+      weapons,
+      ammo: ammoPools,
+      pity: loot.spawner.pity,
+      isPlaying: () => game.mode === 'playing',
+      message: (text, opts) => hudMessages.push(text, opts),
+    }),
+  );
+  window.addEventListener('pagehide', () => void saveSystem.flush('pagehide'));
   bus.on('level:respawn', () => hudMessages.push(t('hud.msg.checkpoint'), { key: 'respawn' }));
   bus.on('player:revived', () => hudMessages.push(t('hud.msg.revived'), { key: 'respawn' }));
   bus.on('storage:status', ({ persistent }) =>
@@ -1071,13 +1099,20 @@ async function boot(ui: BootUi): Promise<void> {
       s.lockError = lockFlow.error;
       s.lockCooldown = pointerLock.inCooldown;
       s.storagePersistent = storage.isPersistent;
+      s.saveNotice = saveNotice(saveSystem.status);
       s.audioUnavailable = audio.status === 'unavailable';
       return menuStatus(s);
     },
   });
   menu.register(new TitleScreen({ actions: menuActions, fullscreen, version: GAME_VERSION }));
   menu.register(new PauseScreen({ actions: menuActions, fullscreen, version: GAME_VERSION }));
-  const settingsScreen = menu.register(new SettingsScreen({ settings, isPersistent: () => storage.isPersistent })) as SettingsScreen;
+  const savePage = new SavePage({
+    save: saveSystem,
+    summary: () => ({ count: loot.backpack.count, capacity: loot.backpack.config.capacity, credits: loot.backpack.credits }),
+  });
+  const settingsScreen = menu.register(
+    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, extraPages: [{ label: t('settings.tab.save'), page: savePage }] }),
+  ) as SettingsScreen;
   const controlsScreen = menu.register(new ControlsScreen({ bindings })) as ControlsScreen;
   menu.register(new HelpScreen(bindings));
   game.addSystem(menu);
@@ -1166,7 +1201,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ statusEffects, statusFx },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
-        ...{ tools, errorScreen, frameGuard },
+        ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
     }

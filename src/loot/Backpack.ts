@@ -1,5 +1,6 @@
 // 背包與錢包（M2-03 的最小版本）：拾取的武器、晶幣，以及各武器欄目前裝備的物品。
-// 只在記憶體中（存檔是 M2-04、背包介面與 Inventory 模型是 M2-05，到時候由它們取代或接手這份資料）。
+// 存檔由 M2-04 的 save/SaveBinding.ts 負責（讀檔時呼叫 restore，內容改變時 version 遞增觸發存檔）；
+// 背包介面與 Inventory 模型是 M2-05，到時候由它取代或接手這份資料。
 // equipped[slot] 記錄欄位裡的武器是哪一件物品（M1 的原型武器沒有物品，為 null）；以 WeaponDef.id（= 物品 uid）核對，
 // 調參面板「生成器」直接裝備時不會留下過期的紀錄。
 import type { ItemInstance } from '@/loot/ItemInstance';
@@ -65,6 +66,15 @@ export class Backpack {
   setEquipped(slot: number, item: ItemInstance | null): void {
     if (slot < 0 || slot >= this.equipped.length) return;
     this.equipped[slot] = item;
+    this.version++;
+  }
+
+  /** 以存檔內容取代（M2-04）：超過容量時仍全部放入，不丟掉玩家的物品。 */
+  restore(items: readonly ItemInstance[], equipped: readonly (ItemInstance | null)[], credits: number): void {
+    this.items.length = 0;
+    this.items.push(...items);
+    for (let i = 0; i < this.equipped.length; i++) this.equipped[i] = equipped[i] ?? null;
+    this.credits = Number.isFinite(credits) ? Math.max(0, Math.round(credits)) : 0;
     this.version++;
   }
 

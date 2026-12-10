@@ -135,7 +135,7 @@ export const DROP_CONFIG: DropConfig = {
   needFloor: 0.35,
 };
 
-/** 保底狀態（M2-04 存檔可保存；目前只留在記憶體）。 */
+/** 保底狀態（M2-04 起保存在存檔的 loot.pity）。 */
 export interface PityState {
   /** 連續沒有史詩以上的武器數。 */
   misses: number;

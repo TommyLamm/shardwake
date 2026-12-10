@@ -1,6 +1,7 @@
 // 設定畫面（M1-14）：頁籤（控制、畫面、鏡頭、回饋、音效）＋依 SETTINGS_PAGES 產生的控制項。
 // 改動立即呼叫 SettingsStore.update（驗證、夾住範圍、存檔、通知各系統套用）；其他地方（調參面板）改了設定也會同步回來。
 // 「恢復預設」只重設目前頁籤的欄位。儲存不可用時顯示提示，設定照常套用（只保留到關閉頁面）。
+// 額外頁籤（extraPages，例如 M2-04 的「存檔」）由呼叫端提供內容，接在設定頁籤之後；這些頁籤不顯示「恢復預設」。
 import type { Settings, SettingsKey, SettingsStore } from '@/core/Settings';
 import { t, tDynamic } from '@/i18n';
 import { cmPer360 } from '@/input/Mouse';
@@ -26,10 +27,21 @@ interface Control {
   refresh(): void;
 }
 
+/** 不是設定欄位的頁籤（M2-04「存檔」）。 */
+export interface SettingsExtraPage {
+  readonly id: string;
+  readonly root: HTMLElement;
+  onShow?(): void;
+  /** 頁籤顯示中時每畫面呼叫。 */
+  update?(realDt: number): void;
+}
+
 export interface SettingsScreenOptions {
   settings: SettingsStore;
   /** 設定是否會保存（儲存不可用時顯示提示）。 */
   isPersistent: () => boolean;
+  /** 額外頁籤：[id → 顯示名稱, 頁面]。 */
+  extraPages?: readonly { label: string; page: SettingsExtraPage }[];
 }
 
 let uid = 0;
@@ -45,6 +57,7 @@ export class SettingsScreen implements MenuScreen {
   private statusTimer = 0;
   private visible = false;
   private dirty = false;
+  private resetBtn: HTMLButtonElement | null = null;
 
   constructor(private readonly options: SettingsScreenOptions) {
     this.statusEl = h('span', { class: 'sw-settings-status' });
@@ -63,10 +76,11 @@ export class SettingsScreen implements MenuScreen {
   build(menu: Menu): HTMLElement {
     this.body = h('div', { class: 'sw-screen-body sw-settings-body' });
     this.tabs = new Tabs(
-      SETTINGS_PAGES.map((p) => ({ id: p.id, label: t(p.labelKey) })),
+      [...SETTINGS_PAGES.map((p) => ({ id: p.id, label: t(p.labelKey) })), ...this.extras().map((x) => ({ id: x.page.id, label: x.label }))],
       (id) => this.showPage(id),
     );
     const reset = button(t('menu.resetDefaults'), () => this.resetTab(), { variant: 'ghost' });
+    this.resetBtn = reset;
     const el = h('section', { class: 'sw-panel sw-sub-screen sw-settings-screen' }, [
       screenHeader(t('settings.title'), () => menu.back()),
       this.tabs.root,
@@ -82,8 +96,17 @@ export class SettingsScreen implements MenuScreen {
     return el;
   }
 
+  private extras(): readonly { label: string; page: SettingsExtraPage }[] {
+    return this.options.extraPages ?? [];
+  }
+
+  private extraPage(id: string): SettingsExtraPage | undefined {
+    return this.extras().find((x) => x.page.id === id)?.page;
+  }
+
   onShow(): void {
     this.visible = true;
+    this.extraPage(this.currentTab)?.onShow?.();
     if (this.dirty) this.refreshAll();
     this.dirty = false;
   }
@@ -94,6 +117,7 @@ export class SettingsScreen implements MenuScreen {
 
   update(realDt: number): void {
     this.notes.set(this.options.isPersistent() ? [] : [t('note.storageUnavailable')]);
+    if (this.visible) this.extraPage(this.currentTab)?.update?.(realDt);
     if (this.statusTimer > 0) {
       this.statusTimer -= realDt;
       if (this.statusTimer <= 0) this.status.set('');
@@ -103,7 +127,7 @@ export class SettingsScreen implements MenuScreen {
   handleKey(e: KeyboardEvent): boolean {
     // 頁籤切換：在輸入框外按 Q／E 或 [／]。
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return false;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return false;
     if (e.code === 'BracketLeft' || e.code === 'PageUp') {
       this.tabs?.step(-1);
       return true;
@@ -117,8 +141,20 @@ export class SettingsScreen implements MenuScreen {
 
   /** 切換頁籤（自動化測試也用）。 */
   showPage(id: string): void {
+    const extra = this.extraPage(id);
+    if (extra && this.body) {
+      for (const p of this.pages.values()) p.el.hidden = true;
+      for (const x of this.extras()) x.page.root.hidden = x.page.id !== id;
+      if (!extra.root.isConnected) this.body.append(extra.root);
+      if (this.resetBtn) this.resetBtn.hidden = true;
+      extra.onShow?.();
+      if (this.tabs && this.tabs.current !== id) this.tabs.select(id);
+      return;
+    }
     const page = findPage(id);
     if (!page || !this.body) return;
+    for (const x of this.extras()) x.page.root.hidden = true;
+    if (this.resetBtn) this.resetBtn.hidden = false;
     let entry = this.pages.get(id);
     if (!entry) {
       const controls: Control[] = [];
