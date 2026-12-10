@@ -12,6 +12,9 @@ export type GameMode = 'boot' | 'title' | 'playing' | 'paused';
 /** 進入暫停的原因；UI 依此決定顯示內容（例如「點擊繼續」）。 */
 export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug';
 
+/** 地面掉落物的種類（M2-03）。 */
+export type LootKind = 'weapon' | 'ammo' | 'credits' | 'orb';
+
 export interface GameEvents {
   // ── core：Game ──────────────────────────────────────────
   /** 模式切換後發出。 */
@@ -277,6 +280,19 @@ export interface GameEvents {
   /** 電弧連鎖跳到一個目標：from 為上一個目標（或命中點），to 為這個目標中心。 */
   'status:arc': { targetId: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } };
 
+  // ── loot：掉落、拾取與互動（M2-03）────────────────────────
+  /** 掉落物出現：kind 為 weapon／ammo／credits／orb；rarity 只有武器有；source 為掉落來源（enemy／elite／boss／chest／drop…）。 */
+  'loot:drop': { kind: LootKind; rarity: string | null; source: string; position: { x: number; y: number; z: number } };
+  /** 掉落物落地靜止（respawned = 掉出地圖或卡進牆內後移回安全位置）。 */
+  'loot:settle': { kind: LootKind; rarity: string | null; respawned: boolean; position: { x: number; y: number; z: number } };
+  /** 拾取：武器（equipped = 長按直接裝備）、彈藥（pool）、晶幣與修復球（amount 為實際加入的量）。 */
+  'loot:pickup': { kind: LootKind; rarity: string | null; name: string; amount: number; equipped: boolean; pool: string | null };
+  /** 無法拾取（背包已滿）。 */
+  'loot:denied': { reason: 'backpackFull' };
+  /** 互動（InteractionSystem）：hold = 長按完成。 */
+  'interact:use': { kind: string; hold: boolean };
+  /** 寶箱打開（訓練場的測試寶箱；M4 的寶箱沿用）。 */
+  'chest:open': { id: string; position: { x: number; y: number; z: number } };
   // ── tools：計時賽（M1-15；M5-05 排行榜接 course:finish）────
   /** 進入起點門、開始計時。 */
   'course:start': { courseId: string };

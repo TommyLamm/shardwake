@@ -101,3 +101,22 @@ export function hudCssVariables(p: HudPalette = HUD_PALETTE): Record<string, str
     '--sw-hud-outline-drop': `drop-shadow(0 0 1px rgb(${p.outline.rgb.join(' ')} / ${Math.round(p.outline.alpha * 100)}%))`,
   };
 }
+
+/**
+ * 在底板上可讀的「色調」（M2-03 物品卡的稀有度名稱）：保持色相，往白色混合直到對比度 ≥ minRatio
+ * （以純白背景上的底板計算）。已經夠亮的顏色原樣回傳。
+ */
+export function readableTint(css: string, plate: Rgb = HUD_PALETTE.panel.rgb, plateAlpha = HUD_PALETTE.panel.alphaTo, minRatio = 4.5): string {
+  const base = parseHex(css);
+  const bg = compositeOver(plate, plateAlpha, WHITE);
+  for (let k = 0; k <= 20; k++) {
+    const t = k / 20;
+    const c: Rgb = [base[0] + (255 - base[0]) * t, base[1] + (255 - base[1]) * t, base[2] + (255 - base[2]) * t];
+    if (contrastRatio(c, bg) >= minRatio) return toHex(c);
+  }
+  return '#ffffff';
+}
+
+function toHex(c: Rgb): string {
+  return `#${c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('')}`;
+}

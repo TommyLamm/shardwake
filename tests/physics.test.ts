@@ -47,7 +47,8 @@ describe('碰撞群組', () => {
     expect(groupsInteract(P.trigger, P.enemy)).toBe(false);
     expect(groupsInteract(P.debris, P.world)).toBe(true);
     expect(groupsInteract(P.debris, P.player)).toBe(false);
-    expect(groupsInteract(P.loot, P.player)).toBe(true);
+    expect(groupsInteract(P.loot, P.player)).toBe(false);
+    expect(groupsInteract(P.loot, P.world)).toBe(true);
   });
 
   it('查詢 groups 只依 mask 決定命中對象', () => {

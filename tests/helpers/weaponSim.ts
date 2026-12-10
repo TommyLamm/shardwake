@@ -13,6 +13,7 @@ import type { Ballistics } from '@/weapons/Ballistics';
 import { defaultWeaponSystemConfig, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
 import type { WeaponDef } from '@/weapons/WeaponDef';
 import { WeaponManager, type PerkHost, type WeaponPlayer, type WeaponSettings } from '@/weapons/WeaponManager';
+import type { ReserveSource } from '@/weapons/Weapon';
 import { ScriptedInput } from './movementSim';
 
 export class FakePlayer implements WeaponPlayer {
@@ -59,6 +60,8 @@ export interface WeaponSimOptions {
   seed?: number;
   /** 詞綴的玩家端動作（M2-02）。 */
   perkHost?: PerkHost;
+  /** 共用備彈（M2-03）。 */
+  ammo?: ReserveSource;
 }
 
 export class WeaponSim {
@@ -98,6 +101,7 @@ export class WeaponSim {
       camera: this.camera,
       ...(options.loadout ? { loadout: options.loadout } : {}),
       ...(options.perkHost ? { perkHost: options.perkHost } : {}),
+      ...(options.ammo ? { ammo: options.ammo } : {}),
     });
     for (const name of WEAPON_EVENTS) {
       this.bus.on(name, (payload) => {

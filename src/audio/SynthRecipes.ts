@@ -984,6 +984,117 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -3, priority: 86, minInterval: 0.2, spatial: true },
   ),
 
+  // ── 掉落與拾取（M2-03）──
+  // 掉落提示音：稀有度越高越亮、越長（傳說、原型加上上行琶音與殘響）；在掉落位置播放。
+  'loot.drop.common': sound('loot', recipe(0.25, [thud(220, 0.08, 0.6), click(2400, 0.02, 0.4)]), {
+    variants: 3,
+    gainDb: -14,
+    priority: 30,
+    minInterval: 0.05,
+    maxInstances: 3,
+    spatial: true,
+  }),
+  'loot.drop.uncommon': sound('loot', recipe(0.35, [thud(220, 0.08, 0.5), ring(660, 0.2, 0.4, [2, 3])]), {
+    variants: 3,
+    gainDb: -12,
+    priority: 35,
+    minInterval: 0.05,
+    maxInstances: 3,
+    spatial: true,
+  }),
+  'loot.drop.rare': sound('loot', recipe(0.5, [thud(200, 0.08, 0.5), ring(784, 0.25, 0.45, [2, 3]), ring(1175, 0.25, 0.3, [2], 0.07)]), {
+    variants: 3,
+    gainDb: -10,
+    priority: 45,
+    minInterval: 0.05,
+    maxInstances: 3,
+    spatial: true,
+  }),
+  'loot.drop.epic': sound(
+    'loot',
+    recipe(0.8, [thud(180, 0.1, 0.6), ring(880, 0.35, 0.45, [2, 3]), ring(1320, 0.35, 0.35, [2], 0.08), ring(1760, 0.3, 0.25, [], 0.16)], {
+      reverb: { mix: 0.25, decay: 0.9 },
+    }),
+    { variants: 3, gainDb: -8, priority: 60, minInterval: 0.08, maxInstances: 2, spatial: true },
+  ),
+  'loot.drop.legendary': sound(
+    'loot',
+    recipe(
+      1.3,
+      [
+        thud(150, 0.14, 0.8),
+        ring(659, 0.5, 0.45, [2, 3]),
+        ring(988, 0.5, 0.4, [2], 0.09),
+        ring(1319, 0.5, 0.35, [2], 0.18),
+        ring(1976, 0.6, 0.3, [], 0.27),
+        noise('white', { gain: 0.25, env: { attack: 0.05, decay: 0.6 }, filter: { type: 'highpass', freq: 6000 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.3 } },
+    ),
+    { variants: 3, gainDb: -5, priority: 80, minInterval: 0.15, maxInstances: 2, spatial: true },
+  ),
+  'loot.drop.prototype': sound(
+    'loot',
+    recipe(
+      1.6,
+      [
+        thud(120, 0.16, 0.9),
+        tone('saw', 440, { freqEnd: 880, glide: 0.4, gain: 0.2, env: { attack: 0.05, decay: 0.5 }, filter: { type: 'lowpass', freq: 2400 } }),
+        ring(880, 0.6, 0.4, [1.5, 2]),
+        ring(1320, 0.6, 0.35, [1.5], 0.1),
+        ring(1760, 0.6, 0.3, [1.5], 0.2),
+        ring(2640, 0.7, 0.25, [], 0.3),
+      ],
+      { reverb: { mix: 0.4, decay: 1.5 } },
+    ),
+    { variants: 3, gainDb: -4, priority: 85, minInterval: 0.2, maxInstances: 2, spatial: true },
+  ),
+  'loot.pickup': sound('loot', recipe(0.22, [click(3000, 0.02, 0.6), tone('sine', 990, { freqEnd: 1480, glide: 0.06, gain: 0.5, env: { decay: 0.1 } })]), {
+    variants: 3,
+    gainDb: -10,
+    priority: 60,
+    minInterval: 0.04,
+  }),
+  'loot.equip': sound('loot', recipe(0.35, [click(1800, 0.03, 0.8), thud(260, 0.08, 0.6), tone('sine', 660, { gain: 0.4, delay: 0.06, env: { decay: 0.15 } })]), {
+    variants: 3,
+    gainDb: -8,
+    priority: 65,
+    minInterval: 0.08,
+  }),
+  'pickup.ammo': sound('loot', recipe(0.2, [click(2200, 0.025, 0.8), click(3400, 0.02, 0.5, 0.05)]), {
+    variants: 3,
+    gainDb: -11,
+    priority: 50,
+    minInterval: 0.03,
+    maxInstances: 3,
+  }),
+  'pickup.credits': sound('loot', recipe(0.3, [ring(1760, 0.12, 0.35, [2.4]), ring(2350, 0.12, 0.3, [2.4], 0.05)]), {
+    variants: 3,
+    gainDb: -13,
+    priority: 45,
+    minInterval: 0.03,
+    maxInstances: 3,
+  }),
+  'pickup.orb': sound('loot', recipe(0.4, [tone('sine', 520, { freqEnd: 1040, glide: 0.2, gain: 0.5, env: { attack: 0.02, decay: 0.25 } }), noise('white', { gain: 0.2, env: { decay: 0.2 }, filter: { type: 'highpass', freq: 5000 } })]), {
+    variants: 3,
+    gainDb: -10,
+    priority: 55,
+    minInterval: 0.05,
+  }),
+  'chest.open': sound(
+    'loot',
+    recipe(0.7, [thud(140, 0.12, 0.9), click(900, 0.05, 0.7), noise('brown', { gain: 0.6, env: { attack: 0.05, decay: 0.3 }, filter: { type: 'lowpass', freq: 1400 } }), ring(990, 0.3, 0.3, [2], 0.2)], {
+      reverb: { mix: 0.2, decay: 0.7 },
+    }),
+    { variants: 3, gainDb: -6, priority: 70, minInterval: 0.2, spatial: true },
+  ),
+  'interact.deny': sound('ui', recipe(0.2, [tone('square', 220, { gain: 0.3, env: { decay: 0.08 }, filter: { type: 'lowpass', freq: 1200 } }), tone('square', 180, { gain: 0.3, delay: 0.08, env: { decay: 0.08 }, filter: { type: 'lowpass', freq: 1200 } })]), {
+    variants: 3,
+    bus: 'ui',
+    gainDb: -12,
+    minInterval: 0.2,
+  }),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

@@ -2,7 +2,7 @@
 
 - 里程碑：M2 刷寶核心
 - 前置：M2-00、M2-01
-- 狀態：未開始
+- 狀態：完成
 
 ## 目標
 
@@ -18,12 +18,12 @@
 
 ## 任務
 
-- [ ] `loot/LootTables.ts`、`loot/LootSpawner.ts`：物件池化；生成位置避開牆內；彈跳用 Rapier 動態剛體，靜止後轉成靜態。
-- [ ] `fx/LootBeam.ts`：光柱、地面光圈、稀有度音效。
-- [ ] 地面物品的繪製成本：低細節槍模合併成批次繪製（例如 three 的 `BatchedMesh`），光柱與光圈用 instancing；遠處的光柱與物品卡淡出；材質加入預熱清單，第一次掉落不卡頓。
-- [ ] `ui/ItemCard.ts`：地面物品卡與數值比較。
-- [ ] `interaction/`：準星指向最近的可互動物、提示文字、長按進度環（之後的終端與寶箱共用）。
-- [ ] 彈藥池與 HUD 備彈顯示；訓練場放幾個測試用寶箱。
+- [x] `loot/LootTables.ts`、`loot/LootSpawner.ts`：物件池化；生成位置避開牆內；彈跳用 Rapier 動態剛體，靜止後轉成靜態。
+- [x] `fx/LootBeam.ts`：光柱、地面光圈、稀有度音效。
+- [x] 地面物品的繪製成本：低細節槍模合併成批次繪製（例如 three 的 `BatchedMesh`），光柱與光圈用 instancing；遠處的光柱與物品卡淡出；材質加入預熱清單，第一次掉落不卡頓。
+- [x] `ui/ItemCard.ts`：地面物品卡與數值比較。
+- [x] `interaction/`：準星指向最近的可互動物、提示文字、長按進度環（之後的終端與寶箱共用）。
+- [x] 彈藥池與 HUD 備彈顯示；訓練場放幾個測試用寶箱。
 
 ## 交付（給後續計畫）
 
@@ -32,11 +32,46 @@
 
 ## 驗收
 
-- [ ] 測試：掉落表權重與保底機制正確。
-- [ ] 實機：物品不會卡進牆內或掉出地圖。
-- [ ] 可讀性：明亮的訓練場中，6 種稀有度的光柱在白牆、天空與地板前都分辨得出來（截圖存入 `docs/screenshots/M2-03-*.png`）。
-- [ ] 效能：同時有 50 個掉落物時 draw call 增加 ≤ 10，GTX 1650 高畫質 1080p 仍 ≥ 30 FPS（headless 對照標準見 `docs/design.md`「技術概要」）；第一次掉落時著色器程式數不增加。
+- [x] 測試：掉落表權重與保底機制正確。
+- [x] 實機：物品不會卡進牆內或掉出地圖。（Rapier 無頭模擬與 headless 瀏覽器驗證；真人遊玩未驗證，見下）
+- [ ] 可讀性（截圖已存，真人判讀未驗證）：明亮的訓練場中，6 種稀有度的光柱在白牆、天空與地板前都分辨得出來（截圖存入 `docs/screenshots/M2-03-*.png`）。
+- [ ] 效能（draw call、著色器程式數與 headless 已通過；GTX 1650 有頭實機未驗證）：同時有 50 個掉落物時 draw call 增加 ≤ 10，GTX 1650 高畫質 1080p 仍 ≥ 30 FPS（headless 對照標準見 `docs/design.md`「技術概要」）；第一次掉落時著色器程式數不增加。
 
 ## 實作紀錄
 
-（完成後填寫）
+### 完成內容（2026-12-09～10）
+
+- 新檔：`weapons/AmmoPools.ts`（三種備彈池，同時是武器的 `ReserveSource`）、`loot/LootTables.ts`（`DROP_CONFIG`、`rollDrops`、保底）、`loot/LootSpawner.ts`（`drop(source, position)`、`spawnWeapon`、`spawnPickup`）、`loot/GroundVisuals.ts`（地面槍模 BatchedMesh、拾取物 InstancedMesh）、`fx/LootBeam.ts`（光柱＋地面光圈，各 1 個 instanced draw）、`interaction/`（`InteractionSystem`）、`ui/ItemCard.ts`、`ui/InteractPrompt.ts`、`ui/hud/AmmoWidget.ts`、`loot/Backpack.ts`、`loot/Chests.ts`、`loot/DropPanel.ts`（調參面板「掉落」）、`loot/LootSetup.ts`（組裝，main.ts 只呼叫 `setupLoot`）、`tests/drops.test.ts`（26 項）。
+- 改動：`Weapon` 加 `reserveSource`（備彈改由池子提供，錄影重播的 `reserve` 寫回也走池子）、`WeaponManager` 加 `ammo` 選項、`PlayerHealth.heal`、`summarizeDef`（物品卡比較 M1 原型）、`readableTint`、事件 `loot:drop／settle／pickup／denied`、`interact:use`、`chest:open`、音效類別 `loot` 與 13 個音效、設定 `lootBeams`、`trainingInfiniteAmmo`、訓練場 `TRAINING_CHESTS` 與看板、`check:browser` 的 `drops` 情境、`perf --drops N`。
+
+### 決定與理由
+
+- 檔名照計畫用 `LootTables.ts`，但生成器已有同名型別 `LootTables`（WeaponGenerator.ts），掉落表的型別與常數改用 `Drop*` 前綴（`DROP_CONFIG`、`DropSource`）避免衝突。
+- 彈藥以「單位」計，每個原型每發消耗不同單位（手炮、狙擊 3，發射器 15，其餘 1），同一池子的大彈匣與重彈可以並存。上限／開局／彈藥盒：普通 360／240／60、特殊 60／36／12、重型 300／150／60。M1 原型武器也走池子。
+- 「訓練場無限備彈」是新設定（預設開，只在訓練場生效）；設定 key 仍是 `shardwake:settings:v1`，新增欄位有預設值，不需要遷移。關閉時三個池子在 HUD 顯示數量。
+- 保底：史詩以上（tier ≥ 3）；連續 12 把沒有後每把權重 ×(1 + 0.35 × 超過次數)，第 40 把必定史詩以上；只在記憶體（存檔是 M2-04）。Boss 保證一把史詩以上但不計入保底。難度每階稀有度階級 t 的權重 ×(1 + 0.12 × 難度)^t（難度在 M5-03）。
+- 彈藥盒依需求挑池子：權重 =（有武器使用 ? 1 : 0.25）×（0.35 + 1 − 填滿比例）。
+- 背包是 M2-05 之前的暫用版（記憶體、60 格）：點按 E 放入背包，滿了提示並留在地上；長按 E（0.45 s）裝備到目前欄位，原本是撿來的物品就放回背包（背包滿了丟在腳邊），M1 原型直接替換。晶幣記在背包。「重新開始訓練」清除地面物品、重置寶箱與備彈，背包與裝備保留。
+- 掉落物只和世界碰撞（`COLLISION_PRESETS.loot` 改為只含 WORLD）：不被玩家推動也不擋玩家，拾取用互動系統；`physics.test` 同步修改。
+- 安全生成：掉落點下方找地面（找不到或在 killVolume 上方時改用玩家腳下）；噴出方向先用射線預測落點（不撞牆、有地面、高度差 ≤ 1.6 m、不在 killVolume），試 8 次不行就往上彈。靜止判定：睡眠、速度 < 0.18 m/s 持續 0.25 s，或飛行 5 s；靜止後檢查中心是否在牆內、下方有沒有地面，不合格移回起點；飛行中掉入 killVolume 立刻移回。靜止後移除剛體。拾取物原本用小球，在斜坡上會一直滾，改用小方塊。
+- 繪製：地面槍模用一個 BatchedMesh（共用 `factory.lowMaterial`、投影），每個幾何槽位預留 3,072 個頂點（實測所有低細節槍模都放得下，測試檢查），沒在用的槽位直接覆寫；拾取物 2 個 InstancedMesh；光柱與光圈各 1 個 instanced ShaderMaterial。全部在建構時加入場景，由既有預熱編譯。
+- 光柱可讀性：三層——發光芯（稀有度色定標到 1.76 × 1.15 ≈ 2.0，會 Bloom）、飽和色帶（線性亮度 0.32，低於 Bloom 閾值，保留色相，解決 M2-01 稀有度色偏白的問題）、深色外緣（不透明度 0.85）；光圈有內外深色描邊。高度 1.4／2.2／3.2／4.6／6.4／8.4 m，條紋頻率與速度隨稀有度增加。55–85 m 淡出、最小螢幕寬度 0.0035 rad；水平距離 1.1–3.2 m 內淡出，避免撿東西時擋住物品（第一次截圖時 0.5–1.6 m 太近，光柱蓋住物品卡）。
+- 物品卡的稀有度名稱色用 `readableTint` 往白混合到對比度 ≥ 4.5，卡片左緣保留原色色條；比較欄位：每秒傷害、傷害、射速、彈匣／過熱前、換彈／散熱、腰射散布（後三者越小越好）。
+- 互動：焦點分數 = 偏離 ÷（半徑 + 距離 × tan 7°）+ 0.04 × 距離，焦點黏著 0.25；物品卡 7 m 內顯示、2.6 m 內可互動；視線檢查停在物件表面前（不然寶箱自己的碰撞體會擋住視線，實測時發生過）。
+- 寶箱：訓練場出生平台東側 3 個（x = 13，z = 57／62／67，正面朝西），寶箱來源掉落，20 秒後重置；箱身用淺灰藍（第一版太暗，在明亮場景像黑箱）。
+- 訓練無人機被擊毀時依「一般敵人」掉落（等級 10，面板可關）；假人不掉落。
+
+### 實測
+
+- 四項檢查：typecheck、test（38 檔 761 項通過、2 略過）、build、check:dist 通過。
+- `check:browser`（Chrome headless、GTX 1650）13／13 通過。`drops`：50 個掉落物（38 把武器 + 12 個拾取物）draw call 88 → 94（+6）；著色器程式 40 → 40；50 個全部靜止、沒有移回、沒有掉出地圖；物品卡與提示出現、點按 E 背包 +1、長按 E 裝備；寶箱掉落 6–8 個；關閉無限備彈後撿特殊彈藥盒 +12。
+- 無頭模擬（tests/drops.test.ts）：深坑旁、邊界牆邊、坑正上方、寶箱旁各 6 次精英掉落，全部在 3 s 內靜止、不在牆內、沒有掉出地圖。
+- `npm run perf -- --drops 50`（1080p 高畫質同步吞吐量）：平均 4.75 ms、p99 5.7 ms（沒有掉落物時 4.43／5.8 ms）；著色器程式 40 不變。rAF 不限幀率的長畫面兩者相同，是 GPU 佇列等待（見 M1-16）。
+- 截圖：`docs/screenshots/M2-03-rarity-floor.png`、`-rarity-sky.png`、`-rarity-wall.png`（東邊界牆的向陽面）、`-item-card.png`、`-chest.png`、`-drops-50.png`（256 色，120–220 KB）。
+
+### 未驗證
+
+- 6 種稀有度光柱在白牆、天空、地板前是否「一眼分得出來」只看過 headless 截圖，需要真人在實體螢幕判讀（普通的白色光柱靠深色外緣顯形，最需要確認）。
+- GTX 1650 有頭瀏覽器 1080p 高畫質 50 個掉落物時的實際 FPS。
+- 手感：拾取距離與瞄準容許角、長按 0.45 s、掉落彈跳與噴出距離、吸附速度、彈藥經濟（上限、彈藥盒量、掉落率）、保底數值、掉落音效的音色。
+- 物品卡內容量（傳說武器的詞綴多時卡片很長）是否干擾戰鬥。

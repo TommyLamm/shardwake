@@ -328,10 +328,25 @@ export interface ItemSummary {
   affixes: string[];
   /** 元素（沒有時 null）。 */
   element: ElementId | null;
+  /** 每發彈丸數。 */
+  pellets: number;
+  /** 換彈時間（彈匣：戰術換彈 s）／散熱時間（過熱武器：過熱後的冷卻 s）。 */
+  reload: number;
+  /** 腰射散布（度）。 */
+  spread: number;
 }
 
 export function summarizeItem(item: Readonly<ItemInstance>, tables: Readonly<LootTables> = LOOT_TABLES): ItemSummary {
   const def = toWeaponDef(item, tables);
+  return {
+    ...summarizeDef(def),
+    quirk: quirkOf(item, tables)?.name ?? null,
+    affixes: itemAffixLines(item, def.ammo.type === 'heat'),
+  };
+}
+
+/** 任何武器定義的數值摘要（M2-03 物品卡比較用；M1 原型武器沒有物品，怪癖與詞綴為空）。 */
+export function summarizeDef(def: Readonly<WeaponDef>): ItemSummary {
   const pellets = Math.max(1, def.fire.pellets);
   const shotsPerSec = (def.fire.rpm / 60) * (def.fire.mode === 'burst' ? (def.fire.burstCount ?? 1) : 1);
   const perShot = def.damage.base * pellets + (def.projectile?.splashDamage ?? 0);
@@ -342,8 +357,11 @@ export function summarizeItem(item: Readonly<ItemInstance>, tables: Readonly<Loo
     capacity,
     heat: def.ammo.type === 'heat',
     dps: Math.round(perShot * shotsPerSec),
-    quirk: quirkOf(item, tables)?.name ?? null,
-    affixes: itemAffixLines(item, def.ammo.type === 'heat'),
+    quirk: null,
+    affixes: [],
     element: def.element?.type ?? null,
+    pellets,
+    reload: def.ammo.type === 'mag' ? def.ammo.reloadTactical : def.ammo.overheatTime,
+    spread: def.spread.hip,
   };
 }

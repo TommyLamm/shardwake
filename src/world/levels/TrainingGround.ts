@@ -95,6 +95,12 @@ export const RANGE_DISTANCES = [10, 25, 50, 75] as const;
 export const RANGE_FIRING_LINE_Z = 40;
 export const RANGE_LANE_X = -64;
 export const KILL_Y = -30;
+/** 測試寶箱（M2-03）：出生平台東側一排，正面朝西（朝出生平台）。由 loot/Chests.ts 建立網格與碰撞。 */
+export const TRAINING_CHESTS = [
+  { id: 'chest-1', pos: [13, 0, 57], yaw: -90 },
+  { id: 'chest-2', pos: [13, 0, 62], yaw: -90 },
+  { id: 'chest-3', pos: [13, 0, 67], yaw: -90 },
+] as const satisfies readonly { id: string; pos: readonly [number, number, number]; yaw: number }[];
 /** 戰區低掩體（x, z, yaw°）。 */
 const ARENA_COVERS: readonly (readonly [number, number, number])[] = [
   [30, -20, 0],
@@ -389,6 +395,7 @@ function buildLabels(): LevelLabel[] {
     { text: '滑鏟長坡', sub: '15°・40 m', pos: [SLIDE_SLOPE.x, 4.5, -3], yaw: 0, height: 1.1 },
     { text: '半管', sub: '半徑 5 m', pos: [9, 8, -3], yaw: 0, height: 1.1 },
     { text: '攀爬測試牆', pos: [50, 7.5, 62], yaw: 0, height: 1.2 },
+    { text: '測試寶箱', sub: '按 E 開啟・20 秒後重置', pos: [15, 3.2, 62], yaw: -90, height: 0.45 },
     ...CLIMB_WALL_HEIGHTS.map(
       (h, i): LevelLabel => ({ text: `${h.toFixed(1)} m`, pos: [30 + i * 10, h + 0.9, 63.2], yaw: 0, height: 0.7 }),
     ),

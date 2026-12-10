@@ -5,6 +5,7 @@
 //      得到 CPU + GPU 的 frame time 分布（不受 headless 的 rAF 節奏影響）；高／中／低畫質各一次。
 //   3. 取樣式記憶體配置剖析：熱迴圈每畫面配置的位元組與前幾名配置來源。
 // 用法：npm run build && npm run perf -- [--browser chrome|edge] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
+//        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -139,6 +140,20 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   if (!keepPanel) await page.evaluate(`window.__shardwake.panel.close()`);
   Object.assign(report, await page.evaluate(SCENARIO));
+  const drops = Number(opt('drops', 0));
+  if (drops > 0) {
+    report.drops = await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const sp = sw.loot.spawner;
+      const p = sw.player.position;
+      for (let i = 0; i < ${drops}; i++) {
+        const item = sw.loot.generate({ level: 10, seed: 5000 + i });
+        sp.spawnWeapon(item, { x: p.x + ((i % 10) - 4.5) * 1.6, y: p.y + 1, z: p.z - 9 - Math.floor(i / 10) * 2 });
+      }
+      return sp.weaponCount;
+    })()`);
+    console.log(`地面武器：${report.drops} 把`);
+  }
   console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
 

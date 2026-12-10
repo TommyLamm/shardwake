@@ -305,6 +305,19 @@ export class AudioEventBinder implements GameSystem {
     on('player:abilityReady', (e) => {
       if (cfg.abilityReadyCue && e.ability !== 'jet') this.play('abilityReady');
     });
+
+    // ── 掉落與拾取（M2-03）──
+    on('loot:drop', (e) => {
+      if (e.kind === 'weapon' && e.rarity) this.play(`loot.drop.${e.rarity}`, 0, e.position);
+    });
+    on('loot:pickup', (e) => {
+      if (e.kind === 'weapon') this.play(e.equipped ? 'loot.equip' : 'loot.pickup');
+      else if (e.kind === 'ammo') this.play('pickup.ammo');
+      else if (e.kind === 'credits') this.play('pickup.credits');
+      else this.play('pickup.orb');
+    });
+    on('loot:denied', () => this.play('interact.deny'));
+    on('chest:open', (e) => this.play('chest.open', 0, e.position));
   }
 
   private startEmitter(projectile: number, pos: Readonly<Vec3Like>): void {

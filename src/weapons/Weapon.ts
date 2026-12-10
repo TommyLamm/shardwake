@@ -83,6 +83,17 @@ export interface ReloadState {
   forced: boolean;
 }
 
+/**
+ * 共用備彈（M2-03 的三種備彈池）：掛上後，彈匣式武器的 reserve 改讀這裡（不足一發的單位不算）；過熱式武器不受影響。
+ * available 回傳 Infinity 表示無限（不扣除）。
+ */
+export interface ReserveSource {
+  available(def: Readonly<WeaponDef>): number;
+  consume(def: Readonly<WeaponDef>, rounds: number): void;
+  /** 設定為 rounds 發（錄影重播的起點）；非有限值忽略。 */
+  set(def: Readonly<WeaponDef>, rounds: number): void;
+}
+
 /** hook 的環境（WeaponManager 提供；預設為沒有玩家、沒有動作）。 */
 export interface PerkEnv {
   player: PerkPlayerState;
@@ -104,8 +115,10 @@ const EDGE_EPS = 1e-7;
 export class Weapon {
   private _def: WeaponDef;
   ammo: number;
-  /** 備彈（無限為 Infinity）。 */
-  reserve: number;
+  /** 自己的備彈（沒有掛共用備彈時使用）。 */
+  private _reserve: number;
+  /** 共用備彈（M2-03；WeaponManager 掛上 AmmoPools）。 */
+  reserveSource: ReserveSource | null = null;
   /** 下一發最早可以射擊的時間。 */
   nextShotTime = Number.NEGATIVE_INFINITY;
   lastShotTime = Number.NEGATIVE_INFINITY;
@@ -159,7 +172,7 @@ export class Weapon {
   ) {
     this._def = def;
     this.ammo = magSize(def);
-    this.reserve = reserveOf(def);
+    this._reserve = reserveOf(def);
     this.perkHooks = resolvePerks(def.perks);
     // hook 的 ctx：唯讀檢視（每次呼叫前更新 time）。
     const w = this;
@@ -203,6 +216,26 @@ export class Weapon {
 
   get def(): WeaponDef {
     return this._def;
+  }
+
+  /** 備彈（無限為 Infinity）：掛了共用備彈時讀池子（彈匣式），否則是自己的。 */
+  get reserve(): number {
+    const src = this.reserveSource;
+    if (src && this._def.ammo.type === 'mag') return src.available(this._def);
+    return this._reserve;
+  }
+
+  /** 寫入備彈：共用備彈時換算成扣除（變少）或設定（變多）；池子無限時不變。 */
+  set reserve(v: number) {
+    const src = this.reserveSource;
+    if (src && this._def.ammo.type === 'mag') {
+      const cur = src.available(this._def);
+      if (!Number.isFinite(cur)) return;
+      if (v < cur) src.consume(this._def, cur - v);
+      else if (v > cur && Number.isFinite(v)) src.set(this._def, v);
+      return;
+    }
+    this._reserve = v;
   }
 
   /** 換成新的 WeaponDef（調參面板「重設」、M2 換裝）；彈藥夾在新彈匣內。 */
@@ -318,7 +351,7 @@ export class Weapon {
   clampAmmo(): void {
     const a = this._def.ammo;
     if (a.type === 'heat') {
-      this.reserve = Number.POSITIVE_INFINITY;
+      this._reserve = Number.POSITIVE_INFINITY;
       if (this.reload.active && this.reload.kind !== 'vent') this.reload.active = false;
       this.heat = Math.min(1, Math.max(0, this.heat));
       this.ammo = this.reload.active ? 0 : this.shotsLeft(this.heat);
@@ -330,8 +363,8 @@ export class Weapon {
     const mag = Math.max(1, Math.floor(a.mag));
     if (this.ammo > mag) this.ammo = mag;
     const reserve = a.reserve;
-    if (reserve === 'infinite') this.reserve = Number.POSITIVE_INFINITY;
-    else if (!Number.isFinite(this.reserve)) this.reserve = reserve;
+    if (reserve === 'infinite') this._reserve = Number.POSITIVE_INFINITY;
+    else if (!Number.isFinite(this._reserve)) this._reserve = reserve;
   }
 
   /** 補滿彈匣（除錯、重生）；過熱式武器熱量歸零。 */

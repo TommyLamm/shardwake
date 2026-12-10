@@ -4,6 +4,9 @@
 //               有 --shots 時存下 4 種新原型的遊戲內畫面 M2-01-ingame-*.png。
 //   elements    M2-02：靶場的防禦層假人：電弧打護盾、腐蝕打裝甲、熱能燃燒、冷凍凍結；打穿防禦層、套用狀態、元素傷害數字；
 //               著色器程式數不增加。有 --shots 時存下 M2-02-*.png。
+//   drops       M2-03：地上 50 個掉落物的 draw call 增量（≤ 10）與著色器程式數不變、靜止後沒有掉出地圖或卡進牆裡、
+//               準星指向武器顯示物品卡與提示、點按 E 放入背包、長按 E 裝備、寶箱掉落、彈藥盒補充備彈池。
+//               有 --shots 時存下 6 種稀有度在白牆／天空／地板前、物品卡、寶箱、50 個掉落物的 M2-03-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo。
@@ -236,6 +239,177 @@ try {
       if (programs1 > programs0) throw new Error(`元素特效讓著色器程式數 ${programs0} → ${programs1}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `${rows.map((r) => `${r.label}：狀態 ${JSON.stringify(r.applied)} 打穿 ${r.broken.join('/') || '—'}`).join('；')}；著色器程式 ${programs0} → ${programs1}`;
+    });
+
+    await scenario('drops', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(1500);
+      // 頁面端小工具：站位與看向、draw call 中位數、生成一排稀有度。
+      await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        window.__swDrops = {
+          stand(x, z, yaw, pitch) { sw.player.teleport({ x, y: 0.35, z }, yaw, 0); sw.input.view.set(yaw, pitch); },
+          look(x, y, z) {
+            const eyeY = sw.player.position.y + sw.player.state.eyeHeight;
+            const dx = x - sw.player.position.x, dz = z - sw.player.position.z;
+            sw.input.view.set(Math.atan2(-dx, -dz), Math.atan2(y - eyeY, Math.hypot(dx, dz)));
+          },
+          async calls(n = 12) {
+            const v = [];
+            for (let i = 0; i < n; i++) { await new Promise((r) => requestAnimationFrame(() => r())); v.push(sw.renderer.info.render.calls); }
+            v.sort((a, b) => a - b);
+            return v[Math.floor(v.length / 2)];
+          },
+          row(cx, cz, dx, dz, seed) {
+            const ids = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'prototype'];
+            ids.forEach((r, i) => {
+              const item = sw.loot.generate({ level: 20, seed: seed + i, rarity: r, ...(r === 'prototype' ? {} : { archetype: 'assaultRifle' }) });
+              const o = (i - 2.5) * 1.5;
+              sw.loot.spawner.spawnWeapon(item, { x: cx + dx * o, y: 0.8, z: cz + dz * o }, { eject: false, yaw: Math.atan2(dx, dz) });
+            });
+          },
+        };
+      })()`);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 1. 50 個掉落物的 draw call 增量（出生平台往北看）。
+      await page.evaluate(`window.__swDrops.stand(0, 60, 0, -0.12)`);
+      await sleep(800);
+      const calls0 = await page.evaluate(`window.__swDrops.calls()`);
+      await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        for (let i = 0; i < 38; i++) sw.loot.spawner.spawnWeapon(sw.loot.generate({ level: 10, seed: 700 + i }), { x: ((i % 10) - 4.5) * 1.2, y: 1.2, z: 54 - Math.floor(i / 10) * 1.6 });
+        const kinds = ['ammo', 'credits', 'orb'];
+        for (let i = 0; i < 12; i++) sw.loot.spawner.spawnPickup(kinds[i % 3], { x: ((i % 6) - 2.5) * 1.6, y: 1.2, z: 49 }, { pool: ['normal', 'special', 'heavy'][i % 3] });
+      })()`);
+      await sleep(4500);
+      const calls1 = await page.evaluate(`window.__swDrops.calls()`);
+      saveShot('M2-03-drops-50.png', await page.screenshot());
+      const settle = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const sp = sw.loot.spawner;
+        const lvl = sw.levels.current;
+        const bad = sp.items.filter((g) => g.state === 'flying' || g.pos.y < -0.5 || lvl.isInKillVolume(g.pos)).length;
+        return { n: sp.items.length, weapons: sp.weaponCount, flying: sp.flyingCount, respawned: sp.stats.respawned, bad };
+      })()`);
+      // 2. 6 種稀有度：地板（往下看）、天空（往上看）、白牆（東邊界牆的向陽面前）。
+      await page.evaluate(`window.__shardwake.loot.spawner.clearAll(); window.__swDrops.row(0, 52, 1, 0, 10); window.__swDrops.stand(0, 60.5, 0, -0.32)`);
+      await sleep(1800);
+      saveShot('M2-03-rarity-floor.png', await page.screenshot());
+      await page.evaluate(`window.__swDrops.stand(2.5, 62, 0, 0.3)`);
+      await sleep(700);
+      saveShot('M2-03-rarity-sky.png', await page.screenshot());
+      await page.evaluate(`window.__shardwake.loot.spawner.clearAll(); window.__swDrops.row(77.4, 72, 0, 1, 20); window.__swDrops.stand(68.5, 73, -Math.PI / 2, 0.12)`);
+      await sleep(1800);
+      saveShot('M2-03-rarity-wall.png', await page.screenshot());
+      // 3. 物品卡、點按 E 放入背包、長按 E 裝備。
+      const pick = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const D = window.__swDrops;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.loot.spawner.clearAll();
+        D.stand(0, 62, 0, 0);
+        const p = sw.player.position;
+        const a = sw.loot.generate({ level: 20, seed: 4242, rarity: 'epic', archetype: 'shotgun' });
+        const ga = sw.loot.spawner.spawnWeapon(a, { x: p.x, y: 0.9, z: p.z - 1.6 }, { eject: false, yaw: Math.PI / 2 });
+        await wait(900);
+        D.look(ga.pos.x, ga.pos.y, ga.pos.z);
+        await wait(500);
+        const card = document.querySelector('.sw-card');
+        const prompt = document.querySelector('.sw-prompt');
+        const out = { focused: sw.loot.interaction.state.focused?.kind ?? null, inRange: sw.loot.interaction.state.inRange, card: !!card && !card.hidden, prompt: !!prompt && !prompt.hidden, cardName: card?.querySelector('.sw-card-name')?.textContent ?? '' };
+        const bit = sw.actionBit.interact;
+        const before = sw.loot.backpack.count;
+        let n = 0;
+        sw.input.setFrameSource((f) => { n++; if (n <= 3) f.held |= bit; if (n === 1) f.pressed |= bit; return n < 8; });
+        await wait(300);
+        sw.input.setFrameSource(null);
+        out.tapped = sw.loot.backpack.count - before;
+        out.removed = !sw.loot.spawner.items.includes(ga);
+        const b = sw.loot.generate({ level: 20, seed: 4343, rarity: 'legendary', archetype: 'smg' });
+        const gb = sw.loot.spawner.spawnWeapon(b, { x: p.x, y: 0.9, z: p.z - 1.6 }, { eject: false, yaw: Math.PI / 2 });
+        await wait(900);
+        D.look(gb.pos.x, gb.pos.y, gb.pos.z);
+        await wait(400);
+        n = 0;
+        sw.input.setFrameSource((f) => { n++; f.held |= bit; if (n === 1) f.pressed |= bit; return n < 100; });
+        await wait(1100);
+        sw.input.setFrameSource(null);
+        out.equipped = sw.weapons.active?.def.id === b.uid;
+        return out;
+      })()`);
+      // 物品卡截圖：放一把傳說武器在前方。
+      await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const p = sw.player.position;
+        const it = sw.loot.generate({ level: 24, seed: 9090, rarity: 'legendary', archetype: 'railSniper' });
+        const g = sw.loot.spawner.spawnWeapon(it, { x: p.x + 0.4, y: 0.9, z: p.z - 2 }, { eject: false, yaw: Math.PI / 2 });
+        await new Promise((r) => setTimeout(r, 900));
+        window.__swDrops.look(g.pos.x, g.pos.y, g.pos.z);
+      })()`);
+      await sleep(600);
+      saveShot('M2-03-item-card.png', await page.screenshot());
+      // 4. 寶箱：站在第一個寶箱前按 E。
+      const chest = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.loot.spawner.clearAll();
+        const c = sw.loot.chests.chests[1];
+        sw.player.teleport({ x: c.def.pos[0] - 2.3, y: 0.35, z: c.def.pos[2] }, -Math.PI / 2, 0);
+        await wait(300);
+        window.__swDrops.look(c.def.pos[0], 0.4, c.def.pos[2]);
+        await wait(300);
+        const focused = sw.loot.interaction.state.focused?.kind ?? null;
+        let opened = 0;
+        const off = sw.bus.on('chest:open', () => opened++);
+        const bit = sw.actionBit.interact;
+        let n = 0;
+        sw.input.setFrameSource((f) => { n++; if (n <= 2) f.held |= bit; if (n === 1) f.pressed |= bit; return n < 6; });
+        await wait(300);
+        sw.input.setFrameSource(null);
+        off();
+        sw.player.teleport({ x: c.def.pos[0] - 5.5, y: 0.35, z: c.def.pos[2] - 0.8 }, -Math.PI / 2, 0);
+        await wait(100);
+        window.__swDrops.look(c.def.pos[0], 0.2, c.def.pos[2]);
+        return { focused, opened, items: sw.loot.spawner.items.length };
+      })()`);
+      await sleep(2200);
+      saveShot('M2-03-chest.png', await page.screenshot());
+      // 5. 彈藥：關閉無限備彈，撿彈藥盒補充。
+      const ammo = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.loot.spawner.clearAll();
+        sw.settings.set('trainingInfiniteAmmo', false);
+        sw.ammoPools.amounts.special = 0;
+        const p = sw.player.position;
+        sw.loot.spawner.spawnPickup('ammo', { x: p.x + 1.5, y: 1, z: p.z }, { pool: 'special', eject: false });
+        await wait(2500);
+        const got = sw.ammoPools.amounts.special;
+        const hud = document.querySelector('.sw-pool[data-pool="special"] .sw-pool-value')?.textContent ?? '';
+        sw.settings.set('trainingInfiniteAmmo', true);
+        return { got, hud, left: sw.loot.spawner.items.length };
+      })()`);
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const loopErrors = await page.evaluate(`window.__shardwake.frameGuard.errors`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (calls1 - calls0 > 10) problems.push(`50 個掉落物 draw call ${calls0} → ${calls1}`);
+      if (settle.flying || settle.bad || settle.n < 40) problems.push(`掉落物位置異常 ${JSON.stringify(settle)}`);
+      if (pick.focused !== 'loot' || !pick.inRange || !pick.card || !pick.prompt) problems.push(`物品卡／提示沒有出現 ${JSON.stringify(pick)}`);
+      if (pick.tapped !== 1 || !pick.removed) problems.push(`點按 E 沒有放入背包 ${JSON.stringify(pick)}`);
+      if (!pick.equipped) problems.push(`長按 E 沒有裝備 ${JSON.stringify(pick)}`);
+      if (chest.focused !== 'chest' || chest.opened !== 1 || chest.items < 3) problems.push(`寶箱異常 ${JSON.stringify(chest)}`);
+      if (ammo.got <= 0 || ammo.hud !== String(ammo.got) || ammo.left !== 0) problems.push(`彈藥盒異常 ${JSON.stringify(ammo)}`);
+      if (programs1 > programs0) problems.push(`掉落讓著色器程式數 ${programs0} → ${programs1}`);
+      if (loopErrors) problems.push(`迴圈例外 ${loopErrors}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      return `draw calls ${calls0} → ${calls1}（50 個掉落物）；靜止 ${settle.n} 個、移回 ${settle.respawned}；卡片「${pick.cardName}」、背包 +${pick.tapped}、長按裝備；寶箱掉落 ${chest.items} 個；特殊備彈 ${ammo.got}；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

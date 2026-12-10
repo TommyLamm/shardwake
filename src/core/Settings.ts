@@ -26,6 +26,8 @@ export type { QualityLevel, QualityPreset, QualityToggle, RenderScaleOption };
 export const QUALITY_SETTING_KEYS = ['quality', 'renderScale', 'shadows', 'bloom'] as const;
 /** 蹲、開鏡、抓鉤的操作方式（M1-03 的 InputFrame 轉換）。 */
 export type HoldToggle = 'hold' | 'toggle';
+/** 掉落光柱的顯示門檻（M2-03）。 */
+export type LootBeamSetting = 'all' | 'uncommon' | 'rare' | 'epic';
 
 export interface Settings {
   /** 滑鼠靈敏度（Source／Apex 尺度：每 count 0.022° × 靈敏度；M1-03 使用）。 */
@@ -68,6 +70,10 @@ export interface Settings {
   damageNumberMerge: boolean;
   /** 訓練場的訓練無人機（M1-12；進入無人機戰區才啟動）。 */
   trainingDrones: boolean;
+  /** 掉落光柱：只顯示這個稀有度以上的光柱（M2-03；地面光圈一律顯示）。 */
+  lootBeams: LootBeamSetting;
+  /** 訓練場無限備彈（M2-03；關閉時訓練場也使用三種備彈池）。 */
+  trainingInfiniteAmmo: boolean;
   /** 主音量 0–1（M1-13：AudioEngine 的 master 匯流排；增益 = 音量² × 混音修正）。 */
   masterVolume: number;
   /** 音效音量 0–1（sfx 匯流排）。 */
@@ -119,6 +125,14 @@ export const SETTINGS_SCHEMA = {
   damageNumbers: { type: 'boolean', default: true, label: '傷害數字' },
   damageNumberMerge: { type: 'boolean', default: true, label: '合併傷害數字' },
   trainingDrones: { type: 'boolean', default: true, label: '訓練無人機' },
+  lootBeams: {
+    type: 'enum',
+    default: 'all',
+    options: ['all', 'uncommon', 'rare', 'epic'],
+    optionLabels: ['全部', '精良以上', '稀有以上', '史詩以上'],
+    label: '掉落光柱',
+  },
+  trainingInfiniteAmmo: { type: 'boolean', default: true, label: '訓練場無限備彈' },
   masterVolume: { type: 'number', default: 0.8, min: 0, max: 1, step: 0.01, label: '主音量' },
   sfxVolume: { type: 'number', default: 1, min: 0, max: 1, step: 0.01, label: '音效音量' },
   uiVolume: { type: 'number', default: 0.8, min: 0, max: 1, step: 0.01, label: '介面音量' },

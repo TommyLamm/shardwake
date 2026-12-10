@@ -68,7 +68,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   {
     id: 'gameplay',
     labelKey: 'settings.tab.gameplay',
-    items: [{ key: 'hitMarkers' }, { key: 'damageNumbers' }, { key: 'damageNumberMerge' }, { key: 'trainingDrones' }],
+    items: [{ key: 'hitMarkers' }, { key: 'damageNumbers' }, { key: 'damageNumberMerge' }, { key: 'trainingDrones' }, { key: 'lootBeams' }, { key: 'trainingInfiniteAmmo' }],
   },
   {
     id: 'audio',

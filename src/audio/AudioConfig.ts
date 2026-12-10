@@ -136,7 +136,7 @@ export function defaultAudioConfig(): AudioConfig {
       pool3d: 20,
       poolUi: 6,
       emitters: 4,
-      categories: { weapon: 8, footstep: 2, movement: 6, feedback: 6, ambient: 2, impact: 6, enemy: 8, explosion: 4, ui: 4, status: 5 },
+      categories: { weapon: 8, footstep: 2, movement: 6, feedback: 6, ambient: 2, impact: 6, enemy: 8, explosion: 4, ui: 4, status: 5, loot: 5 },
     },
     spatial: { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 4, maxDistance: 150, rolloff: 1 },
     events: {

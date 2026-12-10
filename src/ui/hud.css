@@ -553,3 +553,227 @@
   border: 1px solid rgb(57 230 255 / 35%);
   white-space: nowrap;
 }
+
+/* ── M2-03：互動提示（準星下方）────────────────────── */
+.sw-prompt {
+  position: absolute;
+  left: 0;
+  top: calc(46px * var(--s));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--s));
+  padding: calc(4px * var(--s)) calc(10px * var(--s)) calc(4px * var(--s)) calc(5px * var(--s));
+  background: var(--sw-hud-msg-bg);
+  border: 1px solid var(--sw-hud-line);
+  white-space: nowrap;
+  font-size: calc(13px * var(--s));
+}
+
+.sw-prompt.is-far {
+  opacity: 0.7;
+}
+
+.sw-prompt-cap {
+  position: relative;
+  width: calc(30px * var(--s));
+  height: calc(30px * var(--s));
+  display: grid;
+  place-items: center;
+}
+
+.sw-prompt-key {
+  position: relative;
+  min-width: calc(18px * var(--s));
+  padding: 0 calc(3px * var(--s));
+  text-align: center;
+  font-size: calc(12px * var(--s));
+  font-weight: 700;
+  color: #04121a;
+  text-shadow: none;
+  background: var(--sw-cyan);
+  border-radius: calc(3px * var(--s));
+}
+
+.sw-prompt-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.sw-prompt-ring-track {
+  fill: none;
+  stroke: rgb(255 255 255 / 18%);
+  stroke-width: 2.5;
+}
+
+.sw-prompt-ring-fill {
+  fill: none;
+  stroke: var(--sw-cyan);
+  stroke-width: 2.5;
+}
+
+.sw-prompt.is-far .sw-prompt-key {
+  background: var(--sw-hud-dim);
+}
+
+.sw-prompt-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.sw-prompt-hold {
+  font-size: calc(11px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+/* ── M2-03：物品卡（準星右側）──────────────────────── */
+.sw-card {
+  --sw-card-rarity: #d6dde6;
+  position: absolute;
+  left: calc(70px * var(--s));
+  top: calc(-150px * var(--s));
+  width: calc(270px * var(--s));
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--s));
+  padding-left: calc(16px * var(--s));
+  font-size: calc(12px * var(--s));
+  box-shadow: inset calc(4px * var(--s)) 0 0 var(--sw-card-rarity);
+}
+
+.sw-card-rarity {
+  font-size: calc(11px * var(--s));
+  letter-spacing: 0.08em;
+}
+
+.sw-card-name {
+  font-size: calc(17px * var(--s));
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sw-card-sub,
+.sw-card-ammo,
+.sw-card-compare {
+  font-size: calc(11px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+.sw-card-stats {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1px * var(--s));
+  margin: calc(4px * var(--s)) 0;
+  padding: calc(4px * var(--s)) 0;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+  border-bottom: 1px solid rgb(255 255 255 / 14%);
+}
+
+.sw-card-row {
+  display: grid;
+  grid-template-columns: 1fr auto calc(70px * var(--s));
+  gap: calc(8px * var(--s));
+  align-items: baseline;
+}
+
+.sw-card-label {
+  color: var(--sw-hud-dim);
+}
+
+.sw-card-value {
+  text-align: right;
+}
+
+.sw-card-delta {
+  text-align: right;
+  font-size: calc(11px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+.sw-card-delta.is-up {
+  color: var(--sw-hud-good);
+}
+
+.sw-card-delta.is-down {
+  color: var(--sw-hud-danger);
+}
+
+.sw-card-affixes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--s));
+}
+
+.sw-card-affixes li::before {
+  content: '◆ ';
+  color: var(--sw-card-rarity);
+}
+
+.sw-card-quirk {
+  color: var(--sw-hud-warn);
+  font-size: calc(11px * var(--s));
+}
+
+/* ── M2-03：備彈池與晶幣（武器面板上方）─────────────── */
+.sw-pools {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--s));
+  min-width: calc(170px * var(--s));
+  font-size: calc(11px * var(--s));
+}
+
+.sw-pool,
+.sw-credits {
+  display: grid;
+  grid-template-columns: calc(8px * var(--s)) 1fr auto;
+  column-gap: calc(6px * var(--s));
+  align-items: center;
+  color: var(--sw-hud-dim);
+}
+
+.sw-credits {
+  grid-template-columns: 1fr auto;
+  margin-top: calc(2px * var(--s));
+}
+
+.sw-pool-swatch {
+  width: calc(8px * var(--s));
+  height: calc(8px * var(--s));
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 70%);
+}
+
+.sw-pool-value,
+.sw-credits-value {
+  text-align: right;
+  color: var(--sw-text);
+}
+
+.sw-pool.is-active {
+  color: var(--sw-text);
+}
+
+.sw-pool.is-active .sw-pool-value {
+  color: var(--sw-cyan);
+}
+
+.sw-pool-track {
+  grid-column: 2 / 4;
+  height: calc(3px * var(--s));
+}
+
+.sw-pool .sw-bar-fill {
+  color: var(--sw-hud-dim);
+}
+
+.sw-pool.is-active .sw-bar-fill {
+  color: var(--sw-cyan);
+}

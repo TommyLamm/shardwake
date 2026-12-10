@@ -32,7 +32,7 @@ import type { Vec3Like } from '@/physics/Physics';
 import { defaultLoadout } from '@/weapons/archetypes';
 import type { Ballistics, ShotContext } from '@/weapons/Ballistics';
 import { createPerkPlayerState, resetLiveStats, type PerkActions, type PerkPlayerState } from '@/weapons/perks';
-import { Weapon, type PerkEnv, type ReloadEndReason, type ReloadKind, type WeaponListener } from '@/weapons/Weapon';
+import { Weapon, type PerkEnv, type ReloadEndReason, type ReloadKind, type ReserveSource, type WeaponListener } from '@/weapons/Weapon';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
 import { adsSensitivityRatio, magSize, zoomedFov, type WeaponDef, type WeaponElementDef } from '@/weapons/WeaponDef';
 import { RecoilState, adsEase, aimDirection, baseSpread, sampleSpreadOffset } from '@/weapons/weaponMath';
@@ -93,6 +93,8 @@ export interface WeaponManagerOptions {
   camera?: ZoomTarget | null;
   /** 詞綴對玩家與狀態的效果（M2-02；main.ts 接 PlayerHealth、Abilities、StatusEffects）。 */
   perkHost?: PerkHost | null;
+  /** 共用備彈（M2-03 的三種備彈池）；省略時每把武器用自己的 ammo.reserve。 */
+  ammo?: ReserveSource | null;
 }
 
 /** 詞綴動作中，不經過 Ballistics 的部分（M2-02）。 */
@@ -352,7 +354,11 @@ export class WeaponManager implements GameSystem {
       this.actionQueue.push({ kind: 'explode', weapon: null, point: { x: 0, y: 0, z: 0 }, radius: 0, damage: 0, element: null, exclude: null });
     }
     this.perkEnv = { player: this.perkPlayer, actions: this.createActions(), random: () => this.rng.float() };
-    for (const w of this.slots) if (w) w.env = this.perkEnv;
+    for (const w of this.slots) {
+      if (!w) continue;
+      w.env = this.perkEnv;
+      w.reserveSource = options.ammo ?? null;
+    }
     this.state = {
       slot: this.activeSlot,
       weaponId: '',
@@ -427,7 +433,10 @@ export class WeaponManager implements GameSystem {
     const old = this.slots[slot];
     if (old?.reloading) old.cancelReload(this.time, 'other');
     const w = def ? new Weapon(def, this.listener, this.config) : null;
-    if (w) w.env = this.perkEnv;
+    if (w) {
+      w.env = this.perkEnv;
+      w.reserveSource = this.options.ammo ?? null;
+    }
     this.slots[slot] = w;
     if (slot === this.activeSlot && !w) {
       const next = this.slots.findIndex((x) => x !== null);

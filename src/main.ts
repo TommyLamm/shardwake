@@ -59,6 +59,8 @@ import { StatusEffects } from '@/combat/StatusEffects';
 import { StatusFx } from '@/fx/StatusFx';
 import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
+import { AmmoPools } from '@/weapons/AmmoPools';
+import { setupLoot } from '@/loot/LootSetup';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
 import { ALL_ARCHETYPES } from '@/weapons/archetypes';
 import { warmupWeaponModels } from '@/loot/warmup';
@@ -370,7 +372,12 @@ async function boot(ui: BootUi): Promise<void> {
     onWeaponDamage: (info, raw, element) => void statusEffects.onWeaponDamage(info, raw, element),
     statusConfig: statusEffects.config,
   });
+  // 備彈池（M2-03）：普通／特殊／重型三種共用備彈；訓練場預設無限（設定「訓練場無限備彈」）。
+  const ammoPools = new AmmoPools({
+    isInfinite: () => settings.get('trainingInfiniteAmmo') && (currentDataLevel()?.id ?? TRAINING_GROUND_ID) === TRAINING_GROUND_ID,
+  });
   const weapons = new WeaponManager({
+    ammo: ammoPools,
     getFrame: () => input.frame,
     view: input.view,
     // 死亡淡出中不能射擊（M1-12）。
@@ -582,6 +589,32 @@ async function boot(ui: BootUi): Promise<void> {
   const hudTimer = hud.add(new TimerWidget());
   const hudMessages = hud.add(new MessagesWidget(HUD_CONFIG));
   game.addSystem(hud);
+  // ── 掉落、拾取與彈藥（M2-03）──────────────────────────
+  const lootView = { yaw: 0, pitch: 0 };
+  const loot = setupLoot({
+    game,
+    bus,
+    physics,
+    scene,
+    hud,
+    panel,
+    weapons,
+    ammo: ammoPools,
+    factory: viewmodel.factory,
+    bindings,
+    player,
+    health,
+    getFrame: () => input.frame,
+    getView: () => {
+      lootView.yaw = input.view.viewYaw;
+      lootView.pitch = input.view.viewPitch;
+      return lootView;
+    },
+    getLevel: currentDataLevel,
+    isActive: () => game.mode === 'playing' && player.enabled && health.alive,
+    settings,
+    message: (text, opts) => hudMessages.push(text, opts),
+  });
   bus.on('level:respawn', () => hudMessages.push(t('hud.msg.checkpoint'), { key: 'respawn' }));
   bus.on('player:revived', () => hudMessages.push(t('hud.msg.revived'), { key: 'respawn' }));
   bus.on('storage:status', ({ persistent }) =>
@@ -950,6 +983,7 @@ async function boot(ui: BootUi): Promise<void> {
     if (weapons.activeSlot !== 0) weapons.selectSlot(0);
     weaponFx.clear();
     damageNumbers.clear();
+    loot.reset();
     hud.reset();
     tools.trial.reset();
   };
@@ -1126,7 +1160,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
         ...{ postfx, lighting, sky, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
-        ...{ loot: { panel: lootPanel, generate, toWeaponDef }, actionBit: ACTION_BIT },
+        ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         ...{ statusEffects, statusFx },

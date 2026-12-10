@@ -67,7 +67,8 @@ export const COLLISION_PRESETS = {
   projectile: interactionGroups(CollisionGroup.PROJECTILE, CollisionGroup.WORLD | CollisionGroup.ENEMY),
   trigger: interactionGroups(CollisionGroup.TRIGGER, CollisionGroup.PLAYER),
   debris: interactionGroups(CollisionGroup.DEBRIS, CollisionGroup.WORLD),
-  loot: interactionGroups(CollisionGroup.LOOT, CollisionGroup.WORLD | CollisionGroup.PLAYER),
+  // 掉落物只和世界碰撞（M2-03）：不會被玩家推動、也不擋玩家；拾取用互動系統，不用碰撞。
+  loot: interactionGroups(CollisionGroup.LOOT, CollisionGroup.WORLD),
 } as const;
 
 /** 常用的查詢遮罩。 */
