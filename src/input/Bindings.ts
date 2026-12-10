@@ -72,6 +72,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly InputCode[]>> = 
   recordToggle: ['F8'],
   replayToggle: ['F9'],
   restartCourse: ['KeyT'],
+  // M2-05：Tab 開關背包（I 為次要）；按住 Z 在物品卡顯示詳細數值（DPS、各防禦層的擊殺時間）。
+  inventory: ['Tab', 'KeyI'],
+  compare: ['KeyZ'],
 };
 
 const MOUSE_CODE = /^Mouse[0-4]$/;

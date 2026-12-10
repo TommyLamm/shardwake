@@ -8,7 +8,8 @@
 // 程序合成音效（M1-13：AudioEngine（玩家第一次操作才建立 AudioContext）、AudioEventBinder（事件 → 音效）、載入時預渲染）、
 // HUD、選單與設定（M1-14：ui/Hud 與 ui/hud/ 的元件、ui/menu/ 的標題／暫停／設定／按鍵配置／操作說明、i18n 字串表）、
 // 調校工具（M1-15：tools/ 的預設組合、輸入錄製與確定性重播、鬼影、跑酷計時賽、#demo 示範，調參面板「工具」）、
-// 本機存檔（M2-04：save/ 的 SaveSystem 與 setupSave，設定頁「存檔」）。
+// 本機存檔（M2-04：save/ 的 SaveSystem 與 setupSave，設定頁「存檔」）、
+// 背包與物品介面（M2-05：inventory/ 的 Inventory 模型、ui/inventory/ 的背包畫面；Tab 開啟時以暫停原因 'inventory' 暫停）。
 // renderer.setAnimationLoop 每畫面呼叫 Game.frame()：beginFrame（滑鼠視角）→ 固定步長模擬 → update → render（PostFX）。
 // 滑鼠鎖定流程見 input/LockFlow.ts：選單的「開始／繼續」按鈕與點擊背景在點擊事件中請求鎖定。
 // 鏡頭由 CameraRig 放在玩家插值後的眼睛位置並疊加鏡頭效果（M1-08）；自由飛行相機保留為除錯用的穿牆飛行。
@@ -92,6 +93,9 @@ import { menuStatus, type MenuStatusState } from '@/ui/menu/menuStatus';
 import { HelpScreen, PauseScreen, SCREEN, TitleScreen, type MenuActions } from '@/ui/menu/screens';
 import { SettingsScreen } from '@/ui/menu/SettingsScreen';
 import { SavePage } from '@/ui/menu/SavePage';
+import { InventoryScreen } from '@/ui/inventory/InventoryScreen';
+import { BACKPACK_CONFIG } from '@/loot/Backpack';
+import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
 import { t } from '@/i18n';
 import { setupTuningTools } from '@/tools/TuningTools';
 import { COVER_CONFIG, COVER_PANEL, CoverMode, coverView } from '@/tools/cover';
@@ -109,6 +113,7 @@ import { TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGroun
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
+import './ui/inventory/inventory.css';
 
 interface BootUi {
   app: HTMLElement;
@@ -1115,19 +1120,112 @@ async function boot(ui: BootUi): Promise<void> {
   ) as SettingsScreen;
   const controlsScreen = menu.register(new ControlsScreen({ bindings })) as ControlsScreen;
   menu.register(new HelpScreen(bindings));
+  // ── 背包（M2-05）──────────────────────────────────────
+  // 開啟：遊玩中按背包鍵 → 以暫停原因 'inventory' 暫停（時間停止、解除滑鼠鎖定、立即存檔），選單根畫面換成背包。
+  // 關閉：背包鍵或「關閉並繼續」在使用者操作中請求滑鼠鎖定，成功就繼續遊玩；瀏覽器拒絕（例如剛解除鎖定）時改顯示
+  // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 直接回到暫停選單（Esc 不算可以鎖定滑鼠的操作）。
+  const openInventory = (): boolean => (game.mode === 'playing' ? game.pause('inventory') : false);
+  const closeInventory = (relock: boolean): void => {
+    if (game.mode !== 'paused' || game.pauseReason !== 'inventory') return;
+    if (!relock) {
+      game.setPauseReason('user');
+      return;
+    }
+    if (!lockFlow.useLock) {
+      game.resume();
+      return;
+    }
+    void lockFlow.click().then(() => {
+      if (game.mode === 'paused' && game.pauseReason === 'inventory') game.setPauseReason('pointerlock');
+    });
+  };
+  const inventoryScreen = menu.register(
+    new InventoryScreen({
+      inventory: loot.inventory,
+      bindings,
+      stats: loot.itemStats,
+      storage: coverMode ? null : storage,
+      close: () => closeInventory(true),
+      toPause: () => closeInventory(false),
+    }),
+  ) as InventoryScreen;
+  input.onAction('inventory', () => void openInventory());
+  // 背包預熱：標題畫面閒置時先做一次樣式與版面計算（第一次開背包的樣式與字型排版成本先做掉）。
+  let inventoryWarm = 0;
+  const prewarmInventory = (): void => {
+    const run = (): void => {
+      if (game.mode === 'playing' && menu.isOpen) return;
+      menu.prewarm('inventory');
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(run, { timeout: 3000 });
+    else setTimeout(run, 500);
+  };
   game.addSystem(menu);
   menuBack = () => menu.back();
   let firstStart = true;
   const syncMode = (mode: GameMode): void => {
     document.documentElement.dataset.swMode = mode;
-    menu.nav.syncMode(mode);
+    document.documentElement.dataset.swPause = mode === 'paused' ? (game.pauseReason ?? '') : '';
+    menu.nav.syncMode(mode, game.pauseReason);
     hud.setHidden('mode', mode === 'title' || mode === 'boot');
   };
+  bus.on('game:pauseReason', () => syncMode(game.mode));
+  // 調參面板「背包」：容量、分解換算、擊殺時間的參考目標；測試用按鈕（填滿 60 件、清空）。
+  panel.bindConfig('背包/容量與分解', BACKPACK_CONFIG, { capacity: { label: '背包容量', min: 1, max: 200, step: 1 } });
+  panel.bindConfig('背包/容量與分解', INVENTORY_CONFIG.salvage, {
+    perLevel: { label: '碎片每級加成', min: 0, max: 0.5, step: 0.01 },
+    confirmFromTier: { label: '分解確認起始階級', min: 0, max: 6, step: 1, description: '0 普通 … 5 原型；6 = 都不用確認（垃圾不用確認）' },
+  });
+  panel.bindConfig('背包/分解碎片', INVENTORY_CONFIG.salvage.shards, {
+    common: { label: '普通', min: 0, max: 500, step: 1 },
+    uncommon: { label: '精良', min: 0, max: 500, step: 1 },
+    rare: { label: '稀有', min: 0, max: 500, step: 1 },
+    epic: { label: '史詩', min: 0, max: 500, step: 1 },
+    legendary: { label: '傳說', min: 0, max: 500, step: 1 },
+    prototype: { label: '原型', min: 0, max: 500, step: 1 },
+  });
+  panel.bindConfig('背包/擊殺時間', INVENTORY_CONFIG, {
+    ttkCap: { label: '上限 s', min: 5, max: 600, step: 1 },
+    confirmWindow: { label: '確認時間 s', min: 1, max: 10, step: 0.5 },
+  });
+  for (const target of INVENTORY_CONFIG.ttkTargets) {
+    panel.bindConfig(`背包/擊殺時間/${target.name}`, target, {
+      shield: { label: '護盾', min: 0, max: 20000, step: 50 },
+      armor: { label: '裝甲', min: 0, max: 20000, step: 50 },
+      hull: { label: '機體', min: 0, max: 20000, step: 50 },
+    }, { onChange: () => loot.itemStats.clear() });
+  }
+  const inventoryMonitor = { openMs: 0 };
+  panel.bindConfig('背包/監看', inventoryMonitor, { openMs: { label: '上次開啟 ms', readonly: true } });
+  panel.bindButtons('背包/測試', [
+    {
+      title: '填滿背包（隨機武器）',
+      onClick: () => {
+        const bp = loot.backpack;
+        let seed = (Date.now() >>> 0) % 100000;
+        while (!bp.full) {
+          const item = generate({ level: 1 + (seed % 30), seed: seed++ });
+          item.acquiredAt = Date.now();
+          bp.add(item);
+        }
+      },
+    },
+    { title: '清空背包（不含武器欄）', onClick: () => loot.backpack.restore([], loot.backpack.equipped, loot.backpack.credits, loot.backpack.shards) },
+  ]);
+  game.addSystem({
+    name: 'inventoryMonitor',
+    order: SystemOrder.debug,
+    update() {
+      if (panel.isOpen) inventoryMonitor.openMs = Math.round(inventoryScreen.lastOpenMs * 100) / 100;
+    },
+  });
   bus.on('game:mode', ({ from, to }) => {
     lockFlow.modeChanged(to);
     syncMode(to);
     // 返回標題：下一次開始是新的一局。
     if (to === 'title' && (from === 'playing' || from === 'paused')) restartTraining();
+    if (to === 'title' && inventoryWarm++ === 0) prewarmInventory();
     if (to === 'playing' && from === 'title' && firstStart && HUD_CONFIG.messages.pauseHintDuration > 0) {
       firstStart = false;
       hudMessages.push(t('hud.msg.pauseHint', { key: bindings.labelFor('pause') }), { key: 'pauseHint', duration: HUD_CONFIG.messages.pauseHintDuration });
@@ -1202,6 +1300,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
+        ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
     }

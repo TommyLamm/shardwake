@@ -1,4 +1,4 @@
-// 存檔接線（M2-04）：把背包、武器欄、晶幣、備彈池與掉落保底接到 SaveSystem，決定何時寫入，
+// 存檔接線（M2-04）：把背包、武器欄、晶幣、晶核碎片（M2-05）、備彈池與掉落保底接到 SaveSystem，決定何時寫入，
 // 並提供 HUD 訊息、選單提示與調參面板「存檔」。main.ts 只呼叫 setupSave()。
 //
 // 寫入時機（節流見 SAVE_CONFIG.minInterval）：
@@ -53,6 +53,7 @@ export function loadoutParticipant(o: LoadoutParticipantOptions): SaveParticipan
       data.equipped.weapons = out;
       data.equipped.activeSlot = Math.max(0, weapons.activeSlot);
       data.currencies.credits = backpack.credits;
+      data.currencies.shards = backpack.shards;
       const amounts: Record<string, number> = { ...data.ammo };
       for (const id of AMMO_POOL_IDS) amounts[id] = Math.round(ammo.amounts[id]);
       data.ammo = amounts;
@@ -89,7 +90,7 @@ export function loadoutParticipant(o: LoadoutParticipantOptions): SaveParticipan
         const item = data.equipped.weapons[i];
         if (item) items.push(item);
       }
-      backpack.restore(items, equipped, data.currencies.credits ?? 0);
+      backpack.restore(items, equipped, data.currencies.credits ?? 0, data.currencies.shards ?? 0);
       const active = data.equipped.activeSlot;
       if (active >= 0 && active < slots && weapons.slots[active] && active !== weapons.activeSlot) weapons.selectSlot(active);
       for (const id of AMMO_POOL_IDS) {
@@ -254,7 +255,7 @@ export function setupSave(o: SaveSetupOptions): GameSystem & { readonly particip
       monitor.status = `${st.kind}${st.reason ? `：${st.reason}` : ''}${st.dirty ? '（待寫入）' : ''}`;
       monitor.source = `${st.loadedFrom}${st.migratedFrom !== null ? `（自格式 ${st.migratedFrom} 遷移）` : ''}${st.hasCorrupt ? '・有損毀紀錄' : ''}・key shardwake:${SAVE_KEY}`;
       monitor.size = `${(st.bytes / 1024).toFixed(1)} KiB／${st.writes} 次`;
-      monitor.content = `背包 ${backpack.count}/${backpack.config.capacity}・晶幣 ${backpack.credits}・保底 ${o.pity.misses}`;
+      monitor.content = `背包 ${backpack.count}/${backpack.config.capacity}・晶幣 ${backpack.credits}・碎片 ${backpack.shards}・保底 ${o.pity.misses}`;
       monitor.time = `${formatPlayTime(save.data.profile.playTime)}／${st.lastSavedAt ? formatClock(st.lastSavedAt) : '—'}`;
     },
   };

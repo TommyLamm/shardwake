@@ -1,6 +1,6 @@
 // 動作清單：遊戲邏輯只認動作，不認按鍵。每個動作對應 InputFrame 位元遮罩中的一個位元
 // （ACTION_BIT），陣列順序就是位元順序：只能在尾端新增，不可重排或刪除（錄影與存檔依賴位元位置）。
-// 目前 27 個動作；位元遮罩是 32 位元整數，超過 32 個動作時需改成兩個字（M5 之前不會發生）。
+// 目前 29 個動作（M2-05 加上背包、比較）；位元遮罩是 32 位元整數，超過 32 個動作時需改成兩個字（M5 之前不會發生）。
 
 export const ACTIONS = [
   // 移動
@@ -35,6 +35,9 @@ export const ACTIONS = [
   'recordToggle',
   'replayToggle',
   'restartCourse',
+  // M2-05：背包與比較（只能接在尾端）
+  'inventory',
+  'compare',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -82,6 +85,8 @@ export const ACTION_INFO: Readonly<Record<Action, ActionInfo>> = {
   recordToggle: { label: '錄製輸入', category: 'dev', immediate: true },
   replayToggle: { label: '重播輸入', category: 'dev', immediate: true },
   restartCourse: { label: '重來計時賽', category: 'system' },
+  inventory: { label: '背包', category: 'system', immediate: true },
+  compare: { label: '比較詳細數值（按住）', category: 'combat' },
 };
 
 /** 可切換「按住／切換」的動作。 */

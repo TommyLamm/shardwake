@@ -27,6 +27,8 @@ export interface MenuScreen {
   update?(realDt: number): void;
   /** 選單開啟時的每個 keydown（Esc 也會先經過這裡）；回傳 true 表示已處理。 */
   handleKey?(e: KeyboardEvent): boolean;
+  /** 預熱（Menu.prewarm）：隱藏狀態下填入內容，讓瀏覽器先做一次樣式與版面計算。 */
+  prewarm?(): void;
   /** 根畫面：點擊背景時的動作。 */
   backdropAction?(): void;
   dispose?(): void;
@@ -95,6 +97,40 @@ export class Menu implements GameSystem {
 
   get isOpen(): boolean {
     return this.nav.isOpen;
+  }
+
+  /**
+   * 預熱畫面（M2-05：第一次開背包的樣式計算、字型排版約 60–70 ms，先在閒置時做掉）：
+   * 建立 DOM，在同一個同步區塊內以 visibility:hidden 顯示並強制版面計算，再隱藏；中間不會畫出任何東西。
+   */
+  prewarm(id: string): boolean {
+    const entry = this.screens.get(id);
+    if (!entry || this.shown === id || typeof document === 'undefined') return false;
+    if (!entry.el) {
+      entry.el = entry.screen.build(this);
+      entry.el.classList.add('sw-screen');
+      entry.el.dataset.screen = entry.screen.id;
+      entry.el.hidden = true;
+      this.stage.append(entry.el);
+    }
+    const el = entry.el;
+    const rootHidden = this.root.hidden;
+    const shownEl = this.shown ? this.screens.get(this.shown)?.el : null;
+    const shownHidden = shownEl?.hidden ?? true;
+    this.root.style.visibility = 'hidden';
+    this.root.hidden = false;
+    if (shownEl) shownEl.hidden = true;
+    el.hidden = false;
+    try {
+      entry.screen.prewarm?.();
+      void el.offsetHeight;
+    } finally {
+      el.hidden = true;
+      if (shownEl) shownEl.hidden = shownHidden;
+      this.root.hidden = rootHidden;
+      this.root.style.visibility = '';
+    }
+    return true;
   }
 
   /** 開啟子畫面（設定、按鍵配置…）。 */

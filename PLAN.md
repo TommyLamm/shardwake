@@ -41,7 +41,7 @@
 | [M2-02](docs/plans/M2-02-affixes-elements.md) | 詞綴、元素與狀態效果 | M2-01 | 完成 |
 | [M2-03](docs/plans/M2-03-drops-pickup.md) | 掉落、拾取與彈藥 | M2-00、M2-01 | 完成 |
 | [M2-04](docs/plans/M2-04-save-system.md) | 本機存檔系統 | M2-01 | 完成 |
-| [M2-05](docs/plans/M2-05-inventory-ui.md) | 背包與物品介面 ★ | M2-02、M2-03、M2-04 | 未開始 |
+| [M2-05](docs/plans/M2-05-inventory-ui.md) | 背包與物品介面 ★ | M2-02、M2-03、M2-04 | 完成 |
 | [M2-06](docs/plans/M2-06-gear-mods.md) | 裝備模組與 v0.2.0 | M2-05 | 未開始 |
 | [M3-01](docs/plans/M3-01-ai-framework.md) | AI 框架與導航 | M1（建議先完成 M2-02） | 未開始 |
 | [M3-02](docs/plans/M3-02-enemy-roster.md) | 敵人陣容（7 種）★ | M3-01 | 未開始 |

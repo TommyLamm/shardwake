@@ -1,7 +1,9 @@
 // 掉落、拾取與彈藥的組裝（M2-03）：把互動系統、掉落生成器、背包、寶箱、物品卡、互動提示、備彈 HUD 與調參面板
 // 接到既有的玩家、武器、生命與 HUD 上。main.ts 只呼叫 setupLoot()；備彈池（AmmoPools）在 WeaponManager 之前建立並傳入這裡。
 //
-// 拾取規則（M2-05 的背包介面完成前的最小版本）：
+// M2-05：同時建立背包模型（inventory/Inventory.ts，背包介面與之後的倉庫、商人共用）與物品數值快取（物品卡的詳細數值）。
+//
+// 拾取規則：
 // - 點按互動鍵：武器放入背包（滿了提示「背包已滿」並留在地上）。
 // - 長按互動鍵：裝備到目前的欄位；原本的武器如果是撿來的物品就放回背包（背包滿了改丟在腳邊），M1 原型武器直接替換。
 // - 彈藥盒、晶幣、修復球：靠近自動吸過來收下（彈藥滿了、生命滿了時留在地上）。
@@ -16,6 +18,10 @@ import { t } from '@/i18n';
 import type { Bindings } from '@/input/Bindings';
 import type { InputFrame } from '@/input/InputFrame';
 import { InteractionSystem } from '@/interaction';
+import { ACTION_BIT } from '@/input/Actions';
+import { Inventory } from '@/inventory/Inventory';
+import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
+import { ItemStatsCache } from '@/ui/inventory/itemStats';
 import { Backpack } from '@/loot/Backpack';
 import { Chests } from '@/loot/Chests';
 import { bindDropPanel } from '@/loot/DropPanel';
@@ -95,6 +101,9 @@ export interface LootSetupOptions {
 export function setupLoot(o: LootSetupOptions) {
   const { bus, physics, weapons, ammo, player } = o;
   const backpack = new Backpack(weapons.slots.length);
+  const inventory = new Inventory({ backpack, weapons, toDef: (item) => toWeaponDef(item), defaults: defaultLoadout, config: INVENTORY_CONFIG });
+  const itemStats = new ItemStatsCache(INVENTORY_CONFIG);
+  const inventoryKey = (): string => o.bindings.labelFor('inventory');
 
   const getEye = (out: Vec3Like): Vec3Like | null => {
     if (!player.enabled) return null;
@@ -143,11 +152,14 @@ export function setupLoot(o: LootSetupOptions) {
     if (!equip) {
       if (!backpack.add(item)) {
         bus.emit('loot:denied', { reason: 'backpackFull' });
-        o.message(t('loot.msg.full', { capacity: backpack.config.capacity }), { key: 'loot', tone: 'warn' });
+        o.message(t('loot.msg.full', { capacity: backpack.config.capacity, key: inventoryKey() }), { key: 'loot', tone: 'warn' });
         return false;
       }
       item.acquiredAt = Date.now();
-      o.message(t('loot.msg.backpack', { name: item.name, count: backpack.count, capacity: backpack.config.capacity }), { key: 'loot', tone: 'good' });
+      o.message(t('loot.msg.backpack', { name: item.name, count: backpack.count, capacity: backpack.config.capacity, key: inventoryKey() }), {
+        key: 'loot',
+        tone: 'good',
+      });
       bus.emit('loot:pickup', { kind: 'weapon', rarity: item.rarity, name: item.name, amount: 1, equipped: false, pool: null });
       return true;
     }
@@ -258,6 +270,10 @@ export function setupLoot(o: LootSetupOptions) {
     },
     fadeNear: interaction.config.useRange,
     fadeFar: interaction.config.focusRange,
+    // M2-05：按住比較鍵顯示詳細數值（DPS、各防禦層的擊殺時間）。
+    stats: itemStats,
+    isDetail: () => (o.getFrame().held & ACTION_BIT.compare) !== 0,
+    getDetailKey: () => o.bindings.labelFor('compare'),
   });
   const prompt = new InteractPromptWidget({ getState: () => interaction.state, getKey: () => o.bindings.labelFor('interact') });
   const ammoWidget = new AmmoWidget({
@@ -313,7 +329,7 @@ export function setupLoot(o: LootSetupOptions) {
     ammo.reset();
   };
 
-  return { interaction, spawner, backpack, chests, itemCard, prompt, ammoWidget, dropPanel, reset, resetLoadout, takeWeapon, ammoPools: AMMO_POOL_IDS };
+  return { interaction, spawner, backpack, inventory, itemStats, chests, itemCard, prompt, ammoWidget, dropPanel, reset, resetLoadout, takeWeapon, ammoPools: AMMO_POOL_IDS };
 }
 
 export type LootHandles = ReturnType<typeof setupLoot>;

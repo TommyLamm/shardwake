@@ -2,19 +2,24 @@
 // ▲▼ 差值）、元素、詞綴與怪癖。距離越遠越淡（focusRange 外隱藏）；M2-05 的背包與比較介面沿用同樣的資料與樣式。
 // 可讀性（M2-00）：深色底板 + 文字描邊；稀有度色用 readableTint() 調亮到在底板上對比度 ≥ 4.5（色相不變），
 // 卡片左緣另有一條原色的稀有度色條。
+// M2-05：數值列與比較改用 ui/inventory/itemStats.ts（與背包共用）；按住比較鍵（預設 Z）時多一段詳細數值
+// （爆發／持續 DPS、各防禦層的預估擊殺時間），內容只在物品、比較對象或詳細開關改變時重畫。
 import { ELEMENTS } from '@/combat/DamagePipeline';
 import { t } from '@/i18n';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import { MANUFACTURERS } from '@/loot/tables/manufacturers';
 import { RARITIES } from '@/loot/tables/rarity';
 import { WEAPON_TYPES } from '@/loot/tables/weaponTypes';
-import { summarizeDef, summarizeItem, type ItemSummary } from '@/loot/WeaponGenerator';
+import { summarizeDef, summarizeItem } from '@/loot/WeaponGenerator';
 import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
+import { STAT_ROWS, compareDirection, detailCells, type ItemStatsCache } from '@/ui/inventory/itemStats';
+import { CompareTable } from '@/ui/inventory/itemView';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { readableTint } from '@/ui/readability';
 import type { WeaponDef } from '@/weapons/WeaponDef';
 import { AMMO_CONFIG, weaponPoolOf } from '@/weapons/AmmoPools';
-import type { StringKey } from '@/i18n';
+
+export { compareDirection };
 
 export interface ItemCardFocus {
   item: ItemInstance;
@@ -36,36 +41,15 @@ export interface ItemCardOptions {
   /** 完全不透明的距離與消失的距離（m）。 */
   fadeNear?: number;
   fadeFar?: number;
+  /** 是否顯示詳細數值（按住比較鍵；M2-05）。 */
+  isDetail?: () => boolean;
+  /** 詳細數值用的估算快取（M2-05）。 */
+  stats?: ItemStatsCache;
+  /** 比較鍵的顯示名稱（卡片下方提示）。 */
+  getDetailKey?: () => string;
 }
 
-/** 數值列：key、取值、格式、越小越好。 */
-interface StatRow {
-  key: StringKey;
-  get: (s: ItemSummary) => number;
-  fmt: (v: number) => string;
-  lowerBetter?: boolean;
-  /** 只在某些武器顯示。 */
-  when?: (s: ItemSummary) => boolean;
-}
-
-const ROWS: readonly StatRow[] = [
-  { key: 'loot.card.dps', get: (s) => s.dps, fmt: (v) => String(Math.round(v)) },
-  { key: 'loot.card.damage', get: (s) => s.damage, fmt: (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) },
-  { key: 'loot.card.rpm', get: (s) => s.rpm, fmt: (v) => String(Math.round(v)) },
-  { key: 'loot.card.mag', get: (s) => s.capacity, fmt: (v) => String(Math.round(v)), when: (s) => !s.heat },
-  { key: 'loot.card.heat', get: (s) => s.capacity, fmt: (v) => String(Math.round(v)), when: (s) => s.heat },
-  { key: 'loot.card.reload', get: (s) => s.reload, fmt: (v) => `${v.toFixed(2)}s`, lowerBetter: true, when: (s) => !s.heat },
-  { key: 'loot.card.vent', get: (s) => s.reload, fmt: (v) => `${v.toFixed(2)}s`, lowerBetter: true, when: (s) => s.heat },
-  { key: 'loot.card.accuracy', get: (s) => s.spread, fmt: (v) => `${v.toFixed(2)}°`, lowerBetter: true },
-];
-
-/** 比較差值的方向：1 = 較好、-1 = 較差、0 = 相同（相對差 < 0.5% 視為相同）。 */
-export function compareDirection(value: number, other: number, lowerBetter = false): 1 | -1 | 0 {
-  const ref = Math.max(Math.abs(value), Math.abs(other), 1e-6);
-  if (Math.abs(value - other) / ref < 0.005) return 0;
-  const better = lowerBetter ? value < other : value > other;
-  return better ? 1 : -1;
-}
+const ROWS = STAT_ROWS;
 
 interface RowEls {
   row: HTMLElement;
@@ -92,6 +76,10 @@ export class ItemCard implements HudWidget {
   private readonly quirk: TextSlot;
   private readonly quirkVisible: VisibleSlot;
   private readonly compare: TextSlot;
+  private readonly detail: CompareTable;
+  private readonly detailVisible: VisibleSlot;
+  private readonly hint: TextSlot;
+  private readonly hintVisible: VisibleSlot;
   private readonly affixList: HTMLElement;
   private readonly rows: RowEls[] = [];
   private readonly nameEl: HTMLElement;
@@ -125,17 +113,24 @@ export class ItemCard implements HudWidget {
     this.affixList = h('ul', { class: 'sw-card-affixes' });
     const quirkEl = h('div', { class: 'sw-card-quirk' });
     const compareEl = h('div', { class: 'sw-card-compare' });
+    this.detail = new CompareTable('sw-cmp sw-card-detail');
+    const hintEl = h('div', { class: 'sw-card-hint' });
     this.root = h('div', { class: 'sw-card sw-hud-panel' }, [
       this.rarityEl,
       this.nameEl,
       subEl,
       stats,
+      this.detail.root,
       this.elementEl,
       ammoEl,
       this.affixList,
       quirkEl,
       compareEl,
+      hintEl,
     ]);
+    this.detailVisible = new VisibleSlot(this.detail.root);
+    this.hint = new TextSlot(hintEl);
+    this.hintVisible = new VisibleSlot(hintEl);
     this.visible = new VisibleSlot(this.root);
     this.opacity = new StyleSlot(this.root, 'opacity', (v) => v.toFixed(2), 0.02);
     this.rarity = new TextSlot(this.rarityEl);
@@ -164,13 +159,14 @@ export class ItemCard implements HudWidget {
     const a = f.distance <= near ? 1 : Math.max(0.35, 1 - (f.distance - near) / Math.max(0.1, far - near));
     this.opacity.set(f.inRange ? 1 : a);
     const cmp = this.options.getCompare();
-    const key = `${f.item.uid}|${cmp ? cmp.def.id : ''}`;
+    const detail = Boolean(this.options.stats && this.options.isDetail?.());
+    const key = `${f.item.uid}|${cmp ? cmp.def.id : ''}|${detail}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
-    this.fill(f, cmp);
+    this.fill(f, cmp, detail);
   }
 
-  private fill(f: ItemCardFocus, cmp: ItemCardCompare | null): void {
+  private fill(f: ItemCardFocus, cmp: ItemCardCompare | null, detail = false): void {
     const item = f.item;
     const r = RARITIES[item.rarity];
     const s = summarizeItem(item);
@@ -218,6 +214,17 @@ export class ItemCard implements HudWidget {
     this.quirkVisible.set(Boolean(s.quirk));
     if (s.quirk) this.quirk.set(t('loot.card.quirk', { name: s.quirk }));
     this.compare.set(cmp ? t('loot.card.compare', { name: cmp.name }) : t('loot.card.noCompare'));
+    // 詳細數值（按住比較鍵）。
+    const cache = this.options.stats;
+    this.detailVisible.set(detail && Boolean(cache));
+    if (detail && cache) {
+      const mine = cache.ofItem(item);
+      const theirs = cmp ? cache.of(cmp.item, cmp.def) : null;
+      this.detail.set(detailCells(mine.estimate, theirs ? theirs.estimate : null));
+    }
+    const key = this.options.getDetailKey?.();
+    this.hintVisible.set(Boolean(key) && !detail);
+    if (key) this.hint.set(t('loot.card.detailHint', { key }));
   }
 
   reset(): void {

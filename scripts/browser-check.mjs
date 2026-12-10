@@ -9,9 +9,14 @@
 //               有 --shots 時存下 6 種稀有度在白牆／天空／地板前、物品卡、寶箱、50 個掉落物的 M2-03-*.png。
 //   save        M2-04：點按 E 放入背包、長按 E 裝備、撿晶幣後暫停（立即存檔）→ 重新整理：背包、武器欄、晶幣、備彈完全一致；
 //               設定頁「存檔」顯示已存檔；主存檔被截斷後重新整理改用備份；刪除存檔後回到原型武器。
+//   inventory   M2-05：拾取 → 物品卡按住比較鍵的詳細數值 → 開背包（暫停、選單根畫面 inventory）→ 點格子比較、按住比較鍵看擊殺時間
+//               → 雙擊裝備 → 鎖定、右鍵標記垃圾、分解、一鍵分解垃圾 → 背包鍵關閉回到遊玩 → 重新整理後背包、武器欄、旗標與碎片一致；
+//               Esc 回到暫停選單；60 件時開啟 < 50 ms。全部用滑鼠事件（click／dblclick／contextmenu）操作。
+//               有 --shots 時存下 M2-05-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
-//   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo。
+//   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
+//               M2-05：再以 #debug&nolock 重新載入，開背包、雙擊裝備、關閉回到遊玩。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -26,6 +31,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
+import { quantizePng } from './lib/png.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -510,6 +516,255 @@ try {
       return `背包 ${b.items.length} 件、裝備 ${b.equipped.filter((x) => !x.endsWith('|-')).length} 欄、晶幣 ${b.credits}、特殊備彈 ${b.ammo.special} 重新整理後一致；設定頁「${pageText}」；主存檔截斷後改用備份；設定頁匯出 → 二次確認刪除 → 匯入還原（${ui.flash}）；刪除後回到原型`;
     });
 
+    await scenario('inventory', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      const reload = async () => {
+        await page.evaluate(`window.__swMark = 1; location.reload()`);
+        await sleep(300);
+        await boot();
+      };
+      const snap = `(() => {
+        const sw = window.__shardwake;
+        const bp = sw.loot.backpack;
+        return JSON.stringify({
+          items: bp.items.map((i) => i.uid + ':' + i.locked + ':' + i.junk),
+          equipped: sw.weapons.slots.map((w, i) => (w ? w.def.id : null) + '|' + (bp.equippedAt(i, w?.def.id)?.uid ?? '-')),
+          credits: bp.credits,
+          shards: bp.shards,
+        });
+      })()`;
+      await boot();
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.panel.close(); sw.save.deleteSave(); localStorage.removeItem('shardwake:inventory:v1'); sw.menuActions.start(); })()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(600);
+      // 1. 地上的武器：物品卡 → 按住比較鍵顯示詳細數值 → 點按 E 放入背包。
+      const card = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.player.teleport({ x: 0, y: 0.35, z: 62 }, 0, 0);
+        await wait(200);
+        const p = sw.player.position;
+        const item = sw.loot.generate({ level: 20, seed: 5150, rarity: 'legendary', archetype: 'assaultRifle' });
+        const g = sw.loot.spawner.spawnWeapon(item, { x: p.x + 0.3, y: 0.9, z: p.z - 1.8 }, { eject: false, yaw: Math.PI / 2 });
+        await wait(900);
+        const eyeY = sw.player.position.y + sw.player.state.eyeHeight;
+        const dx = g.pos.x - p.x, dz = g.pos.z - p.z;
+        sw.input.view.set(Math.atan2(-dx, -dz), Math.atan2(g.pos.y - eyeY, Math.hypot(dx, dz)));
+        await wait(400);
+        const cmpBit = sw.actionBit.compare;
+        sw.input.setFrameSource((f) => { f.held |= cmpBit; return true; });
+        await wait(400);
+        const el = document.querySelector('.sw-card-detail');
+        const out = { uid: item.uid, card: !!document.querySelector('.sw-card') && !document.querySelector('.sw-card').hidden, detail: !!el && !el.hidden, rows: el ? [...el.querySelectorAll('.sw-cmp-row')].filter((r) => !r.hidden).length : 0, text: el?.textContent ?? '' };
+        return out;
+      })()`);
+      if (shotsDir) saveShot('M2-05-item-card-compare.png', quantizePng(await page.screenshot(), 256));
+      const tapped = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.input.setFrameSource(null);
+        await wait(100);
+        const bit = sw.actionBit.interact;
+        let n = 0;
+        sw.input.setFrameSource((f) => { n++; if (n <= 3) f.held |= bit; if (n === 1) f.pressed |= bit; return n < 8; });
+        await wait(300);
+        sw.input.setFrameSource(null);
+        // 其他物品：各種稀有度與類型（拾取流程放入背包）。
+        const L = sw.loot;
+        const specs = [['common', 'smg'], ['uncommon', 'shotgun'], ['rare', 'railSniper'], ['epic', 'handCannon'], ['rare', 'beamGun'], ['common', 'machineGun'], ['uncommon', 'plasmaLauncher'], ['prototype', undefined]];
+        specs.forEach(([rarity, archetype], i) => L.takeWeapon(L.generate({ level: 12 + i, seed: 6100 + i, rarity, ...(archetype ? { archetype } : {}) }), false));
+        L.backpack.addCredits(250);
+        return L.backpack.count;
+      })()`);
+      // 2. 開背包（暫停、根畫面 inventory）。
+      const opened = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const t0 = performance.now();
+        const ok = sw.openInventory();
+        const grid = document.querySelector('.sw-inv-grid');
+        grid.getBoundingClientRect();
+        const ms = performance.now() - t0;
+        return { ok, ms, mode: sw.game.mode, reason: sw.game.pauseReason, menu: document.documentElement.dataset.swMenu, tiles: document.querySelectorAll('.sw-inv-tile').length, count: sw.loot.backpack.count };
+      })()`);
+      await sleep(300);
+      // 3. 點傳說步槍的格子（比較）→ 按住比較鍵看擊殺時間 → 截圖。
+      const compared = await page.evaluate(`!!document.querySelector('.sw-inv-tile[data-uid="${card.uid}"]')`);
+      const cmp = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const uid = ${JSON.stringify(card.uid)};
+        document.querySelector('.sw-inv-slot[data-slot="0"]').click();
+        await wait(50);
+        document.querySelector('.sw-inv-tile[data-uid="' + uid + '"]').click();
+        await wait(100);
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', bubbles: true, cancelable: true }));
+        await wait(150);
+        const wrap = document.querySelector('.sw-inv-d-detailwrap');
+        const deltas = [...document.querySelectorAll('.sw-inv-d-stats .sw-cmp-delta')].map((d) => d.textContent);
+        const out = {
+          selected: document.querySelector('.sw-inv-tile.is-selected')?.dataset.uid === uid,
+          compare: document.querySelector('.sw-inv-d-compare')?.textContent ?? '',
+          deltas,
+          detail: !!wrap && !wrap.hidden,
+          ttkRows: wrap ? [...wrap.querySelectorAll('.sw-cmp-row')].filter((r) => !r.hidden).length : 0,
+          mode: sw.game.mode,
+        };
+        return out;
+      })()`);
+      if (shotsDir) saveShot('M2-05-inventory-compare.png', quantizePng(await page.screenshot(), 256));
+      // 4. 放開比較鍵、雙擊裝備到武器欄 1；鎖定一件、右鍵標記垃圾、分解、一鍵分解垃圾。
+      const ops = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const uid = ${JSON.stringify(card.uid)};
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyZ', key: 'z', bubbles: true }));
+        await wait(80);
+        const detailAfterUp = !document.querySelector('.sw-inv-d-detailwrap').hidden;
+        const bp = sw.loot.backpack;
+        const before = bp.count;
+        document.querySelector('.sw-inv-tile[data-uid="' + uid + '"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await wait(100);
+        const equipped = sw.weapons.slots[0]?.def.id === uid && bp.equippedAt(0, uid)?.uid === uid;
+        const afterEquip = bp.count;
+        const tile = (pred) => [...document.querySelectorAll('.sw-inv-tile')].find((t) => pred(bp.items.find((i) => i.uid === t.dataset.uid)));
+        // 鎖定原型物品（按鈕）。
+        const proto = bp.items.find((i) => i.rarity === 'prototype');
+        document.querySelector('.sw-inv-tile[data-uid="' + proto.uid + '"]').click();
+        await wait(60);
+        document.querySelector('.sw-inv-act-lock').click();
+        await wait(60);
+        const lockedOk = proto.locked === true && document.querySelector('.sw-inv-act-salvage').disabled === true;
+        // 右鍵標記兩件普通、一件精良為垃圾；右鍵鎖定的原型不會變垃圾。
+        const marks = bp.items.filter((i) => i.rarity === 'common' || i.rarity === 'uncommon').map((i) => i.uid);
+        for (const u of marks) {
+          document.querySelector('.sw-inv-tile[data-uid="' + u + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+          await wait(30);
+        }
+        document.querySelector('.sw-inv-tile[data-uid="' + proto.uid + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        await wait(30);
+        const junkCount = bp.items.filter((i) => i.junk).length;
+        const protoJunk = proto.junk;
+        // 分解一件稀有（不需要確認）。
+        const rare = bp.items.find((i) => i.rarity === 'rare');
+        document.querySelector('.sw-inv-tile[data-uid="' + rare.uid + '"]').click();
+        await wait(60);
+        const shards0 = bp.shards;
+        document.querySelector('.sw-inv-act-salvage').click();
+        await wait(60);
+        const rareGone = !bp.items.some((i) => i.uid === rare.uid);
+        const shards1 = bp.shards;
+        // 史詩：第一次只進入確認。
+        const epic = bp.items.find((i) => i.rarity === 'epic');
+        document.querySelector('.sw-inv-tile[data-uid="' + epic.uid + '"]').click();
+        await wait(60);
+        document.querySelector('.sw-inv-act-salvage').click();
+        await wait(60);
+        const epicArmed = bp.items.some((i) => i.uid === epic.uid) && document.querySelector('.sw-inv-act-salvage').classList.contains('is-armed');
+        // 一鍵分解垃圾（兩下）。
+        const junkBtn = document.querySelector('.sw-inv-junk-all');
+        const label = junkBtn.textContent;
+        junkBtn.click();
+        await wait(60);
+        const armedLabel = junkBtn.textContent;
+        junkBtn.click();
+        await wait(100);
+        const shards2 = bp.shards;
+        // 詳細數值的按鈕（只用滑鼠）。
+        document.querySelector('.sw-inv-tile').click();
+        await wait(50);
+        document.querySelector('.sw-inv-detail-toggle').click();
+        await wait(80);
+        const toggleDetail = !document.querySelector('.sw-inv-d-detailwrap').hidden;
+        document.querySelector('.sw-inv-detail-toggle').click();
+        await wait(50);
+        // 篩選：只看傳說以上（點稀有度晶片）→ 清除。
+        document.querySelector('.sw-inv-chip[data-rarity="prototype"]').click();
+        await wait(60);
+        const filtered = document.querySelectorAll('.sw-inv-tile').length;
+        document.querySelector('.sw-inv-reset').click();
+        await wait(60);
+        return { detailAfterUp, equipped, before, afterEquip, lockedOk, junkCount, protoJunk, rareGone, shards0, shards1, epicArmed, label, armedLabel, shards2, count: bp.count, toggleDetail, filtered, tiles: document.querySelectorAll('.sw-inv-tile').length };
+      })()`);
+      if (shotsDir) saveShot('M2-05-inventory.png', quantizePng(await page.screenshot(), 256));
+      // 5. Esc → 暫停選單；再開背包；背包鍵關閉 → 回到遊玩（#nolock 直接繼續）。
+      const closing = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }));
+        await wait(80);
+        const esc = { mode: sw.game.mode, reason: sw.game.pauseReason, menu: document.documentElement.dataset.swMenu };
+        sw.menuActions.resume();
+        await wait(80);
+        const resumed = sw.game.mode;
+        // 用按鍵開啟（輸入系統的背包動作）與關閉。
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true }));
+        await wait(80);
+        const viaKey = { mode: sw.game.mode, menu: document.documentElement.dataset.swMenu };
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', key: 'Tab', bubbles: true }));
+        const ev = new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true });
+        window.dispatchEvent(ev);
+        await wait(80);
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', key: 'Tab', bubbles: true }));
+        return { esc, resumed, viaKey, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, prevented: ev.defaultPrevented };
+      })()`);
+      await sleep(400);
+      await page.evaluate(`window.__shardwake.game.pause('user')`);
+      await sleep(200);
+      const before = await page.evaluate(snap);
+      await reload();
+      const after = await page.evaluate(snap);
+      // 6. 60 件：開啟時間（同步建立與版面計算）。
+      const big = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.panel.close();
+        sw.menuActions.start();
+        await wait(300);
+        const bp = sw.loot.backpack;
+        let seed = 7000;
+        while (!bp.full) { const it = sw.loot.generate({ level: 1 + (seed % 30), seed: seed++ }); it.acquiredAt = Date.now(); bp.add(it); }
+        await wait(100);
+        const times = [];
+        for (let i = 0; i < 3; i++) {
+          const t0 = performance.now();
+          sw.openInventory();
+          document.querySelector('.sw-inv-grid').getBoundingClientRect();
+          times.push(performance.now() - t0);
+          await new Promise((r) => requestAnimationFrame(() => r()));
+          await wait(60);
+          if (i < 2) { sw.closeInventory(true); await wait(120); }
+        }
+        return { times, internal: sw.inventoryScreen.lastOpenMs, tiles: document.querySelectorAll('.sw-inv-tile').length, count: bp.count };
+      })()`);
+      await sleep(300);
+      if (shotsDir) saveShot('M2-05-inventory-60.png', quantizePng(await page.screenshot(), 256));
+      const loopErrors = await page.evaluate(`window.__shardwake.frameGuard.errors`);
+      await page.evaluate(`window.__shardwake.save.deleteSave(); localStorage.removeItem('shardwake:inventory:v1')`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (!card.card || !card.detail || card.rows < 6) problems.push(`物品卡詳細數值異常 ${JSON.stringify(card)}`);
+      if (tapped !== 9) problems.push(`拾取後背包 ${tapped} 件（應為 9）`);
+      if (!opened.ok || opened.mode !== 'paused' || opened.reason !== 'inventory' || opened.menu !== 'inventory' || opened.tiles !== opened.count) problems.push(`開啟背包異常 ${JSON.stringify(opened)}`);
+      if (!compared) problems.push('找不到拾取的物品格子');
+      if (!cmp.selected || !cmp.compare.includes('武器欄 1') || !cmp.deltas.some((d) => /[▲▼]/.test(d)) || !cmp.detail || cmp.ttkRows < 6 || cmp.mode !== 'paused') problems.push(`比較異常 ${JSON.stringify(cmp)}`);
+      if (ops.detailAfterUp || !ops.equipped || ops.afterEquip !== ops.before - 1 || !ops.lockedOk || ops.junkCount !== 4 || ops.protoJunk || !ops.rareGone || !(ops.shards1 > ops.shards0) || !ops.epicArmed || !ops.armedLabel.startsWith('再按一次') || !(ops.shards2 > ops.shards1) || ops.count !== ops.afterEquip - 5 || !ops.toggleDetail || ops.filtered !== 1 || ops.tiles !== ops.count)
+        problems.push(`背包操作異常 ${JSON.stringify(ops)}`);
+      if (closing.esc.mode !== 'paused' || closing.esc.reason !== 'user' || closing.esc.menu !== 'pause' || closing.resumed !== 'playing' || closing.viaKey.mode !== 'paused' || closing.viaKey.menu !== 'inventory' || closing.closed !== 'playing' || closing.menu !== 'none' || !closing.prevented)
+        problems.push(`開關背包異常 ${JSON.stringify(closing)}`);
+      if (before !== after) problems.push(`重新整理後不一致：${before} ≠ ${after}`);
+      if (big.count !== 60 || big.tiles !== 60 || Math.max(...big.times) >= 50) problems.push(`60 件開啟異常 ${JSON.stringify(big)}`);
+      if (loopErrors) problems.push(`迴圈例外 ${loopErrors}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      const b = JSON.parse(before);
+      return `物品卡詳細 ${card.rows} 列；背包 ${opened.tiles} 件開啟 ${opened.ms.toFixed(1)} ms；比較「${cmp.compare}」${cmp.deltas.join(' ')}；雙擊裝備、鎖定、垃圾 ${ops.junkCount} 件、分解 → 碎片 ${ops.shards2}；Esc → 暫停選單；Tab 開關；重新整理後 ${b.items.length} 件與旗標一致；60 件開啟 ${big.times.map((x) => x.toFixed(1)).join('／')} ms（內部 ${big.internal.toFixed(1)} ms）`;
+    });
+
     await scenario('cover', async () => {
       const page = await browser.newPage(`${server.url}#cover`);
       await page.waitFor(`document.documentElement.dataset.swCover === 'ready'`, { timeout: 90000 });
@@ -654,11 +909,61 @@ try {
           }
           if (Date.now() > end) throw new Error(`逾時：${JSON.stringify(state)}`);
         }
-        await page.close();
         if (state.demo !== 'done' || state.combo !== 'ok' || state.embedded !== 'true' || state.coi !== false) throw new Error(JSON.stringify(state));
+        // M2-05：同一個 iframe 改成 #debug&nolock 重新載入，開關背包（暫停、選單根畫面 inventory → 背包鍵回到遊玩）。
+        await fe(`location.hash = '#debug&nolock'; location.reload()`).catch(() => {});
+        let inv = null;
+        const end2 = Date.now() + 120000;
+        for (;;) {
+          await sleep(500);
+          try {
+            await browser.send('Runtime.enable', {}, frameSession);
+            const ready = await fe(`location.hash.includes('nolock') && document.documentElement.dataset.swBoot === 'ready' && !!window.__shardwake`);
+            if (ready) {
+              inv = JSON.parse(
+                await browser
+                  .send(
+                    'Runtime.evaluate',
+                    {
+                      expression: `(async () => {
+                        const sw = window.__shardwake;
+                        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+                        sw.panel.close();
+                        sw.menuActions.start();
+                        await wait(300);
+                        sw.loot.takeWeapon(sw.loot.generate({ level: 5, seed: 31337, rarity: 'rare' }), false);
+                        const open = sw.openInventory();
+                        await wait(100);
+                        const shown = { mode: sw.game.mode, menu: document.documentElement.dataset.swMenu, tiles: document.querySelectorAll('.sw-inv-tile').length };
+                        document.querySelector('.sw-inv-tile').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                        await wait(80);
+                        const equipped = sw.weapons.slots[sw.inventoryScreen.targetSlot]?.def.id === sw.loot.inventory.slotItem(sw.inventoryScreen.targetSlot)?.uid;
+                        document.querySelector('.sw-inv-close').click();
+                        await wait(100);
+                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu });
+                        sw.save.deleteSave();
+                        return out;
+                      })()`,
+                      awaitPromise: true,
+                      returnByValue: true,
+                    },
+                    frameSession,
+                  )
+                  .then((r) => r.result.value),
+              );
+              break;
+            }
+          } catch {
+            /* iframe 重新載入中 */
+          }
+          if (Date.now() > end2) throw new Error('iframe 內的背包檢查逾時');
+        }
+        await page.close();
+        if (!inv.open || inv.shown.mode !== 'paused' || inv.shown.menu !== 'inventory' || inv.shown.tiles < 1 || !inv.equipped || inv.closed !== 'playing' || inv.menu !== 'none')
+          throw new Error(`iframe 內背包異常 ${JSON.stringify(inv)}`);
         const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
         if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
-        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成`;
+        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩`;
       });
     } finally {
       sim.kill();

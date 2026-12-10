@@ -66,7 +66,7 @@ describe('Bindings：預設值', () => {
     for (const a of ACTIONS) expect(DEFAULT_BINDINGS[a].length).toBeLessThanOrEqual(2);
     const b = new Bindings();
     expect(b.actionsFor('KeyW')).toEqual(['moveForward']);
-    expect(b.actionsFor('KeyZ')).toEqual([]);
+    expect(b.actionsFor('KeyP')).toEqual([]);
   });
 });
 

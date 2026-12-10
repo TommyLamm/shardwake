@@ -217,7 +217,7 @@ describe('InputSystem + Game', () => {
     game.start();
     input.handleKeyDown(key('KeyW'));
     frame();
-    bindings.bind('moveForward', 0, 'KeyI');
+    bindings.bind('moveForward', 0, 'KeyO');
     frame();
     expect(isHeld(seen.at(-1)!, 'moveForward')).toBe(false);
   });

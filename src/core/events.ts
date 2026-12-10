@@ -10,7 +10,7 @@ import type { TimeTrialResult } from '@/tools/TimeTrial';
 export type GameMode = 'boot' | 'title' | 'playing' | 'paused';
 
 /** 進入暫停的原因；UI 依此決定顯示內容（例如「點擊繼續」）。 */
-export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug';
+export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory';
 
 /** 地面掉落物的種類（M2-03）。 */
 export type LootKind = 'weapon' | 'ammo' | 'credits' | 'orb';
@@ -19,6 +19,8 @@ export interface GameEvents {
   // ── core：Game ──────────────────────────────────────────
   /** 模式切換後發出。 */
   'game:mode': { from: GameMode; to: GameMode; reason?: PauseReason | undefined };
+  /** 暫停中改變暫停原因（M2-05：關閉背包後等待重新鎖定滑鼠 → 一般暫停選單）。 */
+  'game:pauseReason': { reason: PauseReason };
 
   // ── core：Settings ─────────────────────────────────────
   /** 設定變更（已驗證、已存檔）後發出；changed 為實際改變的欄位。 */

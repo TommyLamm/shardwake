@@ -172,6 +172,14 @@ export class Game {
     return this._mode === 'title' ? this.setMode('playing') : false;
   }
 
+  /** 暫停中改變原因（不改模式、不發 game:mode；發 game:pauseReason）。不在暫停時回傳 false。 */
+  setPauseReason(reason: PauseReason): boolean {
+    if (this._mode !== 'paused' || this._pauseReason === reason) return false;
+    this._pauseReason = reason;
+    this.bus.emit('game:pauseReason', { reason });
+    return true;
+  }
+
   togglePause(reason: PauseReason = 'user'): boolean {
     return this._mode === 'paused' ? this.resume() : this.pause(reason);
   }
