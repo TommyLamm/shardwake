@@ -121,7 +121,14 @@ import {
   EnemyVisuals,
   FlyGraph,
   NavWorld,
+  ALL_ENEMY_DEFS,
+  BULWARK_SHIELD,
+  ENEMY_ROSTER,
+  ENEMY_SQUADS,
   spawnInArea,
+  spawnSquad,
+  squadDefs,
+  STRESS_MIX,
   TEST_ENEMIES,
   validateEnemyDef,
   type AiSpawnArea,
@@ -580,14 +587,15 @@ async function boot(ui: BootUi): Promise<void> {
   game.addSystem(targets);
   // ── AI 框架與導航（M3-01）────────────────────────────
   // 關卡載入時生成導航網格（recast-navigation）與飛行路點圖；敵人由調參面板「AI/測試區」或之後的導演（M3-03）生成。
-  for (const def of TEST_ENEMIES) {
+  // 敵人陣容（M3-02）：7 種正式敵人 + 織網者的砲台；M3-01 的測試敵人保留給 AI 框架的自動化檢查。
+  for (const def of [...ALL_ENEMY_DEFS, ...TEST_ENEMIES]) {
     const errors = validateEnemyDef(def, AI_CONFIG);
-    if (errors.length > 0) console.warn(`[shardwake] 敵人資料不合法：${errors.join('；')}`);
+    if (errors.length > 0) console.warn(`[shardwake] 敵人資料不合法（${def.id}）：${errors.join('；')}`);
   }
   const nav = new NavWorld();
   const flyGraph = new FlyGraph();
   const enemyVisuals = new EnemyVisuals(library, undefined, 48, AI_CONFIG.boltCapacity);
-  for (const def of TEST_ENEMIES) enemyVisuals.register(def);
+  for (const def of [...ALL_ENEMY_DEFS, ...TEST_ENEMIES]) enemyVisuals.register(def);
   scene.add(enemyVisuals.root);
   const enemies = new EnemyManager({
     physics,
@@ -647,6 +655,19 @@ async function boot(ui: BootUi): Promise<void> {
   const spawnMixed = (n: number): number => {
     const area = aiArea();
     return area ? spawnInArea(enemies, TEST_ENEMIES, n, area, aiRng) : 0;
+  };
+  // 敵人陣容（M3-02）：n 個混合（7 種依 STRESS_MIX 輪流）或一組預設戰鬥組合。
+  const spawnRoster = (n: number): number => {
+    const area = aiArea();
+    if (!area) return 0;
+    const defs = [];
+    for (let i = 0; i < n; i++) defs.push(STRESS_MIX[i % STRESS_MIX.length]!);
+    return spawnSquad(enemies, defs, area, aiRng, player.position);
+  };
+  const spawnSquadById = (id: string): number => {
+    const area = aiArea();
+    const q = ENEMY_SQUADS.find((s) => s.id === id);
+    return area && q ? spawnSquad(enemies, squadDefs(q), area, aiRng, player.position) : 0;
   };
   const hitConfirm = new HitConfirmSystem({ bus, getSelf: () => health });
   game.addSystem(hitConfirm);
@@ -820,6 +841,20 @@ async function boot(ui: BootUi): Promise<void> {
     weaponFx.spawnExplosion(e.position, up, e.radius * 0.35, { scorch: false });
     cameraRig.addTraumaAt(e.position, e.hitPlayer ? 0.55 : 0.35, e.radius * 3);
   });
+  // 手雷與火箭爆炸（M3-02）：爆炸（不留焦痕；命中玩家時鏡頭震動較大）。
+  bus.on('enemy:ordnance', (e) => {
+    if (e.phase !== 'detonate') return;
+    weaponFx.spawnExplosion(e.position, up, e.radius * 0.45, { scorch: false });
+    cameraRig.addTraumaAt(e.position, e.hitPlayer ? 0.5 : 0.3, e.radius * 4);
+  });
+  // 堡壘的正面能量盾擋下子彈：藍色能量火花。
+  bus.on('enemy:blocked', (e) => {
+    weaponFx.spawnImpact(e.point, e.normal, 'energy', { color: BULWARK_SHIELD, decal: false, scale: 0.8 });
+  });
+  // 跳撲與俯衝落點：小塵土。
+  bus.on('enemy:dive', (e) => {
+    if (e.phase === 'hit') weaponFx.spawnImpact(e.position, up, 'metal', { scale: 1.2, decal: false });
+  });
   // 敵方能量球的命中特效（橘色能量火花、不留彈孔）。
   bus.on('enemy:projectile', (e) => {
     if (e.phase === 'expire') return;
@@ -908,7 +943,9 @@ async function boot(ui: BootUi): Promise<void> {
     bindAiPanel({
       panel,
       manager: enemies,
-      defs: TEST_ENEMIES,
+      defs: ENEMY_ROSTER,
+      stressMix: STRESS_MIX,
+      squads: ENEMY_SQUADS.map((q) => ({ name: q.name, spawn: (a: AiSpawnArea) => void spawnSquad(enemies, squadDefs(q), a, aiRng, player.position) })),
       getArea: aiArea,
       getPlayerFeet: () => (player.enabled ? player.position : null),
       rebuildNav,
@@ -1451,7 +1488,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
-        ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, area: aiArea, rebuildNav } },
+        ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
     }

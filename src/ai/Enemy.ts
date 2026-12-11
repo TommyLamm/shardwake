@@ -4,17 +4,23 @@
 // 更新分兩種頻率：
 //   step(dt)   每個固定步（120 Hz）：移動結果、轉向、攻擊時序、受擊範圍跟隨、護盾回復、死亡計時。
 //   think(dt)  思考頻率（近處 30 Hz、遠處 10 Hz，EnemyManager 錯開排程）：感知與決策（Brain）。
+//
+// M3-02：難度倍率（scale：血量、傷害、速度、反應、散布）、正面能量盾（frontShield，從正面打來的傷害打折、發 enemy:blocked）、
+// 織網者的護盾（ward：暫時提高護盾上限並補上，施放者被擊毀時移除）、跳撲與俯衝（beginMotion）、支援能力（performAbility）、
+// 自爆與停機（killSelf：不掉落、不算玩家擊殺）、壽命（lifetime）、固定式（stationary）。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Brain, type BrainHost } from '@/ai/brain/Brain';
 import { createWeights, flankAngleDeg, scorePosition, utilityWeights, type PositionFeatures, type PositionMode } from '@/ai/brain/utility';
 import type { AiConfig } from '@/ai/AiConfig';
 import { AttackRunner, type AttackConfig, type AttackEnv, type AttackHost } from '@/ai/attacks';
+import { difficultyScale, type EnemyScale } from '@/ai/difficulty';
 import type { AttackDef, EnemyDef, HitboxDef } from '@/ai/EnemyDef';
 import { FlyingLocomotion, GroundLocomotion, type FlyingContext, type Locomotion, type LocomotionConfig } from '@/ai/locomotion';
 import type { FlyGraph } from '@/ai/nav/FlyGraph';
 import type { NavWorld } from '@/ai/nav/NavMesh';
 import { Perception } from '@/ai/perception';
 import {
+  createDamageInfo,
   damageSourcePosition,
   registerHitbox,
   type DamageInfo,
@@ -32,6 +38,7 @@ const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
 const LAYER_RESULT = createLayerResult();
 const COLLIDER_POS: Vec3Like = { x: 0, y: 0, z: 0 };
 const COLLIDER_ROT = { x: 0, y: 0, z: 0, w: 1 };
+const SELF_INFO: DamageInfo = createDamageInfo();
 
 /** 敵人需要的玩家資訊（EnemyManager 每步更新；null = 沒有玩家或已死亡）。 */
 export interface EnemyPlayerView {
@@ -63,6 +70,33 @@ export interface EnemyWorld {
   /** 被打穿防禦層、擊毀（EnemyManager 發事件）。 */
   onLayerBroken(e: Enemy, layer: DefenseLayer): void;
   onKilled(e: Enemy, info: Readonly<DamageInfo>): void;
+  // ── M3-02 ──
+  /** 所有敵人（同伴查詢：護盾、部署數量）。 */
+  readonly enemies: readonly Enemy[];
+  /** 目前的敵人數（部署上限）。 */
+  readonly count: number;
+  /** 正面能量盾擋下傷害。 */
+  onBlocked(e: Enemy, info: Readonly<DamageInfo>): void;
+  /** 俯衝的這一步位移（from → to，碰撞半徑 r）碰到玩家。 */
+  contactPlayer(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, r: number): boolean;
+  /** 近戰命中玩家（俯衝）：傷害、命中點。 */
+  meleeHit(e: Enemy, a: AttackDef, damage: number, point: Readonly<Vec3Like>): void;
+  /** 部署砲台（生成 a.deployDef，主人為 owner）；成功回傳 true。 */
+  deploy(owner: Enemy, a: AttackDef, at: Readonly<Vec3Like>): boolean;
+  /** owner 部署的、存活中的敵人數。 */
+  ownedCount(owner: Enemy): number;
+  /** 事件：跳撲起跳、俯衝、支援能力。 */
+  onLeap(e: Enemy, target: Readonly<Vec3Like>): void;
+  onDive(e: Enemy, phase: 'start' | 'hit'): void;
+  onAbility(e: Enemy, kind: 'ward' | 'deploy', count: number): void;
+}
+
+/** 生成選項（M3-02）。 */
+export interface EnemySpawnOptions {
+  /** 難度階級（省略 = AiConfig.difficulty）。 */
+  difficulty?: number;
+  /** 主人（部署的砲台；主人被擊毀時停機）。 */
+  owner?: Enemy | null;
 }
 
 interface ColliderRec {
@@ -91,6 +125,8 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   prevYaw = 0;
   /** 命中閃光 0..1。 */
   flash = 0;
+  /** 正面能量盾擋下傷害的閃亮 0..1（M3-02）。 */
+  shieldFlash = 0;
   /** 距離上次受傷（s；護盾回復）。 */
   sinceDamage = 1e6;
   /** 護盾這段時間內被打破過（Brain 讀取後清除）。 */
@@ -111,6 +147,8 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   private physics: Physics | null = null;
   private readonly tmp = v3();
   private readonly tmpB = v3();
+  private readonly tmpC = v3();
+  private readonly tmpD = v3();
   private readonly cand = v3();
   private readonly best = v3();
   private readonly feat: PositionFeatures = { distToTarget: 0, hasLos: false, covered: false, flankDeg: 0, travel: 0, nearestAlly: 99 };
@@ -129,20 +167,46 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   /** 動畫相位（走路週期，m 累計）。 */
   stride = 0;
   readonly animPhase: number;
+  /** 難度倍率（生成時決定）。 */
+  readonly scale: EnemyScale;
+  /** 主人（部署的砲台）。 */
+  readonly owner: Enemy | null;
+  /** 存在時間（s；壽命）。 */
+  age = 0;
+  /** 繞飛方向（+1／−1）。 */
+  readonly orbitDir: number;
+  /** 織網者的護盾：剩餘時間（s）、提高的護盾上限、施放者。 */
+  ward = 0;
+  wardBonus = 0;
+  wardSource = '';
+  /** 這一輪的護盾對象（ward 預警時選好；畫護盾光束）與施放後光束的剩餘時間。 */
+  readonly wardList: Enemy[] = [];
+  wardFlash = 0;
+  /** 俯衝：進行中的攻擊、這次俯衝已經撞到玩家。 */
+  private diveAttack: AttackDef | null = null;
+  private diveHit = false;
+  private releasedSeen = 0;
+  private readonly prevPos = v3();
 
   constructor(
     readonly id: string,
     readonly def: EnemyDef,
     readonly rng: Rng,
     readonly world: EnemyWorld,
+    opts: EnemySpawnOptions = {},
   ) {
+    this.scale = difficultyScale(opts.difficulty ?? world.config.difficulty);
+    this.owner = opts.owner ?? null;
     this.perception = new Perception(def.perception);
+    this.perception.reactionMult = this.scale.reaction;
     this.brain = new Brain(this);
     this.attacks = new AttackRunner(def);
-    this.defense = new DefensePools(def.defense.shield, def.defense.armor);
-    this.hull = def.defense.hull;
-    this.maxHull = def.defense.hull;
+    const hs = this.scale.health;
+    this.defense = new DefensePools(def.defense.shield * hs, def.defense.armor * hs);
+    this.hull = def.defense.hull * hs;
+    this.maxHull = this.hull;
     this.animPhase = rng.range(0, Math.PI * 2);
+    this.orbitDir = rng.float() < 0.5 ? -1 : 1;
     const m = def.movement;
     const cfg = world.config;
     this.loco =
@@ -212,9 +276,37 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
 
   // ── Damageable ──────────────────────────────────────
 
+  /** 正面能量盾目前有效（有盾、沒有在放下盾的攻擊中）。 */
+  get shieldUp(): boolean {
+    const fs = this.def.frontShield;
+    if (!fs || !this.alive) return false;
+    const a = this.attacks.current;
+    return !(a && a.dropsShield && this.attacks.phase !== 'idle');
+  }
+
+  /** 傷害從正面能量盾的角度內打來（方向 = 攻擊者 → 自己）。 */
+  blockedByShield(info: Readonly<DamageInfo>): boolean {
+    const fs = this.def.frontShield;
+    if (!fs || info.kind === 'status' || !this.shieldUp) return false;
+    // 攻擊來向（自己 → 攻擊者）= −dir；前方 = (−sin yaw, −cos yaw)。
+    const dx = -info.dir.x;
+    const dz = -info.dir.z;
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-6) return false;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    return (dx * fx + dz * fz) / l >= Math.cos(((fs.arcDeg / 2) * Math.PI) / 180);
+  }
+
   applyDamage(info: Readonly<DamageInfo>): DamageOutcome {
     if (!this.alive) return { dealt: 0, killed: false };
-    const r = applyLayers(this.defense, info.amount, info.element ?? 'kinetic', this.status?.armorShred ?? 0, LAYER_MULTIPLIERS, LAYER_RESULT);
+    let raw = info.amount;
+    if (this.blockedByShield(info)) {
+      raw *= this.def.frontShield!.damageMult;
+      this.shieldFlash = 1;
+      this.world.onBlocked(this, info);
+    }
+    const r = applyLayers(this.defense, raw, info.element ?? 'kinetic', this.status?.armorShred ?? 0, LAYER_MULTIPLIERS, LAYER_RESULT);
     const hullDealt = Math.min(this.hull, r.hull);
     this.hull -= hullDealt;
     this.sinceDamage = 0;
@@ -266,8 +358,66 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     this.deadTime = 0;
     this.attacks.cancel(this, this.world.attackEnv);
     this.loco.stop();
+    if (this.loco instanceof FlyingLocomotion) this.loco.endDash();
     this.setCollidersEnabled(false);
     this.world.onKilled(this, info);
+  }
+
+  /** 自爆、停機（壽命到、主人被擊毀）：不算玩家擊殺、不掉落。 */
+  killSelf(weaponId: string): void {
+    if (!this.alive) return;
+    const info = SELF_INFO;
+    info.amount = this.hull;
+    info.isCrit = false;
+    this.getCenter(info.point);
+    info.normal.x = 0;
+    info.normal.y = 1;
+    info.normal.z = 0;
+    info.dir.x = 0;
+    info.dir.y = -1;
+    info.dir.z = 0;
+    info.source = this.id;
+    info.weaponId = weaponId;
+    info.isKill = true;
+    info.target = this;
+    info.zone = 'body';
+    info.kind = 'status';
+    info.shotId = 0;
+    info.distance = 0;
+    info.element = null;
+    info.layer = null;
+    this.hull = 0;
+    this.die(info);
+  }
+
+  // ── 織網者的護盾（M3-02）──────────────────────────────
+
+  /** 加上護盾：上限暫時提高 amount（不疊加，取較大者）並補上，持續 duration 秒。 */
+  grantWard(amount: number, duration: number, source: string): void {
+    if (!this.alive || !(amount > 0)) return;
+    const pool = this.defense;
+    const add = Math.max(0, amount - this.wardBonus);
+    this.wardBonus += add;
+    pool.maxShield += add;
+    pool.shield = Math.min(pool.maxShield, pool.shield + amount);
+    this.ward = Math.max(this.ward, duration);
+    this.wardSource = source;
+  }
+
+  /** 移除護盾（時間到、施放者被擊毀）：上限恢復，超過的護盾去掉。 */
+  endWard(): void {
+    if (this.wardBonus <= 0 && this.ward <= 0) return;
+    const pool = this.defense;
+    pool.maxShield = Math.max(0, pool.maxShield - this.wardBonus);
+    pool.shield = Math.min(pool.shield, pool.maxShield);
+    this.wardBonus = 0;
+    this.ward = 0;
+    this.wardSource = '';
+  }
+
+  /** 有護盾泡泡（被織網者保護中，且護盾還沒被打掉）。 */
+  get warded(): boolean {
+    return this.ward > 0 && this.defense.shield > 0.5;
   }
 
   // ── 受擊範圍 ─────────────────────────────────────────
@@ -357,6 +507,156 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     return !this.alive || !this.world.config.enabled || this.frozen;
   }
 
+  get canStartAbility(): boolean {
+    return this.alive && this.world.config.enabled && this.brain.allowAttacks && this.perception.detected && !this.frozen;
+  }
+
+  get damageScale(): number {
+    return this.scale.damage;
+  }
+
+  get spreadScale(): number {
+    return this.scale.spread;
+  }
+
+  get motionBusy(): boolean {
+    if (this.loco instanceof GroundLocomotion) return this.loco.leaping;
+    return (this.loco as FlyingLocomotion).dashing;
+  }
+
+  canUse(a: AttackDef): boolean {
+    if (a.kind === 'ward') return this.pickWardTargets(a) > 0;
+    if (a.kind === 'deploy') return a.deployDef !== null && this.world.ownedCount(this) < a.deployMax && this.world.count < this.world.config.maxActive;
+    if (a.kind === 'leap') return this.loco instanceof GroundLocomotion && !this.loco.onLink;
+    if (a.kind === 'dive') return this.loco instanceof FlyingLocomotion;
+    return true;
+  }
+
+  /** 選 radius 內、看得到、沒有被保護中（或快到期）的同伴，最近的優先（寫入 wardList）。 */
+  private pickWardTargets(a: AttackDef): number {
+    const list = this.wardList;
+    list.length = 0;
+    const p = this.getCenter(this.tmp);
+    for (const o of this.world.enemies) {
+      if (o === this || !o.alive || o.ward > a.wardTime * 0.25) continue;
+      const q = o.getCenter(this.tmpB);
+      const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+      if (d > a.radius) continue;
+      if (!this.world.lineOfSight(p, q)) continue;
+      list.push(o);
+    }
+    if (list.length > 1) {
+      const px = p.x;
+      const pz = p.z;
+      list.sort((x, y) => Math.hypot(x.position.x - px, x.position.z - pz) - Math.hypot(y.position.x - px, y.position.z - pz));
+    }
+    if (list.length > a.wardTargets) list.length = Math.max(0, Math.floor(a.wardTargets));
+    return list.length;
+  }
+
+  performAbility(a: AttackDef): void {
+    if (!this.alive) return;
+    if (a.kind === 'ward') {
+      let n = 0;
+      for (const o of this.wardList) {
+        if (!o.alive) continue;
+        o.grantWard(a.wardShield * this.scale.health, a.wardTime, this.id);
+        n++;
+      }
+      this.wardFlash = 0.35;
+      this.world.onAbility(this, 'ward', n);
+    } else if (a.kind === 'deploy') {
+      // 落點：自己腳下（飛行為下方地面）附近 deployDistance。
+      const at = this.tmp;
+      const p = this.loco.position;
+      at.x = p.x;
+      at.y = this.loco instanceof FlyingLocomotion ? this.loco.floorY : p.y;
+      at.z = p.z;
+      const ok = this.world.deploy(this, a, at);
+      if (ok) this.world.onAbility(this, 'deploy', 1);
+    }
+  }
+
+  selfDestruct(a: AttackDef): void {
+    this.killSelf(`${this.def.id}:${a.id}`);
+  }
+
+  /** 槍口在牆後（貼牆時）就從身體中心發射：不會隔牆射擊。 */
+  firePoint(a: AttackDef, out: Vec3Like): Vec3Like {
+    this.muzzle(a, out);
+    const c = this.getCenter(this.tmpC);
+    if (!this.world.lineOfSight(c, out)) copy(out, c);
+    return out;
+  }
+
+  /**
+   * 跳撲的落點：玩家腳下往回退（自己半徑 + 0.6 m，不落在玩家身上），最遠 rangeMax + 1 m；修正到導航網格上，
+   * 高度差 ≤ 1.2 m，且弧線上（離地 0.4 m 與弧頂高度兩條線）沒有牆。
+   */
+  prepareLeap(a: AttackDef, landing: Vec3Like): boolean {
+    if (!(this.loco instanceof GroundLocomotion) || this.loco.onLink) return false;
+    const p = this.loco.position;
+    let dx = landing.x - p.x;
+    let dz = landing.z - p.z;
+    let d = Math.hypot(dx, dz);
+    if (d < 0.5) return false;
+    dx /= d;
+    dz /= d;
+    d = Math.min(a.rangeMax + 1, Math.max(0, d - (this.def.movement.radius + 0.6)));
+    const t = this.tmp;
+    t.x = p.x + dx * d;
+    t.y = landing.y;
+    t.z = p.z + dz * d;
+    const nav = this.world.nav;
+    const snap = this.tmpB;
+    if (!nav.closestPoint(t, snap)) return false;
+    if (Math.hypot(snap.x - t.x, snap.z - t.z) > 1) return false;
+    const footY = snap.y - nav.config.cellHeight;
+    if (Math.abs(footY - p.y) > 1.2) return false;
+    const from = this.tmpC;
+    const to = this.tmpD;
+    for (const h of [0.4, Math.max(0.6, a.leapHeight)]) {
+      from.x = p.x;
+      from.y = p.y + h;
+      from.z = p.z;
+      to.x = snap.x;
+      to.y = footY + h;
+      to.z = snap.z;
+      if (!this.world.lineOfSight(from, to)) return false;
+    }
+    landing.x = snap.x;
+    landing.y = footY;
+    landing.z = snap.z;
+    return true;
+  }
+
+  beginMotion(a: AttackDef, target: Readonly<Vec3Like>): boolean {
+    if (!this.alive) return false;
+    if (a.kind === 'leap' && this.loco instanceof GroundLocomotion) {
+      const ok = this.loco.startLeap(target, a.leapTime, a.leapHeight);
+      if (ok) this.world.onLeap(this, target);
+      return ok;
+    }
+    if (a.kind === 'dive' && this.loco instanceof FlyingLocomotion) {
+      const p = this.loco.position;
+      const dir = this.tmp;
+      dir.x = target.x - p.x;
+      dir.y = target.y - p.y;
+      dir.z = target.z - p.z;
+      const d = Math.hypot(dir.x, dir.y, dir.z);
+      // 衝過目標一段（穿過玩家），時間上限 diveTime。
+      const time = Math.min(a.diveTime, (d + 4) / Math.max(1, a.diveSpeed));
+      const ok = this.loco.dash(dir, a.diveSpeed * this.scale.speed, time);
+      if (ok) {
+        this.diveAttack = a;
+        this.diveHit = false;
+        this.world.onDive(this, 'start');
+      }
+      return ok;
+    }
+    return false;
+  }
+
   get targetDistance(): number {
     const pl = this.world.player;
     if (!pl) return Infinity;
@@ -379,8 +679,9 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   // ── BrainHost ───────────────────────────────────────
 
   moveTo(p: Readonly<Vec3Like>, combat: boolean): boolean {
+    if (this.def.stationary) return false;
     const m = this.def.movement;
-    const speed = combat ? m.combatSpeed : m.speed;
+    const speed = (combat ? m.combatSpeed : m.speed) * this.scale.speed;
     if (this.loco instanceof FlyingLocomotion) return this.loco.moveToWith(this.world.flyingContext, p, speed);
     return this.loco.moveTo(p, speed);
   }
@@ -406,7 +707,26 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     return b;
   }
 
+  consumeAttackReleased(): boolean {
+    const n = this.attacks.stats.released;
+    const changed = n !== this.releasedSeen;
+    this.releasedSeen = n;
+    return changed;
+  }
+
+  pickChasePoint(out: Vec3Like): boolean {
+    const pl = this.world.player;
+    if (pl && this.perception.canSee) {
+      copy(out, pl.feet);
+      return true;
+    }
+    if (!this.perception.hasLastKnown) return false;
+    copy(out, this.perception.lastKnown);
+    return true;
+  }
+
   pickPatrolPoint(out: Vec3Like): boolean {
+    if (this.def.stationary) return false;
     const r = this.def.brain.patrolRadius;
     if (this.loco instanceof FlyingLocomotion) {
       const ph = this.world.physics;
@@ -441,10 +761,17 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     let found = false;
     const targetYaw = pl?.yaw ?? 0;
     const playerEye = pl?.eye ?? target;
+    const orbit = ((b.orbitStep ?? 0) * Math.PI) / 180;
     for (let i = 0; i < N; i++) {
       const c = this.cand;
-      if (mode === 'attack' && i < 7) {
-        const ang = base + this.rng.range(-1.75, 1.75);
+      if ((mode === 'attack' || mode === 'relocate') && i < 7) {
+        // 繞飛（蜂刺）：沿自己的方向往前繞 orbitStep 左右；換位（長眼）：換到玩家周圍另一個方位。
+        const ang =
+          orbit > 0 && mode === 'attack'
+            ? base + this.orbitDir * this.rng.range(orbit * 0.6, orbit * 1.2)
+            : mode === 'relocate'
+              ? base + (this.rng.float() < 0.5 ? -1 : 1) * this.rng.range(0.35, 1.3)
+              : base + this.rng.range(-1.75, 1.75);
         const dist = this.rng.range(b.preferredMin, Math.max(b.preferredMin, b.preferredMax));
         c.x = target.x + Math.cos(ang) * dist;
         c.z = target.z + Math.sin(ang) * dist;
@@ -465,6 +792,9 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
       f.distToTarget = Math.hypot(c.x - target.x, c.z - target.z);
       // 太靠近玩家的位置不要（與玩家保持距離）。
       if (f.distToTarget < (pl?.radius ?? 0.4) + this.def.movement.radius + this.world.config.playerSpacing) continue;
+      f.travel = Math.hypot(c.x - p.x, c.z - p.z);
+      // 換位：至少離開目前位置 6 m。
+      if (mode === 'relocate' && f.travel < 6) continue;
       const eye = this.tmp;
       eye.x = c.x;
       eye.y = c.y + (this.flying ? 0 : this.def.perception.eyeHeight);
@@ -476,7 +806,6 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
       body.z = c.z;
       f.covered = mode === 'attack' && w.cover <= 0 ? false : !this.world.lineOfSight(playerEye, body);
       f.flankDeg = flankAngleDeg(targetYaw, target.x, target.z, c.x, c.z);
-      f.travel = Math.hypot(c.x - p.x, c.z - p.z);
       f.nearestAlly = this.world.nearestAlly(this, c);
       const s = scorePosition(f, w) + this.rng.range(0, 0.05);
       if (s > bestScore) {
@@ -546,9 +875,11 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   /** 固定步（群體更新之後）。 */
   step(dt: number): void {
     this.prevYaw = this.yaw;
+    copy(this.prevPos, this.loco.position);
     if (this.loco instanceof GroundLocomotion) this.loco.postStep(dt);
     else if (this.alive) (this.loco as FlyingLocomotion).step(dt, this.world.flyingContext);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt / 0.12);
+    if (this.shieldFlash > 0) this.shieldFlash = Math.max(0, this.shieldFlash - dt / 0.2);
     const pl = this.world.player;
     const p = this.loco.position;
     this.playerDistance = pl ? Math.hypot(pl.feet.x - p.x, pl.feet.z - p.z) : Infinity;
@@ -558,17 +889,45 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     }
     this.stride += this.loco.horizontalSpeed * dt;
     this.sinceDamage += dt;
+    this.age += dt;
+    if (this.ward > 0) {
+      this.ward -= dt;
+      if (this.ward <= 0) this.endWard();
+    }
+    if (this.wardFlash > 0) this.wardFlash = Math.max(0, this.wardFlash - dt);
     this.regenShield(dt);
     this.turn(dt);
     this.attacks.step(dt, this, this.world.attackEnv);
+    if (this.alive) this.stepDive();
     this.syncColliders();
+    const life = this.def.lifetime ?? 0;
+    if (life > 0 && this.age >= life && this.alive) this.killSelf(`${this.def.id}:expire`);
+  }
+
+  /** 俯衝中：這一步的位移掃過玩家就造成一次近戰傷害（每次俯衝最多一次）。 */
+  private stepDive(): void {
+    const a = this.diveAttack;
+    if (!a || !(this.loco instanceof FlyingLocomotion)) return;
+    if (!this.loco.dashing) {
+      this.diveAttack = null;
+      return;
+    }
+    if (this.diveHit) return;
+    const p = this.loco.position;
+    if (this.world.contactPlayer(this.prevPos, p, a.radius)) {
+      this.diveHit = true;
+      this.world.meleeHit(this, a, a.damage * this.scale.damage, p);
+      this.world.onDive(this, 'hit');
+    }
   }
 
   private regenShield(dt: number): void {
     const d = this.def.defense;
     const pool = this.defense;
-    if (d.shieldRegenRate > 0 && pool.shield < pool.maxShield && this.sinceDamage >= d.shieldRegenDelay) {
-      pool.shield = Math.min(pool.maxShield, pool.shield + d.shieldRegenRate * dt);
+    // 自己的護盾回復到原本的上限（織網者給的部分不回復）。
+    const cap = pool.maxShield - this.wardBonus;
+    if (d.shieldRegenRate > 0 && pool.shield < cap && this.sinceDamage >= d.shieldRegenDelay) {
+      pool.shield = Math.min(cap, pool.shield + d.shieldRegenRate * this.scale.health * dt);
     }
   }
 

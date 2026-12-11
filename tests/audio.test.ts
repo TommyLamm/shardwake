@@ -873,7 +873,7 @@ describe('事件 → 音效（AudioEventBinder）', () => {
     bus.emit('player:revived', { deaths: 1 });
     bus.emit('target:killed', { id: 'd1', kind: 'drone', point: { x: 1, y: 2, z: 3 }, weaponId: 'a', isCrit: false });
     bus.emit('target:killed', { id: 't1', kind: 'dummy', point: v0, weaponId: 'a', isCrit: false });
-    bus.emit('enemy:fire', { source: 'd1', position: { x: 5, y: 5, z: 5 }, dir: v0, speed: 18 });
+    bus.emit('enemy:fire', { source: 'd1', weaponId: 'drone-bolt', sound: '', position: { x: 5, y: 5, z: 5 }, dir: v0, speed: 18 });
     bus.emit('enemy:projectile', { phase: 'impact', id: 1, source: 'd1', position: v0, normal: v0 });
     bus.emit('enemy:projectile', { phase: 'expire', id: 2, source: 'd1', position: v0, normal: v0 });
     expect(sink.ids()).toEqual([

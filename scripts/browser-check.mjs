@@ -19,6 +19,9 @@
 //   ai          M3-01：導航網格已生成（< 300 ms、含跳躍連結）；AI 測試區生成 9 個測試敵人（步兵、飛行機、重擊者）→ 發現玩家、
 //               交戰、開火與預警；全部擊毀（擊毀事件與 target:killed）；著色器程式數不增加；除錯顯示（導航網格、視野錐、路徑、狀態標籤）
 //               開啟後沒有錯誤。有 --shots 時存下 M3-01-ai.png 與 M3-01-ai-debug.png。
+//   roster      M3-02：7 種敵人在 AI 測試區排成一列（AI 暫停、面向玩家）→ 截圖；再生成全陣容 + 混戰並交戰：
+//               地面／蓄力／雷射預警、手雷與火箭、跳撲、俯衝、護盾編織、部署砲台、能量盾擋下都有發生；全部擊毀；
+//               著色器程式數不增加、沒有主控台錯誤。有 --shots 時存下 M3-02-lineup.png、M3-02-fight.png、M3-02-telegraphs.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -955,6 +958,127 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('；'));
       return `導航網格 ${fight.nav.ms} ms（${fight.nav.tris} 三角形、${fight.nav.links} 條連結）；9 個敵人 ${fight.engaged} 個交戰、預警 ${JSON.stringify(fight.ev.tele)}、投射物 ${fight.bolts}、警報 ${fight.ev.alerts}、AI ${fight.stepMs} ms/步；全部擊毀；著色器程式 ${programs0} → ${programs1}；除錯標籤「${dbg.sample}」`;
+    });
+
+    await scenario('roster', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      // 1. 排成一列：AI 暫停，全部面向玩家。
+      const lineup = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.player.teleport({ x: 50, y: 0, z: 3 }, 0, 0);
+        sw.input.view.set(0, 0.02);
+        await wait(200);
+        sw.ai.AI_CONFIG.enabled = false;
+        const defs = sw.ai.ENEMY_ROSTER;
+        const made = [];
+        defs.forEach((d, i) => {
+          const x = 50 + (i - (defs.length - 1) / 2) * 2.7;
+          const e = sw.enemies.spawn(d, { x, y: d.locomotion === 'flying' ? 2.4 : 0, z: -5 });
+          if (e) { e.yaw = Math.PI; made.push(d.id); }
+        });
+        await wait(1500);
+        return { made, drawn: sw.enemyVisuals.drawn, calls: sw.renderer.info.render.calls };
+      })()`);
+      if (shotsDir) saveShot('M3-02-lineup.png', await page.screenshot());
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 2. 交戰：全陣容 + 混戰。
+      const fight = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.enemies.clear();
+        sw.ai.AI_CONFIG.enabled = true;
+        const ev = (window.__rosterEv = { tele: { charge: 0, ground: 0, laser: 0 }, launch: 0, detonate: 0, leap: 0, dive: 0, ward: 0, deploy: 0, blocked: 0, killed: 0, byPlayer: 0 });
+        sw.bus.on('enemy:telegraph', (e) => { if (e.phase === 'start') ev.tele[e.kind]++; });
+        sw.bus.on('enemy:ordnance', (e) => { ev[e.phase]++; });
+        sw.bus.on('enemy:leap', () => ev.leap++);
+        sw.bus.on('enemy:dive', (e) => { if (e.phase === 'start') ev.dive++; });
+        sw.bus.on('enemy:ability', (e) => { ev[e.kind]++; });
+        sw.bus.on('enemy:blocked', () => ev.blocked++);
+        sw.bus.on('enemy:killed', (e) => { ev.killed++; if (e.byPlayer) ev.byPlayer++; });
+        sw.player.teleport({ x: 50, y: 0, z: 14 }, 0, 0);
+        sw.input.view.set(0, -0.02);
+        await wait(200);
+        const spawned = sw.ai.spawnSquad('roster') + sw.ai.spawnSquad('gauntlet');
+        // 堡壘正面能量盾：從前方打幾發（模擬玩家射擊）。
+        const bw = sw.enemies.enemies.find((e) => e.def.id === 'bulwark');
+        let shotsAtShield = 0;
+        const info = { amount: 5, isCrit: false, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: 0 }, source: 'player',
+          weaponId: 'test', isKill: false, target: null, zone: 'body', kind: 'hitscan', shotId: 0, distance: 10, element: null, layer: null };
+        let teleShot = false;
+        for (let t = 0; t < 14; t++) {
+          await wait(1000);
+          if (bw && bw.alive) {
+            info.dir.x = Math.sin(bw.yaw); info.dir.z = Math.cos(bw.yaw);
+            bw.getCenter(info.point);
+            bw.applyDamage(info);
+            shotsAtShield++;
+          }
+        }
+        const es = sw.enemies.enemies;
+        const engaged = es.filter((e) => e.alive && e.brain.machine.isIn('combat')).length;
+        let stuck = 0;
+        for (const e of es) stuck += e.loco.stuckCount;
+        return { spawned, engaged, stuck, shotsAtShield, ev, stepMs: +sw.enemies.stats.stepMsAvg.toFixed(3), drawn: sw.enemyVisuals.drawn, calls: sw.renderer.info.render.calls, alive: sw.enemies.aliveCount };
+      })()`);
+      if (shotsDir) saveShot('M3-02-fight.png', await page.screenshot());
+      // 3. 預警特寫：獵犬、蟎雷、長眼在面前。
+      await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.enemies.clear();
+        sw.player.teleport({ x: 50, y: 0, z: 10 }, 0, 0);
+        sw.input.view.set(0, -0.12);
+        const R = sw.ai.ENEMY_ROSTER;
+        const by = (id) => R.find((d) => d.id === id);
+        sw.enemies.spawn(by('hound'), { x: 47, y: 0, z: 1 });
+        sw.enemies.spawn(by('mite'), { x: 53, y: 0, z: 4 });
+        sw.enemies.spawn(by('sentinel'), { x: 50, y: 0, z: -6 });
+        sw.enemies.spawn(by('longsight'), { x: 56, y: 0, z: -14 });
+        const deadline = performance.now() + 6000;
+        while (performance.now() < deadline) {
+          await wait(50);
+          const on = sw.enemies.enemies.filter((e) => e.attacks.phase === 'windup' && e.attacks.current?.telegraph).length;
+          if (on >= 2) break;
+        }
+      })()`);
+      if (shotsDir) saveShot('M3-02-telegraphs.png', await page.screenshot());
+      const kill = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const info = { amount: 1e7, isCrit: false, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: -1 }, source: 'player',
+          weaponId: 'test', isKill: false, target: null, zone: 'body', kind: 'status', shotId: 0, distance: 10, element: null, layer: null };
+        for (const e of [...sw.enemies.enemies]) e.applyDamage(info);
+        await wait(1500);
+        return { left: sw.enemies.count };
+      })()`);
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.enemies.clear(); sw.ai.AI_CONFIG.enabled = true; })()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      const ev = fight.ev;
+      if (lineup.made.length !== 7) problems.push(`排列 ${lineup.made.length}／7`);
+      if (fight.spawned !== 18) problems.push(`生成 ${fight.spawned}／18`);
+      if (fight.engaged < 6) problems.push(`交戰中只有 ${fight.engaged} 個`);
+      if (ev.tele.ground <= 0 || ev.tele.charge <= 0 || ev.tele.laser <= 0) problems.push(`預警種類不全 ${JSON.stringify(ev.tele)}`);
+      if (ev.launch <= 0 || ev.detonate <= 0) problems.push(`沒有手雷／火箭 ${ev.launch}/${ev.detonate}`);
+      if (ev.leap + ev.dive <= 0) problems.push('沒有跳撲或俯衝');
+      if (ev.ward + ev.deploy <= 0) problems.push('織網者沒有施放能力');
+      if (ev.blocked <= 0 && fight.shotsAtShield > 0) problems.push('能量盾沒有擋下');
+      if (fight.stuck > 6) problems.push(`卡住 ${fight.stuck} 次`);
+      if (kill.left !== 0) problems.push(`還剩 ${kill.left} 個`);
+      if (programs1 > programs0) problems.push(`著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(`${problems.join('；')}（${JSON.stringify(ev)}）`);
+      return `7 種排列 draw call ${lineup.calls}；18 個敵人 ${fight.engaged} 個交戰、預警 ${JSON.stringify(ev.tele)}、手雷火箭 ${ev.launch}／爆炸 ${ev.detonate}、跳撲 ${ev.leap}、俯衝 ${ev.dive}、護盾編織 ${ev.ward}、部署 ${ev.deploy}、擋下 ${ev.blocked}、AI ${fight.stepMs} ms/步、draw call ${fight.calls}；全部擊毀；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

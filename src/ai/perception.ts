@@ -89,6 +89,8 @@ export class Perception {
   justDetected = false;
   /** 到玩家的距離（最後一次看到或聽到時；m）。 */
   targetDistance = Infinity;
+  /** 反應時間倍率（M3-02 難度；< 1 = 更快確認）。 */
+  reactionMult = 1;
 
   constructor(readonly def: PerceptionDef) {}
 
@@ -125,7 +127,7 @@ export class Perception {
       const d = Math.hypot(pc.x - s.eye.x, pc.y - s.eye.y, pc.z - s.eye.z);
       this.targetDistance = d;
       if (!this.detected) {
-        this.awareness = Math.min(1, this.awareness + dt / Math.max(1e-3, reactionTimeAt(d, def)));
+        this.awareness = Math.min(1, this.awareness + dt / Math.max(1e-3, reactionTimeAt(d, def) * this.reactionMult));
         if (this.awareness >= 1) this.confirm(pc);
         else {
           // 瞥見但還沒確認：當成可疑位置（和聲音一樣，Brain 會轉頭、走過去查看）。

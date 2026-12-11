@@ -1,15 +1,19 @@
 // 敵人管理（M3-01，GameSystem 'enemies'，order ai）：生成與移除、活躍上限、思考分頻（近 30 Hz／遠 10 Hz，錯開排程）、
 // 每個固定步更新 Detour 群體與各敵人、敵方投射物（HostileBolts 物件池）、聽覺（槍聲與爆炸）、警報分享、事件與掉落。
-// M3-02 的敵人與 M3-03 的導演沿用：spawn(def, position) 回傳 Enemy（超過上限或沒有導航網格時回傳 null）。
+// M3-02 的敵人與 M3-03 的導演沿用：spawn(def, position, opts) 回傳 Enemy（超過上限或沒有導航網格時回傳 null）。
+// M3-02：拋射物（Ordnance：手雷、火箭與落點標記）、俯衝的接觸傷害、部署的砲台（主人被擊毀時停機）、織網者護盾的光束、
+// 正面能量盾擋下的事件、死亡碎片（EnemyVisuals.shatter）、掉落機率（EnemyDef.lootChance；自爆與停機不掉落）。
 import { AI_CONFIG, type AiConfig } from '@/ai/AiConfig';
 import { ATTACK_CONFIG, type AttackConfig, type AttackEnv } from '@/ai/attacks';
-import { Enemy, type EnemyPlayerView, type EnemyWorld } from '@/ai/Enemy';
-import type { EnemyDef } from '@/ai/EnemyDef';
+import { Enemy, type EnemyPlayerView, type EnemySpawnOptions, type EnemyWorld } from '@/ai/Enemy';
+import type { AttackDef, EnemyDef } from '@/ai/EnemyDef';
+import { Ordnance, type Shell } from '@/ai/Ordnance';
 import type { EnemyVisuals } from '@/ai/EnemyVisuals';
 import { FlyingLocomotion, GroundLocomotion, LOCOMOTION_CONFIG, type FlyingContext, type LocomotionConfig } from '@/ai/locomotion';
 import type { FlyGraph } from '@/ai/nav/FlyGraph';
 import type { NavWorld } from '@/ai/nav/NavMesh';
-import type { DamageInfo, Damageable, DefenseLayer } from '@/combat/Damage';
+import { createDamageInfo, type DamageInfo, type Damageable, type DefenseLayer } from '@/combat/Damage';
+import { sweepSphereCapsule } from '@/combat/sweep';
 import { HostileBolts, type CapsuleLike, type HostileBolt } from '@/combat/HostileBolts';
 import type { TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import type { EventBus } from '@/core/EventBus';
@@ -51,6 +55,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   readonly order = SystemOrder.ai;
   readonly enemies: Enemy[] = [];
   readonly bolts: HostileBolts;
+  readonly ordnance: Ordnance;
   readonly config: AiConfig;
   readonly attackConfig: AttackConfig;
   readonly locoConfig: LocomotionConfig;
@@ -60,7 +65,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   player: EnemyPlayerView | null = null;
   time = 0;
   /** 監看：上一個固定步的 AI 更新時間（ms）、每秒思考次數、累計生成與擊毀。 */
-  readonly stats = { stepMs: 0, stepMsAvg: 0, thinksPerSec: 0, spawned: 0, killed: 0, rejected: 0, alerts: 0 };
+  readonly stats = { stepMs: 0, stepMsAvg: 0, thinksPerSec: 0, spawned: 0, killed: 0, rejected: 0, alerts: 0, blocked: 0, wards: 0, deployed: 0, leaps: 0, dives: 0, diveHits: 0 };
   private thinkCount = 0;
   private thinkWindow = 0;
   private readonly rng: Rng;
@@ -81,12 +86,19 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   private readonly tmp = v3();
   private readonly hearEye = v3();
   private readonly evSpawned: GameEvents['enemy:spawned'] = { id: '', defId: '', position: v3() };
-  private readonly evKilled: GameEvents['enemy:killed'] = { id: '', defId: '', point: v3(), weaponId: '', isCrit: false, loot: null };
+  private readonly evKilled: GameEvents['enemy:killed'] = { id: '', defId: '', point: v3(), weaponId: '', isCrit: false, loot: null, byPlayer: true };
   private readonly evTargetKilled: GameEvents['target:killed'] = { id: '', kind: 'enemy', point: v3(), weaponId: '', isCrit: false };
   private readonly evRemoved: GameEvents['enemy:removed'] = { id: '', defId: '' };
   private readonly evState: GameEvents['enemy:state'] = { id: '', defId: '', from: '', to: '' };
   private readonly evAlert: GameEvents['enemy:alert'] = { id: '', defId: '', position: v3(), shared: false };
   private readonly evBroken: GameEvents['target:layerBroken'] = { id: '', layer: 'shield', point: v3() };
+  private readonly evBlocked: GameEvents['enemy:blocked'] = { id: '', point: v3(), normal: v3() };
+  private readonly evLeap: GameEvents['enemy:leap'] = { id: '', defId: '', position: v3(), target: v3() };
+  private readonly evDive: GameEvents['enemy:dive'] = { id: '', defId: '', phase: 'start', position: v3() };
+  private readonly evAbility: GameEvents['enemy:ability'] = { id: '', defId: '', kind: 'ward', position: v3(), count: 0 };
+  private readonly meleeInfo: DamageInfo = createDamageInfo();
+  private readonly seg = v3();
+  private readonly ordPlayer: { center: Vec3Like; radius: number; target: Damageable | null } = { center: v3(), radius: 0.4, target: null };
 
   constructor(private readonly options: EnemyManagerOptions) {
     this.nav = options.nav;
@@ -103,7 +115,21 @@ export class EnemyManager implements GameSystem, EnemyWorld {
       isPlayerEvading: options.isPlayerEvading,
       onDodge: (b) => this.options.onDodge?.(b.source, b.weaponId),
     });
-    this.attackEnv = { physics: options.physics ?? null, bolts: this.bolts, bus: options.bus, player: null, config: this.attackConfig };
+    this.ordnance = new Ordnance({
+      physics: options.physics ?? null,
+      bus: options.bus,
+      capacity: this.config.ordnanceCapacity,
+      getPlayer: () => {
+        const pl = this.player;
+        if (!pl) return null;
+        const o = this.ordPlayer;
+        copy(o.center, pl.center);
+        o.radius = pl.radius;
+        o.target = pl.target;
+        return o;
+      },
+    });
+    this.attackEnv = { physics: options.physics ?? null, bolts: this.bolts, bus: options.bus, player: null, config: this.attackConfig, ordnance: this.ordnance };
     this.flyingContext = { physics: options.physics!, graph: options.flyGraph ?? null, flyers: [], time: 0 };
     const bus = options.bus;
     if (bus) {
@@ -138,8 +164,8 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     return this.enemies.length;
   }
 
-  /** 生成一個敵人；超過上限、地面敵人沒有導航網格或不在網格附近時回傳 null。 */
-  spawn(def: EnemyDef, at: Readonly<Vec3Like>): Enemy | null {
+  /** 生成一個敵人；超過上限、地面敵人沒有導航網格或不在網格附近時回傳 null。opts：難度、主人（M3-02）。 */
+  spawn(def: EnemyDef, at: Readonly<Vec3Like>, opts: EnemySpawnOptions = {}): Enemy | null {
     if (this.enemies.length >= this.config.maxActive) {
       this.stats.rejected++;
       return null;
@@ -149,7 +175,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
       return null;
     }
     const id = `enemy-${this.nextId++}`;
-    const e = new Enemy(id, def, this.rng.fork(), this);
+    const e = new Enemy(id, def, this.rng.fork(), this, opts);
     if (!e.spawn(at, this.physics)) {
       this.stats.rejected++;
       e.dispose();
@@ -178,8 +204,9 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     for (const a of def.attacks) {
       const key = `${def.id}:${a.id}`;
       if (this.boltStyle.has(key)) continue;
-      this.boltStyle.set(key, { color: a.telegraph?.color ?? def.visual.glowColor, radius: Math.max(0.12, a.projectileRadius * 1.6), trail: 1.6 });
+      this.boltStyle.set(key, { color: a.telegraph?.color ?? def.visual.glowColor, radius: Math.max(0.12, a.projectileRadius * 1.6), trail: a.trail });
     }
+    for (const a of def.attacks) if (a.deployDef) this.registerBoltStyle(a.deployDef);
   }
 
   /** 移除一個敵人（立即）。 */
@@ -204,6 +231,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   clear(): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) this.remove(this.enemies[i]!);
     this.bolts.clear();
+    this.ordnance.clear();
   }
 
   /** 導航網格重建後：地面敵人重新加入群體（失敗的移除）。 */
@@ -217,6 +245,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   /** 玩家重生：清掉投射物、敵人忘記玩家。 */
   onPlayerRespawn(): void {
     this.bolts.clear();
+    this.ordnance.clear();
     for (const e of this.enemies) {
       if (!e.alive) continue;
       e.attacks.cancel(e, this.attackEnv);
@@ -264,25 +293,150 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   }
 
   onKilled(e: Enemy, info: Readonly<DamageInfo>): void {
-    this.stats.killed++;
+    const byPlayer = info.source === 'player';
+    if (byPlayer) this.stats.killed++;
     const bus = this.options.bus;
     const point = e.getCenter(this.tmp);
-    const tk = this.evTargetKilled;
-    tk.id = e.id;
-    tk.kind = 'enemy';
-    copy(tk.point, point);
-    tk.weaponId = info.weaponId;
-    tk.isCrit = info.isCrit;
-    bus?.emit('target:killed', tk);
+    this.options.visuals?.shatter(e);
+    // 擊毀的同時：施放者的護盾消失、部署的砲台停機（先處理，事件順序：主人 → 砲台）。
+    if (byPlayer) {
+      const tk = this.evTargetKilled;
+      tk.id = e.id;
+      tk.kind = 'enemy';
+      copy(tk.point, point);
+      tk.weaponId = info.weaponId;
+      tk.isCrit = info.isCrit;
+      bus?.emit('target:killed', tk);
+    }
     const ev = this.evKilled;
     ev.id = e.id;
     ev.defId = e.def.id;
     copy(ev.point, point);
     ev.weaponId = info.weaponId;
     ev.isCrit = info.isCrit;
-    ev.loot = e.def.loot;
+    ev.loot = byPlayer ? e.def.loot : null;
+    ev.byPlayer = byPlayer;
     bus?.emit('enemy:killed', ev);
-    if (this.config.lootDrops && e.def.loot) this.options.onLoot?.(e.def.loot, point);
+    const chance = e.def.lootChance ?? 1;
+    if (byPlayer && this.config.lootDrops && e.def.loot && (chance >= 1 || this.rng.float() < chance)) this.options.onLoot?.(e.def.loot, point);
+    for (const o of this.enemies) {
+      if (o === e || !o.alive) continue;
+      if (o.wardSource === e.id) o.endWard();
+    }
+    for (const o of this.enemies) if (o.owner === e && o.alive) o.killSelf(`${o.def.id}:shutdown`);
+  }
+
+  onBlocked(e: Enemy, info: Readonly<DamageInfo>): void {
+    this.stats.blocked++;
+    const ev = this.evBlocked;
+    ev.id = e.id;
+    copy(ev.point, info.point);
+    ev.normal.x = -info.dir.x;
+    ev.normal.y = -info.dir.y;
+    ev.normal.z = -info.dir.z;
+    this.options.bus?.emit('enemy:blocked', ev);
+  }
+
+  contactPlayer(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, r: number): boolean {
+    if (!this.player) return false;
+    const cap = this.playerCapsule();
+    if (!cap) return false;
+    const seg = this.seg;
+    seg.x = to.x - from.x;
+    seg.y = to.y - from.y;
+    seg.z = to.z - from.z;
+    if (Math.hypot(seg.x, seg.y, seg.z) < 1e-6) {
+      // 沒有移動：直接看距離。
+      seg.y = 1e-4;
+    }
+    return sweepSphereCapsule(from, seg, r, cap.a, cap.b, cap.radius) !== null;
+  }
+
+  meleeHit(e: Enemy, a: AttackDef, damage: number, point: Readonly<Vec3Like>): void {
+    this.stats.diveHits++;
+    const pl = this.player;
+    const target = pl?.target ?? null;
+    if (!pl || !target || !target.alive) return;
+    const info = this.meleeInfo;
+    info.amount = damage;
+    info.isCrit = false;
+    copy(info.point, pl.center);
+    const dx = pl.center.x - point.x;
+    const dy = pl.center.y - point.y;
+    const dz = pl.center.z - point.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    info.dir.x = dx / d;
+    info.dir.y = dy / d;
+    info.dir.z = dz / d;
+    info.normal.x = -info.dir.x;
+    info.normal.y = -info.dir.y;
+    info.normal.z = -info.dir.z;
+    info.source = e.id;
+    info.weaponId = `${e.def.id}:${a.id}`;
+    info.isKill = false;
+    info.target = target;
+    info.zone = 'body';
+    info.kind = 'melee';
+    info.shotId = 0;
+    info.distance = d;
+    info.element = null;
+    info.layer = null;
+    const out = target.applyDamage(info);
+    info.isKill = out.killed;
+    this.options.bus?.emit('combat:damage', info);
+  }
+
+  deploy(owner: Enemy, a: AttackDef, at: Readonly<Vec3Like>): boolean {
+    const def = a.deployDef;
+    if (!def) return false;
+    const p = this.tmp;
+    if (!this.nav.randomPointNear(at, Math.max(0.5, a.deployDistance), owner.rng, p, 8, 4)) return false;
+    p.y -= this.nav.config.cellHeight;
+    const e = this.spawn(def, p, { owner, difficulty: this.config.difficulty });
+    if (!e) return false;
+    // 砲台一出來就知道玩家在哪（主人在交戰中）。
+    if (owner.perception.hasLastKnown) e.perception.shareAlert(owner.perception.lastKnown);
+    e.perception.justDetected = false;
+    e.attacks.armDelay(e.rng, this.attackConfig);
+    this.stats.deployed++;
+    return true;
+  }
+
+  ownedCount(owner: Enemy): number {
+    let n = 0;
+    for (const e of this.enemies) if (e.owner === owner && e.alive) n++;
+    return n;
+  }
+
+  onLeap(e: Enemy, target: Readonly<Vec3Like>): void {
+    this.stats.leaps++;
+    const ev = this.evLeap;
+    ev.id = e.id;
+    ev.defId = e.def.id;
+    copy(ev.position, e.position);
+    copy(ev.target, target);
+    this.options.bus?.emit('enemy:leap', ev);
+  }
+
+  onDive(e: Enemy, phase: 'start' | 'hit'): void {
+    if (phase === 'start') this.stats.dives++;
+    const ev = this.evDive;
+    ev.id = e.id;
+    ev.defId = e.def.id;
+    ev.phase = phase;
+    copy(ev.position, e.position);
+    this.options.bus?.emit('enemy:dive', ev);
+  }
+
+  onAbility(e: Enemy, kind: 'ward' | 'deploy', count: number): void {
+    if (kind === 'ward') this.stats.wards += count;
+    const ev = this.evAbility;
+    ev.id = e.id;
+    ev.defId = e.def.id;
+    ev.kind = kind;
+    copy(ev.position, e.position);
+    ev.count = count;
+    this.options.bus?.emit('enemy:ability', ev);
   }
 
   // ── 系統 ─────────────────────────────────────────────
@@ -319,6 +473,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
       }
     }
     this.bolts.step(dt);
+    this.ordnance.step(dt);
     this.thinkWindow += dt;
     if (this.thinkWindow >= 1) {
       this.stats.thinksPerSec = this.thinkCount / this.thinkWindow;
@@ -344,9 +499,19 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     vis.bolts.begin();
     this.renderAlpha = alpha;
     this.bolts.pool.forEachActive(this.addBolt);
+    this.ordnance.pool.forEachActive(this.addShell);
     vis.bolts.end();
     this.renderTelegraphs(alpha);
   }
+
+  /** 拋射物：彈體（PlasmaBolts）。 */
+  private readonly addShell = (s: Shell): void => {
+    this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail, s.color, 2.6);
+  };
+  /** 拋射物：落點標記（地面預警）。 */
+  private readonly addShellMarker = (s: Shell): void => {
+    this.options.visuals!.telegraphs.ground(s.landing, s.radius, this.ordnance.progress(s), s.color, this.time);
+  };
 
   private renderAlpha = 0;
   /** 投射物外觀（固定的函式，畫面迴圈不配置閉包）。 */
@@ -393,6 +558,22 @@ export class EnemyManager implements GameSystem, EnemyWorld {
           end.z = m.z + (d.z / l) * dist;
           tg.laser(m, end, prog, r.locked, t.color, this.time);
         }
+      }
+    }
+    this.ordnance.pool.forEachActive(this.addShellMarker);
+    // 織網者的護盾光束：預警中（進度）與施放後短暫（鎖定樣式）。
+    for (const e of this.enemies) {
+      if (!e.alive || e.wardList.length === 0) continue;
+      const r = e.attacks;
+      const casting = r.phase === 'windup' && r.current?.kind === 'ward';
+      if (!casting && !(e.wardFlash > 0)) continue;
+      const a = casting ? r.current! : null;
+      const color = a?.telegraph?.color ?? e.def.visual.glowColor;
+      const m = e.getCenter(this.tA);
+      for (const o of e.wardList) {
+        if (!o.alive) continue;
+        const c = o.getCenter(this.tB);
+        tg.laser(m, c, casting ? r.windupProgress : 1, !casting, color, this.time);
       }
     }
     tg.end();

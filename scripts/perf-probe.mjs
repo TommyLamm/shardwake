@@ -6,7 +6,7 @@
 //   3. 取樣式記憶體配置剖析：熱迴圈每畫面配置的位元組與前幾名配置來源。
 // 用法：npm run build && npm run perf -- [--browser chrome|edge] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
 //        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
-//        [--enemies 30]（M3-01：AI 測試區維持 N 個混合測試敵人；被擊毀時補上，不掉落）
+//        [--enemies 30]（M3-01、M3-02：AI 測試區維持 N 個混合敵人（7 種正式敵人；加 --test-enemies 改用 M3-01 測試敵人）；被擊毀時補上，不掉落）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -164,11 +164,13 @@ try {
       const sw = window.__shardwake;
       sw.ai.AI_CONFIG.lootDrops = false;
       sw.ai.AI_CONFIG.maxActive = Math.max(sw.ai.AI_CONFIG.maxActive, ${enemyCount});
-      const made = sw.ai.spawnMixed(${enemyCount});
+      // M3-02：7 種正式敵人的混合（STRESS_MIX 輪流）；--test-enemies 改用 M3-01 的測試敵人。
+      const spawnFn = ${args.includes('--test-enemies') ? 'false' : 'true'} && sw.ai.spawnRoster ? sw.ai.spawnRoster : sw.ai.spawnMixed;
+      const made = spawnFn(${enemyCount});
       // 維持數量：被擊毀（屍體移除）後補上（rAF 量測用計時器，同步吞吐量每 30 畫面補一次）。
       window.__perfEnemyTopUp = () => {
         const n = ${enemyCount} - sw.enemies.count;
-        if (n > 0) sw.ai.spawnMixed(n);
+        if (n > 0) spawnFn(n);
       };
       window.__perfEnemies = setInterval(window.__perfEnemyTopUp, 250);
       return { requested: ${enemyCount}, spawned: made, nav: sw.nav.report };

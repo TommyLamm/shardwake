@@ -265,7 +265,7 @@ export class AudioEventBinder implements GameSystem {
     });
     // 敵人（M3-01）：預警開始（蓄力上行音、地面範圍與雷射的警報脈衝）、雷射鎖定、重擊落地、發現玩家、閃避。
     on('enemy:telegraph', (e) => {
-      if (e.phase === 'start') this.play(e.kind === 'charge' ? 'enemy.charge' : 'enemy.warn', 0, e.position);
+      if (e.phase === 'start') this.play(e.sound || (e.kind === 'charge' ? 'enemy.charge' : 'enemy.warn'), 0, e.position);
       else if (e.phase === 'lock') this.play('enemy.lock', 0, e.position);
     });
     on('enemy:slam', (e) => this.play('enemy.slam', 0, e.position));
@@ -288,7 +288,19 @@ export class AudioEventBinder implements GameSystem {
       if (e.layer === 'shield') this.play('shieldBreak', -4, e.point);
       else if (e.layer === 'armor') this.play('armor.break', 0, e.point);
     });
-    on('enemy:fire', (e) => this.play('enemy.fire', 0, e.position));
+    on('enemy:fire', (e) => this.play(e.sound || 'enemy.fire', 0, e.position));
+    // 敵人陣容（M3-02）：拋射物發射與爆炸、跳撲、俯衝、支援能力、能量盾擋下、碎裂。
+    on('enemy:ordnance', (e) => {
+      if (e.phase === 'launch') this.play('enemy.launch', 0, e.position);
+      else this.play('explosion.small', e.hitPlayer ? 0 : -3, e.position);
+    });
+    on('enemy:leap', (e) => this.play('enemy.leap', 0, e.position));
+    on('enemy:dive', (e) => {
+      if (e.phase === 'start') this.play('enemy.dive', 0, e.position);
+    });
+    on('enemy:ability', (e) => this.play(e.kind === 'ward' ? 'enemy.ward' : 'enemy.deploy', 0, e.position));
+    on('enemy:blocked', (e) => this.play('enemy.block', 0, e.point));
+    on('enemy:killed', (e) => this.play('enemy.shatter', 0, e.point));
     on('enemy:projectile', (e) => {
       if (e.phase === 'impact') this.play('enemy.impact', 0, e.position);
       else if (e.phase === 'hitPlayer') this.play('enemy.impact', -6, e.position);

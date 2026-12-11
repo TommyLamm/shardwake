@@ -8,6 +8,11 @@
 //     combat.cover  找掩體：護盾被打破時去最近的好掩體，停留 coverTime 秒（到位後可以探頭射擊），再回到交戰。
 //     combat.retreat 撤退：機體低於 retreatHealth 時（每條命一次）往遠離玩家、有掩體的地方退，之後回到交戰。
 //
+// M3-02 交戰中的變化（BrainDef 的選填欄位）：
+//   chase                直接追向玩家（蟎雷、獵犬），每 repositionMin–Max 秒更新目標點。
+//   relocateAfterAttack  每次出手後換到另一個位置（長眼），到位前不攻擊。
+//   kiteDistance         玩家太近時往遠離玩家、有掩體的地方退（長眼、織網者），每 2 秒最多一次。
+//
 // Brain 只決定「要去哪、看哪、能不能攻擊」；移動由 Locomotion、攻擊的時序（預警、連發、冷卻）由 AttackRunner 負責。
 // 以思考頻率呼叫 update(dt)（近處 30 Hz、遠處 10 Hz）。
 import { HStateMachine, type HState } from '@/ai/brain/StateMachine';
@@ -36,6 +41,12 @@ export interface BrainHost {
   setFocus(p: Readonly<Vec3Like> | null): void;
   /** 護盾這段時間內被打破過（讀取後清除）。 */
   consumeShieldBroken(): boolean;
+  /** 到玩家的距離（m；M3-02 保持距離）。 */
+  readonly targetDistance?: number;
+  /** 追擊的目標點（看得到時是玩家腳下，否則最後已知位置；M3-02）。 */
+  pickChasePoint?(out: Vec3Like): boolean;
+  /** 上次讀取後有出手過（讀取後清除；M3-02 射擊後換位）。 */
+  consumeAttackReleased?(): boolean;
 }
 
 export type BrainStateId = 'calm.patrol' | 'calm.alert' | 'combat.engage' | 'combat.cover' | 'combat.retreat';
@@ -60,6 +71,11 @@ export class Brain {
   private readonly investigate = v3();
   private readonly look = v3();
   private lastHeard = 1e6;
+  /** 射擊後換位中（M3-02）。 */
+  relocating = false;
+  private relocateTimer = 0;
+  private chaseTimer = 0;
+  private kiteCooldown = 0;
 
   constructor(readonly host: BrainHost) {
     this.machine = new HStateMachine<Brain>(this, BRAIN_STATES);
@@ -184,6 +200,8 @@ export class Brain {
       enter: (): void => {
         this.repositionTimer = 0;
         this.noLosTime = 0;
+        this.chaseTimer = 0;
+        this.relocating = false;
       },
       update: (dt: number): void => {
         const h = this.host;
@@ -192,6 +210,40 @@ export class Brain {
         if (h.consumeShieldBroken() && b.coverOnShieldBreak && b.coverWeight > 0) {
           this.machine.go('combat.cover');
           return;
+        }
+        this.kiteCooldown -= dt;
+        // 射擊後換位（長眼）：到位或 5 秒前不攻擊。
+        if (b.relocateAfterAttack && (h.consumeAttackReleased?.() ?? false)) {
+          this.relocating = this.reposition('relocate');
+          this.relocateTimer = 0;
+        }
+        if (this.relocating) {
+          this.allowAttacks = false;
+          this.relocateTimer += dt;
+          if (this.relocateTimer > 0.2 && (h.arrived || this.relocateTimer > 5)) {
+            this.relocating = false;
+            this.repositionTimer = h.rng.range(b.repositionMin, Math.max(b.repositionMin, b.repositionMax));
+          }
+          return;
+        }
+        // 追擊（蟎雷、獵犬）：直接朝玩家衝。
+        if (b.chase && h.pickChasePoint) {
+          this.chaseTimer -= dt;
+          if (this.chaseTimer <= 0 || h.arrived) {
+            const out = this.tmp;
+            if (h.pickChasePoint(out)) this.moveTo(out, true);
+            this.chaseTimer = h.rng.range(b.repositionMin, Math.max(b.repositionMin, b.repositionMax));
+          }
+          return;
+        }
+        // 保持距離（長眼、織網者）：玩家太近就退開。
+        const kite = b.kiteDistance ?? 0;
+        if (kite > 0 && this.kiteCooldown <= 0 && (h.targetDistance ?? Infinity) < kite) {
+          this.kiteCooldown = 2;
+          if (this.reposition('retreat')) {
+            this.repositionTimer = h.rng.range(b.repositionMin, Math.max(b.repositionMin, b.repositionMax));
+            return;
+          }
         }
         this.noLosTime = h.perception.canSee ? 0 : this.noLosTime + dt;
         this.repositionTimer -= dt;

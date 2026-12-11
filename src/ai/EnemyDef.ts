@@ -8,6 +8,8 @@
 //   Brain       brain（分層狀態機的參數與位置效用評分的權重）
 // 受擊範圍 hitboxes 與外觀 visual 用同一組本地座標：原點在腳底（地面）或中心（飛行），-Z 為前方、+X 為右、+Y 為上。
 // 所有數值都是設定資料（調參面板「AI/敵人」可調），邏輯不寫死數字。
+// M3-02 擴充：跳撲（leap）、拋射（lob：手雷、火箭）、俯衝（dive）、支援能力（ward 護盾、deploy 砲台）；正面能量盾（frontShield）、
+// 固定式（stationary）、壽命（lifetime）、掉落機率（lootChance）；決策的追擊（chase）、繞飛（orbitStep）、射擊後換位、保持距離（kiteDistance）。
 import type { HitZone } from '@/combat/Damage';
 import type { DropSource } from '@/loot/LootTables';
 
@@ -82,6 +84,14 @@ export interface BrainDef {
   patrolRadius: number;
   /** 警戒時在可疑位置搜尋的時間（s）。 */
   searchTime: number;
+  /** 追擊（M3-02）：交戰時直接朝玩家衝（蟎雷、獵犬），不以效用評分選位置。 */
+  chase?: boolean;
+  /** 繞飛（M3-02，度；0 = 不繞）：交戰選位置時沿固定方向繞著玩家前進這個角度左右（蜂刺）。 */
+  orbitStep?: number;
+  /** 射擊後換位（M3-02，長眼）：每次出手後移到另一個位置，到位前不再攻擊。 */
+  relocateAfterAttack?: boolean;
+  /** 保持距離（M3-02，m；0 = 不保持）：玩家進到這個距離內時往後退（長眼、織網者）。 */
+  kiteDistance?: number;
 }
 
 export type TelegraphKind = 'charge' | 'ground' | 'laser';
@@ -94,9 +104,26 @@ export interface TelegraphDef {
   lockTime: number;
   /** 預警顏色（飽和色；深色核心與描邊由預警元件加上）。 */
   color: number;
+  /** 預警開始的音效 id（M3-02；省略 = 依種類：蓄力 enemy.charge、其他 enemy.warn）。 */
+  sound?: string;
 }
 
-export type AttackKind = 'projectile' | 'slam';
+/**
+ * 攻擊種類：
+ *   projectile 投射物（HostileBolts）。
+ *   slam       範圍重擊（中心在自己或目標腳下；selfDestruct = 自爆後毀滅，蟎雷）。
+ *   leap       跳撲（M3-02，獵犬）：預警時在玩家腳下標出落點，出手後沿拋物線跳過去，落地時以 radius 造成範圍傷害。
+ *   lob        拋射（M3-02，哨兵手雷、堡壘火箭）：沿拋物線飛向玩家腳下（± scatter），飛行中地面標出落點，落地 fuse 秒後爆炸。
+ *   dive       俯衝（M3-02，蜂刺）：飛行敵人以 diveSpeed 直線衝向玩家，穿過玩家（radius 內）時造成近戰傷害。
+ *   ward       支援（M3-02，織網者）：替 radius 內最多 wardTargets 個同伴加上 wardShield 護盾，持續 wardTime 秒。
+ *   deploy     部署（M3-02，織網者）：在附近的導航網格上生成 deployDef（砲台），同時最多 deployMax 個。
+ */
+export type AttackKind = 'projectile' | 'slam' | 'leap' | 'lob' | 'dive' | 'ward' | 'deploy';
+
+/** 不造成傷害的支援能力（不需要看得到玩家，只要在交戰中）。 */
+export function isAbility(kind: AttackKind): boolean {
+  return kind === 'ward' || kind === 'deploy';
+}
 
 export interface AttackDef {
   id: string;
@@ -128,6 +155,36 @@ export interface AttackDef {
   telegraph: TelegraphDef | null;
   /** 有多個攻擊可用時的選擇權重。 */
   weight: number;
+  /** 出手後的收招時間（s；< 0 = 用 ATTACK_CONFIG.recoverTime）。獵犬跳撲後較長，露出背部散熱口。 */
+  recover: number;
+  /** 預警與出手期間的移動倍率（< 0 = 依預警種類用 ATTACK_CONFIG；蜂刺的掃射 = 1，邊繞邊射）。 */
+  moveMult: number;
+  /** 投射物外觀：拖尾長度（m）。 */
+  trail: number;
+  /** 開火音效 id（空字串 = enemy.fire）。 */
+  fireSound: string;
+  /** slam：自爆（出手後自己毀滅，不掉落）。 */
+  selfDestruct: boolean;
+  /** 預警到收招期間關閉正面能量盾（堡壘的震地：露出正面的破綻）。 */
+  dropsShield: boolean;
+  /** leap：飛行時間（s）與弧線高度（m）。 */
+  leapTime: number;
+  leapHeight: number;
+  /** lob：飛行時間（s）、落地到爆炸的延遲（s）、落點散布半徑（m）。 */
+  lobTime: number;
+  fuse: number;
+  scatter: number;
+  /** dive：俯衝速度（m/s）與最長時間（s）；碰撞半徑用 radius。 */
+  diveSpeed: number;
+  diveTime: number;
+  /** ward：每個同伴加上的護盾、持續時間（s）、最多幾個同伴；範圍用 radius。 */
+  wardShield: number;
+  wardTime: number;
+  wardTargets: number;
+  /** deploy：生成的敵人、同時最多幾個、離自己的距離（m）。 */
+  deployDef: EnemyDef | null;
+  deployMax: number;
+  deployDistance: number;
 }
 
 export type HitShape = 'ball' | 'capsule' | 'box';
@@ -142,13 +199,20 @@ export interface HitboxDef {
   offset: Vec3T;
 }
 
-export type PartShape = 'box' | 'sphere' | 'cylinder' | 'cone';
-export type PartMaterial = 'body' | 'trim' | 'glow' | 'weak';
-export type PartAnim = 'none' | 'legL' | 'legR' | 'bob' | 'spin' | 'head';
+export type PartShape = 'box' | 'sphere' | 'cylinder' | 'cone' | 'torus';
+/** body／trim 受光（深色機體、中灰飾條）；glow 發光（眼睛、槍口）；weak 弱點發光；shield 半透明能量盾（M3-02，堡壘正面）。 */
+export type PartMaterial = 'body' | 'trim' | 'glow' | 'weak' | 'shield';
+/**
+ * 程序動畫群組（同一群組的部件合併成一個網格、共用一個變換；樞紐點取群組第一個部件）：
+ *   legL／legR 雙足的左右腿（反相擺動）；legFL／legFR／legBL／legBR 四足（M3-02：對角同相的小跑步態）；
+ *   bob 上身起伏；head 頭（起伏）；spin 旋轉環；wheel 履帶輪（依移動距離轉動，M3-02）；
+ *   flapL／flapR 翅膀（高頻拍動，M3-02）。
+ */
+export type PartAnim = 'none' | 'legL' | 'legR' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'bob' | 'spin' | 'head' | 'wheel' | 'flapL' | 'flapR';
 
 export interface VisualPart {
   shape: PartShape;
-  /** box：寬高深；sphere：[直徑, 直徑, 直徑]；cylinder／cone：[直徑, 高, 直徑]。 */
+  /** box：寬高深；sphere：[直徑, 直徑, 直徑]；cylinder／cone：[直徑, 高, 直徑]；torus：[外徑, 管徑, 外徑]（環面在 XZ 平面）。 */
   size: Vec3T;
   offset: Vec3T;
   /** 旋轉（度，Euler XYZ）。 */
@@ -163,12 +227,22 @@ export interface EnemyVisualDef {
   trimColor: number;
   glowColor: number;
   weakColor: number;
+  /** 正面能量盾的顏色（shield 材質；省略 = glowColor）。 */
+  shieldColor?: number;
   parts: VisualPart[];
+}
+
+/** 正面能量盾（M3-02，堡壘）：從正面 arcDeg 角度內打來的傷害 × damageMult（狀態持續傷害不算）。 */
+export interface FrontShieldDef {
+  arcDeg: number;
+  damageMult: number;
 }
 
 export interface EnemyDef {
   id: string;
   name: string;
+  /** 類型與一句話說明（面板、文件；M3-02）。 */
+  role?: string;
   locomotion: LocomotionKind;
   defense: DefenseDef;
   perception: PerceptionDef;
@@ -179,6 +253,14 @@ export interface EnemyDef {
   visual: EnemyVisualDef;
   /** 擊毀時的掉落來源（M2-03 的掉落表；null = 不掉落）。 */
   loot: DropSource | null;
+  /** 掉落機率（M3-02；省略 = 1）：成群的小型敵人（蟎雷、蜂刺）較低。 */
+  lootChance?: number;
+  /** 正面能量盾（M3-02；省略 = 沒有）。 */
+  frontShield?: FrontShieldDef | null;
+  /** 固定式（M3-02，砲台）：不移動，只轉向。 */
+  stationary?: boolean;
+  /** 壽命（M3-02，s；省略或 0 = 無限）：時間到自己停機（不掉落）。 */
+  lifetime?: number;
 }
 
 /** 預設值（M3-02 的資料只寫和預設不同的欄位也可以，用 defineEnemy 補齊）。 */
@@ -200,10 +282,39 @@ export const ATTACK_DEFAULTS: Omit<AttackDef, 'id' | 'name' | 'kind' | 'damage'>
   jumpClear: 1.1,
   telegraph: null,
   weight: 1,
+  recover: -1,
+  moveMult: -1,
+  trail: 1.6,
+  fireSound: '',
+  selfDestruct: false,
+  dropsShield: false,
+  leapTime: 0.5,
+  leapHeight: 1.2,
+  lobTime: 1.1,
+  fuse: 0.2,
+  scatter: 0,
+  diveSpeed: 22,
+  diveTime: 0.8,
+  wardShield: 60,
+  wardTime: 10,
+  wardTargets: 3,
+  deployDef: null,
+  deployMax: 2,
+  deployDistance: 3,
 };
 
 export function attack(a: Pick<AttackDef, 'id' | 'name' | 'kind' | 'damage'> & Partial<AttackDef>): AttackDef {
-  return { ...ATTACK_DEFAULTS, ...a, muzzle: [...(a.muzzle ?? ATTACK_DEFAULTS.muzzle)] as Vec3T };
+  return {
+    ...ATTACK_DEFAULTS,
+    ...a,
+    muzzle: [...(a.muzzle ?? ATTACK_DEFAULTS.muzzle)] as Vec3T,
+    telegraph: a.telegraph ? { ...a.telegraph } : null,
+  };
+}
+
+/** 一次出手的總傷害（強力攻擊判定）：投射物 × 連發、拋射 × 連發、其他 = 單次。 */
+export function attackTotalDamage(a: Readonly<AttackDef>): number {
+  return a.kind === 'projectile' || a.kind === 'lob' ? a.damage * Math.max(1, a.burst) : a.damage;
 }
 
 /**
@@ -228,11 +339,17 @@ export function validateEnemyDef(def: EnemyDef, rules: { strongAttackDamage: num
     const aw = `${where} 的攻擊「${a.id}」`;
     if (ids.has(a.id)) e.push(`${aw}：id 重複`);
     ids.add(a.id);
-    if (!(a.damage > 0)) e.push(`${aw}：傷害必須 > 0`);
+    if (!isAbility(a.kind) && !(a.damage > 0)) e.push(`${aw}：傷害必須 > 0`);
     if (!(a.rangeMax >= a.rangeMin)) e.push(`${aw}：距離不合法`);
     if (a.kind === 'projectile' && (!(a.projectileSpeed > 0) || !(a.burst >= 1))) e.push(`${aw}：投射物速度與連發數不合法`);
-    if (a.kind === 'slam' && !(a.radius > 0)) e.push(`${aw}：重擊半徑必須 > 0`);
-    const total = a.kind === 'projectile' ? a.damage * Math.max(1, a.burst) : a.damage;
+    if ((a.kind === 'slam' || a.kind === 'leap' || a.kind === 'lob' || a.kind === 'dive' || a.kind === 'ward') && !(a.radius > 0)) e.push(`${aw}：半徑必須 > 0`);
+    if (a.kind === 'leap' && !(a.leapTime > 0)) e.push(`${aw}：跳撲時間必須 > 0`);
+    if (a.kind === 'lob' && (!(a.lobTime > 0) || !(a.burst >= 1))) e.push(`${aw}：拋射時間與連發數不合法`);
+    if (a.kind === 'dive' && (!(a.diveSpeed > 0) || !(a.diveTime > 0) || def.locomotion !== 'flying')) e.push(`${aw}：俯衝只給飛行敵人，速度與時間必須 > 0`);
+    if (a.kind === 'deploy' && (!a.deployDef || a.deployDef.id === def.id || !(a.deployMax >= 1))) e.push(`${aw}：部署要指定其他敵人且上限 ≥ 1`);
+    if (a.kind === 'ward' && (!(a.wardShield > 0) || !(a.wardTime > 0) || !(a.wardTargets >= 1))) e.push(`${aw}：護盾量、時間與目標數必須 > 0`);
+    if (a.selfDestruct && a.kind !== 'slam') e.push(`${aw}：只有範圍重擊可以自爆`);
+    const total = attackTotalDamage(a);
     if (total >= rules.strongAttackDamage) {
       if (!a.telegraph) e.push(`${aw}：強力攻擊（${total}）沒有預警`);
       else if (a.telegraph.duration < rules.minTelegraphTime) e.push(`${aw}：預警 ${a.telegraph.duration} s 短於 ${rules.minTelegraphTime} s`);
@@ -240,7 +357,14 @@ export function validateEnemyDef(def: EnemyDef, rules: { strongAttackDamage: num
     if (a.telegraph && a.telegraph.kind === 'laser' && !(a.telegraph.lockTime >= 0 && a.telegraph.lockTime < a.telegraph.duration)) {
       e.push(`${aw}：雷射鎖定時間必須在 0 與預警時間之間`);
     }
-    if (a.kind === 'slam' && a.telegraph && a.telegraph.kind !== 'ground') e.push(`${aw}：範圍重擊要用地面範圍預警`);
+    if ((a.kind === 'slam' || a.kind === 'leap') && a.telegraph && a.telegraph.kind !== 'ground') e.push(`${aw}：範圍重擊與跳撲要用地面範圍預警`);
+    // 拋射物的落點標示（飛行 + 引信）也是預警：強力拋射的落點至少要顯示 minTelegraphTime。
+    if (a.kind === 'lob' && total >= rules.strongAttackDamage && a.lobTime + a.fuse < rules.minTelegraphTime) e.push(`${aw}：拋射落點標示 ${a.lobTime + a.fuse} s 短於 ${rules.minTelegraphTime} s`);
   }
+  if (def.frontShield && !(def.frontShield.arcDeg > 0 && def.frontShield.arcDeg <= 360 && def.frontShield.damageMult >= 0 && def.frontShield.damageMult <= 1)) {
+    e.push(`${where}：正面能量盾角度或倍率不合法`);
+  }
+  if (def.lootChance !== undefined && !(def.lootChance >= 0 && def.lootChance <= 1)) e.push(`${where}：掉落機率必須在 0–1`);
+  if (def.stationary && def.attacks.some((a) => a.kind === 'leap' || a.kind === 'dive')) e.push(`${where}：固定式敵人不能跳撲或俯衝`);
   return e;
 }

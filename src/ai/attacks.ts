@@ -7,7 +7,15 @@
 // - 投射物用 HostileBolts（物件池），weaponId 為 `${defId}:${attackId}`（外觀顏色、傷害來源）。
 // - 範圍重擊：中心 = 自己腳下（target: 'self'）或預警開始時玩家腳下（'target'）；玩家水平距離在半徑內、
 //   腳底高於中心不到 jumpClear、且中心到玩家之間沒有牆時受到傷害（中心 damage，邊緣 × edgeMult）。
-import type { AttackDef, EnemyDef, TelegraphKind } from '@/ai/EnemyDef';
+// M3-02：
+// - leap（跳撲）：預警時落點 = 玩家腳下（host.prepareLeap 修正到網格上、檢查路線），出手後 host.beginMotion 跳過去，
+//   落地時以落點為中心做一次範圍重擊（同 slam 的判定）。
+// - lob（拋射）：連發每一發由 Ordnance 沿拋物線飛向玩家腳下（預判 lead × 速度 × 飛行時間，± scatter），落點有地面標記。
+// - dive（俯衝）：出手時鎖定瞄準點，host.beginMotion 直線衝過去（碰撞與傷害由 Enemy 處理）。
+// - ward／deploy（支援能力）：交戰中即可（不需要看得到玩家），host.canUse 判斷有沒有對象，出手時 host.performAbility。
+// - 傷害 × host.damageScale、散布 × host.spreadScale（難度）；收招時間與移動倍率可由 AttackDef 覆寫。
+import { isAbility, type AttackDef, type EnemyDef, type TelegraphKind } from '@/ai/EnemyDef';
+import type { Ordnance } from '@/ai/Ordnance';
 import type { HostileBolts } from '@/combat/HostileBolts';
 import { createDamageInfo, type Damageable, type DamageInfo } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
@@ -77,6 +85,25 @@ export interface AttackHost {
   muzzle(attack: AttackDef, out: Vec3Like): Vec3Like;
   /** 面向與「自己 → p」水平方向的夾角（度）。 */
   facingError(p: Readonly<Vec3Like>): number;
+  /** 可以開始支援能力（ward／deploy：交戰中即可）；省略 = 同 canStartAttack。 */
+  readonly canStartAbility?: boolean;
+  /** 這個攻擊目前可用（ward：有需要護盾的同伴；deploy：數量未滿）；省略 = 可用。 */
+  canUse?(a: AttackDef): boolean;
+  /** 跳撲：把落點（進來時是玩家腳下）修正到網格上並檢查路線；不可行時回傳 false。 */
+  prepareLeap?(a: AttackDef, landing: Vec3Like): boolean;
+  /** 開始位移攻擊（跳撲：落點；俯衝：瞄準點）。 */
+  beginMotion?(a: AttackDef, target: Readonly<Vec3Like>): boolean;
+  /** 位移攻擊進行中（跳撲在空中、俯衝中）。 */
+  readonly motionBusy?: boolean;
+  /** 支援能力出手（ward：加護盾；deploy：生成砲台）。 */
+  performAbility?(a: AttackDef): void;
+  /** 自爆後毀滅。 */
+  selfDestruct?(a: AttackDef): void;
+  /** 實際的發射點（槍口在牆後時退回身體；省略 = muzzle）。 */
+  firePoint?(a: AttackDef, out: Vec3Like): Vec3Like;
+  /** 難度倍率：傷害與散布（省略 = 1）。 */
+  readonly damageScale?: number;
+  readonly spreadScale?: number;
 }
 
 /** 攻擊需要的玩家與世界資訊（EnemyManager 提供；player 為 null 表示沒有玩家或已死亡）。 */
@@ -91,11 +118,13 @@ export interface AttackEnv {
     readonly target: Damageable | null;
   } | null;
   readonly config: AttackConfig;
+  /** 拋射物（M3-02；null = 沒有拋射攻擊）。 */
+  readonly ordnance?: Ordnance | null;
 }
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
 const SLAM_INFO: DamageInfo = createDamageInfo();
-const EV_TELEGRAPH: GameEvents['enemy:telegraph'] = { id: '', attackId: '', kind: 'charge', phase: 'start', position: v3(), duration: 0, radius: 0 };
+const EV_TELEGRAPH: GameEvents['enemy:telegraph'] = { id: '', attackId: '', kind: 'charge', phase: 'start', position: v3(), duration: 0, radius: 0, sound: '' };
 const EV_SLAM: GameEvents['enemy:slam'] = { id: '', attackId: '', position: v3(), radius: 0, hitPlayer: false };
 
 export class AttackRunner {
@@ -134,10 +163,12 @@ export class AttackRunner {
     return this.phase === 'windup' ? (this.current?.telegraph?.kind ?? null) : null;
   }
 
-  /** 這一步的移動倍率（預警、連發時放慢）。 */
+  /** 這一步的移動倍率（預警、連發時放慢；AttackDef.moveMult ≥ 0 時覆寫）。 */
   moveMult(c: AttackConfig): number {
+    if (this.phase !== 'firing' && this.phase !== 'windup') return 1;
+    const own = this.current?.moveMult ?? -1;
+    if (own >= 0) return own;
     if (this.phase === 'firing') return c.moveMultFiring;
-    if (this.phase !== 'windup') return 1;
     switch (this.current?.telegraph?.kind) {
       case 'charge':
         return c.moveMultCharge;
@@ -176,7 +207,7 @@ export class AttackRunner {
     }
     switch (this.phase) {
       case 'idle':
-        if (host.canStartAttack && player && this.delay <= 0) this.tryStart(host, env);
+        if (player && this.delay <= 0 && (host.canStartAttack || (host.canStartAbility ?? false))) this.tryStart(host, env);
         break;
       case 'windup': {
         const a = this.current!;
@@ -197,6 +228,18 @@ export class AttackRunner {
       }
       case 'firing': {
         const a = this.current!;
+        if (a.kind === 'leap' || a.kind === 'dive') {
+          // 位移攻擊：等跳撲落地或俯衝結束（上限：預定時間 + 1 s，避免卡住）。
+          const limit = (a.kind === 'leap' ? a.leapTime : a.diveTime) + 1;
+          if (!(host.motionBusy ?? false) || this.phaseTime > limit) {
+            if (a.kind === 'leap') {
+              copyV(this.origin, host.position);
+              this.slam(host, env, a);
+            }
+            this.enter('recover');
+          }
+          break;
+        }
         this.burstTimer -= dt;
         while (this.shotsLeft > 0 && this.burstTimer <= 0) {
           if (!a.telegraph || a.telegraph.kind === 'charge') this.track(host, a, player!);
@@ -207,7 +250,7 @@ export class AttackRunner {
         break;
       }
       case 'recover':
-        if (this.phaseTime >= env.config.recoverTime) {
+        if (this.phaseTime >= recoverOf(this.current, env.config)) {
           this.current = null;
           this.enter('idle');
         }
@@ -242,9 +285,12 @@ export class AttackRunner {
     const w = this.weights;
     w.length = 0;
     let total = 0;
+    const canAttack = host.canStartAttack;
+    const canAbility = host.canStartAbility ?? canAttack;
     for (let i = 0; i < attacks.length; i++) {
       const a = attacks[i]!;
-      const ok = this.cooldowns[i]! <= 0 && d >= a.rangeMin && d <= a.rangeMax;
+      let ok = this.cooldowns[i]! <= 0 && d >= a.rangeMin && d <= a.rangeMax && (isAbility(a.kind) ? canAbility : canAttack);
+      if (ok && host.canUse && !host.canUse(a)) ok = false;
       const wi = ok ? Math.max(0, a.weight) : 0;
       w.push(wi);
       total += wi;
@@ -259,8 +305,17 @@ export class AttackRunner {
     if (!(w[pick]! > 0)) return;
     const a = attacks[pick]!;
     const player = env.player!;
-    // 投射物與雷射要先轉向玩家；重擊不用。
-    if (a.kind === 'projectile' && host.facingError(player.center) > env.config.aimToleranceDeg) return;
+    // 投射物、拋射、跳撲、俯衝要先轉向玩家；重擊與支援能力不用。
+    const aimed = a.kind === 'projectile' || a.kind === 'lob' || a.kind === 'leap' || a.kind === 'dive';
+    if (aimed && host.facingError(player.center) > env.config.aimToleranceDeg) return;
+    if (a.kind === 'leap') {
+      copyV(this.origin, player.feet);
+      if (!host.prepareLeap || !host.prepareLeap(a, this.origin)) {
+        // 落點不可行（牆、網格外）：稍後再試。
+        this.cooldowns[pick] = Math.max(this.cooldowns[pick]!, 0.4);
+        return;
+      }
+    }
     this.current = a;
     this.locked = false;
     this.stats.started++;
@@ -270,7 +325,7 @@ export class AttackRunner {
       this.origin.x = c.x;
       this.origin.y = a.target === 'target' ? c.y : host.position.y;
       this.origin.z = c.z;
-    } else host.muzzle(a, this.origin);
+    } else if (a.kind !== 'leap') host.muzzle(a, this.origin);
     if (a.telegraph) {
       this.enter('windup');
       this.emitTelegraph(host, env, a, 'start');
@@ -300,6 +355,18 @@ export class AttackRunner {
     if (a.kind === 'slam') {
       this.slam(host, env, a);
       this.enter('recover');
+      if (a.selfDestruct) host.selfDestruct?.(a);
+      return;
+    }
+    if (a.kind === 'ward' || a.kind === 'deploy') {
+      host.performAbility?.(a);
+      this.enter('recover');
+      return;
+    }
+    if (a.kind === 'leap' || a.kind === 'dive') {
+      const target = a.kind === 'leap' ? this.origin : this.aim;
+      const ok = host.beginMotion ? host.beginMotion(a, target) : false;
+      this.enter(ok ? 'firing' : 'recover');
       return;
     }
     this.shotsLeft = Math.max(1, Math.floor(a.burst));
@@ -314,7 +381,11 @@ export class AttackRunner {
   private fireOne(host: AttackHost, env: AttackEnv, a: AttackDef): void {
     this.shotsLeft--;
     this.stats.shots++;
-    const m = host.muzzle(a, this.muzzle);
+    const m = host.firePoint ? host.firePoint(a, this.muzzle) : host.muzzle(a, this.muzzle);
+    if (a.kind === 'lob') {
+      this.launchShell(host, env, a, m);
+      return;
+    }
     const d = this.dir;
     d.x = this.aim.x - m.x;
     d.y = this.aim.y - m.y;
@@ -324,8 +395,41 @@ export class AttackRunner {
     d.x /= l;
     d.y /= l;
     d.z /= l;
-    applySpread(d, a.spreadDeg, host.rng);
-    env.bolts.spawn(host.id, m, d, a.projectileSpeed, a.damage, a.projectileRadius, a.projectileLifetime, weaponIdOf(this.def, a));
+    applySpread(d, a.spreadDeg * (host.spreadScale ?? 1), host.rng);
+    env.bolts.spawn(host.id, m, d, a.projectileSpeed, a.damage * (host.damageScale ?? 1), a.projectileRadius, a.projectileLifetime, weaponIdOf(this.def, a), a.fireSound);
+  }
+
+  /** 拋射一發：落點 = 玩家腳下 + 預判 + 散布（散布 × 難度的散布倍率）。 */
+  private launchShell(host: AttackHost, env: AttackEnv, a: AttackDef, from: Readonly<Vec3Like>): void {
+    const ord = env.ordnance;
+    const player = env.player;
+    if (!ord || !player) return;
+    const to = this.dir;
+    const lead = Math.max(0, a.lead) * a.lobTime;
+    to.x = player.feet.x + player.velocity.x * lead;
+    to.y = player.feet.y;
+    to.z = player.feet.z + player.velocity.z * lead;
+    const sc = a.scatter * (host.spreadScale ?? 1);
+    if (sc > 0) {
+      const ang = host.rng.range(0, Math.PI * 2);
+      const r = sc * Math.sqrt(host.rng.float());
+      to.x += Math.cos(ang) * r;
+      to.z += Math.sin(ang) * r;
+    }
+    ord.launch({
+      source: host.id,
+      weaponId: weaponIdOf(this.def, a),
+      from,
+      to,
+      flightTime: a.lobTime,
+      fuse: a.fuse,
+      damage: a.damage * (host.damageScale ?? 1),
+      radius: a.radius,
+      edgeMult: a.edgeMult,
+      color: a.telegraph?.color ?? this.def.visual.weakColor,
+      size: Math.max(0.12, a.projectileRadius),
+      trail: a.trail,
+    });
   }
 
   private slam(host: AttackHost, env: AttackEnv, a: AttackDef): void {
@@ -353,7 +457,7 @@ export class AttackRunner {
           hit = true;
           this.stats.slamHits++;
           const info = SLAM_INFO;
-          info.amount = a.damage * slamFalloff(dh, a.radius, a.edgeMult);
+          info.amount = a.damage * (host.damageScale ?? 1) * slamFalloff(dh, a.radius, a.edgeMult);
           info.isCrit = false;
           copyV(info.point, pc);
           const nl = dl > 1e-6 ? dl : 1;
@@ -368,7 +472,7 @@ export class AttackRunner {
           info.isKill = false;
           info.target = player.target;
           info.zone = 'body';
-          info.kind = 'splash';
+          info.kind = a.kind === 'leap' ? 'melee' : 'splash';
           info.shotId = 0;
           info.distance = dl;
           info.element = null;
@@ -398,9 +502,15 @@ export class AttackRunner {
     ev.phase = phase;
     copyV(ev.position, this.origin);
     ev.duration = a.telegraph.duration;
-    ev.radius = a.kind === 'slam' ? a.radius : 0;
+    ev.radius = a.kind === 'slam' || a.kind === 'leap' ? a.radius : 0;
+    ev.sound = a.telegraph.sound ?? '';
     bus.emit('enemy:telegraph', ev);
   }
+}
+
+/** 收招時間：AttackDef.recover ≥ 0 時用自己的，否則用全域設定。 */
+export function recoverOf(a: Readonly<AttackDef> | null, c: Readonly<AttackConfig>): number {
+  return a && a.recover >= 0 ? a.recover : c.recoverTime;
 }
 
 /** 範圍重擊的傷害倍率：中心 1，邊緣 edgeMult，中間線性。 */

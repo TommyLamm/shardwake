@@ -54,7 +54,7 @@ export class HostileBolts {
   readonly stats = { spawned: 0, hitPlayer: 0, impact: 0, expired: 0 };
   private nextId = 1;
   private readonly info: DamageInfo = createDamageInfo();
-  private readonly evFire: GameEvents['enemy:fire'] = { source: '', position: v3(), dir: v3(), speed: 0 };
+  private readonly evFire: GameEvents['enemy:fire'] = { source: '', weaponId: '', sound: '', position: v3(), dir: v3(), speed: 0 };
   private readonly evProj: GameEvents['enemy:projectile'] = { phase: 'impact', id: 0, source: '', position: v3(), normal: { x: 0, y: 1, z: 0 } };
   private readonly seg = v3();
   private readonly done: HostileBolt[] = [];
@@ -95,6 +95,7 @@ export class HostileBolts {
     radius: number,
     lifetime: number,
     weaponId = 'drone-bolt',
+    sound = '',
   ): HostileBolt | null {
     const l = Math.hypot(dir.x, dir.y, dir.z);
     if (!(l > 1e-9) || !(speed > 0)) return null;
@@ -118,6 +119,8 @@ export class HostileBolts {
     this.stats.spawned++;
     const ev = this.evFire;
     ev.source = source;
+    ev.weaponId = weaponId;
+    ev.sound = sound;
     copy(ev.position, origin);
     ev.dir.x = dir.x / l;
     ev.dir.y = dir.y / l;

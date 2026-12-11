@@ -258,7 +258,15 @@ export interface GameEvents {
   /** 靶標重置（假人站起、無人機重生）。 */
   'target:reset': { id: string; kind: string };
   /** 敵方開火（無人機能量球；M3 的敵人沿用）：position 為發射點，dir 為單位方向。 */
-  'enemy:fire': { source: string; position: { x: number; y: number; z: number }; dir: { x: number; y: number; z: number }; speed: number };
+  'enemy:fire': {
+    source: string;
+    /** 武器 id（M3-02：`${敵人 id}:${攻擊 id}`）與開火音效 id（空字串 = enemy.fire）。 */
+    weaponId: string;
+    sound: string;
+    position: { x: number; y: number; z: number };
+    dir: { x: number; y: number; z: number };
+    speed: number;
+  };
   /** 敵方投射物結束：impact（打到世界）、hitPlayer（打到玩家）、expire（逾時）。 */
   'enemy:projectile': {
     phase: 'impact' | 'hitPlayer' | 'expire';
@@ -278,7 +286,16 @@ export interface GameEvents {
    * 敵人被擊毀（另外也會發 `target:killed`，kind 為 'enemy'，讓擊殺音效、模組詞綴與統計沿用）；point 為中心。
    * loot 為 EnemyDef.loot（掉落來源；null = 不掉落）。
    */
-  'enemy:killed': { id: string; defId: string; point: { x: number; y: number; z: number }; weaponId: string; isCrit: boolean; loot: string | null };
+  'enemy:killed': {
+    id: string;
+    defId: string;
+    point: { x: number; y: number; z: number };
+    weaponId: string;
+    isCrit: boolean;
+    loot: string | null;
+    /** M3-02：被玩家擊毀（false = 自爆、砲台到期或主人被擊毀而停機；不發 `target:killed`、不掉落）。 */
+    byPlayer: boolean;
+  };
   /** 敵人移除（屍體消失、清除、超出上限）。 */
   'enemy:removed': { id: string; defId: string };
   /** 決策狀態改變（除錯與 M3-03 導演）：from／to 為 Brain 的狀態 id（calm.patrol、combat.engage…）。 */
@@ -297,9 +314,33 @@ export interface GameEvents {
     position: { x: number; y: number; z: number };
     duration: number;
     radius: number;
+    /** 預警開始的音效 id（M3-02；空字串 = 依種類的預設）。 */
+    sound: string;
   };
   /** 範圍重擊落地（特效、鏡頭震動）：radius 為半徑，hitPlayer 表示打到玩家。 */
   'enemy:slam': { id: string; attackId: string; position: { x: number; y: number; z: number }; radius: number; hitPlayer: boolean };
+  /**
+   * 拋射物（M3-02，手雷與火箭）：launch（發射，position 為發射點）、detonate（爆炸，position 為落點）。
+   * landing 為落點（發射時就決定，地面標記的位置）；radius 為爆炸半徑；hitPlayer 表示爆炸打到玩家。
+   */
+  'enemy:ordnance': {
+    id: number;
+    source: string;
+    weaponId: string;
+    phase: 'launch' | 'detonate';
+    position: { x: number; y: number; z: number };
+    landing: { x: number; y: number; z: number };
+    radius: number;
+    hitPlayer: boolean;
+  };
+  /** 跳撲（M3-02）：jump（起跳，position 為起點、target 為落點）。落地的範圍傷害另發 `enemy:slam`。 */
+  'enemy:leap': { id: string; defId: string; position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
+  /** 俯衝（M3-02）：start（開始衝刺）、hit（撞到玩家，含閃避）。 */
+  'enemy:dive': { id: string; defId: string; phase: 'start' | 'hit'; position: { x: number; y: number; z: number } };
+  /** 支援能力（M3-02，織網者）：ward（替 count 個同伴加護盾）、deploy（部署砲台）。position 為施放者位置。 */
+  'enemy:ability': { id: string; defId: string; kind: 'ward' | 'deploy'; position: { x: number; y: number; z: number }; count: number };
+  /** 正面能量盾擋下一次傷害（M3-02，堡壘）：point 為命中點、normal 朝向攻擊者。 */
+  'enemy:blocked': { id: string; point: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number } };
   /** 玩家以 Dash 無敵躲過一次敵方攻擊（M3-01）。 */
   'player:dodged': { source: string; weaponId: string };
 

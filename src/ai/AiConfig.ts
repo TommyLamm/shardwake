@@ -36,6 +36,10 @@ export interface AiConfig {
   avoidanceQuality: number;
   /** 敵方投射物池容量。 */
   boltCapacity: number;
+  /** 敵方拋射物（手雷、火箭）池容量（M3-02）。 */
+  ordnanceCapacity: number;
+  /** 難度階級（M3-02：0 標準、1 困難、2 專家、3 大師；倍率見 ai/difficulty.ts，只影響之後生成的敵人）。 */
+  difficulty: number;
 }
 
 export const AI_CONFIG: AiConfig = {
@@ -57,6 +61,8 @@ export const AI_CONFIG: AiConfig = {
   separationWeight: 2,
   avoidanceQuality: 2,
   boltCapacity: 128,
+  ordnanceCapacity: 48,
+  difficulty: 0,
 };
 
 export const AI_PANEL: ConfigSchema<AiConfig> = {
@@ -78,6 +84,8 @@ export const AI_PANEL: ConfigSchema<AiConfig> = {
   separationWeight: { label: '群體分離權重', min: 0, max: 10, step: 0.1 },
   avoidanceQuality: { label: '避障品質', min: 0, max: 3, step: 1 },
   boltCapacity: { label: '投射物池（重新載入生效）', readonly: true },
+  ordnanceCapacity: { label: '拋射物池（重新載入生效）', readonly: true },
+  difficulty: { label: '難度（之後生成）', options: { 標準: 0, 困難: 1, 專家: 2, 大師: 3 }, description: '血量、傷害、速度、反應、精準度的倍率（AI/難度）' },
 };
 
 /** 除錯顯示（調參面板「AI/除錯顯示」）。 */

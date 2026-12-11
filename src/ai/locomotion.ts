@@ -4,8 +4,10 @@
 // - GroundLocomotion：一個 Crowd agent。群體在 EnemyManager 每個固定步更新一次（crowd.update(dt)），之後各敵人讀回位置
 //   （raw getter，不配置記憶體）。跳躍連結（off-mesh connection）由 Detour 以直線帶過，這裡另外加上拋物線高度（arcY）。
 //   卡住偵測：有移動目標但速度長時間接近 0 → stuck（Brain 會換目標）。
+//   跳撲（M3-02）：startLeap 沿拋物線從目前位置跳到網格上的落點（agent 停在原地、速度 0），落地時 teleport 到落點。
 // - FlyingLocomotion：運動學（不受重力），每步：路點 → 期望速度（抵達減速）+ 前方射線避障 + 高度維持 + 同類分離，
 //   以加速度逼近，最後用球形掃掠移動並沿牆滑動（絕不穿牆）。直線被擋時以 FlyGraph（3D 路點圖）找路。
+//   俯衝（M3-02）：dash 期間速度固定為 dir × speed（不受轉向、高度維持影響），仍用球形掃掠；撞到幾何就提早結束。
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { CrowdAgent } from '@recast-navigation/core';
 import type { FlyGraph } from '@/ai/nav/FlyGraph';
@@ -124,6 +126,14 @@ export class GroundLocomotion extends Locomotion {
   private linkTo = v3();
   private readonly snapped = v3();
   private readonly radius: number;
+  /** 跳撲中（M3-02）。 */
+  leaping = false;
+  private leapTime = 0;
+  private leapDuration = 0;
+  private leapHeight = 0;
+  private readonly leapFrom = v3();
+  private readonly leapTo = v3();
+  private readonly leapNav = v3();
 
   constructor(
     private readonly nav: NavWorld,
@@ -172,14 +182,39 @@ export class GroundLocomotion extends Locomotion {
   }
 
   get arrived(): boolean {
+    if (this.leaping) return false;
     if (!this.hasTarget || this.stuck) return true;
     const dx = this.target.x - this.position.x;
     const dz = this.target.z - this.position.z;
     return Math.hypot(dx, dz) <= this.radius + this.config.arriveDistance && !this.onLink;
   }
 
+  /**
+   * 跳撲（M3-02）：沿拋物線（最高 height m）在 duration 秒內跳到 to 附近的網格點。呼叫端負責檢查路線上沒有牆。
+   * 失敗（沒有網格、在跳躍連結上、已在跳）回傳 false。
+   */
+  startLeap(to: Readonly<Vec3Like>, duration: number, height: number): boolean {
+    if (!this.valid || this.leaping || this.onLink || !(duration > 0)) return false;
+    if (!this.nav.closestPoint(to, this.leapNav)) return false;
+    this.stop();
+    copy(this.leapFrom, this.position);
+    this.leapTo.x = this.leapNav.x;
+    this.leapTo.y = this.leapNav.y - this.nav.config.cellHeight;
+    this.leapTo.z = this.leapNav.z;
+    this.leapTime = 0;
+    this.leapDuration = duration;
+    this.leapHeight = Math.max(0, height);
+    this.leaping = true;
+    return true;
+  }
+
+  /** 跳撲的落點（腳底）。 */
+  get leapTarget(): Readonly<Vec3Like> {
+    return this.leapTo;
+  }
+
   moveTo(p: Readonly<Vec3Like>, speed: number): boolean {
-    if (!this.valid) return false;
+    if (!this.valid || this.leaping) return false;
     if (!this.nav.closestPoint(p, this.snapped)) return false;
     const ok = this.agent!.requestMoveTarget({ x: this.snapped.x, y: this.snapped.y, z: this.snapped.z });
     if (!ok) return false;
@@ -199,7 +234,7 @@ export class GroundLocomotion extends Locomotion {
   }
 
   teleport(p: Readonly<Vec3Like>): boolean {
-    if (!this.valid || !this.nav.closestPoint(p, this.snapped)) return false;
+    if (!this.valid || this.leaping || !this.nav.closestPoint(p, this.snapped)) return false;
     this.agent!.teleport({ x: this.snapped.x, y: this.snapped.y, z: this.snapped.z });
     this.readBack();
     copy(this.previous, this.position);
@@ -210,7 +245,7 @@ export class GroundLocomotion extends Locomotion {
   /** 群體更新前：寫入這一步的最高速度（raw 參數，不配置記憶體）。 */
   preStep(): void {
     if (!this.valid) return;
-    const s = this.speed * Math.max(0, this.speedMult);
+    const s = this.leaping ? 0 : this.speed * Math.max(0, this.speedMult);
     const agent = this.agent!;
     if (agent.maxSpeed !== s) agent.maxSpeed = s;
   }
@@ -220,6 +255,10 @@ export class GroundLocomotion extends Locomotion {
     copy(this.previous, this.position);
     if (!this.valid) {
       this.velocity.x = this.velocity.y = this.velocity.z = 0;
+      return;
+    }
+    if (this.leaping) {
+      this.stepLeap(dt);
       return;
     }
     this.readBack();
@@ -234,6 +273,35 @@ export class GroundLocomotion extends Locomotion {
       return;
     }
     this.updateStuck(dt, this.radius);
+  }
+
+  /** 跳撲：沿拋物線內插位置；到了就把 agent 移到落點。 */
+  private stepLeap(dt: number): void {
+    this.leapTime += dt;
+    const u = Math.min(1, this.leapTime / Math.max(1e-3, this.leapDuration));
+    const a = this.leapFrom;
+    const b = this.leapTo;
+    const p = this.position;
+    p.x = a.x + (b.x - a.x) * u;
+    p.z = a.z + (b.z - a.z) * u;
+    p.y = a.y + (b.y - a.y) * u + Math.sin(Math.PI * u) * this.leapHeight;
+    const inv = 1 / Math.max(1e-3, this.leapDuration);
+    this.velocity.x = (b.x - a.x) * inv;
+    this.velocity.y = 0;
+    this.velocity.z = (b.z - a.z) * inv;
+    this.stillTime = 0;
+    if (u < 1) return;
+    this.leaping = false;
+    const prev = this.previous;
+    const px = prev.x;
+    const py = prev.y;
+    const pz = prev.z;
+    this.agent!.teleport({ x: this.leapNav.x, y: this.leapNav.y, z: this.leapNav.z });
+    this.readBack();
+    this.velocity.x = this.velocity.y = this.velocity.z = 0;
+    prev.x = px;
+    prev.y = py;
+    prev.z = pz;
   }
 
   /** 讀回位置：導航網格的高度在體素頂端（地面 + cellHeight），減回地面高度（腳底）。 */
@@ -288,6 +356,7 @@ export class GroundLocomotion extends Locomotion {
     this.agent = null;
     this.generation = -1;
     this.hasTarget = false;
+    this.leaping = false;
   }
 }
 
@@ -323,6 +392,10 @@ export class FlyingLocomotion extends Locomotion {
   readonly bobPhase: number;
   /** 累計：掃掠擋下的次數（測試：從沒穿牆）。 */
   blocked = 0;
+  /** 俯衝（M3-02）：剩餘時間、方向與速度。 */
+  dashTime = 0;
+  private readonly dashDir = v3();
+  private dashSpeed = 0;
 
   constructor(
     readonly params: FlyingParams,
@@ -377,6 +450,27 @@ export class FlyingLocomotion extends Locomotion {
     this.pathCount = 1;
   }
 
+  /** 俯衝（M3-02）：time 秒內以 speed 沿 dir 直線前進（撞到幾何就結束）。 */
+  dash(dir: Readonly<Vec3Like>, speed: number, time: number): boolean {
+    const l = Math.hypot(dir.x, dir.y, dir.z);
+    if (!(l > 1e-6) || !(speed > 0) || !(time > 0)) return false;
+    this.dashDir.x = dir.x / l;
+    this.dashDir.y = dir.y / l;
+    this.dashDir.z = dir.z / l;
+    this.dashSpeed = speed;
+    this.dashTime = time;
+    this.stop();
+    return true;
+  }
+
+  get dashing(): boolean {
+    return this.dashTime > 0;
+  }
+
+  endDash(): void {
+    this.dashTime = 0;
+  }
+
   /** 介面版本（沒有物理時直接飛向目標）；EnemyManager 用 moveToWith。 */
   moveTo(p: Readonly<Vec3Like>, speed: number): boolean {
     copy(this.target, p);
@@ -426,6 +520,17 @@ export class FlyingLocomotion extends Locomotion {
     const c = this.config;
     const p = this.position;
     const v = this.velocity;
+    if (this.dashTime > 0) {
+      const s = this.dashSpeed * Math.max(0, this.speedMult);
+      v.x = this.dashDir.x * s;
+      v.y = this.dashDir.y * s;
+      v.z = this.dashDir.z * s;
+      const before = this.blocked;
+      this.sweep(ctx.physics, dt);
+      this.dashTime = this.blocked !== before ? 0 : Math.max(0, this.dashTime - dt);
+      this.stillTime = 0;
+      return;
+    }
     const maxSpeed = Math.max(0, this.speed * this.speedMult);
     const des = this.desired;
     des.x = des.y = des.z = 0;

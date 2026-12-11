@@ -55,7 +55,8 @@ export function scorePosition(f: Readonly<PositionFeatures>, w: Readonly<Utility
   return s;
 }
 
-export type PositionMode = 'attack' | 'cover' | 'retreat';
+/** attack 交戰位置、cover 掩體、retreat 撤退或保持距離、relocate 射擊後換位（M3-02：偏好離開目前位置）。 */
+export type PositionMode = 'attack' | 'cover' | 'retreat' | 'relocate';
 
 /** 依用途組出權重（out 重複使用）。 */
 export function utilityWeights(mode: PositionMode, b: Readonly<BrainDef>, out: UtilityWeights = createWeights()): UtilityWeights {
@@ -79,6 +80,14 @@ export function utilityWeights(mode: PositionMode, b: Readonly<BrainDef>, out: U
       out.cover = 2.5;
       out.flank = 0.2 * b.flankWeight;
       out.travel = 0.08;
+      break;
+    case 'relocate':
+      // 換位：和交戰一樣重視距離與視線，但移動距離不扣分（候選點已排除太近的位置）。
+      out.range = 1.5;
+      out.los = 1.4 * b.losWeight;
+      out.cover = 0.6 * b.coverWeight;
+      out.flank = 0.4 * b.flankWeight;
+      out.travel = 0;
       break;
     case 'retreat':
       out.range = 0;

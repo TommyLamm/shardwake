@@ -945,6 +945,99 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     maxInstances: 2,
     spatial: true,
   }),
+  // ── 敵人陣容（M3-02）：各種攻擊與能力的專屬聲音（世界音源）。──
+  // 長眼的軌道砲：尖銳的爆裂 + 下滑的電弧尾音（長距離也聽得出來）。
+  'enemy.rail': sound(
+    'enemy',
+    recipe(
+      0.9,
+      [
+        click(4200, 0.03, 1),
+        tone('saw', 2600, { freqEnd: 240, glide: 0.07, gain: 0.55, env: { decay: 0.35 }, filter: { type: 'lowpass', freq: 5200, freqEnd: 900, sweep: 0.15 } }),
+        noise('white', { gain: 0.5, env: { decay: 0.18 }, filter: { type: 'highpass', freq: 2500 } }),
+        thud(120, 0.25, 0.6),
+      ],
+      { reverb: { mix: 0.3, decay: 1.2, size: 0.9 } },
+    ),
+    { gainDb: -2, priority: 80, minInterval: 0.05, maxInstances: 3, spatial: true },
+  ),
+  // 蜂刺與砲台的小型掃射：短促的高頻脈衝。
+  'enemy.needle': sound(
+    'enemy',
+    recipe(0.22, [tone('square', 1500, { freqEnd: 700, glide: 0.03, gain: 0.35, env: { decay: 0.07 }, filter: { type: 'lowpass', freq: 3600 } }), click(2600, 0.02, 0.5)]),
+    { gainDb: -10, priority: 45, minInterval: 0.025, maxInstances: 4, spatial: true },
+  ),
+  // 手雷與火箭發射：低沉的推進聲 + 嘶聲。
+  'enemy.launch': sound(
+    'enemy',
+    recipe(
+      0.7,
+      [
+        thud(160, 0.18, 0.9),
+        noise('pink', { gain: 0.7, env: { attack: 0.01, decay: 0.4 }, filter: { type: 'bandpass', freq: 900, freqEnd: 2400, sweep: 0.2, q: 0.8 } }),
+      ],
+      { reverb: { mix: 0.2, decay: 0.7 } },
+    ),
+    { gainDb: -6, priority: 70, minInterval: 0.05, maxInstances: 4, spatial: true },
+  ),
+  // 獵犬跳撲：伺服器的上衝聲與破風聲。
+  'enemy.leap': sound(
+    'enemy',
+    recipe(0.55, [
+      tone('saw', 180, { freqEnd: 520, glide: 0.12, gain: 0.4, env: { attack: 0.01, decay: 0.3 }, filter: { type: 'lowpass', freq: 1600 } }),
+      noise('white', { gain: 0.6, env: { attack: 0.03, decay: 0.3 }, filter: { type: 'bandpass', freq: 1400, freqEnd: 3200, sweep: 0.25, q: 0.7 } }),
+    ]),
+    { gainDb: -5, priority: 78, minInterval: 0.08, maxInstances: 3, spatial: true },
+  ),
+  // 蜂刺俯衝：急升的嗡鳴。
+  'enemy.dive': sound(
+    'enemy',
+    recipe(0.6, [tone('saw', 320, { freqEnd: 900, glide: 0.25, gain: 0.4, env: { attack: 0.02, hold: 0.2, decay: 0.2 }, amFreq: 40, amDepth: 0.6, filter: { type: 'lowpass', freq: 2800 } })]),
+    { gainDb: -7, priority: 72, minInterval: 0.08, maxInstances: 3, spatial: true },
+  ),
+  // 堡壘的正面能量盾擋下子彈：清脆的能量回響。
+  'enemy.block': sound(
+    'enemy',
+    recipe(0.4, [ring(1250, 0.25, 0.5, [2.01, 3.03]), click(3800, 0.02, 0.5)]),
+    { gainDb: -12, priority: 40, minInterval: 0.06, maxInstances: 2, spatial: true },
+  ),
+  // 織網者替同伴加護盾：上行的閃爍音。
+  'enemy.ward': sound(
+    'enemy',
+    recipe(
+      0.9,
+      [
+        tone('sine', 520, { freqEnd: 1560, glide: 0.3, gain: 0.45, env: { attack: 0.05, decay: 0.5 }, amFreq: 22, amDepth: 0.4 }),
+        tone('triangle', 780, { freqEnd: 2340, glide: 0.3, gain: 0.25, delay: 0.06, env: { attack: 0.05, decay: 0.45 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1 } },
+    ),
+    { gainDb: -6, priority: 70, minInterval: 0.2, maxInstances: 2, spatial: true },
+  ),
+  // 織網者部署砲台：機械落地 + 啟動的嗶聲。
+  'enemy.deploy': sound(
+    'enemy',
+    recipe(0.8, [thud(200, 0.15, 0.8), click(1200, 0.05, 0.7), tone('square', 900, { freqEnd: 1400, glide: 0.05, gain: 0.25, delay: 0.25, env: { decay: 0.12 }, filter: { type: 'lowpass', freq: 3000 } })]),
+    { gainDb: -6, priority: 68, minInterval: 0.2, maxInstances: 2, spatial: true },
+  ),
+  // 蟎雷引爆前：越來越急的嗶嗶聲（預警音）。
+  'enemy.arm': sound(
+    'enemy',
+    recipe(0.65, [tone('square', 1700, { freqEnd: 2300, glide: 0.4, gain: 0.32, env: { attack: 0.005, hold: 0.45, decay: 0.12 }, amFreq: 16, amDepth: 1, filter: { type: 'lowpass', freq: 4200 } })]),
+    { gainDb: -6, priority: 89, minInterval: 0.06, maxInstances: 3, spatial: true },
+  ),
+  // 敵人碎裂：金屬碎片四散的鏗鏘聲。
+  'enemy.shatter': sound(
+    'enemy',
+    recipe(0.9, [
+      noise('white', { gain: 0.5, env: { decay: 0.3 }, filter: { type: 'bandpass', freq: 3200, q: 1.2 } }),
+      ring(780, 0.3, 0.35, [2.7, 4.1], 0.02),
+      click(2400, 0.03, 0.6, 0.12),
+      click(3100, 0.03, 0.45, 0.24),
+      click(1900, 0.03, 0.35, 0.38),
+    ]),
+    { gainDb: -8, priority: 55, minInterval: 0.05, maxInstances: 3, spatial: true },
+  ),
   dodge: sound('status', recipe(0.3, [noise('white', { gain: 0.6, env: { attack: 0.01, decay: 0.18 }, filter: { type: 'bandpass', freq: 2400, freqEnd: 900, sweep: 0.2, q: 0.8 } })]), {
     gainDb: -10,
     priority: 60,
