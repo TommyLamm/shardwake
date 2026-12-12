@@ -112,7 +112,9 @@ import { SceneLighting } from '@/world/Lighting';
 import { ENVIRONMENT_CONFIG, MaterialLibrary, setupEnvironment } from '@/world/Materials';
 import { Sky } from '@/world/Sky';
 import { LevelDebug } from '@/world/LevelDebug';
-import { AI_TEST_AREA, TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGround';
+import { AI_TEST_AREA, ENCOUNTER_TERMINALS, TRAINING_ENCOUNTER_AREA, TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGround';
+import { setupEncounters } from '@/encounters/setup';
+import { ENCOUNTERS, encounterById } from '@/encounters/encounters';
 import {
   AI_CONFIG,
   AiDebug,
@@ -609,7 +611,8 @@ async function boot(ui: BootUi): Promise<void> {
     getPlayerTarget: () => health,
     isPlayerEvading: () => health.evading,
     onDodge: (source, weaponId) => health.dodge(source, weaponId),
-    onLoot: (source, at) => loot.spawner.drop(source, at),
+    // M3-03：掉落帶難度（稀有度權重）與難度的等級加成；精英固定用「精英」來源。
+    onLoot: (source, at, ctx) => loot.spawner.drop(source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus }),
     clearStatus: (t) => statusEffects.clearTarget(t),
     getCameraPosition: () => camera.position,
   });
@@ -771,6 +774,40 @@ async function boot(ui: BootUi): Promise<void> {
     mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
     message: (text, opts) => hudMessages.push(text, opts),
     level: () => TRAINING_LOOT_CONFIG.level,
+  });
+  // ── 遭遇戰導演與精英（M3-03）───────────────────────────
+  // 訓練場 AI 測試區的「遭遇戰測試」：南側入口兩旁的終端（或調參面板「遭遇戰」）選遭遇戰與難度後開始。
+  const encounterViewer = { eye: { x: 0, y: 0, z: 0 }, feet: { x: 0, y: 0, z: 0 }, yaw: 0 };
+  const encounterHandles = setupEncounters({
+    game,
+    bus,
+    panel,
+    manager: enemies,
+    physics,
+    scene,
+    camera,
+    getSize: () => viewport,
+    hud,
+    message: (text, opts) => hudMessages.push(text, opts),
+    interaction: loot.interaction,
+    stats: playerStats,
+    getPlayer: () => {
+      if (!player.enabled || !health.alive) return null;
+      const v = encounterViewer;
+      v.feet.x = player.position.x;
+      v.feet.y = player.position.y;
+      v.feet.z = player.position.z;
+      v.eye.x = player.position.x;
+      v.eye.y = player.position.y + player.eyeHeight;
+      v.eye.z = player.position.z;
+      v.yaw = input.view.viewYaw;
+      return v;
+    },
+    getArea: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? TRAINING_ENCOUNTER_AREA : null),
+    terminals: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? ENCOUNTER_TERMINALS : null),
+    onReward: (rewards, at, ctx) => {
+      for (let i = 0; i < rewards.rolls; i++) loot.spawner.drop(rewards.source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus });
+    },
   });
   // ── 本機存檔（M2-04）──────────────────────────────────
   // 讀檔後把背包、武器欄、晶幣、備彈與保底套用到遊戲；之後拾取、裝備、暫停、離開頁面時自動寫入 shardwake:save:v1。
@@ -1192,6 +1229,8 @@ async function boot(ui: BootUi): Promise<void> {
   const restartTraining = (): void => {
     resetPlayerTo(levels.current?.getSpawn() ?? spawn);
     health.reset();
+    encounterHandles.encounters.stop();
+    encounterHandles.effects.clear();
     enemies.clear();
     targets.resetAll();
     targets.dps.reset();
@@ -1488,6 +1527,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
+        ...{ encounters: { ...encounterHandles, ENCOUNTERS, encounterById, area: TRAINING_ENCOUNTER_AREA } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
@@ -1517,12 +1557,15 @@ async function boot(ui: BootUi): Promise<void> {
   }
   // 敵人外觀（M3-01）：每種敵人的網格放一個實例在出生點前方，讓受光、發光與陰影深度的著色器在載入時編譯。
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
+  // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
+  encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   try {
     await warmup('載入');
   } catch (err) {
     console.warn('[shardwake] 著色器預熱失敗，改為首次繪製時編譯', err);
   }
   enemyVisuals.endWarmup();
+  encounterHandles.visuals.endWarmup();
 
   game.setMode('title');
   syncMode(game.mode);

@@ -22,6 +22,10 @@
 //   roster      M3-02：7 種敵人在 AI 測試區排成一列（AI 暫停、面向玩家）→ 截圖；再生成全陣容 + 混戰並交戰：
 //               地面／蓄力／雷射預警、手雷與火箭、跳撲、俯衝、護盾編織、部署砲台、能量盾擋下都有發生；全部擊毀；
 //               著色器程式數不增加、沒有主控台錯誤。有 --shots 時存下 M3-02-lineup.png、M3-02-fight.png、M3-02-telegraphs.png。
+//   encounter   M3-03：精英排列（4 種敵人、1–3 個詞綴、色環 + 名牌、反射護盾展開）→ 截圖；遭遇戰終端的互動提示；
+//               開始「突擊波次」（困難）：生成預警（傳送閃光／空投艙）、波次、強度事件、HUD 遭遇戰面板；
+//               模擬玩家每 0.6 s 擊毀一個 → 全部擊毀（cleared）；著色器程式數不增加、沒有主控台錯誤。
+//               有 --shots 時存下 M3-03-elites.png、M3-03-terminal.png、M3-03-warnings.png、M3-03-encounter.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -1079,6 +1083,165 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(`${problems.join('；')}（${JSON.stringify(ev)}）`);
       return `7 種排列 draw call ${lineup.calls}；18 個敵人 ${fight.engaged} 個交戰、預警 ${JSON.stringify(ev.tele)}、手雷火箭 ${ev.launch}／爆炸 ${ev.detonate}、跳撲 ${ev.leap}、俯衝 ${ev.dive}、護盾編織 ${ev.ward}、部署 ${ev.deploy}、擋下 ${ev.blocked}、AI ${fight.stepMs} ms/步、draw call ${fight.calls}；全部擊毀；著色器程式 ${programs0} → ${programs1}`;
+    });
+
+    await scenario('encounter', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 1. 精英排列：AI 暫停、面向玩家。
+      const lineup = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.player.teleport({ x: 50, y: 0, z: 6 }, 0, 0);
+        sw.input.view.set(0, 0.0);
+        await wait(200);
+        sw.ai.AI_CONFIG.enabled = false;
+        const R = sw.ai.ENEMY_ROSTER;
+        const by = (id) => R.find((d) => d.id === id);
+        const list = [
+          ['sentinel', ['armored', 'regen'], 44.5, 0],
+          ['hound', ['swift', 'blink', 'berserk'], 48.2, 0],
+          ['stinger', ['emp', 'reflect'], 51.8, 2.6],
+          ['longsight', ['volatile'], 55.5, 0],
+        ];
+        const made = [];
+        for (const [id, aff, x, y] of list) {
+          const e = sw.enemies.spawn(by(id), { x, y, z: -3 }, { elite: aff });
+          if (e) { e.yaw = Math.PI; made.push(e); }
+        }
+        const st = made.find((e) => e.def.id === 'stinger');
+        if (st) { st.elite.reflect = 'on'; st.elite.reflectTimer = 60; }
+        const hd = made.find((e) => e.def.id === 'hound');
+        if (hd) { hd.elite.berserk = true; }
+        await wait(1500);
+        const enc = sw.encounters;
+        return { made: made.length, rings: enc.visuals.drawn.rings, shells: enc.visuals.drawn.shells, plates: enc.plates.visible, calls: sw.renderer.info.render.calls,
+          chips: document.querySelectorAll('.sw-elite-plate:not([hidden]) .sw-elite-affix').length };
+      })()`);
+      if (shotsDir) saveShot('M3-03-elites.png', await page.screenshot());
+      // 2. 遭遇戰終端：準星對準時顯示互動提示。
+      const terminal = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.enemies.clear();
+        sw.player.teleport({ x: 45, y: 0, z: 23.4 }, 0, 0);
+        sw.input.view.set(0, -0.32);
+        await wait(600);
+        const st = sw.loot.interaction.state;
+        const p = st.focused ? st.focused.prompt() : null;
+        return { kind: st.focused?.kind ?? null, inRange: st.inRange, press: p?.press ?? '', hold: p?.hold ?? '' };
+      })()`);
+      if (shotsDir) saveShot('M3-03-terminal.png', await page.screenshot());
+      // 3. 生成預警特寫：暫時把「視線外」的視角設成 1°，讓預警出現在畫面裡。
+      const warn = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const enc = sw.encounters;
+        sw.ai.AI_CONFIG.enabled = true;
+        sw.player.teleport({ x: 50, y: 0, z: 19 }, 0, 0);
+        sw.input.view.set(0, -0.04);
+        await wait(300);
+        const rules = enc.encounters.rules;
+        const fov = rules.viewFovDeg;
+        rules.viewFovDeg = 1;
+        // 精英獵殺：第 1 波在北側與中央（畫面前方）傳送。
+        enc.start(enc.ENCOUNTERS.find((e) => e.id === 'elite-hunt'), 1, 99);
+        const deadline = performance.now() + 6000;
+        let most = 0;
+        while (performance.now() < deadline) {
+          await wait(40);
+          most = Math.max(most, enc.encounters.pending.length);
+          if (enc.encounters.pending.length >= 1) break;
+        }
+        await wait(300);
+        rules.viewFovDeg = fov;
+        return { most };
+      })()`);
+      if (shotsDir) saveShot('M3-03-warnings.png', await page.screenshot());
+      // 4. 正式跑一場：突擊波次（困難），模擬玩家擊毀。
+      const fightP = page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const enc = sw.encounters;
+        enc.stop();
+        sw.enemies.clear();
+        const ev = (window.__encEv = { warn: { warp: 0, pod: 0 }, spawn: 0, waves: 0, intensity: 0, maxIntensity: 0, end: null, elites: 0, phases: [] });
+        sw.bus.on('encounter:spawnWarn', (e) => ev.warn[e.method]++);
+        sw.bus.on('encounter:spawn', () => ev.spawn++);
+        sw.bus.on('encounter:wave', () => ev.waves++);
+        sw.bus.on('encounter:phase', (e) => ev.phases.push(e.phase));
+        sw.bus.on('encounter:intensity', (e) => { ev.intensity++; ev.maxIntensity = Math.max(ev.maxIntensity, e.intensity); ev.lastIntensity = e.intensity; });
+        sw.bus.on('encounter:end', (e) => { ev.end = e; });
+        sw.bus.on('elite:spawned', () => ev.elites++);
+        sw.player.teleport({ x: 50, y: 0, z: 16 }, 0, 0);
+        sw.input.view.set(0, 0.02);
+        await wait(200);
+        const plan = enc.encounters.start(enc.ENCOUNTERS.find((e) => e.id === 'assault'), 1, 2024);
+        const info = { amount: 1e7, isCrit: false, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: -1 }, source: 'player',
+          weaponId: 'test', isKill: false, target: null, zone: 'body', kind: 'hitscan', shotId: 0, distance: 10, element: null, layer: null };
+        let shot = false;
+        let hud = null;
+        let maxAlive = 0;
+        const t0 = performance.now();
+        let next = t0 + 4000;
+        while (!ev.end && performance.now() - t0 < 120000) {
+          await wait(50);
+          const now = performance.now();
+          // 視角慢慢轉（讓視線外的點輪流出現）。
+          sw.input.view.set(Math.sin((now - t0) / 4000) * 1.4, 0.02);
+          const own = sw.enemies.enemies.filter((e) => e.alive && e.tag !== '');
+          maxAlive = Math.max(maxAlive, own.length);
+          if (!shot && own.length >= 3) {
+            shot = true;
+            hud = { text: document.querySelector('.sw-encounter')?.textContent ?? '', hidden: document.querySelector('.sw-encounter')?.hidden ?? true };
+            window.__encShotReady = true;
+            await wait(600);
+          }
+          // 先等場上 ≥ 3 個（截圖）或 15 秒，再開始擊毀。
+          if ((shot || now - t0 > 15000) && now >= next && own.length > 0) {
+            next = now + 600;
+            const e = own[0];
+            e.getCenter(info.point);
+            e.applyDamage(info);
+          }
+        }
+        return { plan: { enemies: plan?.enemies ?? 0, elites: plan?.elites ?? 0 }, ev, hud, maxAlive, stats: enc.encounters.stats, last: enc.encounters.last,
+          stepMs: +sw.enemies.stats.stepMsAvg.toFixed(3), calls: sw.renderer.info.render.calls };
+      })()`);
+      // 戰鬥中（場上 ≥ 3 個）截圖：HUD 遭遇戰面板、精英色環與名牌。
+      await page.waitFor(`window.__encShotReady === true`, { timeout: 90000 }).catch(() => {});
+      if (shotsDir) saveShot('M3-03-encounter.png', await page.screenshot());
+      const fight = await fightP;
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.encounters.stop(); sw.enemies.clear(); sw.ai.AI_CONFIG.enabled = true; sw.ai.AI_CONFIG.lootDrops = true; })()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (lineup.made !== 4) problems.push(`精英排列 ${lineup.made}／4`);
+      if (lineup.rings !== 4) problems.push(`色環 ${lineup.rings}／4`);
+      if (lineup.shells < 1) problems.push('反射護盾沒有畫出');
+      if (lineup.plates < 4) problems.push(`名牌 ${lineup.plates}／4`);
+      if (lineup.chips < 8) problems.push(`詞綴標籤 ${lineup.chips}／8`);
+      if (terminal.kind !== 'terminal' || !terminal.press.includes('遭遇戰')) problems.push(`終端提示 ${JSON.stringify(terminal)}`);
+      if (warn.most < 1) problems.push('沒有生成預警');
+      const ev = fight.ev;
+      if (!ev.end || ev.end.result !== 'cleared') problems.push(`遭遇戰沒有完成（${JSON.stringify(ev.end)}）`);
+      if (ev.warn.warp <= 0 || ev.warn.pod <= 0) problems.push(`預警種類不全 ${JSON.stringify(ev.warn)}`);
+      if (ev.waves !== 3) problems.push(`波次 ${ev.waves}／3`);
+      if (ev.spawn < fight.plan.enemies) problems.push(`生成 ${ev.spawn}／${fight.plan.enemies}`);
+      if (ev.intensity < 10 || ev.lastIntensity !== 0) problems.push(`強度事件 ${ev.intensity}、最後 ${ev.lastIntensity}`);
+      if (!fight.hud || fight.hud.hidden || !fight.hud.text.includes('突擊波次')) problems.push(`HUD 遭遇戰面板 ${JSON.stringify(fight.hud)}（同時最多 ${fight.maxAlive}、${JSON.stringify(fight.stats)}、${JSON.stringify(fight.last)}、${JSON.stringify(fight.plan)}）`);
+      if (programs1 > programs0) problems.push(`著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('；'));
+      return `精英 4 個（色環 ${lineup.rings}、護盾 ${lineup.shells}、名牌 ${lineup.plates}、詞綴標籤 ${lineup.chips}、draw call ${lineup.calls}）；終端「${terminal.press}」；突擊波次（困難）${fight.plan.enemies} 個敵人（精英 ${fight.plan.elites}）、預警 ${JSON.stringify(ev.warn)}、視線外 ${fight.stats.hiddenSpawns}／可見備案 ${fight.stats.visibleSpawns}、同時最多 ${fight.maxAlive}、強度最高 ${ev.maxIntensity.toFixed(2)}、節奏 ${ev.phases.join('→')}、${ev.end.time.toFixed(0)} s 完成；AI ${fight.stepMs} ms/步；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

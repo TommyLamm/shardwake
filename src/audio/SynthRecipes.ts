@@ -1038,6 +1038,91 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     ]),
     { gainDb: -8, priority: 55, minInterval: 0.05, maxInstances: 3, spatial: true },
   ),
+  // ── 遭遇戰與精英（M3-03）──
+  // 傳送閃光的生成預警：上行的相位掃頻 + 空氣聲（1 秒內聽得出「有東西要出來」）。
+  'encounter.warp': sound(
+    'enemy',
+    recipe(
+      1.05,
+      [
+        tone('saw', 180, { freqEnd: 900, glide: 0.95, gain: 0.3, env: { attack: 0.3, hold: 0.55, decay: 0.2 }, filter: { type: 'bandpass', freq: 700, freqEnd: 2600, sweep: 0.95, q: 2 } }),
+        tone('sine', 360, { freqEnd: 1450, glide: 0.95, gain: 0.25, env: { attack: 0.3, hold: 0.55, decay: 0.2 }, amFreq: 14, amDepth: 0.5 }),
+        noise('pink', { gain: 0.25, env: { attack: 0.5, hold: 0.4, decay: 0.15 }, filter: { type: 'highpass', freq: 1800 } }),
+      ],
+      { reverb: { mix: 0.3, decay: 1 } },
+    ),
+    { gainDb: -8, priority: 72, minInterval: 0.12, maxInstances: 3, spatial: true },
+  ),
+  // 空投艙的生成預警：從高處下滑的呼嘯。
+  'encounter.pod': sound(
+    'enemy',
+    recipe(
+      1.05,
+      [
+        tone('saw', 1400, { freqEnd: 260, glide: 1, gain: 0.25, env: { attack: 0.2, hold: 0.65, decay: 0.15 }, filter: { type: 'lowpass', freq: 3000, freqEnd: 900, sweep: 1 } }),
+        noise('white', { gain: 0.35, env: { attack: 0.25, hold: 0.6, decay: 0.15 }, filter: { type: 'bandpass', freq: 2400, freqEnd: 700, sweep: 1, q: 1.4 } }),
+      ],
+      { reverb: { mix: 0.25, decay: 0.8 } },
+    ),
+    { gainDb: -8, priority: 72, minInterval: 0.12, maxInstances: 3, spatial: true },
+  ),
+  // 生成（傳送完成、空投艙落地）：低頻撞擊 + 金屬聲。
+  'encounter.land': sound(
+    'enemy',
+    recipe(0.5, [thud(110, 0.3, 0.9), noise('pink', { gain: 0.4, env: { decay: 0.2 }, filter: { type: 'lowpass', freq: 1400 } }), click(1600, 0.03, 0.4)]),
+    { gainDb: -8, priority: 66, minInterval: 0.08, maxInstances: 3, spatial: true },
+  ),
+  // 新的一波：兩聲低沉的警示音（介面）。
+  'encounter.wave': sound(
+    'ui',
+    recipe(0.9, [
+      tone('square', 330, { gain: 0.3, env: { attack: 0.01, hold: 0.18, decay: 0.12 }, filter: { type: 'lowpass', freq: 1600 } }),
+      tone('square', 247, { gain: 0.3, delay: 0.38, env: { attack: 0.01, hold: 0.2, decay: 0.2 }, filter: { type: 'lowpass', freq: 1400 } }),
+    ]),
+    { bus: 'ui', gainDb: -8, priority: 80, minInterval: 0.5, maxInstances: 1 },
+  ),
+  // 遭遇戰完成：上行三和弦。
+  'encounter.clear': sound(
+    'ui',
+    recipe(0.9, [
+      tone('sine', 660, { gain: 0.45, env: { decay: 0.3 } }),
+      tone('sine', 880, { gain: 0.45, delay: 0.1, env: { decay: 0.3 } }),
+      tone('sine', 1320, { gain: 0.45, delay: 0.2, env: { decay: 0.45 } }),
+    ], { reverb: { mix: 0.3, decay: 1 } }),
+    { bus: 'ui', gainDb: -6, priority: 80, minInterval: 0.5, maxInstances: 1 },
+  ),
+  // 精英出現：帶顫音的低音 + 金屬共鳴（和一般生成區別）。
+  'elite.spawn': sound(
+    'enemy',
+    recipe(0.8, [tone('saw', 110, { gain: 0.35, env: { attack: 0.02, hold: 0.25, decay: 0.4 }, amFreq: 9, amDepth: 0.6, filter: { type: 'lowpass', freq: 900 } }), ring(520, 0.5, 0.3, [2.4, 3.9], 0.02)], {
+      reverb: { mix: 0.3, decay: 1 },
+    }),
+    { gainDb: -6, priority: 78, minInterval: 0.3, maxInstances: 2, spatial: true },
+  ),
+  // 狂暴：失真的吼聲（下滑）。
+  'elite.berserk': sound(
+    'enemy',
+    recipe(0.7, [tone('saw', 220, { freqEnd: 90, glide: 0.6, gain: 0.45, drive: 0.6, env: { attack: 0.02, hold: 0.25, decay: 0.35 }, amFreq: 24, amDepth: 0.5, filter: { type: 'lowpass', freq: 1800 } }), noise('pink', { gain: 0.3, env: { decay: 0.4 }, filter: { type: 'bandpass', freq: 600, q: 1.2 } })]),
+    { gainDb: -5, priority: 84, minInterval: 0.3, maxInstances: 2, spatial: true },
+  ),
+  // 傳送：預警的上行嗡聲（warn）與到達的爆裂（start 用同一個，較短的變化由變體提供）。
+  'elite.blink': sound(
+    'enemy',
+    recipe(0.6, [tone('sine', 400, { freqEnd: 2400, glide: 0.5, gain: 0.4, env: { attack: 0.05, hold: 0.35, decay: 0.15 }, amFreq: 30, amDepth: 0.6 }), click(2600, 0.03, 0.5, 0.55)]),
+    { gainDb: -6, priority: 86, minInterval: 0.1, maxInstances: 2, spatial: true },
+  ),
+  // 反射護盾展開前的預警：明亮的閃爍音。
+  'elite.reflect': sound(
+    'enemy',
+    recipe(0.6, [tone('triangle', 1250, { gain: 0.35, env: { attack: 0.01, hold: 0.4, decay: 0.15 }, amFreq: 10, amDepth: 1 }), tone('sine', 1875, { gain: 0.2, env: { attack: 0.01, hold: 0.4, decay: 0.15 } })]),
+    { gainDb: -7, priority: 85, minInterval: 0.2, maxInstances: 2, spatial: true },
+  ),
+  // 電磁脈衝命中玩家：電流的嗞聲（2D）。
+  'elite.emp': sound(
+    'status',
+    recipe(0.45, [noise('white', { gain: 0.5, env: { decay: 0.35 }, filter: { type: 'bandpass', freq: 3600, q: 3 }, amFreq: 60, amDepth: 1 }), tone('square', 120, { gain: 0.25, env: { decay: 0.3 }, filter: { type: 'lowpass', freq: 900 } })]),
+    { gainDb: -6, priority: 88, minInterval: 0.3, maxInstances: 1 },
+  ),
   dodge: sound('status', recipe(0.3, [noise('white', { gain: 0.6, env: { attack: 0.01, decay: 0.18 }, filter: { type: 'bandpass', freq: 2400, freqEnd: 900, sweep: 0.2, q: 0.8 } })]), {
     gainDb: -10,
     priority: 60,

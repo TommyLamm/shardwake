@@ -7,6 +7,7 @@
 // 用法：npm run build && npm run perf -- [--browser chrome|edge] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
 //        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
 //        [--enemies 30]（M3-01、M3-02：AI 測試區維持 N 個混合敵人（7 種正式敵人；加 --test-enemies 改用 M3-01 測試敵人）；被擊毀時補上，不掉落）
+//        [--encounter siege --difficulty 3]（M3-03：在 AI 測試區跑遭遇戰（導演、生成預警、精英色環與名牌）；結束後以下一個種子重新開始，不掉落）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -177,6 +178,32 @@ try {
     })()`);
     console.log(`敵人：${report.enemies.spawned}／${enemyCount}（導航網格 ${report.enemies.nav?.ms?.toFixed?.(0) ?? '?'} ms）`);
   }
+  const encounterId = opt('encounter', null);
+  if (encounterId) {
+    const difficulty = Number(opt('difficulty', 3));
+    report.encounter = await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const enc = sw.encounters;
+      sw.ai.AI_CONFIG.lootDrops = false;
+      const def = enc.ENCOUNTERS.find((e) => e.id === ${JSON.stringify(encounterId)});
+      if (!def) return { error: '找不到遭遇戰' };
+      let seed = 1;
+      const m = (window.__perfEncounter = { runs: 0, maxAlive: 0, maxElites: 0, maxPending: 0, sum: 0, samples: 0 });
+      const begin = () => { const plan = enc.encounters.start(def, ${difficulty}, seed++); if (plan) m.runs++; return plan; };
+      const plan = begin();
+      sw.bus.on('encounter:end', () => setTimeout(begin, 500));
+      window.__perfEncounterTick = setInterval(() => {
+        const own = sw.enemies.enemies.filter((e) => e.alive && e.tag !== '');
+        m.maxAlive = Math.max(m.maxAlive, own.length);
+        m.maxElites = Math.max(m.maxElites, own.filter((e) => e.isElite).length);
+        m.maxPending = Math.max(m.maxPending, enc.encounters.pending.length);
+        m.sum += own.length;
+        m.samples++;
+      }, 250);
+      return { id: def.id, difficulty: ${difficulty}, enemies: plan?.enemies ?? 0, elites: plan?.elites ?? 0 };
+    })()`);
+    console.log(`遭遇戰：${JSON.stringify(report.encounter)}`);
+  }
   console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
 
@@ -310,6 +337,11 @@ try {
     }
   }
   await page.evaluate(`window.__shardwake.settings.update({ quality: 'high', renderScale: 'auto', shadows: 'auto', bloom: 'auto' })`);
+  if (report.encounter) {
+    const m = await page.evaluate(`window.__perfEncounter`);
+    report.encounter = { ...report.encounter, runs: m.runs, maxAlive: m.maxAlive, avgAlive: +(m.sum / Math.max(1, m.samples)).toFixed(1), maxElites: m.maxElites, maxPending: m.maxPending };
+    console.log(`遭遇戰統計：${JSON.stringify(report.encounter)}`);
+  }
   report.errors = page.errors;
   report.consoleErrors = page.console.filter((c) => c.type === 'error').map((c) => c.text);
   if (report.errors.length || report.consoleErrors.length) console.log('主控台錯誤：', report.errors, report.consoleErrors);

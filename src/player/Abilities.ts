@@ -26,6 +26,8 @@ export class ChargeTimer {
   constructor(
     private readonly getMax: () => number,
     private readonly getRechargeTime: () => number,
+    /** 回充速度倍率（M3-03：精英的電磁脈衝設為 0 = 停止回充；省略 = 1）。 */
+    private readonly getRate: () => number = () => 1,
   ) {
     this.charges = this.max;
   }
@@ -76,7 +78,8 @@ export class ChargeTimer {
       this.elapsed = 0;
       return n;
     }
-    this.elapsed += dt;
+    const rate = this.getRate();
+    this.elapsed += dt * (Number.isFinite(rate) ? Math.max(0, rate) : 1);
     let n = 0;
     while (this.charges < max && this.elapsed >= t - EPS) {
       this.elapsed = Math.max(0, this.elapsed - t);
@@ -373,6 +376,7 @@ export class Abilities {
     this.dash = new ChargeTimer(
       () => this.stat('dashCharges'),
       () => this.stat('dashRechargeTime'),
+      () => this.stats.get('dashRechargeRate'),
     );
     this.jet = new FuelTank(
       () => this.stat('jetFuel'),

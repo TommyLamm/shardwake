@@ -8,12 +8,17 @@
 // M3-02：難度倍率（scale：血量、傷害、速度、反應、散布）、正面能量盾（frontShield，從正面打來的傷害打折、發 enemy:blocked）、
 // 織網者的護盾（ward：暫時提高護盾上限並補上，施放者被擊毀時移除）、跳撲與俯衝（beginMotion）、支援能力（performAbility）、
 // 自爆與停機（killSelf：不掉落、不算玩家擊殺）、壽命（lifetime）、固定式（stationary）。
+// M3-03：敵人數值（stats：StatAggregator，難度倍率為基礎值、精英效果寫在 buff 層；scale 由它整理）、精英（elite：EliteState，
+// 行為型詞綴）、大小倍率（sizeScale：外觀、受擊範圍、槍口、中心與眼睛高度）、分裂的子體（不掉落、不再分裂）。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Brain, type BrainHost } from '@/ai/brain/Brain';
 import { createWeights, flankAngleDeg, scorePosition, utilityWeights, type PositionFeatures, type PositionMode } from '@/ai/brain/utility';
 import type { AiConfig } from '@/ai/AiConfig';
 import { AttackRunner, type AttackConfig, type AttackEnv, type AttackHost } from '@/ai/attacks';
-import { difficultyScale, type EnemyScale } from '@/ai/difficulty';
+import { clampTierIndex, difficultyScale, unitScale, type EnemyScale } from '@/ai/difficulty';
+import { createEnemyStats, enemyDefensePools, type EnemyStatMod, type EnemyStats } from '@/ai/EnemyStats';
+import { eliteStatSources, type EliteAffixId } from '@/elites/EliteAffixes';
+import { EliteState } from '@/elites/EliteState';
 import type { AttackDef, EnemyDef, HitboxDef } from '@/ai/EnemyDef';
 import { FlyingLocomotion, GroundLocomotion, type FlyingContext, type Locomotion, type LocomotionConfig } from '@/ai/locomotion';
 import type { FlyGraph } from '@/ai/nav/FlyGraph';
@@ -97,6 +102,18 @@ export interface EnemySpawnOptions {
   difficulty?: number;
   /** 主人（部署的砲台；主人被擊毀時停機）。 */
   owner?: Enemy | null;
+  // ── M3-03 ──
+  /** 精英詞綴（省略或空陣列 = 一般敵人）。 */
+  elite?: readonly EliteAffixId[] | null;
+  /** 額外的血量與大小倍率（分裂的子體；寫在敵人數值的 gear 層）。 */
+  healthMult?: number;
+  sizeScale?: number;
+  /** false = 擊毀時不掉落（分裂的子體）。 */
+  loot?: boolean;
+  /** 分裂的子體（不會再分裂）。 */
+  splitChild?: boolean;
+  /** 標籤（遭遇戰 id；分裂的子體沿用主體的標籤）。 */
+  tag?: string;
 }
 
 interface ColliderRec {
@@ -167,8 +184,24 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   /** 動畫相位（走路週期，m 累計）。 */
   stride = 0;
   readonly animPhase: number;
-  /** 難度倍率（生成時決定）。 */
-  readonly scale: EnemyScale;
+  /** 倍率（M3-03 起由 stats 整理：難度 × 精英效果；修正改變時立即更新）。 */
+  readonly scale: EnemyScale = unitScale();
+  /** 敵人數值（M3-03；StatAggregator：基礎 = 難度倍率，gear = 生成修正，buff = 精英效果）。 */
+  readonly stats: EnemyStats;
+  /** 難度階級（生成時決定；掉落的難度與等級加成）。 */
+  readonly difficulty: number;
+  /** 精英（M3-03；null = 一般敵人）。 */
+  readonly elite: EliteState | null;
+  /** 擊毀時掉落（分裂的子體 false）。 */
+  readonly lootEnabled: boolean;
+  /** 分裂的子體（不會再分裂）。 */
+  readonly splitChild: boolean;
+  /** 標籤（遭遇戰 id；'' = 沒有）。 */
+  readonly tag: string;
+  /** 攻擊冷卻、轉向、大小倍率（stats 整理）。 */
+  cooldownScale = 1;
+  turnScale = 1;
+  sizeScale = 1;
   /** 主人（部署的砲台）。 */
   readonly owner: Enemy | null;
   /** 存在時間（s；壽命）。 */
@@ -195,15 +228,26 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     readonly world: EnemyWorld,
     opts: EnemySpawnOptions = {},
   ) {
-    this.scale = difficultyScale(opts.difficulty ?? world.config.difficulty);
+    this.difficulty = clampTierIndex(opts.difficulty ?? world.config.difficulty);
+    this.stats = createEnemyStats(difficultyScale(this.difficulty));
+    const fixed: EnemyStatMod[] = [];
+    if (opts.healthMult !== undefined && opts.healthMult !== 1 && opts.healthMult > 0) fixed.push({ stat: 'health', mul: opts.healthMult });
+    if (opts.sizeScale !== undefined && opts.sizeScale !== 1 && opts.sizeScale > 0) fixed.push({ stat: 'size', mul: opts.sizeScale });
+    if (fixed.length > 0) this.stats.setSource('spawn', 'gear', fixed);
+    const affixes = opts.elite && opts.elite.length > 0 ? [...opts.elite] : null;
+    if (affixes) for (const src of eliteStatSources(affixes)) this.stats.setSource(src.source, 'buff', src.mods);
+    this.lootEnabled = opts.loot ?? true;
+    this.splitChild = opts.splitChild ?? false;
+    this.tag = opts.tag ?? '';
     this.owner = opts.owner ?? null;
     this.perception = new Perception(def.perception);
-    this.perception.reactionMult = this.scale.reaction;
+    this.refreshScale();
+    this.stats.subscribe(() => this.refreshScale());
     this.brain = new Brain(this);
     this.attacks = new AttackRunner(def);
-    const hs = this.scale.health;
-    this.defense = new DefensePools(def.defense.shield * hs, def.defense.armor * hs);
-    this.hull = def.defense.hull * hs;
+    const pools = enemyDefensePools(def.defense, this.stats);
+    this.defense = new DefensePools(pools.shield, pools.armor);
+    this.hull = pools.hull;
     this.maxHull = this.hull;
     this.animPhase = rng.range(0, Math.PI * 2);
     this.orbitDir = rng.float() < 0.5 ? -1 : 1;
@@ -217,6 +261,28 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
             { radius: m.radius, height: m.height, acceleration: m.acceleration, separationWeight: cfg.separationWeight, avoidanceQuality: cfg.avoidanceQuality },
             world.locoConfig,
           );
+    this.elite = affixes ? new EliteState(this, affixes) : null;
+  }
+
+  /** 精英。 */
+  get isElite(): boolean {
+    return this.elite !== null;
+  }
+
+  /** 敵人數值改變：整理倍率（傷害、速度、反應、散布、冷卻、轉向、大小立即生效；防禦層只在生成時決定）。 */
+  private refreshScale(): void {
+    const st = this.stats;
+    const sc = this.scale;
+    sc.health = st.get('health');
+    sc.damage = st.get('damage');
+    sc.speed = st.get('speed');
+    sc.reaction = st.get('reaction');
+    sc.spread = st.get('spread');
+    this.cooldownScale = st.get('cooldown');
+    this.turnScale = st.get('turnRate');
+    this.sizeScale = st.get('size');
+    if (this.perception) this.perception.reactionMult = sc.reaction;
+    // 移動中的速度：下一次 moveTo 生效（Brain 會定期重新下目標）。
   }
 
   get flying(): boolean {
@@ -260,7 +326,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   getCenter(out: Vec3Like): Vec3Like {
     const p = this.loco.position;
     out.x = p.x;
-    out.y = p.y + this.def.movement.centerY;
+    out.y = p.y + this.def.movement.centerY * this.sizeScale;
     out.z = p.z;
     return out;
   }
@@ -269,7 +335,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   eye(out: Vec3Like): Vec3Like {
     const p = this.loco.position;
     out.x = p.x;
-    out.y = p.y + this.def.perception.eyeHeight;
+    out.y = p.y + this.def.perception.eyeHeight * this.sizeScale;
     out.z = p.z;
     return out;
   }
@@ -306,6 +372,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
       this.shieldFlash = 1;
       this.world.onBlocked(this, info);
     }
+    if (this.elite) raw = this.elite.incoming(info, raw);
     const r = applyLayers(this.defense, raw, info.element ?? 'kinetic', this.status?.armorShred ?? 0, LAYER_MULTIPLIERS, LAYER_RESULT);
     const hullDealt = Math.min(this.hull, r.hull);
     this.hull -= hullDealt;
@@ -321,11 +388,12 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
       this.perception.onDamaged(src);
     }
     const killed = this.hull <= 1e-6;
+    const dealt = r.amount - r.hull + hullDealt;
     if (killed) {
       this.hull = 0;
       this.die(info);
-    }
-    return { dealt: r.amount - r.hull + hullDealt, killed, amount: r.amount, layer: r.layer };
+    } else if (this.elite) this.elite.afterDamage(dealt);
+    return { dealt, killed, amount: r.amount, layer: r.layer };
   }
 
   /** 被抓鉤拉（M2-06 詞綴）：地面敵人用 teleport 小步拉近，飛行敵人改速度。 */
@@ -425,11 +493,12 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   attach(physics: Physics): void {
     this.detach();
     this.physics = physics;
+    const k = this.sizeScale;
     for (const h of this.def.hitboxes) {
       let desc: RAPIER.ColliderDesc;
-      if (h.shape === 'ball') desc = RAPIER.ColliderDesc.ball(h.size[0]);
-      else if (h.shape === 'capsule') desc = RAPIER.ColliderDesc.capsule(h.size[1], h.size[0]);
-      else desc = RAPIER.ColliderDesc.cuboid(h.size[0], h.size[1], h.size[2]);
+      if (h.shape === 'ball') desc = RAPIER.ColliderDesc.ball(h.size[0] * k);
+      else if (h.shape === 'capsule') desc = RAPIER.ColliderDesc.capsule(h.size[1] * k, h.size[0] * k);
+      else desc = RAPIER.ColliderDesc.cuboid(h.size[0] * k, h.size[1] * k, h.size[2] * k);
       desc.setCollisionGroups(COLLISION_PRESETS.enemy);
       const p = this.loco.position;
       desc.setTranslation(p.x, p.y, p.z);
@@ -472,15 +541,16 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     this.lastColliderY = p.y;
     this.lastColliderZ = p.z;
     this.lastColliderYaw = this.yaw;
-    const s = Math.sin(this.yaw);
-    const c = Math.cos(this.yaw);
+    const k = this.sizeScale;
+    const s = Math.sin(this.yaw) * k;
+    const c = Math.cos(this.yaw) * k;
     COLLIDER_ROT.y = Math.sin(this.yaw / 2);
     COLLIDER_ROT.w = Math.cos(this.yaw / 2);
     for (const r of this.colliders) {
       if (r.generation !== ph.generation) continue;
       const o = r.def.offset;
       COLLIDER_POS.x = p.x + o[0] * c + o[2] * s;
-      COLLIDER_POS.y = p.y + o[1];
+      COLLIDER_POS.y = p.y + o[1] * k;
       COLLIDER_POS.z = p.z - o[0] * s + o[2] * c;
       r.collider.setTranslation(COLLIDER_POS);
       if (r.def.shape === 'box') r.collider.setRotation(COLLIDER_ROT);
@@ -489,10 +559,11 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
 
   /** 本地座標 → 世界（依面向旋轉）。 */
   localToWorld(local: readonly [number, number, number], out: Vec3Like, yaw = this.yaw, base: Readonly<Vec3Like> = this.loco.position): Vec3Like {
-    const s = Math.sin(yaw);
-    const c = Math.cos(yaw);
+    const k = this.sizeScale;
+    const s = Math.sin(yaw) * k;
+    const c = Math.cos(yaw) * k;
     out.x = base.x + local[0] * c + local[2] * s;
-    out.y = base.y + local[1];
+    out.y = base.y + local[1] * k;
     out.z = base.z - local[0] * s + local[2] * c;
     return out;
   }
@@ -500,7 +571,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   // ── AttackHost ──────────────────────────────────────
 
   get canStartAttack(): boolean {
-    return this.alive && this.world.config.enabled && this.brain.allowAttacks && this.perception.canSee && !this.frozen;
+    return this.alive && this.world.config.enabled && this.brain.allowAttacks && this.perception.canSee && !this.frozen && !(this.elite?.busy ?? false);
   }
 
   get mustCancel(): boolean {
@@ -508,7 +579,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   }
 
   get canStartAbility(): boolean {
-    return this.alive && this.world.config.enabled && this.brain.allowAttacks && this.perception.detected && !this.frozen;
+    return this.alive && this.world.config.enabled && this.brain.allowAttacks && this.perception.detected && !this.frozen && !(this.elite?.busy ?? false);
   }
 
   get damageScale(): number {
@@ -661,7 +732,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     const pl = this.world.player;
     if (!pl) return Infinity;
     const p = this.loco.position;
-    return Math.hypot(pl.center.x - p.x, pl.center.y - (p.y + this.def.movement.centerY), pl.center.z - p.z);
+    return Math.hypot(pl.center.x - p.x, pl.center.y - (p.y + this.def.movement.centerY * this.sizeScale), pl.center.z - p.z);
   }
 
   muzzle(attack: AttackDef, out: Vec3Like): Vec3Like {
@@ -679,7 +750,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   // ── BrainHost ───────────────────────────────────────
 
   moveTo(p: Readonly<Vec3Like>, combat: boolean): boolean {
-    if (this.def.stationary) return false;
+    if (this.def.stationary || (this.elite?.busy ?? false)) return false;
     const m = this.def.movement;
     const speed = (combat ? m.combatSpeed : m.speed) * this.scale.speed;
     if (this.loco instanceof FlyingLocomotion) return this.loco.moveToWith(this.world.flyingContext, p, speed);
@@ -899,6 +970,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     this.turn(dt);
     this.attacks.step(dt, this, this.world.attackEnv);
     if (this.alive) this.stepDive();
+    if (this.elite && this.alive) this.elite.step(dt);
     this.syncColliders();
     const life = this.def.lifetime ?? 0;
     if (life > 0 && this.age >= life && this.alive) this.killSelf(`${this.def.id}:expire`);
@@ -954,7 +1026,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     if (!has || Math.hypot(tx, tz) < 1e-3) return;
     const target = Math.atan2(-tx, -tz);
     const diff = wrapAngle(target - this.yaw);
-    const maxTurn = ((this.def.movement.turnRate * Math.PI) / 180) * dt * this.speedMultTurn;
+    const maxTurn = ((this.def.movement.turnRate * this.turnScale * Math.PI) / 180) * dt * this.speedMultTurn;
     this.yaw = wrapAngle(this.yaw + Math.max(-maxTurn, Math.min(maxTurn, diff)));
   }
 

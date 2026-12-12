@@ -2,7 +2,7 @@
 //
 // - 能力數值（ABILITY_STATS）：基礎值是 MovementConfig 的同名欄位（M1-07 的調參面板照常調整），Abilities.stat() 讀這裡的最終值。
 // - 護盾：maxShield、shieldRegenDelay、shieldRegenRate，基礎值是 PlayerHealthConfig（調參面板「戰鬥/玩家」）。
-// - 倍率類（基礎值 1）：moveSpeed（地面目標速度）、weaponDamage（武器傷害）。
+// - 倍率類（基礎值 1）：moveSpeed（地面目標速度）、weaponDamage（武器傷害）、dashRechargeRate（Dash 回充速度；M3-03 精英的電磁脈衝以倍率 0 停止回充）。
 // 數值彙整見 StatAggregator.ts（基礎 → 裝備 → 技能 → 增益）。
 import type { PlayerHealthConfig } from '@/combat/PlayerHealth';
 import type { MovementConfig } from '@/player/MovementConfig';
@@ -44,7 +44,7 @@ export const SHIELD_STATS = ['maxShield', 'shieldRegenDelay', 'shieldRegenRate']
 export type ShieldStat = (typeof SHIELD_STATS)[number];
 
 /** 倍率類（基礎值 1）。 */
-export const MULT_STATS = ['moveSpeed', 'weaponDamage'] as const;
+export const MULT_STATS = ['moveSpeed', 'weaponDamage', 'dashRechargeRate'] as const;
 export type MultStat = (typeof MULT_STATS)[number];
 
 export const PLAYER_STAT_IDS = [...ABILITY_STATS, ...SHIELD_STATS, ...MULT_STATS] as const;
@@ -69,6 +69,7 @@ export const PLAYER_STAT_RULES: Partial<Record<PlayerStatId, StatRule>> = {
   doubleJumpRedirect: { min: 0, max: 1 },
   moveSpeed: { min: 0.1, max: 3 },
   weaponDamage: { min: 0 },
+  dashRechargeRate: { min: 0, max: 10 },
 };
 
 /** 護盾的預設基礎值（沒有 PlayerHealthConfig 時；與 PLAYER_HEALTH_CONFIG 相同）。 */
@@ -133,4 +134,5 @@ export const PLAYER_STAT_INFO: Record<PlayerStatId, PlayerStatInfo> = {
   shieldRegenRate: { label: '護盾回復速度', unit: '/s' },
   moveSpeed: { label: '移動速度', unit: '×' },
   weaponDamage: { label: '武器傷害', unit: '×' },
+  dashRechargeRate: { label: 'Dash 回充速度', unit: '×' },
 };

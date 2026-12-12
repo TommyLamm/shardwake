@@ -777,3 +777,135 @@
 .sw-pool.is-active .sw-bar-fill {
   color: var(--sw-cyan);
 }
+
+/* ── 精英名牌（M3-03）：深色底板 + 描邊文字；詞綴色塊與色環同色。位置由 elites/EliteNameplates 以 transform 寫入。 */
+.sw-elite-plates {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sw-elite-plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: calc(3px * var(--s));
+  padding: calc(4px * var(--s)) calc(8px * var(--s));
+  background: rgb(6 10 16 / 78%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: calc(3px * var(--s));
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+  white-space: nowrap;
+}
+
+.sw-elite-plate-name {
+  font-size: calc(13px * var(--s));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff4d6;
+}
+
+.sw-elite-plate.is-berserk .sw-elite-plate-name {
+  color: #ff8fa6;
+}
+
+.sw-elite-plate-affixes {
+  display: flex;
+  gap: calc(4px * var(--s));
+}
+
+.sw-elite-affix {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--s));
+  padding: 0 calc(5px * var(--s));
+  font-size: calc(11px * var(--s));
+  color: #fff;
+  background: rgb(0 0 0 / 55%);
+  border: 1px solid var(--c);
+  border-radius: calc(2px * var(--s));
+}
+
+.sw-elite-affix::before {
+  content: '';
+  width: calc(7px * var(--s));
+  height: calc(7px * var(--s));
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 85%);
+  transform: rotate(45deg);
+}
+
+.sw-elite-plate-bars {
+  display: grid;
+  gap: 1px;
+  width: calc(110px * var(--s));
+}
+
+.sw-elite-plate-bar {
+  height: calc(4px * var(--s));
+  background: rgb(0 0 0 / 60%);
+  outline: 1px solid rgb(0 0 0 / 80%);
+}
+
+.sw-elite-plate-bar > div {
+  height: 100%;
+  width: 100%;
+}
+
+.sw-elite-plate-bar.is-shield > div {
+  background: #7fc8ff;
+}
+
+.sw-elite-plate-bar.is-hull > div {
+  background: #ffd36a;
+}
+
+/* ── 遭遇戰（M3-03，上方）：名稱與難度、波次、剩餘敵人、節奏（增壓／高峰／喘息）與強度條。 */
+.sw-encounter {
+  display: grid;
+  justify-items: center;
+  gap: calc(2px * var(--s));
+  min-width: calc(220px * var(--s));
+}
+
+.sw-encounter-title {
+  font-size: calc(12px * var(--s));
+  letter-spacing: 0.12em;
+  color: var(--sw-hud-warn);
+}
+
+.sw-encounter-wave {
+  font-size: calc(16px * var(--s));
+  font-weight: 600;
+}
+
+.sw-encounter-phase {
+  font-size: calc(11px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+.sw-encounter-phase.is-relax {
+  color: var(--sw-hud-good);
+}
+
+.sw-encounter-phase.is-peak {
+  color: var(--sw-hud-danger);
+}
+
+.sw-encounter-meter {
+  width: 100%;
+  height: calc(3px * var(--s));
+  background: rgb(0 0 0 / 55%);
+}
+
+.sw-encounter-meter > div {
+  height: 100%;
+  width: 100%;
+  background: var(--sw-hud-warn);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}

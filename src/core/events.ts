@@ -344,6 +344,42 @@ export interface GameEvents {
   /** 玩家以 Dash 無敵躲過一次敵方攻擊（M3-01）。 */
   'player:dodged': { source: string; weaponId: string };
 
+  // ── 精英與遭遇戰（M3-03）。payload 物件重複使用。──────────
+  /** 精英生成：affixes 為詞綴 id（elites/EliteAffixes.ts）。 */
+  'elite:spawned': { id: string; defId: string; affixes: readonly string[]; position: { x: number; y: number; z: number } };
+  /**
+   * 精英的詞綴效果：reflect（warn 展開前預警、start 展開、end 收起）、berserk（start 狂暴）、blink（warn 選好落點、start 傳送完成，
+   * position 為落點）、volatile（warn 死亡爆炸的標記出現，position 為落點）、split（start 分裂）、emp（start 玩家被電磁脈衝命中）。
+   */
+  'elite:affix': {
+    id: string;
+    defId: string;
+    kind: 'reflect' | 'berserk' | 'blink' | 'volatile' | 'split' | 'emp';
+    phase: 'warn' | 'start' | 'end';
+    position: { x: number; y: number; z: number };
+  };
+  /** 玩家被精英的電磁脈衝命中：duration 秒內 Dash 停止回充（重複命中會延長）。 */
+  'player:emp': { duration: number; source: string };
+  /** 遭遇戰開始（encounters/）：difficulty 為難度階級，waves 為波數，enemies 為預算分配後的敵人總數。 */
+  'encounter:start': { id: string; name: string; difficulty: number; waves: number; enemies: number; seed: number };
+  /** 一波開始（index 從 0 起算）：count 為這波的敵人數。 */
+  'encounter:wave': { id: string; index: number; total: number; count: number };
+  /**
+   * 生成預警：warp（傳送閃光）／pod（空投艙），duration 秒後在 position 生成 defId（elite 表示是精英）。
+   * 生成時發 encounter:spawn。
+   */
+  'encounter:spawnWarn': { method: 'warp' | 'pod'; defId: string; elite: boolean; duration: number; position: { x: number; y: number; z: number } };
+  'encounter:spawn': { method: 'warp' | 'pod'; enemyId: string; defId: string; elite: boolean; position: { x: number; y: number; z: number } };
+  /** 導演的節奏階段：build（增壓）、peak（高峰）、relax（喘息）。 */
+  'encounter:phase': { id: string; phase: 'build' | 'peak' | 'relax' };
+  /**
+   * 戰鬥強度（M5-06 的音樂使用；遭遇戰進行中每 0.25 s 一次，結束時發一次 0）：intensity 0..1，
+   * pressure 為場上敵人的威脅值總和，cap 為壓力上限，phase 為導演的節奏階段（沒有遭遇戰時 'idle'）。
+   */
+  'encounter:intensity': { intensity: number; pressure: number; cap: number; phase: 'idle' | 'build' | 'peak' | 'relax' };
+  /** 遭遇戰結束：cleared（全部擊毀，發放獎勵）或 stopped（手動停止、離開關卡、重新開始）。time 為經過秒數。 */
+  'encounter:end': { id: string; result: 'cleared' | 'stopped'; time: number; kills: number; elites: number };
+
   // ── combat：狀態效果（M2-02；StatusEffects 發出，特效與音效使用）。payload 物件重複使用。──
   /**
    * 套用狀態：burn／corrode（stacks 為層數）、chill（stacks 為寒氣百分比）、freeze（凍結）、shock（電擊）、mark（弱點標記）。

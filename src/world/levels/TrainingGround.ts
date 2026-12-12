@@ -136,6 +136,54 @@ export const AI_TEST_AREA = {
   flyHeight: [6, 10] as const,
 } as const;
 
+/**
+ * 遭遇戰區域（M3-03）：AI 測試區內的生成點群組（xz；避開掩體與柱子），遭遇戰資料以群組名稱指定生成位置。
+ * 玩家從南側入口（z ≈ 22）進來，南側群組離入口較遠的部分才會被選到（生成點必須在玩家視線外、≥ 3 m）。
+ * 遭遇戰終端（點按切換遭遇戰、長按開始／停止；另一台點按切換難度）放在南側入口兩旁。
+ */
+export const TRAINING_ENCOUNTER_AREA = {
+  id: 'training-arena',
+  y: 0,
+  flyHeight: [6, 10] as const,
+  center: [50, -5] as const,
+  groups: {
+    north: [
+      [28, -28],
+      [38, -27],
+      [46, -24],
+      [62, -28],
+      [67, -20],
+    ],
+    east: [
+      [75, -12],
+      [75, 0],
+      [74, 12],
+    ],
+    west: [
+      [26, -12],
+      [26, 2],
+      [28, 13],
+    ],
+    south: [
+      [46, 17],
+      [56, 18],
+      [68, 18],
+    ],
+    center: [
+      [38, -14],
+      [54, -12],
+      [46, 8],
+    ],
+    ledge: [[63, -15]],
+  } as Record<string, readonly (readonly [number, number])[]>,
+};
+
+/** 遭遇戰終端的位置（腳底 xyz）與朝向（度；0 = 正面朝 +Z）。 */
+export const ENCOUNTER_TERMINALS = {
+  encounter: { pos: [45, 0, 21.2] as const, yaw: 0 },
+  difficulty: { pos: [55, 0, 21.2] as const, yaw: 0 },
+} as const;
+
 /** 跳台的跳躍連結（南側、西側各一條，雙向）：地面點在跳台外 1.4 m、台上點在台緣內 0.8 m（避開導航網格的邊緣內縮）。 */
 const AI_LEDGE_LINKS = (() => {
   const l = AI_TEST_AREA.ledge;

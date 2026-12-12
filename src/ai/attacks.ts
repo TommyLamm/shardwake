@@ -104,6 +104,8 @@ export interface AttackHost {
   /** 難度倍率：傷害與散布（省略 = 1）。 */
   readonly damageScale?: number;
   readonly spreadScale?: number;
+  /** 攻擊冷卻倍率（M3-03：精英的迅捷、狂暴；省略 = 1）。 */
+  readonly cooldownScale?: number;
 }
 
 /** 攻擊需要的玩家與世界資訊（EnemyManager 提供；player 為 null 表示沒有玩家或已死亡）。 */
@@ -351,7 +353,7 @@ export class AttackRunner {
     this.lastWindup = this.phase === 'windup' ? this.phaseTime : 0;
     if (a.telegraph) this.emitTelegraph(host, env, a, 'release');
     const i = this.def.attacks.indexOf(a);
-    if (i >= 0) this.cooldowns[i] = a.cooldown;
+    if (i >= 0) this.cooldowns[i] = a.cooldown * (host.cooldownScale ?? 1);
     if (a.kind === 'slam') {
       this.slam(host, env, a);
       this.enter('recover');

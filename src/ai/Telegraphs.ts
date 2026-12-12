@@ -212,10 +212,10 @@ export class TelegraphVisuals {
     this.write(1, pos, null, r, progress, this.flashAt(progress, time), color, this.style.chargeIntensity);
   }
 
-  /** 雷射瞄準線。 */
-  laser(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, progress: number, locked: boolean, color: number, time: number): void {
+  /** 雷射瞄準線（widthMult：遭遇戰的生成光柱較粗，M3-03）。 */
+  laser(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, progress: number, locked: boolean, color: number, time: number, widthMult = 1): void {
     const s = this.style;
-    const w = s.laserWidth * (locked ? s.laserLockWidthMult : 1);
+    const w = s.laserWidth * (locked ? s.laserLockWidthMult : 1) * widthMult;
     this.write(2, from, to, w, progress, locked ? this.flashAt(1, time) : 0, color, s.laserIntensity * (locked ? 1.4 : 1));
   }
 

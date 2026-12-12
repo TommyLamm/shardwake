@@ -535,9 +535,10 @@ export class EnemyVisuals {
           y += Math.sin(time * 97) * k * 0.5;
         }
       }
-      // 本體矩陣：T(pos) · Ry(yaw) · Rx(pitch) · S(scale)
+      // 本體矩陣：T(pos) · Ry(yaw) · Rx(pitch) · S(scale)；精英與分裂子體的體型倍率（M3-03，Enemy.sizeScale）。
       _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ'));
-      _a.compose(_v.set(x, y, z), _q, _s.set(1, 1, 1));
+      const ks = e.sizeScale;
+      _a.compose(_v.set(x, y, z), _q, _s.set(ks, ks, ks));
       // 顏色：閃光、凍結染色。
       const flash = e.life === 'dying' ? 1 : e.flash;
       const frozen = e.frozen;

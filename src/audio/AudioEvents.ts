@@ -305,6 +305,22 @@ export class AudioEventBinder implements GameSystem {
       if (e.phase === 'impact') this.play('enemy.impact', 0, e.position);
       else if (e.phase === 'hitPlayer') this.play('enemy.impact', -6, e.position);
     });
+    // 遭遇戰與精英（M3-03）：生成預警（傳送閃光／空投艙）、生成、新的一波、完成；精英出現、狂暴、傳送、反射護盾預警、電磁脈衝。
+    on('encounter:spawnWarn', (e) => this.play(e.method === 'pod' ? 'encounter.pod' : 'encounter.warp', 0, e.position));
+    on('encounter:spawn', (e) => this.play('encounter.land', 0, e.position));
+    on('encounter:wave', (e) => {
+      if (e.index > 0) this.play('encounter.wave');
+    });
+    on('encounter:end', (e) => {
+      if (e.result === 'cleared') this.play('encounter.clear');
+    });
+    on('elite:spawned', (e) => this.play('elite.spawn', 0, e.position));
+    on('elite:affix', (e) => {
+      if (e.kind === 'berserk') this.play('elite.berserk', 0, e.position);
+      else if (e.kind === 'blink') this.play('elite.blink', e.phase === 'warn' ? -3 : 0, e.position);
+      else if (e.kind === 'reflect' && e.phase === 'warn') this.play('elite.reflect', 0, e.position);
+    });
+    on('player:emp', () => this.play('elite.emp'));
 
     // ── 移動 ──
     on('player:footstep', (e) => this.play(footstepSoundId(e.surface), speedGainDb(e.speed, cfg.stepMinSpeed, cfg.stepMaxSpeed, cfg.stepQuietDb)));

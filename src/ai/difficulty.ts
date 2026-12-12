@@ -1,6 +1,7 @@
-// 敵人難度倍率（M3-02）：同一份 EnemyDef 在不同難度下的血量（防禦層與機體）、傷害、移動速度、反應時間、精準度（散布）。
-// 生成時依難度階級取一組倍率存在 Enemy.scale（之後改難度只影響新生成的敵人）。預警時間不隨難度縮短（閃避的公平性）。
-// M3-02 由調參面板「AI/難度」選階級；M5-03 的難度階級與任務修飾詞改由任務設定傳入 EnemyManager.spawn 的 difficulty。
+// 敵人難度倍率（M3-02）與難度表（M3-03）：同一份 EnemyDef 在不同難度下的血量（防禦層與機體）、傷害、移動速度、反應時間、精準度（散布）。
+// 生成時依難度階級取一組倍率當作敵人數值（ai/EnemyStats.ts）的基礎值（之後改難度只影響新生成的敵人）。預警時間不隨難度縮短（閃避的公平性）。
+// M3-03 擴充成「難度表」：每一階另有敵人等級加成（掉落物品等級）、精英比例與詞綴數上限、遭遇戰預算與壓力上限的倍率；
+// 遭遇戰（encounters/）依選擇的難度讀這張表。M5-03 的難度階級與任務修飾詞擴充這張表並改由任務設定傳入。
 import type { ConfigSchema } from '@/debug/DebugPanel';
 
 export interface EnemyScale {
@@ -18,6 +19,17 @@ export interface EnemyScale {
 
 export interface DifficultyTier extends EnemyScale {
   name: string;
+  /** 敵人等級加成（M3-03：掉落的物品等級 = 關卡等級 + 這個值）。 */
+  levelBonus: number;
+  /** 遭遇戰中每個可當精英的敵人成為精英的機率（M3-03）。 */
+  eliteChance: number;
+  /** 精英詞綴數的範圍（1–3）。 */
+  eliteAffixMin: number;
+  eliteAffixMax: number;
+  /** 遭遇戰預算倍率（敵人數量）。 */
+  budget: number;
+  /** 導演的同時壓力上限倍率。 */
+  pressure: number;
 }
 
 export interface EnemyDifficultyConfig {
@@ -26,10 +38,10 @@ export interface EnemyDifficultyConfig {
 
 export const ENEMY_DIFFICULTY: EnemyDifficultyConfig = {
   tiers: [
-    { name: '標準', health: 1, damage: 1, speed: 1, reaction: 1, spread: 1 },
-    { name: '困難', health: 1.35, damage: 1.2, speed: 1.05, reaction: 0.85, spread: 0.8 },
-    { name: '專家', health: 1.8, damage: 1.45, speed: 1.1, reaction: 0.72, spread: 0.65 },
-    { name: '大師', health: 2.4, damage: 1.75, speed: 1.15, reaction: 0.6, spread: 0.5 },
+    { name: '標準', health: 1, damage: 1, speed: 1, reaction: 1, spread: 1, levelBonus: 0, eliteChance: 0.06, eliteAffixMin: 1, eliteAffixMax: 1, budget: 1, pressure: 1 },
+    { name: '困難', health: 1.35, damage: 1.2, speed: 1.05, reaction: 0.85, spread: 0.8, levelBonus: 3, eliteChance: 0.12, eliteAffixMin: 1, eliteAffixMax: 2, budget: 1.2, pressure: 1.15 },
+    { name: '專家', health: 1.8, damage: 1.45, speed: 1.1, reaction: 0.72, spread: 0.65, levelBonus: 6, eliteChance: 0.2, eliteAffixMin: 1, eliteAffixMax: 2, budget: 1.4, pressure: 1.3 },
+    { name: '大師', health: 2.4, damage: 1.75, speed: 1.15, reaction: 0.6, spread: 0.5, levelBonus: 10, eliteChance: 0.3, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.6, pressure: 1.45 },
   ],
 };
 
@@ -40,12 +52,29 @@ export const DIFFICULTY_TIER_PANEL: ConfigSchema<DifficultyTier> = {
   speed: { label: '速度倍率', min: 0.5, max: 2, step: 0.01 },
   reaction: { label: '反應時間倍率', min: 0.1, max: 3, step: 0.01 },
   spread: { label: '散布倍率', min: 0, max: 3, step: 0.01 },
+  levelBonus: { label: '敵人等級加成', min: 0, max: 50, step: 1, description: '掉落物品等級 = 關卡等級 + 這個值' },
+  eliteChance: { label: '精英比例', min: 0, max: 1, step: 0.01, description: '遭遇戰中每個敵人成為精英的機率' },
+  eliteAffixMin: { label: '精英詞綴（最少）', min: 1, max: 3, step: 1 },
+  eliteAffixMax: { label: '精英詞綴（最多）', min: 1, max: 3, step: 1 },
+  budget: { label: '遭遇戰預算倍率', min: 0.2, max: 5, step: 0.05 },
+  pressure: { label: '壓力上限倍率', min: 0.2, max: 5, step: 0.05 },
 };
+
+/** 難度階級 → 該階的難度表列（超出範圍時夾住；沒有任何階級時回傳 null）。 */
+export function difficultyTier(level: number, cfg: Readonly<EnemyDifficultyConfig> = ENEMY_DIFFICULTY): DifficultyTier | null {
+  const n = cfg.tiers.length;
+  if (n === 0) return null;
+  return cfg.tiers[clampTierIndex(level, n)]!;
+}
+
+/** 難度階級夾到 0..n−1 的整數（NaN → 0）。 */
+export function clampTierIndex(level: number, n = ENEMY_DIFFICULTY.tiers.length): number {
+  return Math.max(0, Math.min(Math.max(0, n - 1), Math.round(Number.isFinite(level) ? level : 0)));
+}
 
 /** 難度階級 → 倍率（超出範圍時夾住；寫入 out）。 */
 export function difficultyScale(level: number, cfg: Readonly<EnemyDifficultyConfig> = ENEMY_DIFFICULTY, out: EnemyScale = unitScale()): EnemyScale {
-  const n = cfg.tiers.length;
-  const t = n > 0 ? cfg.tiers[Math.max(0, Math.min(n - 1, Math.round(Number.isFinite(level) ? level : 0)))]! : null;
+  const t = difficultyTier(level, cfg);
   out.health = t ? Math.max(0.01, t.health) : 1;
   out.damage = t ? Math.max(0, t.damage) : 1;
   out.speed = t ? Math.max(0.1, t.speed) : 1;

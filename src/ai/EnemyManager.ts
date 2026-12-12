@@ -3,6 +3,9 @@
 // M3-02 的敵人與 M3-03 的導演沿用：spawn(def, position, opts) 回傳 Enemy（超過上限或沒有導航網格時回傳 null）。
 // M3-02：拋射物（Ordnance：手雷、火箭與落點標記）、俯衝的接觸傷害、部署的砲台（主人被擊毀時停機）、織網者護盾的光束、
 // 正面能量盾擋下的事件、死亡碎片（EnemyVisuals.shatter）、掉落機率（EnemyDef.lootChance；自爆與停機不掉落）。
+// M3-03：精英（生成選項 elite；elite:spawned／elite:affix 事件、死亡爆炸（拋射物的地面標記 + 引信）、分裂、反射護盾的反射傷害、
+// 傳送預警的外觀）、掉落帶難度與等級加成（精英固定用「精英」來源並可能多擲幾次）、id 查詢（get）、
+// 額外的預警外觀掛鉤（telegraphHooks：遭遇戰的生成預警）。
 import { AI_CONFIG, type AiConfig } from '@/ai/AiConfig';
 import { ATTACK_CONFIG, type AttackConfig, type AttackEnv } from '@/ai/attacks';
 import { Enemy, type EnemyPlayerView, type EnemySpawnOptions, type EnemyWorld } from '@/ai/Enemy';
@@ -21,6 +24,10 @@ import type { GameEvents } from '@/core/events';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import type { DropSource } from '@/loot/LootTables';
+import { difficultyTier } from '@/ai/difficulty';
+import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
+import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
 import { QueryMask } from '@/physics/groups';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 
@@ -37,8 +44,8 @@ export interface EnemyManagerOptions {
   /** 玩家閃避無敵中（Dash）：投射物穿過，onDodge 通知 PlayerHealth。 */
   isPlayerEvading?: () => boolean;
   onDodge?: (source: string, weaponId: string) => void;
-  /** 擊毀時掉落（LootSpawner.drop）。 */
-  onLoot?: (source: DropSource, at: Readonly<Vec3Like>) => void;
+  /** 擊毀時掉落（LootSpawner.drop）；ctx：難度階級與敵人等級加成（M3-03）。 */
+  onLoot?: (source: DropSource, at: Readonly<Vec3Like>, ctx: Readonly<EnemyLootContext>) => void;
   clearStatus?: (target: Damageable) => void;
   /** 畫面插值用的相機位置（遠處簡化動畫）。 */
   getCameraPosition?: () => Readonly<Vec3Like>;
@@ -50,7 +57,17 @@ export interface EnemyManagerOptions {
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
 
-export class EnemyManager implements GameSystem, EnemyWorld {
+/** 掉落的情境（M3-03）：敵人的難度階級與等級加成（難度表）。 */
+export interface EnemyLootContext {
+  difficulty: number;
+  levelBonus: number;
+  elite: boolean;
+}
+
+/** 額外的預警外觀（每畫面在敵人的預警之後呼叫；遭遇戰的生成預警）。 */
+export type TelegraphHook = (tg: TelegraphVisuals, time: number, alpha: number) => void;
+
+export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   readonly name = 'enemies';
   readonly order = SystemOrder.ai;
   readonly enemies: Enemy[] = [];
@@ -65,7 +82,36 @@ export class EnemyManager implements GameSystem, EnemyWorld {
   player: EnemyPlayerView | null = null;
   time = 0;
   /** 監看：上一個固定步的 AI 更新時間（ms）、每秒思考次數、累計生成與擊毀。 */
-  readonly stats = { stepMs: 0, stepMsAvg: 0, thinksPerSec: 0, spawned: 0, killed: 0, rejected: 0, alerts: 0, blocked: 0, wards: 0, deployed: 0, leaps: 0, dives: 0, diveHits: 0 };
+  readonly stats = {
+    stepMs: 0,
+    stepMsAvg: 0,
+    thinksPerSec: 0,
+    spawned: 0,
+    killed: 0,
+    rejected: 0,
+    alerts: 0,
+    blocked: 0,
+    wards: 0,
+    deployed: 0,
+    leaps: 0,
+    dives: 0,
+    diveHits: 0,
+    // M3-03：精英。
+    elites: 0,
+    eliteKills: 0,
+    splits: 0,
+    volatiles: 0,
+    reflected: 0,
+    blinks: 0,
+    berserks: 0,
+  };
+  /** 額外的預警外觀（M3-03：遭遇戰的生成預警）。 */
+  readonly telegraphHooks: TelegraphHook[] = [];
+  private readonly byId = new Map<string, Enemy>();
+  private readonly lootCtx: EnemyLootContext = { difficulty: 0, levelBonus: 0, elite: false };
+  private readonly evElite: GameEvents['elite:spawned'] = { id: '', defId: '', affixes: [], position: v3() };
+  private readonly evAffix: GameEvents['elite:affix'] = { id: '', defId: '', kind: 'reflect', phase: 'start', position: v3() };
+  private readonly reflectInfo: DamageInfo = createDamageInfo();
   private thinkCount = 0;
   private thinkWindow = 0;
   private readonly rng: Rng;
@@ -189,6 +235,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     e.thinkTimer = this.rng.range(0, interval);
     e.brain.machine.onChange = (from, to) => this.emitState(e, from, to);
     this.enemies.push(e);
+    this.byId.set(id, e);
     this.stats.spawned++;
     this.visuals?.register(def);
     this.registerBoltStyle(def);
@@ -197,7 +244,21 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     ev.defId = def.id;
     copy(ev.position, e.position);
     this.options.bus?.emit('enemy:spawned', ev);
+    if (e.elite) {
+      this.stats.elites++;
+      const ee = this.evElite;
+      ee.id = id;
+      ee.defId = def.id;
+      ee.affixes = e.elite.affixes;
+      copy(ee.position, e.position);
+      this.options.bus?.emit('elite:spawned', ee);
+    }
     return e;
+  }
+
+  /** 依 id 找敵人（存在中的，含死亡動畫中）。 */
+  get(id: string): Enemy | null {
+    return this.byId.get(id) ?? null;
   }
 
   private registerBoltStyle(def: EnemyDef): void {
@@ -214,6 +275,7 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     const i = this.enemies.indexOf(e);
     if (i < 0) return;
     this.enemies.splice(i, 1);
+    this.byId.delete(e.id);
     if (e.loco instanceof FlyingLocomotion) {
       const j = this.flyingContext.flyers.indexOf(e.loco);
       if (j >= 0) this.flyingContext.flyers.splice(j, 1);
@@ -314,11 +376,28 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     copy(ev.point, point);
     ev.weaponId = info.weaponId;
     ev.isCrit = info.isCrit;
-    ev.loot = byPlayer ? e.def.loot : null;
+    const lootOn = byPlayer && e.lootEnabled && e.def.loot !== null;
+    ev.loot = lootOn ? (e.elite ? 'elite' : e.def.loot) : null;
     ev.byPlayer = byPlayer;
     bus?.emit('enemy:killed', ev);
-    const chance = e.def.lootChance ?? 1;
-    if (byPlayer && this.config.lootDrops && e.def.loot && (chance >= 1 || this.rng.float() < chance)) this.options.onLoot?.(e.def.loot, point);
+    if (lootOn && this.config.lootDrops) {
+      const ctx = this.lootCtx;
+      ctx.difficulty = e.difficulty;
+      ctx.levelBonus = difficultyTier(e.difficulty)?.levelBonus ?? 0;
+      ctx.elite = e.elite !== null;
+      if (e.elite) {
+        // 精英：固定用「精英」來源（必掉），每多一個詞綴有機率多擲一次。
+        const n = eliteLootRolls(this.rng, e.elite.affixes.length);
+        for (let k = 0; k < n; k++) this.options.onLoot?.('elite', point, ctx);
+      } else {
+        const chance = e.def.lootChance ?? 1;
+        if (chance >= 1 || this.rng.float() < chance) this.options.onLoot?.(e.def.loot!, point, ctx);
+      }
+    }
+    if (e.elite) {
+      if (byPlayer) this.stats.eliteKills++;
+      this.eliteDeath(e, point);
+    }
     for (const o of this.enemies) {
       if (o === e || !o.alive) continue;
       if (o.wardSource === e.id) o.endWard();
@@ -437,6 +516,123 @@ export class EnemyManager implements GameSystem, EnemyWorld {
     copy(ev.position, e.position);
     ev.count = count;
     this.options.bus?.emit('enemy:ability', ev);
+  }
+
+  // ── 精英（M3-03）─────────────────────────────────────
+
+  /** 精英被擊毀：死亡爆炸（地面標記 + 引信）、分裂。 */
+  private eliteDeath(e: Enemy, center: Readonly<Vec3Like>): void {
+    const el = e.elite!;
+    const b = ELITE_BEHAVIOR;
+    if (el.has('volatile')) {
+      const floor = e.loco instanceof FlyingLocomotion ? e.loco.floorY : e.position.y;
+      const to = this.seg;
+      to.x = center.x;
+      to.y = floor;
+      to.z = center.z;
+      const v = b.volatile;
+      const s = this.ordnance.launch({
+        source: e.id,
+        weaponId: `${e.def.id}:volatile`,
+        from: center,
+        to,
+        flightTime: 0.12,
+        fuse: Math.max(0.45, v.fuse),
+        damage: v.damage * e.scale.damage,
+        radius: v.radius,
+        edgeMult: v.edgeMult,
+        color: ELITE_AFFIXES.volatile.color,
+        size: 0.18,
+        trail: 0.5,
+      });
+      if (s) {
+        this.stats.volatiles++;
+        this.onEliteEvent(e, 'volatile', 'warn', s.landing);
+      }
+    }
+    if (el.has('splitter') && !e.splitChild) {
+      const sp = b.splitter;
+      const n = Math.max(0, Math.floor(sp.count));
+      const p = this.tmp;
+      let made = 0;
+      for (let i = 0; i < n; i++) {
+        if (e.loco instanceof FlyingLocomotion) {
+          const ang = this.rng.range(0, Math.PI * 2);
+          p.x = e.position.x + Math.cos(ang) * sp.spread;
+          p.y = e.position.y;
+          p.z = e.position.z + Math.sin(ang) * sp.spread;
+        } else {
+          if (!this.nav.randomPointNear(e.position, Math.max(0.5, sp.spread), this.rng, p, 8, 2)) continue;
+          p.y -= this.nav.config.cellHeight;
+        }
+        const child = this.spawn(e.def, p, {
+          difficulty: e.difficulty,
+          healthMult: sp.healthMult,
+          sizeScale: sp.sizeScale,
+          loot: false,
+          splitChild: true,
+          tag: e.tag,
+        });
+        if (!child) continue;
+        made++;
+        if (e.perception.hasLastKnown) child.perception.shareAlert(e.perception.lastKnown);
+        child.perception.justDetected = false;
+        child.attacks.armDelay(child.rng, this.attackConfig);
+      }
+      if (made > 0) {
+        this.stats.splits += made;
+        this.onEliteEvent(e, 'split', 'start', center);
+      }
+    }
+  }
+
+  reflectToPlayer(e: Enemy, amount: number): void {
+    this.stats.reflected += amount;
+    const pl = this.player;
+    const target = pl?.target ?? null;
+    if (!pl || !target || !target.alive || !(amount > 0)) return;
+    const info = this.reflectInfo;
+    const c = e.getCenter(this.seg);
+    info.amount = amount;
+    info.isCrit = false;
+    copy(info.point, pl.center);
+    const dx = pl.center.x - c.x;
+    const dy = pl.center.y - c.y;
+    const dz = pl.center.z - c.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    info.dir.x = dx / d;
+    info.dir.y = dy / d;
+    info.dir.z = dz / d;
+    info.normal.x = -info.dir.x;
+    info.normal.y = -info.dir.y;
+    info.normal.z = -info.dir.z;
+    info.source = e.id;
+    info.weaponId = `${e.def.id}:reflect`;
+    info.isKill = false;
+    info.target = target;
+    info.zone = 'body';
+    // 反射是狀態類傷害（Dash 無敵不躲、不觸發電磁脈衝以外的效果）。
+    info.kind = 'status';
+    info.shotId = 0;
+    info.distance = d;
+    info.element = null;
+    info.layer = null;
+    const out = target.applyDamage(info);
+    info.isKill = out.killed;
+    this.options.bus?.emit('combat:damage', info);
+  }
+
+  onEliteEvent(e: Enemy, kind: EliteEventKind, phase: EliteEventPhase, at?: Readonly<Vec3Like>): void {
+    if (kind === 'blink' && phase === 'start') this.stats.blinks++;
+    if (kind === 'berserk') this.stats.berserks++;
+    const ev = this.evAffix;
+    ev.id = e.id;
+    ev.defId = e.def.id;
+    ev.kind = kind;
+    ev.phase = phase;
+    if (at) copy(ev.position, at);
+    else e.getCenter(ev.position);
+    this.options.bus?.emit('elite:affix', ev);
   }
 
   // ── 系統 ─────────────────────────────────────────────
@@ -561,6 +757,16 @@ export class EnemyManager implements GameSystem, EnemyWorld {
       }
     }
     this.ordnance.pool.forEachActive(this.addShellMarker);
+    // 精英的傳送預警（M3-03）：起點蓄力光 + 落點地面標記。
+    for (const e of this.enemies) {
+      const el = e.elite;
+      if (!el || !e.alive || el.blink !== 'warn') continue;
+      const prog = 1 - Math.max(0, el.blinkTimer) / Math.max(0.1, el.config.blink.warnTime);
+      const color = ELITE_AFFIXES.blink.color;
+      tg.charge(e.getCenter(this.tA), prog, color, this.time, 1.6 * e.sizeScale);
+      tg.ground(el.blinkTarget, Math.max(0.9, e.def.movement.radius * 1.6), prog, color, this.time);
+    }
+    for (const hook of this.telegraphHooks) hook(tg, this.time, alpha);
     // 織網者的護盾光束：預警中（進度）與施放後短暫（鎖定樣式）。
     for (const e of this.enemies) {
       if (!e.alive || e.wardList.length === 0) continue;
