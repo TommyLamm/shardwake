@@ -6,12 +6,27 @@
 // - 這裡的數值是「晴空」色調檔（world/LookProfile.ts 的 DAYLIGHT_LOOK）的基準；其他色調檔（例如「夜間」= M1-09 的暗色霓虹）
 //   以 materials／patterns 覆寫。亮度定標：受光最亮的底色 < Bloom 閾值的 70%、發光 > 閾值的 2 倍（見 LookProfile.ts）。
 // 數值可在調參面板「視覺/材質」「視覺/圖樣」調整（不存檔；切換色調檔會重設）。
+// M4-01：新圖樣（磨損金屬、格柵通風口、管線、混凝土、細節層、槍模表面）、標誌字樣，以及每個材質的表面參數
+// （細節層、大尺度變化、磨損、髒污、濕潤度、發光動畫，見 world/SurfaceShader.ts 的 SurfaceFinish），調參面板「視覺/材質」可調。
+// 物件表面（槍模、敵人、Boss、掉落物）在 OBJECT_FINISHES。
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
-import type { HazardPattern, HexPattern, PanelPattern, PatternSpec } from '@/world/Textures';
+import type { SurfaceFinish } from '@/world/SurfaceShader';
+import type {
+  ConcretePattern,
+  DetailPattern,
+  GunPattern,
+  HazardPattern,
+  HexPattern,
+  PanelPattern,
+  PatternSpec,
+  PipesPattern,
+  VentPattern,
+  WornPattern,
+} from '@/world/patterns';
 
 export type MaterialKind = 'standard' | 'glow' | 'glass';
 
-export interface LevelMaterialDef {
+export interface LevelMaterialDef extends Partial<SurfaceFinish> {
   label: string;
   /** 底色（sRGB hex；standard 乘在貼圖上、glow 為發光色）。 */
   color: number;
@@ -64,6 +79,10 @@ const floorPanel: PanelPattern = {
   roughPanel: 0.7,
   roughSeam: 1,
   seed: 11,
+  // 標誌字樣（M4-01）：少數面板角落印編號與警示標語。
+  stencilChance: 0.06,
+  stencilHeight: 0.07,
+  stencilLevel: 0.45,
 };
 
 const wallPanel: PanelPattern = {
@@ -75,6 +94,8 @@ const wallPanel: PanelPattern = {
   boltInset: 0.08,
   glowWidth: 0.04,
   seed: 23,
+  stencilChance: 0.14,
+  stencilHeight: 0.09,
 };
 
 const towerPanel: PanelPattern = {
@@ -86,6 +107,8 @@ const towerPanel: PanelPattern = {
   boltRadius: 0,
   glowWidth: 0.05,
   seed: 37,
+  stencilChance: 0.2,
+  stencilHeight: 0.14,
 };
 
 const coverPanel: PanelPattern = {
@@ -99,6 +122,7 @@ const coverPanel: PanelPattern = {
   glowWidth: 0,
   seamGlow: 0.35,
   seed: 41,
+  stencilChance: 0,
 };
 
 const hexPlate: HexPattern = {
@@ -128,6 +152,96 @@ const hazardStripes: HazardPattern = {
   seed: 3,
 };
 
+// ── M4-01 新圖樣 ─────────────────────────────────────────
+
+/** 磨損金屬（掩體）：大鋼板、邊緣磨亮、使用刮痕；保留橘色發光接縫。 */
+const wornPlate: WornPattern = {
+  kind: 'worn',
+  panelW: 1.25,
+  panelH: 1.25,
+  seamWidth: 0.03,
+  base: 0.78,
+  variation: 0.05,
+  noise: 0.02,
+  scratchDensity: 6,
+  scratchLength: 0.3,
+  scratchLevel: 0.1,
+  edgeWear: 0.05,
+  edgeWearLevel: 0.12,
+  dirt: 0.1,
+  seamGlow: 0.35,
+  seamDark: 0.55,
+  bump: 1.6,
+  roughPanel: 0.7,
+  roughSeam: 1,
+  seed: 43,
+  stencilChance: 0.12,
+  stencilHeight: 0.08,
+  stencilLevel: 0.35,
+};
+
+/** 格柵與通風口（格柵）。 */
+const ventGrille: VentPattern = {
+  kind: 'vent',
+  cols: 4,
+  rows: 4,
+  frame: 0.06,
+  margin: 0.12,
+  slat: 0.07,
+  gap: 0.45,
+  base: 0.82,
+  variation: 0.04,
+  noise: 0.02,
+  depthDark: 0.75,
+  seamWidth: 0.025,
+  seamDark: 0.5,
+  bump: 1.4,
+  roughPanel: 0.65,
+  roughSeam: 0.95,
+  seed: 47,
+};
+
+/** 管線與電纜槽（深坑內壁）：部分管線有青色能量線（發光流動）。 */
+const pipeRun: PipesPattern = {
+  kind: 'pipes',
+  count: 8,
+  minRadius: 0.12,
+  maxRadius: 0.28,
+  clampSpacing: 1.25,
+  base: 0.8,
+  variation: 0.08,
+  noise: 0.015,
+  trayLevel: 0.45,
+  glowChance: 0.35,
+  glowWidth: 0.035,
+  bump: 2,
+  roughPanel: 0.55,
+  roughSeam: 0.9,
+  seed: 53,
+};
+
+/** 混凝土與裂紋地面（靶場；之後錨點站與晴空市區）：保留 1.25 m 細格線與 5 m 發光線（速度感）。 */
+const concreteSlab: ConcretePattern = {
+  kind: 'concrete',
+  base: 0.84,
+  variation: 0.04,
+  noise: 0.03,
+  pores: 0.35,
+  jointSpacing: 2.5,
+  jointWidth: 0.02,
+  crack: 0.45,
+  crackWidth: 0.004,
+  gridMeters: 1.25,
+  gridWidth: 0.02,
+  gridLevel: -0.16,
+  glowWidth: 0.045,
+  glowAlbedo: 0.3,
+  bump: 1.4,
+  roughPanel: 0.85,
+  roughSeam: 1,
+  seed: 59,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -136,7 +250,108 @@ export const PATTERNS = {
   coverPanel,
   hexPlate,
   hazardStripes,
+  wornPlate,
+  ventGrille,
+  pipeRun,
+  concreteSlab,
 } satisfies Record<string, PatternSpec>;
+
+/** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
+export const DETAIL_PATTERN: DetailPattern = {
+  kind: 'detail',
+  tile: 1,
+  grain: 0.6,
+  brushed: 0.25,
+  scratchDensity: 40,
+  scratchLength: 0.08,
+  bump: 0.9,
+  seed: 61,
+};
+
+/** 物件表面圖樣（槍模、敵人、Boss、掉落物；物件座標盒狀投影）。 */
+export const OBJECT_PATTERNS = {
+  /** 槍身：拉絲、刮痕、刻字序號（25 cm 一張）。 */
+  gunSurface: {
+    kind: 'gun',
+    tile: 0.25,
+    base: 0.95,
+    variation: 0.04,
+    brushed: 0.6,
+    scratchDensity: 220,
+    scratchLength: 0.03,
+    scratchLevel: 0.05,
+    engrave: 0.18,
+    knurl: 0,
+    knurlPitch: 0.002,
+    bump: 1.2,
+    roughPanel: 0.9,
+    roughSeam: 1,
+    seed: 71,
+  } satisfies GunPattern,
+  /** 握把：菱形滾花。 */
+  gunKnurl: {
+    kind: 'gun',
+    tile: 0.1,
+    base: 0.95,
+    variation: 0.03,
+    brushed: 0,
+    scratchDensity: 120,
+    scratchLength: 0.02,
+    scratchLevel: 0.04,
+    engrave: 0,
+    knurl: 1,
+    knurlPitch: 0.0025,
+    bump: 2.2,
+    roughPanel: 0.95,
+    roughSeam: 1,
+    seed: 73,
+  } satisfies GunPattern,
+  /** 機體裝甲（敵人、Boss）：小鋼板、磨損與刮痕（1 m 一張）。 */
+  hullPlate: {
+    kind: 'worn',
+    panelW: 0.25,
+    panelH: 0.5,
+    seamWidth: 0.008,
+    base: 0.92,
+    variation: 0.05,
+    noise: 0.02,
+    scratchDensity: 30,
+    scratchLength: 0.08,
+    scratchLevel: 0.08,
+    edgeWear: 0.015,
+    edgeWearLevel: 0.1,
+    dirt: 0.06,
+    seamGlow: 0,
+    seamDark: 0.5,
+    bump: 1.6,
+    roughPanel: 0.9,
+    roughSeam: 1,
+    tile: 1,
+    seed: 79,
+    stencilChance: 0.15,
+    stencilHeight: 0.035,
+    stencilLevel: 0.4,
+  } satisfies WornPattern,
+} satisfies Record<string, PatternSpec>;
+
+export type ObjectPatternId = keyof typeof OBJECT_PATTERNS;
+
+/** 物件表面（材質外觀以外的表面參數 + 圖樣）。 */
+export interface ObjectFinishDef extends Partial<SurfaceFinish> {
+  label: string;
+  pattern: ObjectPatternId;
+}
+
+/** 物件表面表（M4-01）：槍模的塗裝磨損另外乘上 MODEL_STYLES 的 paintWear／scratches。 */
+export const OBJECT_FINISHES = {
+  gunBody: { label: '槍身', pattern: 'gunSurface', detail: 0, variation: 0.03, variationMeters: 0.4, roughVariation: 0.1, wear: 0.6, wearWidth: 0.003, wearColor: 0xc3cad2, scratches: 0.35, grime: 0, edgeGrime: 0.05, grimeColor: 0x4a4440 },
+  gunGrip: { label: '握把', pattern: 'gunKnurl', detail: 0, variation: 0.02, variationMeters: 0.4, roughVariation: 0.08, wear: 0.3, wearWidth: 0.002, wearColor: 0x8a9098, scratches: 0.1, grime: 0, edgeGrime: 0.1, grimeColor: 0x3a3634 },
+  gunLow: { label: '地面槍模', pattern: 'gunSurface', detail: 0, variation: 0.03, variationMeters: 0.4, roughVariation: 0.1, wear: 0.5, wearWidth: 0.004, wearColor: 0xc3cad2, scratches: 0.2, grime: 0, edgeGrime: 0, grimeColor: 0x4a4440 },
+  enemyHull: { label: '敵人機體', pattern: 'hullPlate', detail: 0, variation: 0.04, variationMeters: 1.5, roughVariation: 0.1, wear: 0, scratches: 0.15, grime: 0, edgeGrime: 0, grimeColor: 0x4a4440 },
+  bossHull: { label: 'Boss 機體', pattern: 'hullPlate', detail: 0, variation: 0.05, variationMeters: 3, roughVariation: 0.12, wear: 0, scratches: 0.2, grime: 0, edgeGrime: 0, grimeColor: 0x4a4440 },
+} satisfies Record<string, ObjectFinishDef>;
+
+export type ObjectFinishId = keyof typeof OBJECT_FINISHES;
 
 export type PatternId = keyof typeof PATTERNS;
 
@@ -158,7 +373,7 @@ export const LEVEL_MATERIALS = {
     emissiveIntensity: 1.1,
   },
   spawn: { label: '出生區', color: 0xe3eaf0, surface: 'metal', pattern: 'floorPanel', roughness: 0.65, metalness: 0.15, emissive: 0x39e6ff, emissiveIntensity: 1.1 },
-  range: { label: '靶場', color: 0xe6e0d8, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.08, emissive: 0xff8a20, emissiveIntensity: 1 },
+  range: { label: '靶場', color: 0xe6e0d8, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.8, metalness: 0.05, emissive: 0xff8a20, emissiveIntensity: 1, wear: 0.15, grime: 0.2 },
   marker: { label: '標線', color: 0xff8a20, surface: 'metal', kind: 'glow', emissiveIntensity: 4.4 },
   wallrun: {
     label: '跑牆區',
@@ -171,7 +386,22 @@ export const LEVEL_MATERIALS = {
     emissive: 0xff3df0,
     emissiveIntensity: 1.2,
   },
-  pit: { label: '深坑', color: 0x3a414c, surface: 'metal', pattern: 'wallPanel', roughness: 0.7, metalness: 0.4 },
+  pit: {
+    label: '深坑',
+    color: 0x3a414c,
+    surface: 'metal',
+    pattern: 'pipeRun',
+    roughness: 0.7,
+    metalness: 0.4,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 2.8,
+    wear: 0.5,
+    grime: 0.3,
+    grimeHeight: 1.2,
+    glowFlow: 0.5,
+    glowFlowSpeed: 0.35,
+    glowFlowFreq: 1,
+  },
   slide: { label: '滑鏟區', color: 0xd8e4e2, surface: 'metal', pattern: 'floorPanel', roughness: 0.5, metalness: 0.2, emissive: 0x39e6ff, emissiveIntensity: 1.1 },
   climb: { label: '攀爬區', color: 0xe2dccd, surface: 'concrete', pattern: 'coverPanel', roughness: 0.75, metalness: 0.1, emissive: 0xff8a20, emissiveIntensity: 1 },
   platform: { label: '浮台區', color: 0xdcd6e6, surface: 'grate', pattern: 'hexPlate', roughness: 0.65, metalness: 0.25, emissive: 0xff3df0, emissiveIntensity: 1.1 },
@@ -189,10 +419,10 @@ export const LEVEL_MATERIALS = {
   },
   grapple: { label: '抓鉤點', color: 0x39e6ff, surface: 'metal', grappleable: true, kind: 'glow', emissiveIntensity: 4 },
   arena: { label: '戰區', color: 0xe0dadb, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.1, emissive: 0xff8a20, emissiveIntensity: 1 },
-  cover: { label: '掩體', color: 0x5c636e, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.45, emissive: 0xff8a20, emissiveIntensity: 1.4 },
-  grate: { label: '格柵', color: 0x8d959f, surface: 'grate', pattern: 'hexPlate', roughness: 0.65, metalness: 0.45 },
+  cover: { label: '掩體', color: 0x5c636e, surface: 'metal', pattern: 'wornPlate', roughness: 0.6, metalness: 0.45, emissive: 0xff8a20, emissiveIntensity: 1.4, wear: 0.7, wearWidth: 0.04, wearColor: 0xa9b1bb, glowPulse: 0.25, glowPulseRate: 0.5 },
+  grate: { label: '格柵', color: 0x8d959f, surface: 'grate', pattern: 'ventGrille', roughness: 0.65, metalness: 0.45, wear: 0.5 },
   glass: { label: '玻璃', color: 0x9ad8ff, surface: 'glass', kind: 'glass', opacity: 0.28, roughness: 0.05, metalness: 0.1, envIntensity: 1.5 },
-  hazard: { label: '警示', color: 0xffffff, surface: 'hazard', pattern: 'hazardStripes', roughness: 0.7, metalness: 0.3, emissive: 0xff7a1a, emissiveIntensity: 1.2 },
+  hazard: { label: '警示', color: 0xffffff, surface: 'hazard', pattern: 'hazardStripes', roughness: 0.7, metalness: 0.3, emissive: 0xff7a1a, emissiveIntensity: 1.2, wear: 0.6, wearWidth: 0.06 },
   glowCyan: { label: '發光條・青', color: 0x39e6ff, surface: 'metal', kind: 'glow', emissiveIntensity: 3.2 },
   glowMagenta: { label: '發光條・洋紅', color: 0xff3df0, surface: 'metal', kind: 'glow', emissiveIntensity: 5.4 },
   glowOrange: { label: '發光條・橘', color: 0xff8a20, surface: 'metal', kind: 'glow', emissiveIntensity: 4.2 },

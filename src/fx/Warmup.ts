@@ -132,6 +132,11 @@ export interface WarmupOptions {
   registry?: WarmupRegistry;
   /** 額外要上傳的貼圖（例如材質庫的程序貼圖）。 */
   textures?: Iterable<THREE.Texture>;
+  /**
+   * 貼圖上傳的切片上限（毫秒，M4-01）：每上傳一批超過這個時間就讓出主執行緒，1024 px 貼圖（含 mipmap 生成）
+   * 一次全部上傳時不會變成超過 50 ms 的長任務。0 = 不切片。
+   */
+  uploadSliceMs?: number;
 }
 
 export interface WarmupReport {
@@ -143,6 +148,14 @@ export interface WarmupReport {
   programs: number;
   /** 花費時間（毫秒）。 */
   ms: number;
+  /** 貼圖上傳時間與最長的連續上傳區段（毫秒，M4-01）。 */
+  uploadMs?: number;
+  maxUploadSliceMs?: number;
+}
+
+/** 讓出主執行緒一次（下一個 macrotask）。 */
+function yieldTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 let proxyGeometry: THREE.BufferGeometry | null = null;
@@ -163,12 +176,31 @@ export async function runWarmup(options: WarmupOptions): Promise<WarmupReport> {
   for (const t of options.textures ?? []) textures.add(t);
   const prevTarget = renderer.getRenderTarget();
   renderer.setRenderTarget(options.renderTarget);
+  const slice = options.uploadSliceMs ?? 12;
+  let uploadMs = 0;
+  let maxUploadSliceMs = 0;
   try {
-    // 先上傳貼圖（mipmap 生成也在這裡），再編譯。
-    for (const t of textures) renderer.initTexture(t);
-    await renderer.compileAsync(scene, camera);
-    if (proxies.children.length > 0) await renderer.compileAsync(proxies, camera, scene);
-    for (const s of extraScenes) await renderer.compileAsync(s, camera);
+    // M4-01：先同步發出所有著色器的編譯（KHR_parallel_shader_compile 平行編譯），再分批上傳貼圖（mipmap 生成也在這裡），
+    // 每批之間讓出主執行緒；最後等編譯完成。若先上傳再編譯，讓出主執行緒時畫面會先用到還沒編譯的材質而同步卡住。
+    const compiling: Promise<unknown>[] = [renderer.compileAsync(scene, camera)];
+    if (proxies.children.length > 0) compiling.push(renderer.compileAsync(proxies, camera, scene));
+    for (const s of extraScenes) compiling.push(renderer.compileAsync(s, camera));
+    let s0 = performance.now();
+    for (const t of textures) {
+      renderer.setRenderTarget(options.renderTarget);
+      renderer.initTexture(t);
+      const dt = performance.now() - s0;
+      if (slice > 0 && dt >= slice) {
+        uploadMs += dt;
+        maxUploadSliceMs = Math.max(maxUploadSliceMs, dt);
+        await yieldTask();
+        s0 = performance.now();
+      }
+    }
+    const tail = performance.now() - s0;
+    uploadMs += tail;
+    maxUploadSliceMs = Math.max(maxUploadSliceMs, tail);
+    await Promise.all(compiling);
   } finally {
     renderer.setRenderTarget(prevTarget);
     proxies.clear();
@@ -178,6 +210,8 @@ export async function runWarmup(options: WarmupOptions): Promise<WarmupReport> {
     textures: textures.size,
     programs: renderer.info.programs?.length ?? 0,
     ms: performance.now() - t0,
+    uploadMs,
+    maxUploadSliceMs,
   };
 }
 

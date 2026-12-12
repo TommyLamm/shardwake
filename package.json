@@ -20,6 +20,7 @@
     "perf": "node scripts/perf-probe.mjs",
     "check:browser": "node scripts/browser-check.mjs",
     "look": "node scripts/look-check.mjs",
+    "textures": "node scripts/texture-probe.mjs",
     "demo:record": "node scripts/record-demo.mjs",
     "gallery": "node scripts/gun-gallery.mjs"
   },

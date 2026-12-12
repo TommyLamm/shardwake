@@ -51,6 +51,8 @@ const VIEWS = {
   towertop: { zone: 'tower-top', yaw: -30, pitch: -6 },
   overview: { feet: [0, 42, 104], yaw: 0, pitch: -20, freeze: true },
   pit: { zone: 'zigzag', yaw: 0, pitch: -24 },
+  // M4-01：近看地面與槍模（材質細節層、磨損；--views 指定時才跑）。
+  closeup: { zone: 'spawn', yaw: 20, pitch: -38 },
   // 戰鬥回饋與特效（--views 指定時才跑）：script = [[開始 s, 結束 s, 動作…]]，跑完 settle 秒後凍結。
   fire: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.5, 'fire']], settle: 0.55, fx: true },
   drones: { zone: 'arena', yaw: 0, pitch: 9, script: [[0, 1.4, 'fire']], settle: 1.45, fx: true, drones: true },

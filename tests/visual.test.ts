@@ -35,8 +35,9 @@ import {
   heightToNormal,
   hexCell,
   patternKey,
+  syncGenerator,
   TextureCache,
-  type PatternTextures,
+  type PatternGenerator,
   type PatternSpec,
 } from '@/world/Textures';
 
@@ -181,15 +182,15 @@ describe('程序貼圖', () => {
   });
 
   it('快取：同一規格只生成一次（欄位順序不影響 key）；invalidate 後重新生成；dispose 釋放', () => {
-    const factory = vi.fn(
-      (spec: PatternSpec, sz: number, _aniso: number, key: string): PatternTextures => ({
-        key,
-        map: new THREE.DataTexture(new Uint8Array(4), 1, 1),
-        surface: new THREE.DataTexture(new Uint8Array(4), 1, 1),
-        normal: new THREE.DataTexture(new Uint8Array(4), 1, 1),
-        glow: spec.kind === 'panel' && sz > 0 ? new THREE.DataTexture(new Uint8Array(4), 1, 1) : null,
-      }),
-    );
+    const factory = vi.fn<PatternGenerator>((spec: PatternSpec, sz: number) => ({
+      size: sz,
+      a: new Uint8Array(sz * sz * 4),
+      b: new Uint8Array(sz * sz * 4),
+      aLinear: false,
+      hasGlow: spec.kind === 'panel',
+      ms: 0,
+      via: 'main' as const,
+    }));
     const cache = new TextureCache({ size: 32, tileMeters: 5, maxAnisotropy: 4 }, 1, factory);
     cache.setMaxAnisotropy(16);
     const a = cache.get(PATTERNS.floorPanel);
@@ -198,11 +199,12 @@ describe('程序貼圖', () => {
     expect(cache.get(reordered)).toBe(a);
     expect(cache.get({ ...PATTERNS.floorPanel })).toBe(a);
     expect(factory).toHaveBeenCalledTimes(1);
-    expect(factory.mock.calls[0]![2]).toBe(4); // anisotropy 取 config 上限與顯示卡最大值的較小者
+    expect(factory.mock.calls[0]![1]).toBe(32);
+    expect(a.a.anisotropy).toBe(4); // anisotropy 取 config 上限與顯示卡最大值的較小者
     cache.get(PATTERNS.hazardStripes);
     expect(cache.size).toBe(2);
-    expect(cache.textures()).toHaveLength(4 + 3);
-    const dispose = vi.spyOn(a.map, 'dispose');
+    expect(cache.textures()).toHaveLength(2 + 2); // 打包：每個圖樣 2 張
+    const dispose = vi.spyOn(a.a, 'dispose');
     expect(cache.invalidate(PATTERNS.floorPanel)).toBe(true);
     expect(dispose).toHaveBeenCalled();
     expect(cache.get(PATTERNS.floorPanel)).not.toBe(a);
@@ -225,15 +227,18 @@ describe('材質表與材質庫', () => {
     expect(materialShadowFlags(LEVEL_MATERIALS.glass)).toEqual({ cast: false, receive: true });
   });
 
-  it('材質庫：同一個 id 同一個材質；standard 有貼圖與發光遮罩；glow 的線性顏色 > 1；共用貼圖', () => {
-    const lib = new MaterialLibrary({ textureConfig: { size: 32, tileMeters: 5, maxAnisotropy: 0 }, maxAnisotropy: 8 });
+  it('材質庫：同一個 id 同一個材質；standard 有打包貼圖與表面著色器；glow 的線性顏色 > 1；共用貼圖', () => {
+    const cfg = { size: 32, tileMeters: 5, maxAnisotropy: 0 };
+    const lib = new MaterialLibrary({ textures: new TextureCache(cfg, 1, syncGenerator), textureConfig: cfg, maxAnisotropy: 8 });
     const floor = lib.material('floor') as THREE.MeshStandardMaterial;
     expect(lib.material('floor')).toBe(floor);
     expect(floor).toBeInstanceOf(THREE.MeshStandardMaterial);
     expect(floor.map).not.toBeNull();
     expect(floor.normalMap).not.toBeNull();
-    expect(floor.roughnessMap).toBe(floor.metalnessMap);
-    expect(floor.emissiveMap).not.toBeNull();
+    // 打包（M4-01）：粗糙度、金屬度、發光遮罩在 A／B 的通道裡，由表面著色器讀取。
+    expect(floor.roughnessMap).toBeNull();
+    expect(floor.emissiveMap).toBeNull();
+    expect(MaterialLibrary.hasSurface(floor)).toBe(true);
     expect(floor.emissiveIntensity).toBeGreaterThan(0);
     expect(floor.map!.anisotropy).toBe(8);
     const arena = lib.material('arena') as THREE.MeshStandardMaterial;

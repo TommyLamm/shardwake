@@ -302,7 +302,7 @@ function buildPrimitives(): LevelPrimitive[] {
   P.push(boxMinMax('slide-deck', 'slide', [s.x - s.width / 2, 0, -56], [s.x + s.width / 2, s.rise, s.lowZ - s.run]));
   // ── 半管（trimesh）──
   const hp = halfPipe({ radius: 5, length: 40, lip: 1.5, lipHeight: 0.5, sink: 0.5, segments: 16 });
-  P.push({ id: 'halfpipe', type: 'trimesh', material: 'slide', pos: [9, 0, -25], vertices: hp.vertices, indices: hp.indices });
+  P.push({ id: 'halfpipe', type: 'trimesh', material: 'slide', pos: [9, 0, -25], vertices: hp.vertices, indices: hp.indices, uvs: hp.uvs });
 
   // ── 攀爬測試牆 ──
   CLIMB_WALL_HEIGHTS.forEach((h, i) => {

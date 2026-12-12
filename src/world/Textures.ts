@@ -1,15 +1,25 @@
-// 程序貼圖（M1-09；M2-00 起亮底上用深色接縫與中灰格線、發光線下壓暗底色）：金屬面板接縫、格線（保留速度感）、危險條紋、六角網格、發光線條遮罩。
-// - 像素由純函式產生（generatePattern，不需要 Canvas／DOM，可無頭測試、結果可重現）。
-//   一張貼圖代表 tileMeters（5 m）見方，與 LevelBuilder 的「公尺 / tileMeters」世界 UV 對齊，相鄰面的接縫接得起來。
-// - 每個圖樣輸出四層：albedo（灰階或彩色，乘材質底色）、surface（G = 粗糙度倍率、B = 金屬度倍率）、
-//   normal（由高度圖以中央差分換算的切線空間法線）、glow（發光遮罩，乘材質的 emissive 顏色與強度）。
-// - TextureCache：同一個圖樣規格只生成一次（key = 規格 JSON + 尺寸）；貼圖生成 mipmap、使用最大 anisotropy。
-// 文字類貼圖（全息看板）需要字型，改用 Canvas（見 world/HoloBoards.ts）。
+// 程序貼圖（M1-09；M4-01 改為打包貼圖、Worker 生成、各畫質解析度與參照計數的釋放）。
+// - 像素由純函式產生（world/patterns.ts，不需要 Canvas／DOM，可無頭測試、結果可重現）；這個模組只管 GPU 貼圖與快取。
+//   一張環境貼圖代表 tileMeters（5 m）見方，與 LevelBuilder 的「公尺 / tileMeters」世界 UV 對齊。
+// - 通道打包（M4-01）：每個圖樣 2 張貼圖。A = albedo RGB（sRGB）+ 粗糙度（alpha，線性）；B = 法線 XY + 金屬度 + 發光遮罩（線性）。
+//   細節層只有 A（線性：細節法線 XY、粗糙度變化、細刮痕）。解開的方式見 world/SurfaceShader.ts。
+// - TextureCache：
+//   - acquire(spec, owner, sizeClass)：同一個規格只建立一組貼圖物件、只生成一次（key = 規格欄位排序後的 JSON，不含尺寸）；
+//     owner 是使用者（材質 id、'detail'、物件表面），release(owner) 後沒有使用者的貼圖立即 dispose 並移出快取。
+//   - 貼圖物件是穩定的 handle：先放 1 × 1 的中性像素，生成完成後換成正式像素（dispose 舊的 GPU 資源、下次使用時重新上傳）；
+//     切換畫質時以新解析度重新生成，同一組物件換內容，材質不用重建。
+//   - 生成在 Worker（world/TextureJobs.ts），不可用時退回主執行緒分批；whenReady() 等待全部完成。
+//   - stats()：貼圖數、估計記憶體（RGBA8 × 4/3 mipmap）、解析度、anisotropy、生成時間與方式、主執行緒最長區段。
+// 文字類貼圖（全息看板）需要字型，改用 Canvas（見 world/HoloBoards.ts）；面板上的標誌字樣用 patterns.ts 的點陣字型。
 import * as THREE from 'three';
-import { GREYBOX_CONFIG, makeGridPixels, type GreyboxConfig } from '@/world/Greybox';
+import { GREYBOX_CONFIG } from '@/world/Greybox';
+import { TextureJobs, type GenerationMode, type GenerationResult } from '@/world/TextureJobs';
+import { generatePacked, patternTile, specKey, type PackedPixels, type PatternSpec } from '@/world/patterns';
+
+export * from '@/world/patterns';
 
 export interface TextureConfig {
-  /** 貼圖邊長（像素，2 的次方）。 */
+  /** 環境貼圖邊長（像素，2 的次方；畫質預設會覆寫）。 */
   size: number;
   /** 一張貼圖代表幾公尺（必須與 LevelVisuals.uvTileMeters 相同）。 */
   tileMeters: number;
@@ -18,421 +28,84 @@ export interface TextureConfig {
 }
 
 export const TEXTURE_CONFIG: TextureConfig = {
-  size: 512,
+  size: 1024,
   tileMeters: GREYBOX_CONFIG.tileMeters,
   maxAnisotropy: 0,
 };
 
-/** 金屬面板：接縫凹槽、倒角高光、角落螺栓、每片亮度變化；可加細格線與發光線。 */
-export interface PanelPattern {
-  kind: 'panel';
-  /** 面板尺寸（m，需能整除 tileMeters）。 */
-  panelW: number;
-  panelH: number;
-  /** 接縫寬（m）。 */
-  seamWidth: number;
-  /** 細格線間距（m，0 = 無；保留速度感）。 */
-  gridMeters: number;
-  /** 細格線寬（m）與亮度增量。 */
-  gridWidth: number;
-  gridLevel: number;
-  /** 底色亮度（0–1）與每片面板的亮度變化（±）。 */
-  base: number;
-  variation: number;
-  /** 細雜訊（±）。 */
-  noise: number;
-  /** 角落螺栓（0 = 無）：與角落距離（m）與半徑（m）。 */
-  boltInset: number;
-  boltRadius: number;
-  /** 發光線：在 tile 邊界（每 tileMeters）畫線，寬度（m，0 = 無）。 */
-  glowWidth: number;
-  /** 面板接縫也發光的比例（0–1，乘在接縫遮罩上）。 */
-  seamGlow: number;
-  /** 接縫的暗化比例（0–1；M1-09 為 0.55，亮底上加深接縫）。 */
-  seamDark: number;
-  /** 發光線下的底色倍率（1 = 不變；亮底上 < 1，讓低強度的有色發光線看得出顏色，M2-00）。 */
-  glowAlbedo: number;
-  /** 法線強度。 */
-  bump: number;
-  /** 粗糙度倍率：面板／接縫。 */
-  roughPanel: number;
-  roughSeam: number;
-  seed: number;
+/** 貼圖尺寸類別：env = 環境（5 m 一張）、detail = 細節層、object = 槍模／敵人等物件表面。 */
+export type SizeClass = 'env' | 'detail' | 'object';
+
+export interface TextureSizes {
+  env: number;
+  detail: number;
+  object: number;
 }
 
-/** 六角網格：邊線、偶爾填滿的格子；邊線可發光。 */
-export interface HexPattern {
-  kind: 'hex';
-  /** 每 tile 的六角格欄數（x 方向週期數）；y 方向自動取最接近的整數讓格子近似正六角形。 */
-  columns: number;
-  /** 邊線寬（以格子半徑 1 為單位，約 0–0.2）。 */
-  lineWidth: number;
-  base: number;
-  lineLevel: number;
-  /** 填滿較亮的格子比例。 */
-  fillChance: number;
-  fillLevel: number;
-  noise: number;
-  /** 邊線發光強度（0–1）。 */
-  lineGlow: number;
-  bump: number;
-  roughPanel: number;
-  roughSeam: number;
-  seed: number;
-}
-
-/** 45° 危險條紋（彩色）。 */
-export interface HazardPattern {
-  kind: 'hazard';
-  /** 條紋週期（m，tileMeters 需為其整數倍）。 */
-  period: number;
-  /** 亮色所占比例。 */
-  duty: number;
-  colorA: number;
-  colorB: number;
-  /** 磨損雜訊。 */
-  wear: number;
-  /** 亮色條紋的發光強度（0–1）。 */
-  glow: number;
-  seed: number;
-}
-
-/** 發光線條遮罩：間距 spacing 的格線（albedo 為白、glow 為線）。 */
-export interface LinesPattern {
-  kind: 'lines';
-  spacing: number;
-  width: number;
-  /** 線外的亮度（0–1）。 */
-  base: number;
-}
-
-/** M1-04 的灰盒格線（保留給除錯與比較）。 */
-export interface GridPattern {
-  kind: 'grid';
-  config?: Partial<GreyboxConfig>;
-}
-
-export type PatternSpec = PanelPattern | HexPattern | HazardPattern | LinesPattern | GridPattern;
-
-export interface PatternPixels {
-  size: number;
-  /** RGBA，sRGB。 */
-  albedo: Uint8Array;
-  /** RGBA：R = 1、G = 粗糙度倍率、B = 金屬度倍率（線性）。 */
-  surface: Uint8Array;
-  /** RGBA：切線空間法線。 */
-  normal: Uint8Array;
-  /** RGBA：發光遮罩（灰階，sRGB）。 */
-  glow: Uint8Array;
-  /** glow 是否有任何非零像素。 */
-  hasGlow: boolean;
-}
-
-// ── 小工具 ─────────────────────────────────────────────
-
-function clamp01(x: number): number {
-  return x < 0 ? 0 : x > 1 ? 1 : x;
-}
-
-function smooth(e0: number, e1: number, x: number): number {
-  const t = clamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
-}
-
-/** 整數雜湊 → [0, 1)。 */
-export function hash2(x: number, y: number, seed = 0): number {
-  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-/** 線覆蓋率：距離 d（m）在線寬 w（m）內為 1，邊緣以 1 像素（px m）淡出。 */
-function lineMask(d: number, w: number, px: number): number {
-  if (w <= 0) return 0;
-  return clamp01((w / 2 + px / 2 - d) / Math.max(px, 1e-9));
-}
-
-/** 到最近的週期格線的距離（m）。 */
-function distToLine(m: number, spacing: number): number {
-  const r = m / spacing;
-  return Math.abs(r - Math.round(r)) * spacing;
-}
-
-function toByte(v: number): number {
-  return Math.round(clamp01(v) * 255);
-}
-
-/** 由高度圖（可重複貼）以中央差分產生法線貼圖。 */
-export function heightToNormal(height: Float32Array, size: number, strength: number, out?: Uint8Array): Uint8Array {
-  const data = out ?? new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    const y0 = ((y - 1 + size) % size) * size;
-    const y1 = ((y + 1) % size) * size;
-    for (let x = 0; x < size; x++) {
-      const x0 = (x - 1 + size) % size;
-      const x1 = (x + 1) % size;
-      const dx = (height[y * size + x1]! - height[y * size + x0]!) * 0.5 * strength;
-      const dy = (height[y1 + x]! - height[y0 + x]!) * 0.5 * strength;
-      const inv = 1 / Math.hypot(dx, dy, 1);
-      const i = (y * size + x) * 4;
-      data[i] = toByte((-dx * inv) * 0.5 + 0.5);
-      data[i + 1] = toByte((-dy * inv) * 0.5 + 0.5);
-      data[i + 2] = toByte(inv * 0.5 + 0.5);
-      data[i + 3] = 255;
-    }
-  }
-  return data;
-}
-
-interface Layers {
-  size: number;
-  albedo: Uint8Array;
-  surface: Uint8Array;
-  glow: Uint8Array;
-  height: Float32Array;
-  hasGlow: boolean;
-}
-
-function allocLayers(size: number): Layers {
-  const n = size * size;
-  return {
-    size,
-    albedo: new Uint8Array(n * 4),
-    surface: new Uint8Array(n * 4),
-    glow: new Uint8Array(n * 4),
-    height: new Float32Array(n),
-    hasGlow: false,
-  };
-}
-
-function writePixel(L: Layers, i: number, r: number, g: number, b: number, rough: number, metal: number, glow: number): void {
-  const j = i * 4;
-  L.albedo[j] = toByte(r);
-  L.albedo[j + 1] = toByte(g);
-  L.albedo[j + 2] = toByte(b);
-  L.albedo[j + 3] = 255;
-  L.surface[j] = 255;
-  L.surface[j + 1] = toByte(rough);
-  L.surface[j + 2] = toByte(metal);
-  L.surface[j + 3] = 255;
-  const gb = toByte(glow);
-  L.glow[j] = gb;
-  L.glow[j + 1] = gb;
-  L.glow[j + 2] = gb;
-  L.glow[j + 3] = 255;
-  if (gb > 0) L.hasGlow = true;
-}
-
-// ── 圖樣 ───────────────────────────────────────────────
-
-function panelPixels(p: PanelPattern, size: number, tile: number): Layers {
-  const L = allocLayers(size);
-  const px = tile / size;
-  const cols = Math.max(1, Math.round(tile / p.panelW));
-  const rows = Math.max(1, Math.round(tile / p.panelH));
-  const pw = tile / cols;
-  const ph = tile / rows;
-  for (let y = 0; y < size; y++) {
-    const v = (y + 0.5) * px;
-    const j = Math.floor(v / ph);
-    const dv = v - j * ph;
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) * px;
-      const i = Math.floor(u / pw);
-      const du = u - i * pw;
-      const edge = Math.min(du, pw - du, dv, ph - dv);
-      const seam = lineMask(edge, p.seamWidth, px);
-      // 倒角：接縫外側 1.5 倍接縫寬的範圍略亮（上、右側）略暗（下、左側），配合法線看起來有厚度。
-      const bevel = 1 - smooth(p.seamWidth * 0.5, p.seamWidth * 2, edge);
-      const cell = hash2(((i % cols) + cols) % cols, ((j % rows) + rows) % rows, p.seed);
-      let a = p.base + (cell - 0.5) * 2 * p.variation;
-      a += (hash2(x, y, p.seed + 7) - 0.5) * 2 * p.noise;
-      let h = 1 - seam;
-      h -= bevel * 0.15;
-      if (p.gridMeters > 0) {
-        const g = Math.max(lineMask(distToLine(u, p.gridMeters), p.gridWidth, px), lineMask(distToLine(v, p.gridMeters), p.gridWidth, px));
-        a += g * p.gridLevel;
-      }
-      if (p.boltRadius > 0) {
-        const bx = Math.min(Math.abs(du - p.boltInset), Math.abs(pw - p.boltInset - du));
-        const by = Math.min(Math.abs(dv - p.boltInset), Math.abs(ph - p.boltInset - dv));
-        const bd = Math.hypot(bx, by);
-        const bolt = 1 - smooth(p.boltRadius - px, p.boltRadius + px, bd);
-        a += bolt * 0.12;
-        h += bolt * 0.35;
-      }
-      a *= 1 - seam * p.seamDark;
-      const tileEdge = Math.min(distToLine(u, tile), distToLine(v, tile));
-      const glowLine = lineMask(tileEdge, p.glowWidth, px);
-      a *= 1 + (p.glowAlbedo - 1) * glowLine;
-      const glow = Math.max(glowLine, seam * p.seamGlow);
-      const idx = y * size + x;
-      L.height[idx] = h;
-      writePixel(L, idx, a, a, a, p.roughPanel + (cell - 0.5) * 0.1 + seam * (p.roughSeam - p.roughPanel), 1, glow);
-    }
-  }
-  return L;
-}
-
-/** 六角格：回傳 (到邊線的距離, 格子 id x, 格子 id y)。p 的單位：x 週期 1、y 週期 √3（格子外接圓半徑約 0.577）。 */
-export function hexCell(px: number, py: number): { edge: number; cx: number; cy: number } {
-  const rx = 1;
-  const ry = Math.sqrt(3);
-  const ax = (((px % rx) + rx) % rx) - rx / 2;
-  const ay = (((py % ry) + ry) % ry) - ry / 2;
-  const bx = ((((px - rx / 2) % rx) + rx) % rx) - rx / 2;
-  const by = ((((py - ry / 2) % ry) + ry) % ry) - ry / 2;
-  const useA = ax * ax + ay * ay < bx * bx + by * by;
-  const gx = useA ? ax : bx;
-  const gy = useA ? ay : by;
-  const cx = px - gx;
-  const cy = py - gy;
-  // 尖頂六角形：到中心的「六角距離」，邊線在 0.5。
-  const qx = Math.abs(gx);
-  const qy = Math.abs(gy);
-  const d = Math.max(qx * 0.5 + qy * (Math.sqrt(3) / 2), qx);
-  return { edge: 0.5 - d, cx, cy };
-}
-
-function hexPixels(p: HexPattern, size: number): Layers {
-  const L = allocLayers(size);
-  const cols = Math.max(1, Math.round(p.columns));
-  const rows = Math.max(1, Math.round(cols / Math.sqrt(3)));
-  const pxUnits = cols / size; // 一個像素在 p 空間的寬度（x）
-  for (let y = 0; y < size; y++) {
-    const py = ((y + 0.5) / size) * rows * Math.sqrt(3);
-    for (let x = 0; x < size; x++) {
-      const pxp = ((x + 0.5) / size) * cols;
-      const c = hexCell(pxp, py);
-      const line = lineMask(c.edge, p.lineWidth, pxUnits * 1.5);
-      const idX = Math.round(c.cx * 2);
-      const idY = Math.round((c.cy * 2) / Math.sqrt(3));
-      const wrapX = ((idX % (cols * 2)) + cols * 2) % (cols * 2);
-      const wrapY = ((idY % (rows * 2)) + rows * 2) % (rows * 2);
-      const r = hash2(wrapX, wrapY, p.seed);
-      const fill = r < p.fillChance ? 1 : 0;
-      let a = p.base + fill * p.fillLevel + (hash2(x, y, p.seed + 3) - 0.5) * 2 * p.noise;
-      a += line * (p.lineLevel - a);
-      const idx = y * size + x;
-      L.height[idx] = 1 - line * 0.8 + fill * 0.1;
-      writePixel(L, idx, a, a, a, p.roughPanel + line * (p.roughSeam - p.roughPanel), 1, line * p.lineGlow);
-    }
-  }
-  return L;
-}
-
-function rgb(hex: number): [number, number, number] {
-  return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
-}
-
-function hazardPixels(p: HazardPattern, size: number, tile: number): Layers {
-  const L = allocLayers(size);
-  const px = tile / size;
-  const period = tile / Math.max(1, Math.round(tile / p.period));
-  const a = rgb(p.colorA);
-  const b = rgb(p.colorB);
-  for (let y = 0; y < size; y++) {
-    const v = (y + 0.5) * px;
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) * px;
-      const s = (u + v) / period;
-      const f = s - Math.floor(s);
-      // 條紋邊緣 1 px 淡化。
-      const edgePx = px / period;
-      const onA = smooth(-edgePx, edgePx, f) * (1 - smooth(p.duty - edgePx, p.duty + edgePx, f));
-      const wear = 1 - hash2(x >> 2, y >> 2, p.seed) * p.wear;
-      const r = (b[0] + (a[0] - b[0]) * onA) * wear;
-      const g = (b[1] + (a[1] - b[1]) * onA) * wear;
-      const bb = (b[2] + (a[2] - b[2]) * onA) * wear;
-      const idx = y * size + x;
-      L.height[idx] = 1;
-      writePixel(L, idx, r, g, bb, 0.7 - onA * 0.1, 0.4, onA * p.glow);
-    }
-  }
-  return L;
-}
-
-function linesPixels(p: LinesPattern, size: number, tile: number): Layers {
-  const L = allocLayers(size);
-  const px = tile / size;
-  const spacing = tile / Math.max(1, Math.round(tile / p.spacing));
-  for (let y = 0; y < size; y++) {
-    const v = (y + 0.5) * px;
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) * px;
-      const m = Math.max(lineMask(distToLine(u, spacing), p.width, px), lineMask(distToLine(v, spacing), p.width, px));
-      const idx = y * size + x;
-      L.height[idx] = 1;
-      const a = p.base + (1 - p.base) * m;
-      writePixel(L, idx, a, a, a, 1, 1, m);
-    }
-  }
-  return L;
-}
-
-function gridLayers(p: GridPattern, size: number): Layers {
-  const cfg: GreyboxConfig = { ...GREYBOX_CONFIG, ...p.config, textureSize: size };
-  const px = makeGridPixels(cfg);
-  const L = allocLayers(size);
-  L.albedo.set(px);
-  for (let i = 0; i < size * size; i++) {
-    L.height[i] = 1;
-    L.surface[i * 4] = 255;
-    L.surface[i * 4 + 1] = 255;
-    L.surface[i * 4 + 2] = 255;
-    L.surface[i * 4 + 3] = 255;
-    L.glow[i * 4 + 3] = 255;
-  }
-  return L;
-}
-
-/** 產生圖樣的像素（純函式；相同規格與尺寸結果相同）。 */
-export function generatePattern(spec: PatternSpec, size = TEXTURE_CONFIG.size, tileMeters = TEXTURE_CONFIG.tileMeters): PatternPixels {
-  let L: Layers;
-  let bump = 0;
-  switch (spec.kind) {
-    case 'panel':
-      L = panelPixels(spec, size, tileMeters);
-      bump = spec.bump;
-      break;
-    case 'hex':
-      L = hexPixels(spec, size);
-      bump = spec.bump;
-      break;
-    case 'hazard':
-      L = hazardPixels(spec, size, tileMeters);
-      break;
-    case 'lines':
-      L = linesPixels(spec, size, tileMeters);
-      break;
-    case 'grid':
-      L = gridLayers(spec, size);
-      break;
-  }
-  // 高度以「像素」為單位換算斜率：bump 為 1 時，接縫邊緣約 45°。
-  const normal = heightToNormal(L.height, size, bump);
-  return { size, albedo: L.albedo, surface: L.surface, normal, glow: L.glow, hasGlow: L.hasGlow };
-}
-
-/** 圖樣快取的 key（規格欄位排序後的 JSON + 尺寸）。 */
-export function patternKey(spec: PatternSpec, size: number): string {
-  const keys = Object.keys(spec).sort();
-  const parts = keys.map((k) => `${k}=${JSON.stringify((spec as unknown as Record<string, unknown>)[k])}`);
-  return `${parts.join(';')}@${size}`;
-}
-
-// ── GPU 貼圖 ───────────────────────────────────────────
-
-export interface PatternTextures {
+export interface PackedTextures {
   key: string;
-  map: THREE.DataTexture;
-  surface: THREE.DataTexture;
-  normal: THREE.DataTexture;
-  /** 沒有任何發光像素時為 null。 */
-  glow: THREE.DataTexture | null;
+  /** A：albedo + 粗糙度（細節層：線性的細節資料）。 */
+  a: THREE.DataTexture;
+  /** B：法線 XY + 金屬度 + 發光（細節層為 null）。 */
+  b: THREE.DataTexture | null;
+  sizeClass: SizeClass;
+  /** 目前像素的邊長（0 = 還是 1 × 1 的中性像素）。 */
+  size: number;
+  hasGlow: boolean;
+  /** 生成完成的 Promise（沒有進行中的工作時為 null）。 */
+  pending: Promise<void> | null;
 }
+
+/** 生成函式（預設用 TextureJobs；測試可傳同步函式）。 */
+export type PatternGenerator = (spec: PatternSpec, size: number, tileMeters: number) => Promise<GenerationResult> | GenerationResult;
+
+export interface TextureStats {
+  /** GPU 貼圖數（不含 1 × 1 的占位）。 */
+  textures: number;
+  /** 圖樣數（快取項目）。 */
+  patterns: number;
+  /** 估計記憶體（位元組，RGBA8 含 mipmap）。 */
+  bytes: number;
+  mib: number;
+  /** 各類別的目前解析度。 */
+  sizes: TextureSizes;
+  anisotropy: number;
+  /** 累計生成次數與時間（毫秒）、最近一次批次的牆鐘時間。 */
+  generated: number;
+  generateMs: number;
+  lastBatchMs: number;
+  /** 生成方式（worker／main）與主執行緒上最長的連續區段（毫秒）。 */
+  mode: GenerationMode;
+  /** Worker 數（main 模式為 0）。 */
+  workers: number;
+  maxSliceMs: number;
+  /** 進行中的生成工作。 */
+  pending: number;
+}
+
+const BYTES_PER_PIXEL = 4;
+const MIP_FACTOR = 4 / 3;
+
+/** 一張 size × size 的 RGBA8 貼圖（含 mipmap）的估計記憶體（位元組）。 */
+export function textureBytes(size: number): number {
+  return size * size * BYTES_PER_PIXEL * MIP_FACTOR;
+}
+
+/** 估計記憶體：各類別的貼圖張數 × 該類別的解析度。 */
+export function estimateTextureMemory(counts: Readonly<Record<SizeClass, number>>, sizes: Readonly<TextureSizes>): number {
+  return counts.env * textureBytes(sizes.env) + counts.detail * textureBytes(sizes.detail) + counts.object * textureBytes(sizes.object);
+}
+
+/** 預算檢查（MiB）。 */
+export function checkTextureBudget(bytes: number, budgetMiB: number): { mib: number; budgetMiB: number; ok: boolean; ratio: number } {
+  const mib = bytes / 1048576;
+  return { mib, budgetMiB, ok: mib <= budgetMiB, ratio: budgetMiB > 0 ? mib / budgetMiB : Infinity };
+}
+
+// 1 × 1 中性像素：A = 淺灰、粗糙度 0.7；B = 法線朝上、金屬度 1、無發光；細節層 = 中性。
+const NEUTRAL_A = new Uint8Array([200, 200, 200, 180]);
+const NEUTRAL_B = new Uint8Array([128, 128, 255, 0]);
+const NEUTRAL_DETAIL = new Uint8Array([128, 128, 128, 0]);
 
 export function makeDataTexture(data: Uint8Array, size: number, colorSpace: THREE.ColorSpace, anisotropy: number): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -447,87 +120,311 @@ export function makeDataTexture(data: Uint8Array, size: number, colorSpace: THRE
   return tex;
 }
 
-export type PatternFactory = (spec: PatternSpec, size: number, anisotropy: number, key: string) => PatternTextures;
+/** 換掉 DataTexture 的像素（尺寸可能不同：先釋放舊的 GPU 資源，下次使用時重新配置並上傳）。 */
+export function replacePixels(tex: THREE.DataTexture, data: Uint8Array, size: number): void {
+  const resized = tex.image.width !== size || tex.image.height !== size;
+  tex.image = { data, width: size, height: size };
+  if (resized) tex.dispose();
+  tex.needsUpdate = true;
+}
 
-export const defaultPatternFactory: PatternFactory = (spec, size, anisotropy, key) => {
-  const px = generatePattern(spec, size);
-  const map = makeDataTexture(px.albedo, size, THREE.SRGBColorSpace, anisotropy);
-  const surface = makeDataTexture(px.surface, size, THREE.NoColorSpace, anisotropy);
-  const normal = makeDataTexture(px.normal, size, THREE.NoColorSpace, anisotropy);
-  const glow = px.hasGlow ? makeDataTexture(px.glow, size, THREE.SRGBColorSpace, anisotropy) : null;
-  map.name = `${spec.kind}:map`;
-  surface.name = `${spec.kind}:surface`;
-  normal.name = `${spec.kind}:normal`;
-  if (glow) glow.name = `${spec.kind}:glow`;
-  return { key, map, surface, normal, glow };
+let sharedJobs: TextureJobs | null = null;
+
+/** 預設生成函式：共用的 TextureJobs（Worker 優先）。 */
+export function defaultJobs(): TextureJobs {
+  sharedJobs ??= new TextureJobs();
+  return sharedJobs;
+}
+
+export const defaultGenerator: PatternGenerator = (spec, size, tile) => defaultJobs().generate(spec, size, tile);
+
+/** 同步生成（測試、工具用）。 */
+export const syncGenerator: PatternGenerator = (spec, size, tile) => {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const px: PackedPixels = generatePacked(spec, size, tile);
+  return { ...px, ms: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0, via: 'main' };
 };
 
-/** 程序貼圖快取：相同規格只生成一次。 */
+interface Entry extends PackedTextures {
+  spec: PatternSpec;
+  owners: Set<string>;
+  /** 要求的尺寸（進行中或已完成）。 */
+  want: number;
+  disposed: boolean;
+}
+
+function isPromise<T>(x: unknown): x is Promise<T> {
+  return typeof (x as Promise<T> | null)?.then === 'function';
+}
+
+/** 程序貼圖快取：相同規格只生成一次；依使用者參照計數釋放。 */
 export class TextureCache {
-  private readonly entries = new Map<string, PatternTextures>();
+  private readonly entries = new Map<string, Entry>();
+  private readonly sizes: TextureSizes;
+  private gpuMaxAnisotropy = 16;
+  private anisotropyCap: number;
+  private anisotropy: number;
   /** 實際生成次數（測試、除錯用）。 */
   generated = 0;
-  /** 累計生成時間（毫秒）。 */
+  /** 累計生成時間（毫秒；Worker 內或主執行緒切片的計算時間）。 */
   generateMs = 0;
+  /** 最近一批（同時進行的工作）從開始到完成的牆鐘時間。 */
+  lastBatchMs = 0;
+  private batchStart = 0;
+  private inFlight = 0;
 
   constructor(
     readonly config: TextureConfig = TEXTURE_CONFIG,
-    private anisotropy = 1,
-    private readonly factory: PatternFactory = defaultPatternFactory,
-  ) {}
+    anisotropy = 1,
+    private readonly generator: PatternGenerator = defaultGenerator,
+    private readonly jobs: TextureJobs | null = generator === defaultGenerator ? defaultJobs() : null,
+  ) {
+    this.sizes = { env: config.size, detail: Math.max(64, config.size / 2), object: Math.max(64, config.size / 2) };
+    this.anisotropyCap = config.maxAnisotropy > 0 ? config.maxAnisotropy : 16;
+    this.anisotropy = Math.max(1, Math.min(this.anisotropyCap, anisotropy));
+  }
 
-  /** 顯示卡的最大 anisotropy（之後新生成的貼圖使用，config.maxAnisotropy > 0 時取較小者）。 */
+  /** 顯示卡的最大 anisotropy（config.maxAnisotropy > 0 時取較小者）。 */
   setMaxAnisotropy(max: number): void {
-    this.anisotropy = this.config.maxAnisotropy > 0 ? Math.min(this.config.maxAnisotropy, max) : max;
+    this.gpuMaxAnisotropy = Math.max(1, max);
+    this.applyAnisotropy(Math.min(this.gpuMaxAnisotropy, this.config.maxAnisotropy > 0 ? this.config.maxAnisotropy : this.gpuMaxAnisotropy));
+  }
+
+  /** 目前的 anisotropy（已夾在顯示卡最大值內）。 */
+  get currentAnisotropy(): number {
+    return this.anisotropy;
   }
 
   get size(): number {
     return this.entries.size;
   }
 
-  get(spec: PatternSpec): PatternTextures {
-    const size = this.config.size;
-    const key = patternKey(spec, size);
+  /** 各類別的目前解析度。 */
+  get currentSizes(): Readonly<TextureSizes> {
+    return this.sizes;
+  }
+
+  /**
+   * 套用畫質（解析度、anisotropy 上限）：解析度改變的貼圖以新尺寸重新生成（同一組貼圖物件換內容）。
+   * 回傳是否有任何改變。
+   */
+  setQuality(q: Partial<TextureSizes> & { anisotropy?: number }): boolean {
+    let changed = false;
+    for (const k of ['env', 'detail', 'object'] as const) {
+      const v = q[k];
+      if (v !== undefined && v > 0 && v !== this.sizes[k]) {
+        this.sizes[k] = v;
+        changed = true;
+      }
+    }
+    if (q.anisotropy !== undefined) {
+      const cap = this.config.maxAnisotropy > 0 ? Math.min(this.config.maxAnisotropy, q.anisotropy) : q.anisotropy;
+      this.anisotropyCap = Math.max(1, cap);
+      const a = Math.max(1, Math.min(this.anisotropyCap, this.gpuMaxAnisotropy));
+      if (a !== this.anisotropy) {
+        this.applyAnisotropy(a);
+        changed = true;
+      }
+    }
+    if (changed) for (const e of this.entries.values()) this.ensure(e);
+    return changed;
+  }
+
+  private applyAnisotropy(a: number): void {
+    const next = Math.max(1, Math.min(a, this.anisotropyCap));
+    if (next === this.anisotropy) return;
+    this.anisotropy = next;
+    for (const e of this.entries.values()) {
+      for (const t of [e.a, e.b]) {
+        if (!t) continue;
+        t.anisotropy = next;
+        t.needsUpdate = true;
+      }
+    }
+  }
+
+  /** 取得（必要時建立）圖樣的貼圖，並記錄使用者。 */
+  acquire(spec: PatternSpec, owner = 'shared', sizeClass: SizeClass = 'env'): PackedTextures {
+    const key = `${sizeClass}|${specKey(spec)}`;
     let e = this.entries.get(key);
     if (!e) {
-      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      e = this.factory(spec, size, this.anisotropy, key);
-      this.generateMs += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-      this.generated++;
+      const detail = spec.kind === 'detail';
+      const a = makeDataTexture(new Uint8Array(detail ? NEUTRAL_DETAIL : NEUTRAL_A), 1, detail ? THREE.NoColorSpace : THREE.SRGBColorSpace, this.anisotropy);
+      const b = detail ? null : makeDataTexture(new Uint8Array(NEUTRAL_B), 1, THREE.NoColorSpace, this.anisotropy);
+      a.name = `${spec.kind}:a`;
+      if (b) b.name = `${spec.kind}:b`;
+      e = {
+        key,
+        spec: JSON.parse(JSON.stringify(spec)) as PatternSpec,
+        a,
+        b,
+        sizeClass,
+        size: 0,
+        hasGlow: false,
+        pending: null,
+        owners: new Set(),
+        want: 0,
+        disposed: false,
+      };
       this.entries.set(key, e);
+      this.ensure(e);
     }
+    e.owners.add(owner);
     return e;
+  }
+
+  /** 舊介面（M1-09）：以 'shared' 使用者取得環境貼圖。 */
+  get(spec: PatternSpec): PackedTextures {
+    return this.acquire(spec, 'shared', 'env');
+  }
+
+  /** 是否已有這個規格（任何尺寸類別）。 */
+  has(spec: PatternSpec, sizeClass: SizeClass = 'env'): boolean {
+    return this.entries.has(`${sizeClass}|${specKey(spec)}`);
+  }
+
+  /** 移除使用者；沒有使用者的貼圖立即釋放。回傳釋放的圖樣數。 */
+  release(owner: string, only?: PackedTextures): number {
+    let n = 0;
+    for (const [key, e] of this.entries) {
+      if (only && e !== only) continue;
+      if (!e.owners.delete(owner)) continue;
+      if (e.owners.size === 0) {
+        this.disposeEntry(e);
+        this.entries.delete(key);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /** 使用者數（除錯）。 */
+  owners(p: PackedTextures): string[] {
+    return [...((p as Entry).owners ?? [])];
+  }
+
+  /** 等待全部生成完成。 */
+  async whenReady(): Promise<void> {
+    for (;;) {
+      const list = [...this.entries.values()].map((e) => e.pending).filter((p): p is Promise<void> => p !== null);
+      if (list.length === 0) return;
+      await Promise.all(list);
+    }
+  }
+
+  /** 進行中的生成工作數。 */
+  get pendingCount(): number {
+    let n = 0;
+    for (const e of this.entries.values()) if (e.pending) n++;
+    return n;
+  }
+
+  private ensure(e: Entry): void {
+    const want = this.sizes[e.sizeClass];
+    if (e.want === want && (e.size === want || e.pending)) return;
+    e.want = want;
+    if (this.inFlight === 0) this.batchStart = performance.now();
+    this.inFlight++;
+    const tile = patternTile(e.spec, this.config.tileMeters);
+    const done = (r: GenerationResult): void => {
+      this.generated++;
+      this.generateMs += r.ms;
+      if (e.disposed || e.want !== want) return; // 已釋放或又換了解析度：丟掉
+      replacePixels(e.a, r.a, r.size);
+      if (e.b && r.b) replacePixels(e.b, r.b, r.size);
+      e.size = r.size;
+      e.hasGlow = r.hasGlow;
+    };
+    const finish = (): void => {
+      this.inFlight--;
+      if (this.inFlight === 0) this.lastBatchMs = performance.now() - this.batchStart;
+    };
+    let result: Promise<GenerationResult> | GenerationResult;
+    try {
+      result = this.generator(e.spec, want, tile);
+    } catch (err) {
+      finish();
+      throw err;
+    }
+    if (!isPromise<GenerationResult>(result)) {
+      done(result);
+      finish();
+      e.pending = null;
+      return;
+    }
+    const p = result.then(done, (err: unknown) => console.warn(`[shardwake] 程序貼圖生成失敗：${e.spec.kind}`, err)).finally(finish);
+    const tracked = p.then(() => {
+      if (e.pending === tracked) e.pending = null;
+    });
+    e.pending = tracked;
   }
 
   /** 所有貼圖（預熱時先上傳到 GPU）。 */
   textures(): THREE.Texture[] {
     const out: THREE.Texture[] = [];
     for (const e of this.entries.values()) {
-      out.push(e.map, e.surface, e.normal);
-      if (e.glow) out.push(e.glow);
+      out.push(e.a);
+      if (e.b) out.push(e.b);
     }
     return out;
   }
 
-  /** 丟掉某個規格的快取（調參面板改了圖樣參數後重建）；回傳是否存在。 */
-  invalidate(spec: PatternSpec): boolean {
-    const key = patternKey(spec, this.config.size);
+  /** 統計（面板監看、探針）。 */
+  stats(): TextureStats {
+    let textures = 0;
+    let bytes = 0;
+    for (const e of this.entries.values()) {
+      if (e.size <= 0) continue;
+      const n = e.b ? 2 : 1;
+      textures += n;
+      bytes += n * textureBytes(e.size);
+    }
+    const jobs = this.jobs;
+    return {
+      textures,
+      patterns: this.entries.size,
+      bytes: Math.round(bytes),
+      mib: +(bytes / 1048576).toFixed(2),
+      sizes: { ...this.sizes },
+      anisotropy: this.anisotropy,
+      generated: this.generated,
+      generateMs: +this.generateMs.toFixed(1),
+      lastBatchMs: +this.lastBatchMs.toFixed(1),
+      mode: jobs?.mode ?? 'main',
+      workers: jobs?.workerCount ?? 0,
+      maxSliceMs: +(jobs?.stats.maxSliceMs ?? 0).toFixed(1),
+      pending: this.pendingCount,
+    };
+  }
+
+  /** Worker 與主執行緒對同一個規格的結果是否相同（#debug）。 */
+  async verifyWorker(spec?: PatternSpec, size = 256): Promise<{ same: boolean | null; mode: GenerationMode } | null> {
+    const jobs = this.jobs;
+    if (!jobs) return null;
+    const s = spec ?? [...this.entries.values()].find((e) => e.sizeClass === 'env')?.spec;
+    if (!s) return null;
+    const r = await jobs.verify(s, size, patternTile(s, this.config.tileMeters));
+    return { same: r.same, mode: r.mode };
+  }
+
+  /** 丟掉某個規格的快取（舊介面；回傳是否存在）。 */
+  invalidate(spec: PatternSpec, sizeClass: SizeClass = 'env'): boolean {
+    const key = `${sizeClass}|${specKey(spec)}`;
     const e = this.entries.get(key);
     if (!e) return false;
-    disposePattern(e);
+    this.disposeEntry(e);
     this.entries.delete(key);
     return true;
   }
 
+  private disposeEntry(e: Entry): void {
+    e.disposed = true;
+    e.a.dispose();
+    e.b?.dispose();
+  }
+
   dispose(): void {
-    for (const e of this.entries.values()) disposePattern(e);
+    for (const e of this.entries.values()) this.disposeEntry(e);
     this.entries.clear();
   }
-}
-
-function disposePattern(e: PatternTextures): void {
-  e.map.dispose();
-  e.surface.dispose();
-  e.normal.dispose();
-  e.glow?.dispose();
 }

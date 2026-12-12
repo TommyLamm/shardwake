@@ -12,6 +12,7 @@ import { COLLISION_PRESETS } from '@/physics/groups';
 import type { Physics } from '@/physics/Physics';
 import { DEFAULT_SURFACE, type SurfaceInfo } from '@/physics/SurfaceRegistry';
 import { PlainVisuals, type LevelVisuals } from '@/world/Greybox';
+import { addEdgeAttributes } from '@/world/SurfaceShader';
 import { LEVEL_MATERIAL_TABLE, type MaterialTable } from '@/world/MaterialDefs';
 import {
   CYLINDER_DEFAULT_SEGMENTS,
@@ -151,36 +152,50 @@ const _q2 = new THREE.Quaternion();
 
 // ── 網格 ───────────────────────────────────────────────
 
-/** 基本體在自己座標系（primitiveTransform 的中心）中的幾何（含法線，UV 之後重算）。 */
+/**
+ * 基本體在自己座標系（primitiveTransform 的中心）中的幾何（含法線，UV 之後重算）。
+ * M4-01：另帶 swBox／swHalf 頂點屬性（表面著色器的邊緣磨損與牆腳髒污；trimesh 沒有邊緣資訊，全部 0）。
+ */
 export function primitiveLocalGeometry(p: LevelPrimitive): THREE.BufferGeometry {
   switch (p.type) {
     case 'box':
-      return new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
+      return addEdgeAttributes(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), { type: 'box', half: [p.size[0] / 2, p.size[1] / 2, p.size[2] / 2] });
     case 'ramp': {
       const { length } = rampGeometry(p);
-      return new THREE.BoxGeometry(p.size[0], p.thickness ?? RAMP_DEFAULT_THICKNESS, length);
+      const t = p.thickness ?? RAMP_DEFAULT_THICKNESS;
+      return addEdgeAttributes(new THREE.BoxGeometry(p.size[0], t, length), { type: 'box', half: [p.size[0] / 2, t / 2, length / 2] });
     }
     case 'cylinder': {
       const r = p.size[0] / 2;
-      return new THREE.CylinderGeometry(r, r, p.size[1], p.segments ?? CYLINDER_DEFAULT_SEGMENTS, 1);
+      const g = new THREE.CylinderGeometry(r, r, p.size[1], p.segments ?? CYLINDER_DEFAULT_SEGMENTS, 1);
+      return addEdgeAttributes(g, { type: 'cylinder', halfHeight: p.size[1] / 2, radiusTop: r, radiusBottom: r });
     }
     case 'trimesh':
-      return flatTrimeshGeometry(p.vertices, p.indices);
+      return addEdgeAttributes(flatTrimeshGeometry(p.vertices, p.indices, p.uvs), { type: 'none' });
   }
 }
 
-/** 由頂點／索引建立平面著色（每個三角形獨立頂點）的帶索引幾何。 */
-export function flatTrimeshGeometry(vertices: readonly number[], indices: readonly number[]): THREE.BufferGeometry {
+/**
+ * 由頂點／索引建立平面著色（每個三角形獨立頂點）的帶索引幾何。uvs（選填，以公尺計、依頂點索引）存在時保留在 uv 屬性，
+ * 並標記 userData.metricUvs（toWorldWithGridUVs 改用它，例如半管的弧長 UV）。
+ */
+export function flatTrimeshGeometry(vertices: readonly number[], indices: readonly number[], uvs?: readonly number[]): THREE.BufferGeometry {
   const pos = new Float32Array(indices.length * 3);
+  const uv = new Float32Array(indices.length * 2);
   for (let i = 0; i < indices.length; i++) {
     const v = indices[i]! * 3;
     pos[i * 3] = vertices[v]!;
     pos[i * 3 + 1] = vertices[v + 1]!;
     pos[i * 3 + 2] = vertices[v + 2]!;
+    if (uvs) {
+      uv[i * 2] = uvs[indices[i]! * 2]!;
+      uv[i * 2 + 1] = uvs[indices[i]! * 2 + 1]!;
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(indices.length * 2), 2));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (uvs) geo.userData.metricUvs = true;
   const index = new Uint32Array(indices.length);
   for (let i = 0; i < index.length; i++) index[i] = i;
   geo.setIndex(new THREE.BufferAttribute(index, 1));
@@ -199,12 +214,15 @@ const _one = new THREE.Vector3(1, 1, 1);
  * 把 local 幾何變換到世界座標，並以「公尺 / tileMeters」重算 UV：
  * 依 local 法線的主軸挑兩條 local 切線，轉到世界後與世界座標內積；
  * 沒有旋轉的面會和世界格線對齊（相鄰地板的線接得起來），斜坡沿坡面量測、不拉伸。
+ * M4-01：側面的 u 方向朝「面向該面時的右手邊」（標誌字樣不會左右相反）；圓柱側面改用弧長（不再因投影壓縮），
+ * 端面照舊；帶公尺 UV 的 trimesh（userData.metricUvs，例如半管的弧長）直接用它。
  */
 export function toWorldWithGridUVs(
   geo: THREE.BufferGeometry,
   pos: THREE.Vector3,
   quat: THREE.Quaternion,
   tileMeters: number,
+  shape?: { type: 'cylinder'; radius: number },
 ): THREE.BufferGeometry {
   const position = geo.getAttribute('position');
   const normal = geo.getAttribute('normal');
@@ -214,24 +232,36 @@ export function toWorldWithGridUVs(
     geo.setAttribute('uv', uv);
   }
   const inv = 1 / tileMeters;
+  const metric = geo.userData.metricUvs === true;
+  const circumference = shape ? 2 * Math.PI * shape.radius : 0;
   for (let i = 0; i < position.count; i++) {
+    if (metric) {
+      uv.setXY(i, uv.getX(i) * inv, uv.getY(i) * inv);
+      continue;
+    }
     _n.set(normal.getX(i), normal.getY(i), normal.getZ(i));
     const ax = Math.abs(_n.x);
     const ay = Math.abs(_n.y);
     const az = Math.abs(_n.z);
+    _p.set(position.getX(i), position.getY(i), position.getZ(i)).applyQuaternion(quat).add(pos);
+    if (shape && ay < 0.5) {
+      // 圓柱側面：u = 弧長（CylinderGeometry 原本的 u 是 0–1 的圓周比例），v = 沿軸的世界距離。
+      _t2.set(0, 1, 0).applyQuaternion(quat);
+      uv.setXY(i, uv.getX(i) * circumference * inv, _p.dot(_t2) * inv);
+      continue;
+    }
     if (ay >= ax && ay >= az) {
       _t1.set(1, 0, 0);
       _t2.set(0, 0, 1);
     } else if (ax >= az) {
-      _t1.set(0, 0, 1);
+      _t1.set(0, 0, _n.x > 0 ? -1 : 1);
       _t2.set(0, 1, 0);
     } else {
-      _t1.set(1, 0, 0);
+      _t1.set(_n.z > 0 ? 1 : -1, 0, 0);
       _t2.set(0, 1, 0);
     }
     _t1.applyQuaternion(quat);
     _t2.applyQuaternion(quat);
-    _p.set(position.getX(i), position.getY(i), position.getZ(i)).applyQuaternion(quat).add(pos);
     uv.setXY(i, _p.dot(_t1) * inv, _p.dot(_t2) * inv);
   }
   uv.needsUpdate = true;
@@ -244,7 +274,7 @@ export function toWorldWithGridUVs(
 export function primitiveWorldGeometry(p: LevelPrimitive, tileMeters: number): THREE.BufferGeometry {
   const { pos, quat } = primitiveTransform(p, _v3, _q3);
   const geo = primitiveLocalGeometry(p);
-  return toWorldWithGridUVs(geo, pos, quat, tileMeters);
+  return toWorldWithGridUVs(geo, pos, quat, tileMeters, p.type === 'cylinder' ? { type: 'cylinder', radius: p.size[0] / 2 } : undefined);
 }
 const _v3 = new THREE.Vector3();
 const _q3 = new THREE.Quaternion();
@@ -311,7 +341,7 @@ export function buildLevel(data: LevelData, options: BuildOptions = {}): LevelBu
     if (list.length > 1) for (const g of list) g.dispose();
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
-    const mesh = new THREE.Mesh(merged, visuals.material(materialId));
+    const mesh = new THREE.Mesh(merged, visuals.material(materialId, data.id));
     mesh.name = `level:${data.id}:${materialId}`;
     const shadow = visuals.shadowFlags?.(materialId);
     mesh.castShadow = shadow?.cast ?? false;

@@ -179,8 +179,12 @@ export class LevelManager implements GameSystem {
     this.getFocus = getFocus;
   }
 
-  /** 卸載目前關卡、重建物理世界、建構新關卡。 */
-  async load(level: Level): Promise<Level> {
+  /**
+   * 卸載目前關卡、重建物理世界、建構新關卡。
+   * options.waitForVisuals（預設 true，M4-01）：等程序貼圖生成完成再回報載入完成；啟動時傳 false，
+   * 讓貼圖在 Worker 生成的同時繼續其他啟動工作（啟動流程在預熱前另外等待）。
+   */
+  async load(level: Level, options: { waitForVisuals?: boolean } = {}): Promise<Level> {
     if (this.loading) await this.loading.catch(() => undefined);
     const run = async (): Promise<Level> => {
       this.unload();
@@ -201,12 +205,15 @@ export class LevelManager implements GameSystem {
         });
       } catch (err) {
         level.dispose();
+        this.options.visuals?.releaseOwner?.(level.id);
         root.removeFromParent();
         this.root = null;
         physics.resetWorld();
         throw err;
       }
       physics.syncQueries();
+      // M4-01：等程序貼圖生成完成（Worker 非同步）再回報載入完成，避免第一個畫面出現占位的中性貼圖。
+      if (options.waitForVisuals !== false) await this.options.visuals?.whenReady?.();
       this._current = level;
       bus?.emit('level:loaded', { id: level.id, name: level.name });
       return level;
@@ -228,6 +235,8 @@ export class LevelManager implements GameSystem {
     level.dispose();
     this.root?.removeFromParent();
     this.root = null;
+    // M4-01：釋放關卡專屬的材質與程序貼圖（其他關卡或共用的保留）。
+    this.options.visuals?.releaseOwner?.(level.id);
     this.options.bus?.emit('level:unloaded', { id: level.id });
   }
 

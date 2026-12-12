@@ -17,6 +17,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEG2RAD } from '@/core/math';
 import type { WeaponModelDef } from '@/weapons/WeaponDef';
+import { addEdgeAttributes } from '@/world/SurfaceShader';
+import type { ObjectFinishId } from '@/world/MaterialDefs';
 
 export type ModelMaterialKey = 'body' | 'accent' | 'dark' | 'glow' | 'lens' | 'dot' | 'suit' | 'heat';
 export type ModelPartGroup = 'static' | 'magazine' | 'pump' | 'spin';
@@ -72,6 +74,16 @@ export interface ModelStyle {
   dotIntensity: number;
   kit: ModelKit;
   glow: GlowPlacement;
+  /** 塗裝磨損（0–1，M4-01：邊緣露出金屬的程度，乘在 OBJECT_FINISHES.gunBody 的 wear 上）。 */
+  paintWear: number;
+  /** 細刮痕（0–1，M4-01）。 */
+  scratches: number;
+}
+
+/** 物件表面的套用介面（M4-01；MaterialLibrary 實作）。 */
+export interface ModelSurfaceProvider {
+  decorate(material: THREE.MeshStandardMaterial, finishId: ObjectFinishId, overrides?: { wear?: number; scratches?: number }): void;
+  undecorate(material: THREE.Material): void;
 }
 
 const DEFAULT_STYLE: ModelStyle = {
@@ -93,12 +105,14 @@ const DEFAULT_STYLE: ModelStyle = {
   dotIntensity: 6,
   kit: 'none',
   glow: 'side',
+  paintWear: 0.5,
+  scratches: 0.35,
 };
 
 export const MODEL_STYLES: Record<string, ModelStyle> = {
   default: { ...DEFAULT_STYLE },
   // 賽洛斯精工：修長、亮白烤漆、細長側發光線、頂部精密脊條。
-  cyros: { ...DEFAULT_STYLE, widthRatio: 0.52, stockLength: 0.18, bodyRoughness: 0.32, bodyMetalness: 0.35, accentRoughness: 0.28, accentMetalness: 0.8, kit: 'cyros', glow: 'side' },
+  cyros: { ...DEFAULT_STYLE, widthRatio: 0.52, stockLength: 0.18, bodyRoughness: 0.32, bodyMetalness: 0.35, accentRoughness: 0.28, accentMetalness: 0.8, kit: 'cyros', glow: 'side', paintWear: 0.25, scratches: 0.2 },
   // 鐵砧重工：厚重、側裝甲板與鉚釘、大型制退器、後段短發光條。
   anvilcore: {
     ...DEFAULT_STYLE,
@@ -113,9 +127,11 @@ export const MODEL_STYLES: Record<string, ModelStyle> = {
     accentMetalness: 0.6,
     kit: 'anvilcore',
     glow: 'rear',
+    paintWear: 0.7,
+    scratches: 0.5,
   },
   // 脈衝實驗室：圓潤、電容管、槍管上的發光環。
-  pulse: { ...DEFAULT_STYLE, widthRatio: 0.62, handguardRatio: 0.55, bodyRoughness: 0.38, bodyMetalness: 0.6, accentRoughness: 0.3, accentMetalness: 0.75, kit: 'pulse', glow: 'rings' },
+  pulse: { ...DEFAULT_STYLE, widthRatio: 0.62, handguardRatio: 0.55, bodyRoughness: 0.38, bodyMetalness: 0.6, accentRoughness: 0.3, accentMetalness: 0.75, kit: 'pulse', glow: 'rings', paintWear: 0.35, scratches: 0.25 },
   // 拾荒聯合：拼裝、焊上去的鋼板與綁帶、斜貼的發光條。
   scrapworks: {
     ...DEFAULT_STYLE,
@@ -129,6 +145,8 @@ export const MODEL_STYLES: Record<string, ModelStyle> = {
     accentMetalness: 0.5,
     kit: 'scrapworks',
     glow: 'stripe',
+    paintWear: 1,
+    scratches: 0.8,
   },
   // 幽影工坊：低矮、斜切的背鰭與下顎板、下緣細發光線。
   umbra: {
@@ -143,6 +161,8 @@ export const MODEL_STYLES: Record<string, ModelStyle> = {
     accentMetalness: 0.55,
     kit: 'umbra',
     glow: 'edge',
+    paintWear: 0.4,
+    scratches: 0.3,
   },
 };
 
@@ -819,11 +839,17 @@ export function weaponModelKey(m: Readonly<WeaponModelDef>, options: WeaponModel
   );
 }
 
-function partGeometry(p: ModelPart, segments: number): THREE.BufferGeometry {
+/** 部件幾何（M4-01：帶 swBox／swHalf 邊緣屬性，表面著色器據此畫邊緣磨損）。 */
+export function partGeometry(p: ModelPart, segments: number): THREE.BufferGeometry {
   const g =
     p.shape === 'box'
-      ? new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2])
-      : new THREE.CylinderGeometry(p.size[0], p.size[1], p.size[2], Math.max(3, Math.min(segments, p.segments ?? segments)), 1).rotateX(Math.PI / 2);
+      ? addEdgeAttributes(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), { type: 'box', half: [p.size[0] / 2, p.size[1] / 2, p.size[2] / 2] })
+      : addEdgeAttributes(new THREE.CylinderGeometry(p.size[0], p.size[1], p.size[2], Math.max(3, Math.min(segments, p.segments ?? segments)), 1), {
+          type: 'cylinder',
+          halfHeight: p.size[2] / 2,
+          radiusTop: p.size[0],
+          radiusBottom: p.size[1],
+        }).rotateX(Math.PI / 2);
   if (p.rot) {
     const e = new THREE.Euler(p.rot[0] * DEG2RAD, p.rot[1] * DEG2RAD, p.rot[2] * DEG2RAD, 'YXZ');
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(e));
@@ -854,9 +880,27 @@ export class WeaponModelFactory {
   created = 0;
   readonly config: WeaponModelConfig;
   private _lowMaterial: THREE.MeshStandardMaterial | null = null;
+  private surfaces: ModelSurfaceProvider | null = null;
+  /** 共用材質的表面設定（M4-01：材質 → finish 與覆寫）。 */
+  private readonly finishes = new Map<THREE.Material, { finish: ObjectFinishId; overrides?: { wear?: number; scratches?: number } }>();
 
   constructor(config: WeaponModelConfig = WEAPON_MODEL_CONFIG) {
     this.config = config;
+  }
+
+  /**
+   * 物件表面（M4-01）：設定後，槍身、配件、握把與低細節材質套用近距離細節貼圖（拉絲、刮痕、刻字、滾花）與塗裝磨損。
+   * 已建立的共用材質也會一併更新（同一個材質物件，不用重建槍模）。
+   */
+  setSurfaceProvider(provider: ModelSurfaceProvider | null): void {
+    this.surfaces = provider;
+    if (!provider) return;
+    for (const [m, f] of this.finishes) provider.decorate(m as THREE.MeshStandardMaterial, f.finish, f.overrides);
+  }
+
+  private registerFinish(m: THREE.MeshStandardMaterial, finish: ObjectFinishId, overrides?: { wear?: number; scratches?: number }): void {
+    this.finishes.set(m, { finish, ...(overrides ? { overrides } : {}) });
+    this.surfaces?.decorate(m, finish, overrides);
   }
 
   /** 低細節槍模共用的材質（頂點色）；M2-03 的地面物品要把它加入預熱。 */
@@ -864,13 +908,15 @@ export class WeaponModelFactory {
     if (!this._lowMaterial) {
       this._lowMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45 });
       this._lowMaterial.name = 'vm:low';
+      this.registerFinish(this._lowMaterial, 'gunLow');
     }
     return this._lowMaterial;
   }
 
   /** 取得共用材質（同參數同物件）。 */
   sharedMaterial(key: ModelMaterialKey, color: string, style: Readonly<ModelStyle>): THREE.Material {
-    const id = `${key}:${color}:${key === 'body' ? `${style.bodyRoughness}/${style.bodyMetalness}` : key === 'accent' ? `${style.accentRoughness}/${style.accentMetalness}` : key === 'dot' ? style.dotIntensity : ''}`;
+    const wearTag = key === 'body' || key === 'accent' ? `/${style.paintWear}/${style.scratches}` : '';
+    const id = `${key}:${color}:${key === 'body' ? `${style.bodyRoughness}/${style.bodyMetalness}` : key === 'accent' ? `${style.accentRoughness}/${style.accentMetalness}` : key === 'dot' ? style.dotIntensity : ''}${wearTag}`;
     let mat = this.materials.get(id);
     if (mat) return mat;
     switch (key) {
@@ -895,6 +941,10 @@ export class WeaponModelFactory {
     }
     mat.name = `vm:${id}`;
     this.materials.set(id, mat);
+    // M4-01：槍身與配件 = 拉絲、刮痕、刻字 + 依廠商的塗裝磨損；握把等深色部件 = 滾花。
+    if (key === 'body' || key === 'accent') {
+      this.registerFinish(mat as THREE.MeshStandardMaterial, 'gunBody', { wear: 0.6 * style.paintWear * (key === 'accent' ? 1.3 : 1), scratches: style.scratches });
+    } else if (key === 'dark') this.registerFinish(mat as THREE.MeshStandardMaterial, 'gunGrip');
     return mat;
   }
 
@@ -1083,6 +1133,8 @@ export class WeaponModelFactory {
   }
 
   dispose(): void {
+    for (const m of this.finishes.keys()) this.surfaces?.undecorate(m);
+    this.finishes.clear();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
     this._lowMaterial?.dispose();

@@ -1616,7 +1616,11 @@ try {
                         await wait(1500);
                         const ai = { navOk: !!nav?.ok, navMs: Math.round(nav?.ms ?? -1), spawned, alive: sw.enemies.aliveCount, thinks: sw.enemies.enemies.reduce((n, e) => n + e.thinks, 0), coi: globalThis.crossOriginIsolated, sab: typeof SharedArrayBuffer };
                         sw.enemies.clear();
-                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, ai });
+                        // M4-01：iframe 內程序貼圖的生成方式（Worker 或主執行緒備援）與 Worker／主執行緒結果是否相同。
+                        const ts = sw.library.stats?.();
+                        const verify = await sw.library.textures.verifyWorker?.();
+                        const tex = ts ? { mode: ts.mode, workers: ts.workers, pending: ts.pending, same: verify?.same ?? null } : null;
+                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, ai, tex });
                         sw.save.deleteSave();
                         return out;
                       })()`,
@@ -1638,9 +1642,10 @@ try {
         if (!inv.open || inv.shown.mode !== 'paused' || inv.shown.menu !== 'inventory' || inv.shown.tiles < 1 || !inv.equipped || inv.closed !== 'playing' || inv.menu !== 'none')
           throw new Error(`iframe 內背包異常 ${JSON.stringify(inv)}`);
         if (!inv.ai.navOk || inv.ai.spawned !== 6 || inv.ai.alive < 6 || inv.ai.thinks < 30 || inv.ai.coi !== false) throw new Error(`iframe 內 AI 異常 ${JSON.stringify(inv.ai)}`);
+        if (inv.tex && (inv.tex.pending !== 0 || inv.tex.same === false)) throw new Error(`iframe 內程序貼圖異常 ${JSON.stringify(inv.tex)}`);
         const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
         if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
-        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）`;
+        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）${inv.tex ? `；程序貼圖 ${inv.tex.mode}${inv.tex.workers ? ` × ${inv.tex.workers}` : ''}（與主執行緒相同：${inv.tex.same}）` : ''}`;
       });
     } finally {
       sim.kill();

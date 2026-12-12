@@ -1,0 +1,232 @@
+// 程序貼圖的生成排程（M4-01）：優先在 Web Worker 生成（不阻塞主執行緒），Worker 不可用或失敗時退回主執行緒分批生成。
+// - Worker：Vite 打包成 assets/ 下的獨立檔案、以相對路徑載入；像素以可轉移的 ArrayBuffer 傳回（不使用 SharedArrayBuffer）。
+//   小型 Worker 池（預設 CPU 執行緒數 − 1，最多 4 個）：工作交給進行中最少的 Worker，1024 px 的整組貼圖平行生成。
+// - 主執行緒備援：同一個 generator（patterns.ts 的 generatePackedSteps）每次最多跑 sliceMs 毫秒就讓出主執行緒，
+//   不產生超過 50 ms 的長任務；結果與 Worker 逐位元相同（同一份純函式）。
+// - 統計：生成次數、累計與最長生成時間、主執行緒上最長的連續區段（maxSliceMs）。
+import { generatePackedSteps, hashBytes, type PackedPixels, type PatternSpec } from '@/world/patterns';
+import type { TextureJobReply, TextureJobRequest } from '@/world/textureJob';
+
+export type GenerationMode = 'worker' | 'main';
+
+export interface GenerationResult extends PackedPixels {
+  /** 生成時間（毫秒；Worker 內的計算時間或主執行緒累計的切片時間）。 */
+  ms: number;
+  via: GenerationMode;
+}
+
+export interface TextureJobsConfig {
+  /** 是否使用 Worker（false = 一律主執行緒）。 */
+  useWorker: boolean;
+  /** 主執行緒每個切片的時間上限（毫秒）。 */
+  sliceMs: number;
+  /** Worker 數上限（實際 = min(此值, CPU 執行緒數 − 1)，至少 1）。 */
+  maxWorkers: number;
+}
+
+export const TEXTURE_JOBS_CONFIG: TextureJobsConfig = {
+  useWorker: true,
+  sliceMs: 8,
+  maxWorkers: 4,
+};
+
+/** Worker 池大小：min(上限, CPU 執行緒數 − 1)，至少 1。 */
+export function workerPoolSize(maxWorkers: number, hardwareConcurrency: number | undefined): number {
+  const hc = Number.isFinite(hardwareConcurrency) && hardwareConcurrency! > 0 ? hardwareConcurrency! : 2;
+  return Math.max(1, Math.min(Math.floor(maxWorkers), hc - 1));
+}
+
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** 讓出主執行緒（MessageChannel 比 setTimeout(0) 快，沒有時退回 setTimeout）。 */
+export function yieldToEventLoop(): Promise<void> {
+  if (typeof MessageChannel !== 'undefined') {
+    return new Promise((resolve) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        ch.port1.close();
+        resolve();
+      };
+      ch.port2.postMessage(0);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 建立貼圖 Worker（瀏覽器；不支援時回傳 null）。 */
+export function createTextureWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  try {
+    return new Worker(new URL('./textureWorker.ts', import.meta.url), { type: 'module', name: 'shardwake-textures' });
+  } catch {
+    return null;
+  }
+}
+
+interface Pending {
+  req: TextureJobRequest;
+  slot: WorkerSlot;
+  resolve: (r: GenerationResult) => void;
+  reject: (err: Error) => void;
+}
+
+interface WorkerSlot {
+  worker: Worker;
+  busy: number;
+}
+
+export class TextureJobs {
+  /** 目前的生成方式（Worker 失敗後改為 main）。 */
+  mode: GenerationMode;
+  /** 統計。 */
+  readonly stats = { jobs: 0, worker: 0, main: 0, totalMs: 0, maxJobMs: 0, maxSliceMs: 0, workerErrors: 0 };
+  private workers: WorkerSlot[] | null = null;
+  private nextId = 1;
+  private readonly pending = new Map<number, Pending>();
+  private mainQueue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    readonly config: TextureJobsConfig = TEXTURE_JOBS_CONFIG,
+    private readonly makeWorker: () => Worker | null = createTextureWorker,
+  ) {
+    // 沒有 Worker 的環境（Node 測試）直接用主執行緒，不發出警告。
+    this.mode = config.useWorker && typeof Worker !== 'undefined' ? 'worker' : 'main';
+  }
+
+  /** 生成打包像素。 */
+  generate(spec: PatternSpec, size: number, tileMeters: number): Promise<GenerationResult> {
+    const req: TextureJobRequest = { id: this.nextId++, spec: JSON.parse(JSON.stringify(spec)) as PatternSpec, size, tileMeters };
+    this.stats.jobs++;
+    if (this.mode === 'worker' && this.config.useWorker) {
+      const slot = this.pickWorker();
+      if (slot) {
+        return new Promise((resolve, reject) => {
+          this.pending.set(req.id, { req, slot, resolve, reject });
+          slot.busy++;
+          try {
+            slot.worker.postMessage(req);
+          } catch (err) {
+            this.pending.delete(req.id);
+            slot.busy--;
+            this.fallback(err);
+            this.onMain(req).then(resolve, reject);
+          }
+        });
+      }
+    }
+    return this.onMain(req);
+  }
+
+  /** 主執行緒分批生成（測試與 Worker 備援；排隊依序執行）。 */
+  generateOnMain(spec: PatternSpec, size: number, tileMeters: number): Promise<GenerationResult> {
+    return this.onMain({ id: this.nextId++, spec, size, tileMeters });
+  }
+
+  /**
+   * Worker 與主執行緒對同一個規格的結果是否逐位元相同（#debug 與 npm run textures 用）。
+   * Worker 不可用時 worker 欄位為 null。
+   */
+  async verify(spec: PatternSpec, size: number, tileMeters: number): Promise<{ same: boolean | null; worker: string | null; main: string; mode: GenerationMode }> {
+    const main = await this.generateOnMain(spec, size, tileMeters);
+    const mainHash = hashBytes(main.a) + (main.b ? hashBytes(main.b) : '');
+    let workerHash: string | null = null;
+    if (this.config.useWorker && this.mode === 'worker') {
+      const r = await this.generate(spec, size, tileMeters);
+      if (r.via === 'worker') workerHash = hashBytes(r.a) + (r.b ? hashBytes(r.b) : '');
+    }
+    return { same: workerHash === null ? null : workerHash === mainHash, worker: workerHash, main: mainHash, mode: this.mode };
+  }
+
+  /** Worker 數（尚未建立時為 0）。 */
+  get workerCount(): number {
+    return this.workers?.length ?? 0;
+  }
+
+  dispose(): void {
+    for (const s of this.workers ?? []) s.worker.terminate();
+    this.workers = null;
+    for (const p of this.pending.values()) p.reject(new Error('貼圖生成已取消'));
+    this.pending.clear();
+  }
+
+  /** 進行中最少的 Worker（第一次呼叫時建立整個池；一個都建立不了時退回主執行緒）。 */
+  private pickWorker(): WorkerSlot | null {
+    if (!this.workers) {
+      const n = workerPoolSize(this.config.maxWorkers, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
+      const slots: WorkerSlot[] = [];
+      for (let i = 0; i < n; i++) {
+        const w = this.makeWorker();
+        if (!w) break;
+        w.onmessage = (e: MessageEvent<TextureJobReply>) => this.onReply(e.data);
+        w.onerror = (e: ErrorEvent) => {
+          e.preventDefault?.();
+          this.fallback(new Error(e.message || 'Worker 錯誤'));
+        };
+        w.onmessageerror = () => this.fallback(new Error('Worker 訊息錯誤'));
+        slots.push({ worker: w, busy: 0 });
+      }
+      if (slots.length === 0) {
+        this.fallback(new Error('Worker 不可用'));
+        return null;
+      }
+      this.workers = slots;
+    }
+    let best: WorkerSlot | null = null;
+    for (const s of this.workers) if (!best || s.busy < best.busy) best = s;
+    return best;
+  }
+
+  private onReply(r: TextureJobReply): void {
+    const p = this.pending.get(r.id);
+    if (!p) return;
+    this.pending.delete(r.id);
+    p.slot.busy = Math.max(0, p.slot.busy - 1);
+    if (!r.ok) {
+      // 圖樣本身的錯誤：主執行緒也會失敗，直接回報。
+      p.reject(new Error(r.error));
+      return;
+    }
+    this.stats.worker++;
+    this.stats.totalMs += r.ms;
+    this.stats.maxJobMs = Math.max(this.stats.maxJobMs, r.ms);
+    p.resolve({ size: r.size, a: r.a, b: r.b, aLinear: r.aLinear, hasGlow: r.hasGlow, ms: r.ms, via: 'worker' });
+  }
+
+  /** Worker 失敗：改用主執行緒，未完成的工作重新在主執行緒生成。 */
+  private fallback(err: unknown): void {
+    if (this.mode === 'main') return;
+    this.mode = 'main';
+    this.stats.workerErrors++;
+    console.warn('[shardwake] 貼圖 Worker 不可用，改在主執行緒分批生成', err);
+    for (const s of this.workers ?? []) s.worker.terminate();
+    this.workers = null;
+    const list = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of list) this.onMain(p.req).then(p.resolve, p.reject);
+  }
+
+  private onMain(req: TextureJobRequest): Promise<GenerationResult> {
+    const run = async (): Promise<GenerationResult> => {
+      const it = generatePackedSteps(req.spec, req.size, req.tileMeters);
+      let total = 0;
+      for (;;) {
+        const t0 = now();
+        let r = it.next();
+        while (!r.done && now() - t0 < this.config.sliceMs) r = it.next();
+        const dt = now() - t0;
+        total += dt;
+        if (dt > this.stats.maxSliceMs) this.stats.maxSliceMs = dt;
+        if (r.done) {
+          this.stats.main++;
+          this.stats.totalMs += total;
+          this.stats.maxJobMs = Math.max(this.stats.maxJobMs, total);
+          return { ...r.value, ms: total, via: 'main' };
+        }
+        await yieldToEventLoop();
+      }
+    };
+    const p = this.mainQueue.then(run, run);
+    this.mainQueue = p.catch(() => undefined);
+    return p;
+  }
+}

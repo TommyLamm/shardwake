@@ -4,6 +4,8 @@ import * as THREE from 'three';
 export interface TrimeshData {
   vertices: number[];
   indices: number[];
+  /** 選填：頂點 UV（公尺）。 */
+  uvs?: number[];
 }
 
 /** 由 ExtrudeGeometry（非索引）取出三角形資料。 */
@@ -70,5 +72,63 @@ export function halfPipe(options: Partial<HalfPipeOptions> = {}): TrimeshData {
   shape.lineTo(-r, top);
   shape.lineTo(-outer, top);
   shape.closePath();
-  return extrudeToTrimesh(shape, o.length, o.segments);
+  const data = extrudeToTrimesh(shape, o.length, o.segments);
+  data.uvs = halfPipeUvs(data, r);
+  return data;
+}
+
+/**
+ * 半管的公尺 UV（M4-01）：弧面用弧長（u = 從弧底量的弧長、v = 沿管長），不再因投影在 45° 附近拉伸 √2 倍；
+ * 其他面（唇緣、外側、兩端）用與 LevelBuilder 相同的主軸投影（側面 u 朝右手邊）。
+ */
+export function halfPipeUvs(data: TrimeshData, radius: number): number[] {
+  const v = data.vertices;
+  const uvs = new Array<number>((v.length / 3) * 2).fill(0);
+  const idx = data.indices;
+  const onArc = (k: number): boolean => {
+    const x = v[k * 3]!;
+    const y = v[k * 3 + 1]!;
+    return y <= radius + 1e-3 && Math.abs(Math.hypot(x, y - radius) - radius) < 2e-3;
+  };
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t]!;
+    const b = idx[t + 1]!;
+    const c = idx[t + 2]!;
+    const ax = v[b * 3]! - v[a * 3]!;
+    const ay = v[b * 3 + 1]! - v[a * 3 + 1]!;
+    const az = v[b * 3 + 2]! - v[a * 3 + 2]!;
+    const bx = v[c * 3]! - v[a * 3]!;
+    const by = v[c * 3 + 1]! - v[a * 3 + 1]!;
+    const bz = v[c * 3 + 2]! - v[a * 3 + 2]!;
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const anx = Math.abs(nx);
+    const any = Math.abs(ny);
+    const anz = Math.abs(nz);
+    const arc = anz < Math.max(anx, any) && onArc(a) && onArc(b) && onArc(c);
+    for (const k of [a, b, c]) {
+      const x = v[k * 3]!;
+      const y = v[k * 3 + 1]!;
+      const z = v[k * 3 + 2]!;
+      let u: number;
+      let w: number;
+      if (arc) {
+        u = radius * Math.atan2(x, radius - y);
+        w = z;
+      } else if (any >= anx && any >= anz) {
+        u = x;
+        w = z;
+      } else if (anx >= anz) {
+        u = nx > 0 ? -z : z;
+        w = y;
+      } else {
+        u = nz > 0 ? x : -x;
+        w = y;
+      }
+      uvs[k * 2] = u;
+      uvs[k * 2 + 1] = w;
+    }
+  }
+  return uvs;
 }

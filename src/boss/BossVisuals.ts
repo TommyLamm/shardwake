@@ -385,6 +385,11 @@ export class BossVisuals {
   private readonly matArmor: THREE.MeshStandardMaterial;
   private readonly matGlow = new THREE.MeshBasicMaterial({ name: 'boss:glow' });
   private readonly matArmorGlow = new THREE.MeshBasicMaterial({ name: 'boss:armorGlow' });
+
+  /** 受光的機體材質（M4-01：main.ts 套用物件表面 bossHull）。 */
+  litMaterials(): THREE.MeshStandardMaterial[] {
+    return [this.matBody, this.matTrim, this.matArmor];
+  }
   private readonly matWeak = new THREE.MeshBasicMaterial({ name: 'boss:weak' });
   private readonly armor: THREE.Group;
   private readonly arms: THREE.Group[] = [];

@@ -9,9 +9,10 @@ import type { WarmupReport } from '@/fx/Warmup';
 import type { LookController } from '@/fx/Look';
 import type { HoloConfig } from '@/world/HoloBoards';
 import type { LightingConfig, SceneLighting } from '@/world/Lighting';
-import { PATTERNS, type LevelMaterialDef } from '@/world/MaterialDefs';
+import { OBJECT_FINISHES, PATTERNS, type LevelMaterialDef, type ObjectFinishDef } from '@/world/MaterialDefs';
 import type { EnvironmentConfig, MaterialLibrary } from '@/world/Materials';
 import type { Sky, SkyConfig } from '@/world/Sky';
+import type { SurfaceFinish } from '@/world/SurfaceShader';
 import type { PanelPattern } from '@/world/Textures';
 
 const LEVEL_LABELS = { low: '低', medium: '中', high: '高' } as const;
@@ -23,6 +24,13 @@ export const QUALITY_PANEL: ConfigSchema<QualityPreset> = {
   bloom: { label: 'Bloom' },
   smaa: { label: 'SMAA' },
   smaaQuality: { label: 'SMAA 品質', options: { 低: 'low', 中: 'medium', 高: 'high', 極高: 'ultra' } },
+  // M4-01：程序貼圖（改變時以新解析度在背景重新生成，完成後重新預熱）。
+  textureSize: { label: '環境貼圖 px', options: { '256': 256, '512': 512, '1024': 1024, '2048': 2048 }, description: '每 5 m 一張' },
+  detailSize: { label: '細節層 px', options: { '128': 128, '256': 256, '512': 512, '1024': 1024 } },
+  objectTextureSize: { label: '物件貼圖 px', options: { '128': 128, '256': 256, '512': 512, '1024': 1024 }, description: '槍模、敵人、Boss' },
+  anisotropy: { label: '異向過濾', options: { '1': 1, '2': 2, '4': 4, '8': 8, '16': 16 }, description: '夾在顯示卡最大值內' },
+  detailLayer: { label: '細節層', description: '關閉 = 省略細節取樣的著色器變體' },
+  textureBudgetMiB: { label: '貼圖預算 MiB', min: 16, max: 1024, step: 16, description: '超過時監看顯示警告' },
 };
 
 export const POSTFX_PANEL: ConfigSchema<PostFxConfig> = {
@@ -110,6 +118,31 @@ const MATERIAL_PANEL: ConfigSchema<LevelMaterialDef> = {
   emissiveIntensity: { label: '發光強度', min: 0, max: 10, step: 0.05 },
   roughness: { label: '粗糙度', min: 0, max: 1, step: 0.01 },
   metalness: { label: '金屬度', min: 0, max: 1, step: 0.01 },
+};
+
+/** 表面參數（M4-01；world/SurfaceShader.ts，全部是 uniform，即時套用不重新編譯）。 */
+export const FINISH_PANEL: ConfigSchema<SurfaceFinish> = {
+  detail: { label: '細節層強度', min: 0, max: 2, step: 0.01 },
+  detailMeters: { label: '細節層尺寸 m', min: 0.05, max: 4, step: 0.05 },
+  variation: { label: '大尺度明暗', min: 0, max: 0.3, step: 0.005 },
+  variationMeters: { label: '大尺度尺寸 m', min: 0.2, max: 40, step: 0.1 },
+  roughVariation: { label: '粗糙度變化', min: 0, max: 0.5, step: 0.01 },
+  wear: { label: '邊緣磨損', min: 0, max: 1, step: 0.01 },
+  wearWidth: { label: '磨損寬度 m', min: 0.001, max: 0.3, step: 0.001 },
+  wearColor: { label: '磨損顏色', params: { view: 'color' } },
+  scratches: { label: '細刮痕', min: 0, max: 1, step: 0.01 },
+  grime: { label: '牆腳髒污', min: 0, max: 1, step: 0.01 },
+  grimeHeight: { label: '髒污高度 m', min: 0.05, max: 3, step: 0.05 },
+  edgeGrime: { label: '邊緣污漬', min: 0, max: 1, step: 0.01 },
+  grimeColor: { label: '髒污顏色', params: { view: 'color' } },
+  wetness: { label: '濕潤度', min: 0, max: 1, step: 0.01 },
+  wetDarken: { label: '濕潤暗化', min: 0, max: 0.9, step: 0.01 },
+  wetRoughness: { label: '濕潤粗糙度', min: 0.02, max: 1, step: 0.01 },
+  glowFlow: { label: '發光流動', min: 0, max: 1, step: 0.01 },
+  glowFlowSpeed: { label: '流動速度', min: -4, max: 4, step: 0.05 },
+  glowFlowFreq: { label: '流動頻率', min: 0, max: 10, step: 0.5 },
+  glowPulse: { label: '發光脈衝', min: 0, max: 1, step: 0.01 },
+  glowPulseRate: { label: '脈衝 Hz', min: 0, max: 4, step: 0.05 },
 };
 
 const PANEL_PATTERN_PANEL: ConfigSchema<PanelPattern> = {
@@ -201,6 +234,7 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
   );
   panel.bindConfig('視覺/天空與霧', sky.config, SKY_PANEL, { onChange: () => sky.apply() });
   panel.bindConfig('視覺/全息看板', library.holo, HOLO_PANEL);
+  const finishTargets: Record<string, Partial<SurfaceFinish>> = {};
   for (const [id, def] of Object.entries(library.table)) {
     const schema: ConfigSchema<LevelMaterialDef> = {};
     const kind = def.kind ?? 'standard';
@@ -219,7 +253,34 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
     def.metalness ??= 0.4;
     def.emissiveIntensity ??= 1;
     panel.bindConfig(`視覺/材質/${def.label}（${id}）`, def, schema, { onChange: () => library.refresh() });
+    if (kind === 'standard' && def.pattern) finishTargets[`材質：${def.label}（${id}）`] = def;
   }
+  for (const [id, def] of Object.entries(OBJECT_FINISHES) as [string, ObjectFinishDef][]) finishTargets[`物件：${def.label}（${id}）`] = def;
+  // M4-01：表面參數只建一組控制項，用「編輯對象」切換（每個材質各建 21 個控制項會讓 #debug 載入多出約 0.7 秒）。
+  const finishKeys = Object.keys(finishTargets);
+  const finishEditor = { target: finishKeys[0] ?? '' };
+  const finishProxy: SurfaceFinish = library.resolveFinish(finishTargets[finishEditor.target]);
+  const finishOptions: Record<string, string> = {};
+  for (const k of finishKeys) finishOptions[k] = k;
+  panel.bindConfig(
+    '視覺/表面參數',
+    finishEditor,
+    { target: { label: '編輯對象', options: finishOptions, description: '材質表（LEVEL_MATERIALS）與物件表面（OBJECT_FINISHES）' } },
+    {
+      onChange: () => {
+        Object.assign(finishProxy, library.resolveFinish(finishTargets[finishEditor.target]));
+        finishBinding.refresh();
+      },
+    },
+  );
+  const finishBinding = panel.bindConfig('視覺/表面參數', finishProxy, FINISH_PANEL, {
+    onChange: (key) => {
+      const target = finishTargets[finishEditor.target];
+      if (!target) return;
+      target[key] = finishProxy[key];
+      library.refresh();
+    },
+  });
   for (const id of ['floorPanel', 'wallPanel', 'towerPanel', 'coverPanel'] as const) {
     panel.bindConfig(`視覺/圖樣/${id}`, PATTERNS[id], PANEL_PATTERN_PANEL, { onChange: () => library.refresh(true) });
   }
@@ -235,6 +296,8 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
     programs: 0,
     warmup: '',
     textures: '',
+    memory: '',
+    generation: '',
     sky: '',
     buffer: '',
   };
@@ -248,6 +311,8 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       programs: { label: '著色器程式', readonly: true },
       warmup: { label: '預熱', readonly: true },
       textures: { label: '程序貼圖', readonly: true },
+      memory: { label: '貼圖記憶體', readonly: true, description: '估計值：RGBA8 × 4/3（mipmap）' },
+      generation: { label: '生成', readonly: true },
       sky: { label: '天空', readonly: true },
       buffer: { label: 'buffer', readonly: true },
     },
@@ -278,8 +343,11 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       m.shadows = lighting.shadowsEnabled ? `${lighting.sun.shadow.mapSize.x}px・texel ${(lighting.texelSize * 100).toFixed(1)} cm` : '關';
       m.programs = d.renderer.info.programs?.length ?? 0;
       const w = d.getWarmupReport();
-      m.warmup = w ? `${w.materials} 材質・${w.textures} 貼圖・${w.ms.toFixed(0)} ms` : '—';
-      m.textures = `${library.textures.generated} 組・${library.textures.generateMs.toFixed(0)} ms`;
+      m.warmup = w ? `${w.materials} 材質・${w.textures} 貼圖・${w.ms.toFixed(0)} ms・上傳最長 ${(w.maxUploadSliceMs ?? 0).toFixed(0)} ms` : '—';
+      const ts = library.stats();
+      m.textures = `${ts.patterns} 圖樣・${ts.textures} 張・${ts.sizes.env}/${ts.sizes.detail}/${ts.sizes.object} px・AF ${ts.anisotropy}・${ts.variant}`;
+      m.memory = `${ts.mib.toFixed(1)} / ${ts.budgetMiB} MiB${ts.withinBudget ? '' : ' ⚠ 超出預算'}`;
+      m.generation = `${ts.mode}${ts.workers ? ` ×${ts.workers}` : '' }・${ts.generated} 次・${ts.generateMs.toFixed(0)} ms・批次 ${ts.lastBatchMs.toFixed(0)} ms・主執行緒最長 ${ts.maxSliceMs.toFixed(1)} ms${ts.pending ? `・進行中 ${ts.pending}` : ''}`;
       m.sky = `${sky.stats.beams} 梁・${sky.stats.windows} 窗・${sky.stats.stars} 星`;
       m.buffer = postfx.frameBufferType === THREE.HalfFloatType ? 'HalfFloat' : '8 位元';
     },

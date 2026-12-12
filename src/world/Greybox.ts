@@ -147,8 +147,12 @@ export function makeTextTexture(
 
 /** LevelBuilder 的外觀來源介面（正式實作見 world/Materials.ts 的 MaterialLibrary）。 */
 export interface LevelVisuals {
-  /** 材質 id → 共用材質（同一個 id 永遠回傳同一個物件）。 */
-  material(id: string): THREE.Material;
+  /** 材質 id → 共用材質（同一個 id 回傳同一個物件）；owner = 使用者（關卡 id，M4-01 卸載時釋放）。 */
+  material(id: string, owner?: string): THREE.Material;
+  /** 移除使用者（關卡卸載）：沒有其他使用者的材質與貼圖釋放（M4-01）。 */
+  releaseOwner?(owner: string): number;
+  /** 等待非同步資源（程序貼圖）完成（M4-01）。 */
+  whenReady?(): Promise<void>;
   /**
    * 單一看板（沒有文字繪製能力時回傳 null）。回傳物件的材質與貼圖歸關卡所有（卸載時釋放）；
    * 共用的幾何體要設 userData.sharedGeometry = true。

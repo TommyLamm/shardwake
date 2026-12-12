@@ -289,6 +289,8 @@ async function boot(ui: BootUi): Promise<void> {
   const lighting = new SceneLighting({ scene, camera, quality: qualityPreset() });
   const sky = new Sky({ scene, camera, getPixelRatio: () => viewport.pixelRatio, sun: lighting.config });
   const library = new MaterialLibrary({ maxAnisotropy: renderer.capabilities.getMaxAnisotropy() });
+  // M4-01：程序貼圖的解析度、anisotropy 與細節層跟著畫質（封面一律高畫質）；生成在 Worker（不可用時主執行緒分批）。
+  library.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
   const levels = new LevelManager({ physics, scene, visuals: library, bus });
   const currentDataLevel = (): DataLevel | null => (levels.current instanceof DataLevel ? levels.current : null);
   const feet = new THREE.Vector3();
@@ -341,7 +343,8 @@ async function boot(ui: BootUi): Promise<void> {
       : focusFeet.copy(player.position);
   levels.setFocus(getFocus);
   bootScreen.stage(t('boot.stage.level'));
-  const level = await runStage('建立訓練場', 'boot', () => levels.load(new TrainingGround()));
+  // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
+  const level = await runStage('建立訓練場', 'boot', () => levels.load(new TrainingGround(), { waitForVisuals: false }));
   const spawn = level.getSpawn();
   player.teleport(spawn.pos, spawn.yaw);
   const teleportActive = (s: { pos: THREE.Vector3; yaw: number }): void => {
@@ -492,6 +495,8 @@ async function boot(ui: BootUi): Promise<void> {
   viewmodel.addWarmupModels(warmupWeaponModels());
   registerWarmup(viewmodel.scene);
   registerWarmup(viewmodel.factory.lowMaterial);
+  // M4-01：槍模與地面槍模的近距離表面（拉絲、刮痕、刻字、滾花、依廠商的塗裝磨損）。
+  viewmodel.factory.setSurfaceProvider(library);
   game.addSystem(viewmodel);
   // 特效池：曳光、命中火花、彈孔、電漿球、爆炸與固定的世界點光源（建構時加入世界場景，載入預熱一起編譯）。
   const archetypeOf = (weaponId: string): string | undefined => weapons.slots.find((w) => w?.id === weaponId)?.def.archetype;
@@ -600,6 +605,8 @@ async function boot(ui: BootUi): Promise<void> {
   const flyGraph = new FlyGraph();
   const enemyVisuals = new EnemyVisuals(library, undefined, 48, AI_CONFIG.boltCapacity);
   for (const def of [...ALL_ENEMY_DEFS, ...TEST_ENEMIES]) enemyVisuals.register(def);
+  // M4-01：敵人機體的表面（小鋼板、刮痕；物件座標投影，instanceColor 照常上色）。
+  library.decorate(enemyVisuals.lit, 'enemyHull');
   scene.add(enemyVisuals.root);
   const enemies = new EnemyManager({
     physics,
@@ -1123,13 +1130,24 @@ async function boot(ui: BootUi): Promise<void> {
   let warmupRunning: Promise<void> | null = null;
   const warmup = (reason: string): Promise<void> => {
     const run = async (): Promise<void> => {
-      const report = await runWarmup({
-        renderer,
-        scene,
-        camera,
-        renderTarget: postfx.inputBuffer,
-        textures: library.textures.textures(),
-      });
+      // M4-01：立即編譯（畫質切換後的新著色器在下一個畫面之前開始平行編譯，不在 render 時同步卡住）；
+      // 程序貼圖還在 Worker 生成時，等完成後再分批上傳一次（著色器已編譯，只剩上傳）。
+      const opts = { renderer, scene, camera, renderTarget: postfx.inputBuffer, uploadSliceMs: 12 };
+      // 編譯期間暫停畫面（保留上一個畫面），新著色器不會在 render 時同步編譯（切換畫質時的長任務）。
+      postfx.holdFrames = true;
+      let report: WarmupReport;
+      try {
+        report = await runWarmup({ ...opts, textures: library.textures.textures() });
+      } finally {
+        postfx.holdFrames = false;
+      }
+      if (library.textures.pendingCount > 0) {
+        await library.whenReady();
+        const upload = await runWarmup({ ...opts, textures: library.textures.textures() });
+        report.ms += upload.ms;
+        report.uploadMs = (report.uploadMs ?? 0) + (upload.uploadMs ?? 0);
+        report.maxUploadSliceMs = Math.max(report.maxUploadSliceMs ?? 0, upload.maxUploadSliceMs ?? 0);
+      }
       // 陰影深度材質與後處理的全螢幕材質在第一次 render 時編譯：先畫一個畫面。
       postfx.draw(0);
       report.programs = renderer.info.programs?.length ?? report.programs;
@@ -1148,6 +1166,8 @@ async function boot(ui: BootUi): Promise<void> {
     viewport.setRenderScale(q.renderScale);
     lighting.applyQuality(q);
     postfx.applyQuality(q);
+    // M4-01：貼圖解析度、anisotropy 與細節層；以新解析度在背景重新生成，完成後預熱（上傳）。
+    library.applyQuality(q);
     void warmup('切換畫質');
   };
   settings.onChange((s, changed) => {
@@ -1602,7 +1622,20 @@ async function boot(ui: BootUi): Promise<void> {
     const high = resolveQualityPreset('high');
     lighting.applyQuality(high);
     postfx.applyQuality(high);
+    library.applyQuality(high);
   }
+  // M4-01：Boss 機體表面；等所有程序貼圖（環境、細節層、槍模、敵人）生成完成再預熱。
+  for (const m of bossHandles.visuals.litMaterials()) library.decorate(m, 'bossHull');
+  // 載入畫面顯示進度（完成數／圖樣數）；Worker 在背景生成，這裡只輪詢。
+  {
+    const total = library.textures.size;
+    while (library.textures.pendingCount > 0) {
+      bootScreen.stage(`${t('boot.stage.textures')}（${total - library.textures.pendingCount}／${total}）`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await library.whenReady();
+  }
+  bootScreen.stage(t('boot.stage.shaders'));
   // 敵人外觀（M3-01）：每種敵人的網格放一個實例在出生點前方，讓受光、發光與陰影深度的著色器在載入時編譯。
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
@@ -1620,6 +1653,8 @@ async function boot(ui: BootUi): Promise<void> {
 
   game.setMode('title');
   syncMode(game.mode);
+  // M4-01：之後切換關卡（錨點站、任務地圖）時，新關卡的材質與貼圖載入後重新預熱（著色器變體共用，通常只上傳貼圖）。
+  bus.on('level:loaded', () => void warmup('關卡'));
   renderer.setAnimationLoop((now: number) => {
     if (contextLost) return;
     frameGuard.run(() => {

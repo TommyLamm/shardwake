@@ -355,6 +355,7 @@ export const ZH_TW = {
   'boot.stage.physics': '初始化物理引擎…',
   'boot.stage.level': '建立訓練場…',
   'boot.stage.audio': '合成音效…',
+  'boot.stage.textures': '生成材質貼圖…',
   'boot.stage.shaders': '預熱著色器…',
   'error.retry': '重試',
   'error.details': '錯誤詳細資訊',

@@ -354,7 +354,14 @@ export class PostFX implements GameSystem {
     this.composer.render(dt);
   }
 
+  /**
+   * 暫停畫面（M4-01）：著色器預熱編譯期間不畫新畫面（畫布保留上一個畫面），避免用到還在平行編譯的著色器而同步卡住。
+   * 由預熱流程設定與解除；不影響後處理的內容。
+   */
+  holdFrames = false;
+
   render(_alpha: number, frame: Readonly<FrameInfo>): void {
+    if (this.holdFrames) return;
     this.draw(frame.dt);
   }
 

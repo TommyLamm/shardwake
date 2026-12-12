@@ -67,6 +67,8 @@ export interface TrimeshPrimitive extends PrimitiveBase {
   vertices: readonly number[];
   /** 三角形索引（每 3 個一個三角形）。 */
   indices: readonly number[];
+  /** 選填的頂點 UV（公尺，u/v 攤平，與 vertices 一一對應；M4-01：半管的弧長 UV，避免曲面拉伸）。 */
+  uvs?: readonly number[];
   size?: Vec3Tuple;
 }
 
@@ -277,6 +279,9 @@ export function validateLevelData(data: LevelData, knownMaterials?: ReadonlySet<
         const count = nv / 3;
         if (p.indices.some((ix) => !Number.isInteger(ix) || ix < 0 || ix >= count)) {
           errors.push(`${where}：trimesh indices 超出範圍`);
+        }
+        if (p.uvs && (p.uvs.length !== (nv / 3) * 2 || !p.uvs.every(Number.isFinite))) {
+          errors.push(`${where}：trimesh uvs 長度必須是頂點數 × 2 且為有限數字`);
         }
         break;
       }

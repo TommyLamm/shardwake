@@ -33,6 +33,10 @@ export default defineConfig({
       },
     },
   },
+  // M4-01：程序貼圖的 Worker（world/textureWorker.ts）以 ES module 打包到 assets/，用相對路徑載入。
+  worker: {
+    format: 'es',
+  },
   server: {
     port: 5173,
     strictPort: false,
