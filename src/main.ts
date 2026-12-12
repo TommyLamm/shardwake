@@ -114,6 +114,8 @@ import { Sky } from '@/world/Sky';
 import { LevelDebug } from '@/world/LevelDebug';
 import { AI_TEST_AREA, ENCOUNTER_TERMINALS, TRAINING_ENCOUNTER_AREA, TRAINING_GROUND_ID, TrainingGround } from '@/world/levels/TrainingGround';
 import { setupEncounters } from '@/encounters/setup';
+import { setupBoss } from '@/boss/setup';
+import { BOSS_ARENA } from '@/world/levels/BossArena';
 import { ENCOUNTERS, encounterById } from '@/encounters/encounters';
 import {
   AI_CONFIG,
@@ -833,6 +835,44 @@ async function boot(ui: BootUi): Promise<void> {
     }),
   );
   window.addEventListener('pagehide', () => void saveSystem.flush('pagehide'));
+  // ── 首個 Boss（M3-04）──────────────────────────────────
+  // 訓練場東側的競技場：入口內側的 Boss 終端開始挑戰；勝利掉落走 M2-03 的 boss 來源；戰鬥紀錄存在存檔的 bosses 欄位。
+  const bossHandles = setupBoss({
+    game,
+    bus,
+    panel,
+    manager: enemies,
+    physics,
+    scene,
+    hud,
+    message: (text, opts) => hudMessages.push(text, opts),
+    interaction: loot.interaction,
+    glow: library,
+    save: saveSystem,
+    arena: BOSS_ARENA,
+    getArena: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? BOSS_ARENA : null),
+    player: {
+      get enabled() {
+        return player.enabled;
+      },
+      position: player.position,
+      previousPosition: player.state.previousPosition,
+      get grounded() {
+        return player.grounded;
+      },
+      get height() {
+        return player.height;
+      },
+      config: player.config,
+      addImpulse: (dv) => player.addImpulse(dv),
+    },
+    health,
+    drop: (source, at, ctx) => void loot.spawner.drop(source, at, ctx),
+    spawnWeapon: (item, at) => void loot.spawner.spawnWeapon(item, at, { source: 'boss' }),
+    lootLevel: () => TRAINING_LOOT_CONFIG.level,
+    explode: (point, radius) => weaponFx.spawnExplosion(point, { x: 0, y: 1, z: 0 }, radius, { scorch: false }),
+    shake: (point, amount, radius) => (point ? cameraRig.addTraumaAt(point, amount, radius) : cameraRig.addTrauma(amount)),
+  });
   bus.on('level:respawn', () => hudMessages.push(t('hud.msg.checkpoint'), { key: 'respawn' }));
   bus.on('player:revived', () => hudMessages.push(t('hud.msg.revived'), { key: 'respawn' }));
   bus.on('storage:status', ({ persistent }) =>
@@ -841,7 +881,13 @@ async function boot(ui: BootUi): Promise<void> {
   onPlayerRespawn = () => {
     const lvl = currentDataLevel();
     const cp = health.config.respawnAt === 'checkpoint' && lvl ? lvl.nearestCheckpoint(player.position) : null;
-    const target = cp && lvl ? lvl.checkpointSpawn(cp) : (levels.current?.getSpawn() ?? spawn);
+    // Boss 戰失敗：在競技場入口重生（M3-04）。
+    const boss = bossHandles.system.consumeRespawn();
+    const target = boss
+      ? { pos: new THREE.Vector3(boss.pos[0], boss.pos[1], boss.pos[2]), yaw: THREE.MathUtils.degToRad(boss.yaw) }
+      : cp && lvl
+        ? lvl.checkpointSpawn(cp)
+        : (levels.current?.getSpawn() ?? spawn);
     if (player.enabled) player.respawn(target);
     ballistics.clear();
     targets.clearBolts();
@@ -1231,6 +1277,7 @@ async function boot(ui: BootUi): Promise<void> {
     health.reset();
     encounterHandles.encounters.stop();
     encounterHandles.effects.clear();
+    bossHandles.system.reset();
     enemies.clear();
     targets.resetAll();
     targets.dps.reset();
@@ -1528,6 +1575,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
         ...{ encounters: { ...encounterHandles, ENCOUNTERS, encounterById, area: TRAINING_ENCOUNTER_AREA } },
+        ...{ boss: { ...bossHandles, arena: BOSS_ARENA } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
@@ -1559,6 +1607,8 @@ async function boot(ui: BootUi): Promise<void> {
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
   encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
+  // Boss（M3-04）：模型、護盾、雷射牆、電弧、飛彈、屏障同一個位置畫一次（含陰影深度）。
+  bossHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 14, y: spawn.pos.y + 2, z: spawn.pos.z - Math.cos(spawn.yaw) * 14 });
   try {
     await warmup('載入');
   } catch (err) {
@@ -1566,6 +1616,7 @@ async function boot(ui: BootUi): Promise<void> {
   }
   enemyVisuals.endWarmup();
   encounterHandles.visuals.endWarmup();
+  bossHandles.visuals.endWarmup();
 
   game.setMode('title');
   syncMode(game.mode);

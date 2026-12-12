@@ -26,6 +26,10 @@
 //               開始「突擊波次」（困難）：生成預警（傳送閃光／空投艙）、波次、強度事件、HUD 遭遇戰面板；
 //               模擬玩家每 0.6 s 擊毀一個 → 全部擊毀（cleared）；著色器程式數不增加、沒有主控台錯誤。
 //               有 --shots 時存下 M3-03-elites.png、M3-03-terminal.png、M3-03-warnings.png、M3-03-encounter.png。
+//   boss        M3-04：競技場入口的 Boss 終端提示 → 開始「守門者」（困難）：開場、HUD 血條、雷射牆、追蹤飛彈、地面電弧、
+//               三個階段的轉換（無敵）、晶核循環；玩家死亡 → 挑戰失敗、在入口重生、Boss 重置；再挑戰 → 擊敗：掉落（≥ 3 把武器、保證史詩）、
+//               戰鬥紀錄寫入存檔（bosses 欄位）；著色器程式數不增加、沒有主控台錯誤。
+//               有 --shots 時存下 M3-04-terminal.png、M3-04-intro.png、M3-04-lasers.png、M3-04-missiles.png、M3-04-arcs.png、M3-04-core.png、M3-04-victory.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -1242,6 +1246,193 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('；'));
       return `精英 4 個（色環 ${lineup.rings}、護盾 ${lineup.shells}、名牌 ${lineup.plates}、詞綴標籤 ${lineup.chips}、draw call ${lineup.calls}）；終端「${terminal.press}」；突擊波次（困難）${fight.plan.enemies} 個敵人（精英 ${fight.plan.elites}）、預警 ${JSON.stringify(ev.warn)}、視線外 ${fight.stats.hiddenSpawns}／可見備案 ${fight.stats.visibleSpawns}、同時最多 ${fight.maxAlive}、強度最高 ${ev.maxIntensity.toFixed(2)}、節奏 ${ev.phases.join('→')}、${ev.end.time.toFixed(0)} s 完成；AI ${fight.stepMs} ms/步；著色器程式 ${programs0} → ${programs1}`;
+    });
+
+    await scenario('boss', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 1. 競技場入口的 Boss 終端（準星對準時的互動提示）。
+      const terminal = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.health.config.invulnerable = true;
+        const t = sw.boss.arena.terminal.pos;
+        sw.player.teleport({ x: t[0], y: 0, z: t[2] + 1.6 }, 0, 0);
+        sw.input.view.set(0, -0.32);
+        await wait(700);
+        const st = sw.loot.interaction.state;
+        const p = st.focused ? st.focused.prompt() : null;
+        return { kind: st.focused?.kind ?? null, press: p?.press ?? '', hold: p?.hold ?? '' };
+      })()`);
+      if (shotsDir) saveShot('M3-04-terminal.png', await page.screenshot());
+      // 2. 開始（困難）：事件紀錄、開場演出、HUD。
+      const intro = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        const ev = (window.__bossEv = { start: 0, phases: [], attacks: {}, warns: {}, core: [], missiles: { launch: 0, blast: 0 }, enrage: 0, defeated: 0, ends: [], barrier: [], damaged: {} });
+        sw.bus.on('boss:start', () => ev.start++);
+        sw.bus.on('boss:phase', (e) => ev.phases.push(e.phase + ':' + e.stage));
+        sw.bus.on('boss:attack', (e) => { if (e.stage === 'fire') ev.attacks[e.kind] = (ev.attacks[e.kind] ?? 0) + 1; if (e.stage === 'warn') ev.warns[e.kind] = (ev.warns[e.kind] ?? 0) + 1; });
+        sw.bus.on('boss:core', (e) => ev.core.push(e.state));
+        sw.bus.on('boss:missile', (e) => ev.missiles[e.stage]++);
+        sw.bus.on('boss:enrage', () => ev.enrage++);
+        sw.bus.on('boss:defeated', () => ev.defeated++);
+        sw.bus.on('boss:end', (e) => ev.ends.push({ ...e }));
+        sw.bus.on('boss:barrier', (e) => ev.barrier.push(e.closed));
+        sw.bus.on('player:damaged', (e) => { ev.damaged[e.weaponId] = (ev.damaged[e.weaponId] ?? 0) + 1; });
+        sw.player.teleport({ x: 108, y: 0, z: -62 }, -Math.PI / 2, 0);
+        sw.input.view.set(-Math.PI / 2, 0.32);
+        await wait(300);
+        b.select.difficulty = 1;
+        const ok = b.start(1);
+        await wait(1800);
+        return { ok, state: b.system.state, boss: b.system.boss.state, colliders: b.system.boss.colliderCount };
+      })()`);
+      if (shotsDir) saveShot('M3-04-intro.png', await page.screenshot());
+      // 3. 第一階段：雷射牆（預警 → 展開）。玩家站在高處（不受地面攻擊）看。
+      const p1 = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        const deadline = performance.now() + 8000;
+        while (b.system.boss.state !== 'fight' && performance.now() < deadline) await wait(50);
+        const hud = document.querySelector('.sw-boss');
+        const hudInfo = { hidden: hud?.hidden ?? true, text: hud?.textContent ?? '' };
+        b.system.config.passive = true;
+        sw.player.teleport({ x: 112, y: 0, z: -62 }, -Math.PI / 2, 0);
+        sw.input.view.set(-Math.PI / 2, 0.05);
+        await wait(200);
+        b.castAttack('laserWalls');
+        await wait(2300);
+        return { hud: hudInfo, walls: b.system.lasers.busy, stage: b.system.lasers.stage, calls: sw.renderer.info.render.calls };
+      })()`);
+      if (shotsDir) saveShot('M3-04-lasers.png', await page.screenshot());
+      // 4. 第二階段：追蹤飛彈、地面電弧。
+      const p2 = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        b.system.boss.forcePhaseClear();
+        const deadline = performance.now() + 10000;
+        while (!(b.system.boss.phaseIndex === 1 && b.system.boss.state === 'fight') && performance.now() < deadline) await wait(50);
+        const immune = window.__bossEv.phases.slice();
+        sw.input.view.set(-Math.PI / 2, 0.2);
+        b.castAttack('missiles');
+        await wait(2100);
+        return { phase: b.system.boss.phaseIndex, immune, missiles: b.system.missiles.activeCount };
+      })()`);
+      if (shotsDir) saveShot('M3-04-missiles.png', await page.screenshot());
+      const p2b = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        await wait(2500);
+        // 電弧：從跑牆柱頂俯視（不受地面電弧影響）。
+        const pl = b.arena.pylons[0];
+        const top = b.arena.pylonSize[1];
+        sw.player.teleport({ x: pl[0], y: top + 0.05, z: pl[1] }, 0, 0);
+        const yaw = Math.atan2(-(b.arena.center[0] - pl[0]), -(b.arena.center[1] - pl[1]));
+        sw.input.view.set(yaw, -0.5);
+        await wait(300);
+        b.castAttack('arcZones');
+        await wait(2400);
+        return { arcs: b.system.arcs.stage, pattern: b.system.arcs.pattern?.name ?? null };
+      })()`);
+      if (shotsDir) saveShot('M3-04-arcs.png', await page.screenshot());
+      // 5. 第三階段：晶核循環（立即開啟），從高台看晶核。
+      const p3 = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        await wait(3500);
+        b.system.boss.forcePhaseClear();
+        const deadline = performance.now() + 10000;
+        while (!(b.system.boss.phaseIndex === 2 && b.system.boss.state === 'fight') && performance.now() < deadline) await wait(50);
+        b.forceCore();
+        const d2 = performance.now() + 4000;
+        while (b.system.boss.core !== 'open' && performance.now() < d2) await wait(50);
+        await wait(300);
+        const bp = b.system.boss.position;
+        const pl = b.arena.pylons[0];
+        const top = b.arena.pylonSize[1];
+        const yaw = Math.atan2(-(bp.x - pl[0]), -(bp.z - pl[1]));
+        const eye = top + 1.6;
+        const dist = Math.hypot(bp.x - pl[0], bp.z - pl[1]);
+        sw.input.view.set(yaw, Math.atan2(bp.y + 0.6 - eye, dist));
+        await wait(500);
+        return { phase: b.system.boss.phaseIndex, core: b.system.boss.core, exposed: b.system.boss.weakExposed, armorVisible: b.system.boss.defense.armor };
+      })()`);
+      if (shotsDir) saveShot('M3-04-core.png', await page.screenshot());
+      // 6. 玩家死亡 → 挑戰失敗、在入口重生、Boss 重置、屏障打開。
+      const fail = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        sw.health.config.invulnerable = false;
+        sw.health.kill('test', 'test');
+        const deadline = performance.now() + 15000;
+        while (!sw.health.alive && performance.now() < deadline) await wait(100);
+        await wait(300);
+        const p = sw.player.position;
+        const s = b.arena.spawn.pos;
+        sw.health.config.invulnerable = true;
+        return { alive: sw.health.alive, dist: Math.hypot(p.x - s[0], p.z - s[2]), state: b.system.state, boss: b.system.boss.state, barrier: b.system.barrierClosed, guards: b.system.guardsAlive };
+      })()`);
+      // 7. 再挑戰 → 擊敗：掉落、戰鬥紀錄、存檔。
+      const win = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const b = sw.boss;
+        const full = { shield: 0, armor: 0, hull: 0 };
+        const before = sw.loot.spawner.items.filter((i) => i.kind === 'weapon').length;
+        sw.player.teleport({ x: 112, y: 0, z: -62 }, -Math.PI / 2, 0);
+        sw.input.view.set(-Math.PI / 2, 0.25);
+        b.start(1);
+        const d = performance.now() + 8000;
+        while (b.system.boss.state !== 'fight' && performance.now() < d) await wait(50);
+        full.shield = b.system.boss.defense.shield; full.armor = b.system.boss.defense.armor; full.hull = b.system.boss.hull;
+        b.killBoss();
+        const d2 = performance.now() + 10000;
+        while (b.system.state === 'active' && performance.now() < d2) await wait(100);
+        await wait(1200);
+        const after = sw.loot.spawner.items.filter((i) => i.kind === 'weapon');
+        sw.save.save('test');
+        const raw = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? '{}');
+        const rec = raw?.bosses?.gatekeeper ?? raw?.data?.bosses?.gatekeeper ?? null;
+        return { full, state: b.system.state, weapons: after.length - before, rarities: after.slice(before).map((i) => i.rarity), record: b.records.peek('gatekeeper'), saved: rec, lastLoot: b.lastLoot };
+      })()`);
+      if (shotsDir) saveShot('M3-04-victory.png', await page.screenshot());
+      const ev = await page.evaluate(`window.__bossEv`);
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.boss.system.config.passive = false; sw.boss.system.reset(); sw.enemies.clear(); })()`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (terminal.kind !== 'terminal' || !terminal.hold.includes('守門者')) problems.push(`終端提示 ${JSON.stringify(terminal)}`);
+      if (!intro.ok || intro.state !== 'active' || intro.boss !== 'intro' || intro.colliders < 10) problems.push(`開始異常 ${JSON.stringify(intro)}`);
+      if (p1.hud.hidden || !p1.hud.text.includes('守門者')) problems.push(`HUD 血條 ${JSON.stringify(p1.hud)}`);
+      if (!p1.walls || p1.stage !== 'active') problems.push(`雷射牆 ${JSON.stringify(p1)}`);
+      if (p2.phase !== 1 || !p2.immune.includes('0:transition')) problems.push(`第二階段 ${JSON.stringify(p2)}`);
+      if (ev.missiles.launch < 6) problems.push(`飛彈發射 ${ev.missiles.launch}`);
+      if (!['active', 'warn'].includes(p2b.arcs)) problems.push(`電弧 ${JSON.stringify(p2b)}`);
+      if (p3.phase !== 2 || p3.core !== 'open' || !p3.exposed) problems.push(`第三階段晶核 ${JSON.stringify(p3)}`);
+      if (!fail.alive || fail.dist > 3 || fail.state === 'active' || fail.barrier || fail.guards !== 0) problems.push(`失敗重生 ${JSON.stringify(fail)}`);
+      if (!ev.ends.some((e) => e.result === 'failed')) problems.push(`沒有 boss:end failed（${JSON.stringify(ev.ends.map((e) => e.result))}、${JSON.stringify(fail)}）`);
+      if (win.state !== 'victory' || !ev.ends.some((e) => e.result === 'victory')) problems.push(`沒有擊敗 ${JSON.stringify(win)}`);
+      if (win.full.shield <= 0 || win.full.armor <= 0 || win.full.hull <= 0) problems.push(`再挑戰時血量沒有重置 ${JSON.stringify(win.full)}`);
+      if (win.weapons < 3 || !win.rarities.some((r) => ['epic', 'legendary', 'prototype'].includes(r))) problems.push(`掉落 ${JSON.stringify(win.rarities)}`);
+      if (!win.record || win.record.kills !== 1 || win.record.attempts < 2) problems.push(`戰鬥紀錄 ${JSON.stringify(win.record)}`);
+      if (!win.saved || win.saved.kills !== 1) problems.push(`存檔沒有 bosses 紀錄 ${JSON.stringify(win.saved)}`);
+      if (programs1 > programs0) problems.push(`著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('；'));
+      return `終端「${terminal.hold}」；開場碰撞體 ${intro.colliders}；雷射牆 draw call ${p1.calls}；階段 ${ev.phases.join('→')}；飛彈 ${ev.missiles.launch}／爆炸 ${ev.missiles.blast}；電弧「${p2b.pattern}」；晶核 ${ev.core.join('→')}；失敗後入口重生（${fail.dist.toFixed(1)} m）；擊敗掉落 ${win.weapons} 把（${win.rarities.join('、')}）、紀錄 ${JSON.stringify(win.record && { attempts: win.record.attempts, kills: win.record.kills, bestTime: +win.record.bestTime.toFixed(1) })}；著色器程式 ${programs0} → ${programs1}`;
     });
 
     await scenario('cover', async () => {

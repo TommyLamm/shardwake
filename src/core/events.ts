@@ -380,6 +380,32 @@ export interface GameEvents {
   /** 遭遇戰結束：cleared（全部擊毀，發放獎勵）或 stopped（手動停止、離開關卡、重新開始）。time 為經過秒數。 */
   'encounter:end': { id: string; result: 'cleared' | 'stopped'; time: number; kills: number; elites: number };
 
+  // ── boss：Boss 戰（M3-04；BossSystem 發出，HUD、特效、音效使用）。payload 物件重複使用。──
+  /** 開始（開場演出）：difficulty 為難度階級，attempt 為第幾次挑戰（存檔累計）。 */
+  'boss:start': { id: string; name: string; difficulty: number; attempt: number };
+  /**
+   * 階段：stage = 'transition'（門檻打光，進入轉換演出，Boss 無敵）或 'start'（階段開始）。
+   * phase 為階段索引（0 起算），position 為機體中心。
+   */
+  'boss:phase': { id: string; phase: number; name: string; stage: 'transition' | 'start'; position: { x: number; y: number; z: number } };
+  /** 攻擊：warn（預警開始）、fire（出手：雷射牆開始旋轉、電弧通電、飛彈／能量彈發射、護衛生成）、end（結束）。 */
+  'boss:attack': { id: string; attack: string; kind: string; stage: 'warn' | 'fire' | 'end'; position: { x: number; y: number; z: number } };
+  /** 晶核循環（第三階段）：opening（開啟預警）、open（暴露）、closing、closed。 */
+  'boss:core': { id: string; state: 'closed' | 'opening' | 'open' | 'closing'; position: { x: number; y: number; z: number } };
+  /** 狂暴。 */
+  'boss:enrage': { id: string; position: { x: number; y: number; z: number } };
+  /** 追蹤飛彈發射與爆炸（hitPlayer = 玩家在爆炸範圍內）。 */
+  'boss:missile': { id: string; stage: 'launch' | 'blast'; position: { x: number; y: number; z: number }; radius: number; hitPlayer: boolean };
+  /** 擊毀（開始死亡演出）。time 為戰鬥經過秒數。 */
+  'boss:defeated': { id: string; time: number; position: { x: number; y: number; z: number } };
+  /**
+   * 結束：victory（死亡演出結束、掉落）、failed（玩家死亡）、stopped（放棄、離開、重新開始）。
+   * phase 為結束時的階段索引；best 為這次是否刷新最佳時間（只有 victory）。
+   */
+  'boss:end': { id: string; result: 'victory' | 'failed' | 'stopped'; time: number; difficulty: number; phase: number; best: boolean };
+  /** 入口能量屏障關閉（戰鬥中）或打開。 */
+  'boss:barrier': { closed: boolean };
+
   // ── combat：狀態效果（M2-02；StatusEffects 發出，特效與音效使用）。payload 物件重複使用。──
   /**
    * 套用狀態：burn／corrode（stacks 為層數）、chill（stacks 為寒氣百分比）、freeze（凍結）、shock（電擊）、mark（弱點標記）。

@@ -46,7 +46,7 @@
 | [M3-01](docs/plans/M3-01-ai-framework.md) | AI 框架與導航 | M1（建議先完成 M2-02） | 完成 |
 | [M3-02](docs/plans/M3-02-enemy-roster.md) | 敵人陣容（7 種）★ | M3-01 | 完成 |
 | [M3-03](docs/plans/M3-03-encounters-elites.md) | 遭遇戰導演與精英 | M3-02 | 完成 |
-| [M3-04](docs/plans/M3-04-first-boss.md) | 首個 Boss 與 v0.3.0 ★ | M3-03 | 未開始 |
+| [M3-04](docs/plans/M3-04-first-boss.md) | 首個 Boss 與 v0.3.0 ★ | M3-03 | 完成（v0.3.0 發布待授權） |
 | [M4-01](docs/plans/M4-01-materials-textures.md) | 材質與貼圖升級：品質、記憶體與生成預算 | M2-00（建議先完成 M2-01、M3-02） | 未開始 |
 | [M4-02](docs/plans/M4-02-hub-station.md) | 錨點站（基地） | M2（建議先完成 M3、M4-01） | 未開始 |
 | [M4-03](docs/plans/M4-03-room-kits-biome1.md) | 房間模組與第一個生態區 | M4-02（建議先完成 M3-03） | 未開始 |

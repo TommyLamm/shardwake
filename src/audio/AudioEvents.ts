@@ -321,6 +321,35 @@ export class AudioEventBinder implements GameSystem {
       else if (e.kind === 'reflect' && e.phase === 'warn') this.play('elite.reflect', 0, e.position);
     });
     on('player:emp', () => this.play('elite.emp'));
+    // ── 首個 Boss（M3-04）──
+    on('boss:start', () => this.play('boss.intro'));
+    on('boss:phase', (e) => {
+      if (e.stage === 'transition') this.play('boss.phase');
+    });
+    on('boss:attack', (e) => {
+      if (e.stage === 'warn') {
+        if (e.kind === 'laserWalls') this.play('boss.laserWarn', 0, e.position);
+        else if (e.kind === 'missiles') this.play('boss.missileLock');
+        else if (e.kind === 'arcZones') this.play('boss.arcWarn');
+        else if (e.kind === 'volley') this.play('enemy.charge', 0, e.position);
+        else if (e.kind === 'summon') this.play('encounter.warp', -2, e.position);
+      } else if (e.stage === 'fire') {
+        if (e.kind === 'laserWalls') this.play('boss.laserFire', 0, e.position);
+        else if (e.kind === 'arcZones') this.play('boss.arcActive');
+      }
+    });
+    on('boss:missile', (e) => {
+      if (e.stage === 'launch') this.play('boss.missileLaunch', 0, e.position);
+      else this.play('explosion.small', e.hitPlayer ? 0 : -4, e.position);
+    });
+    on('boss:core', (e) => {
+      if (e.state === 'opening') this.play('boss.coreOpen', 0, e.position);
+    });
+    on('boss:enrage', () => this.play('boss.enrage'));
+    on('boss:defeated', () => this.play('boss.defeated'));
+    on('boss:end', (e) => {
+      if (e.result === 'victory') this.play('boss.victory');
+    });
 
     // ── 移動 ──
     on('player:footstep', (e) => this.play(footstepSoundId(e.surface), speedGainDb(e.speed, cfg.stepMinSpeed, cfg.stepMaxSpeed, cfg.stepQuietDb)));

@@ -537,6 +537,17 @@ const LIST: AffixDef[] = [
     effect: { kind: 'perk', perk: 'unique.severedShadow', params: ['burst', 'cooldown'] },
     weight: 0,
   },
+  {
+    id: 'unique.gatebreaker',
+    name: '破閘',
+    category: 'unique',
+    group: 'unique',
+    nameKey: 'gatebreaker',
+    text: '空中或跑牆時命中累積「破閘」；滿 {0} 層後下一發命中引發電弧爆炸（{1} m、{2}% 傷害）',
+    values: [fixed(4), fixed(3, 0.5), fixed(150)],
+    effect: { kind: 'perk', perk: 'unique.gatebreaker', params: ['stacks', 'radius', 'pct'] },
+    weight: 0,
+  },
 ];
 
 export const AFFIXES: Record<string, AffixDef> = Object.fromEntries(LIST.map((a) => [a.id, a]));

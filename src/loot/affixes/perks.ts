@@ -238,6 +238,24 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
       },
     };
   },
+  // M3-04：守門者的專屬原型（只從 Boss 掉落）。空中或跑牆時命中累積「破閘」，滿層時下一發命中引發電弧爆炸。
+  'unique.gatebreaker': (p) => {
+    let stacks = 0;
+    let lastShot = Number.NaN;
+    return {
+      onHit: (ctx, info) => {
+        if (!isDirect(info) || info.shotId === lastShot) return;
+        lastShot = info.shotId;
+        const need = Math.max(1, Math.round(P(p.stacks, 4)));
+        if (stacks >= need) {
+          stacks = 0;
+          ctx.actions.explode(info.point, P(p.radius, 3), info.amount * (P(p.pct) / 100), 'arc');
+          return;
+        }
+        if (ctx.player.airborne || ctx.player.state === 'wallRun') stacks++;
+      },
+    };
+  },
 };
 
 /** 註冊全部詞綴的 hook（重複呼叫無害）。 */

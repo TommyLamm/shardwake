@@ -1123,6 +1123,143 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     recipe(0.45, [noise('white', { gain: 0.5, env: { decay: 0.35 }, filter: { type: 'bandpass', freq: 3600, q: 3 }, amFreq: 60, amDepth: 1 }), tone('square', 120, { gain: 0.25, env: { decay: 0.3 }, filter: { type: 'lowpass', freq: 900 } })]),
     { gainDb: -6, priority: 88, minInterval: 0.3, maxInstances: 1 },
   ),
+  // ── 首個 Boss（M3-04）──
+  // 開場：從高處降下的低沉轟鳴 + 金屬共鳴（2D，整個競技場都要聽到）。
+  'boss.intro': sound(
+    'enemy',
+    recipe(
+      1.4,
+      [
+        tone('saw', 55, { freqEnd: 82, glide: 1, gain: 0.45, drive: 0.4, env: { attack: 0.3, hold: 0.6, decay: 0.5 }, filter: { type: 'lowpass', freq: 500, freqEnd: 1400, sweep: 1 } }),
+        ring(196, 0.9, 0.3, [2.1, 3.3], 0.3),
+        noise('pink', { gain: 0.25, env: { attack: 0.4, hold: 0.4, decay: 0.5 }, filter: { type: 'lowpass', freq: 900 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.4 } },
+    ),
+    { variants: 3, gainDb: -5, priority: 92, minInterval: 1, maxInstances: 1 },
+  ),
+  // 階段轉換：上行的能量掃頻 + 重擊（2D）。
+  'boss.phase': sound(
+    'enemy',
+    recipe(
+      1.2,
+      [
+        tone('saw', 90, { freqEnd: 360, glide: 0.8, gain: 0.4, drive: 0.5, env: { attack: 0.05, hold: 0.5, decay: 0.5 }, filter: { type: 'lowpass', freq: 800, freqEnd: 3200, sweep: 0.8 } }),
+        thud(70, 0.5, 1),
+        noise('white', { gain: 0.25, env: { attack: 0.2, hold: 0.3, decay: 0.4 }, filter: { type: 'bandpass', freq: 1200, freqEnd: 4200, sweep: 0.8, q: 1.4 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.2 } },
+    ),
+    { variants: 3, gainDb: -4, priority: 92, minInterval: 1, maxInstances: 1 },
+  ),
+  // 雷射牆預警：越來越快的充能嗡聲（1.6 秒預警的前段，空間化在 Boss）。
+  'boss.laserWarn': sound(
+    'enemy',
+    recipe(1.1, [
+      tone('saw', 220, { freqEnd: 660, glide: 1, gain: 0.3, env: { attack: 0.1, hold: 0.8, decay: 0.15 }, amFreq: 8, amDepth: 0.7, filter: { type: 'bandpass', freq: 1200, freqEnd: 2600, sweep: 1, q: 2 } }),
+      tone('sine', 440, { freqEnd: 1320, glide: 1, gain: 0.25, env: { attack: 0.1, hold: 0.8, decay: 0.15 } }),
+    ]),
+    { variants: 3, gainDb: -6, priority: 88, minInterval: 0.5, maxInstances: 1, spatial: true },
+  ),
+  // 雷射牆展開：明亮的爆裂 + 持續的嘶聲尾巴。
+  'boss.laserFire': sound(
+    'enemy',
+    recipe(0.9, [
+      click(3800, 0.03, 0.8),
+      tone('saw', 880, { freqEnd: 740, glide: 0.4, gain: 0.3, env: { attack: 0.005, hold: 0.3, decay: 0.45 }, filter: { type: 'bandpass', freq: 2400, q: 1.5 } }),
+      noise('white', { gain: 0.35, env: { attack: 0.005, hold: 0.2, decay: 0.5 }, filter: { type: 'highpass', freq: 2600 } }),
+    ]),
+    { gainDb: -5, priority: 88, minInterval: 0.5, maxInstances: 1, spatial: true },
+  ),
+  // 飛彈鎖定：快速的雙音嗶聲（2D：鎖定的是玩家）。
+  'boss.missileLock': sound(
+    'enemy',
+    recipe(0.7, [
+      tone('square', 1480, { gain: 0.25, env: { attack: 0.005, hold: 0.06, decay: 0.03 }, filter: { type: 'lowpass', freq: 4000 } }),
+      tone('square', 1480, { gain: 0.25, delay: 0.16, env: { attack: 0.005, hold: 0.06, decay: 0.03 }, filter: { type: 'lowpass', freq: 4000 } }),
+      tone('square', 1975, { gain: 0.3, delay: 0.34, env: { attack: 0.005, hold: 0.22, decay: 0.08 }, filter: { type: 'lowpass', freq: 4500 } }),
+    ]),
+    { gainDb: -8, priority: 90, minInterval: 0.5, maxInstances: 1 },
+  ),
+  // 飛彈發射：短促的推進器點火。
+  'boss.missileLaunch': sound(
+    'enemy',
+    recipe(0.5, [noise('white', { gain: 0.55, env: { attack: 0.005, decay: 0.35 }, filter: { type: 'bandpass', freq: 1600, freqEnd: 700, sweep: 0.4, q: 1 } }), thud(140, 0.12, 0.5)]),
+    { gainDb: -9, priority: 70, minInterval: 0.06, maxInstances: 3, spatial: true },
+  ),
+  // 地面電弧預警：低沉的嗡聲 + 斷續的電流聲（2D：整片地面）。
+  'boss.arcWarn': sound(
+    'enemy',
+    recipe(1.1, [
+      tone('square', 98, { gain: 0.3, env: { attack: 0.15, hold: 0.7, decay: 0.2 }, amFreq: 6, amDepth: 0.6, filter: { type: 'lowpass', freq: 700 } }),
+      noise('white', { gain: 0.25, env: { attack: 0.3, hold: 0.5, decay: 0.2 }, filter: { type: 'bandpass', freq: 3200, q: 3 }, amFreq: 18, amDepth: 1 }),
+    ]),
+    { variants: 3, gainDb: -7, priority: 88, minInterval: 0.5, maxInstances: 1 },
+  ),
+  // 地面通電：爆裂的電弧聲。
+  'boss.arcActive': sound(
+    'enemy',
+    recipe(0.8, [
+      noise('white', { gain: 0.55, env: { attack: 0.005, hold: 0.2, decay: 0.5 }, filter: { type: 'bandpass', freq: 2800, q: 2 }, amFreq: 45, amDepth: 1 }),
+      tone('saw', 60, { gain: 0.35, env: { attack: 0.005, hold: 0.25, decay: 0.45 }, filter: { type: 'lowpass', freq: 600 } }),
+    ]),
+    { gainDb: -6, priority: 86, minInterval: 0.5, maxInstances: 1 },
+  ),
+  // 晶核開啟：機械開合 + 上行的明亮音（弱點出現的提示）。
+  'boss.coreOpen': sound(
+    'enemy',
+    recipe(1, [
+      thud(160, 0.15, 0.6),
+      click(900, 0.04, 0.6, 0.12),
+      tone('triangle', 520, { freqEnd: 1040, glide: 0.5, gain: 0.35, delay: 0.2, env: { attack: 0.05, hold: 0.3, decay: 0.3 } }),
+      ring(780, 0.6, 0.25, [2.2, 3.6], 0.25),
+    ]),
+    { variants: 3, gainDb: -5, priority: 90, minInterval: 0.8, maxInstances: 1, spatial: true },
+  ),
+  // 狂暴：失真的低吼（下滑）。
+  'boss.enrage': sound(
+    'enemy',
+    recipe(1, [
+      tone('saw', 140, { freqEnd: 55, glide: 0.8, gain: 0.5, drive: 0.7, env: { attack: 0.02, hold: 0.45, decay: 0.45 }, amFreq: 18, amDepth: 0.5, filter: { type: 'lowpass', freq: 1400 } }),
+      noise('pink', { gain: 0.3, env: { decay: 0.6 }, filter: { type: 'bandpass', freq: 500, q: 1 } }),
+    ]),
+    { variants: 3, gainDb: -4, priority: 92, minInterval: 1, maxInstances: 1 },
+  ),
+  // 擊敗：下滑的失速聲 + 低頻重擊（死亡演出的開頭）。
+  'boss.defeated': sound(
+    'explosion',
+    recipe(
+      1.4,
+      [
+        tone('saw', 320, { freqEnd: 40, glide: 1.2, gain: 0.45, drive: 0.5, env: { attack: 0.01, hold: 0.8, decay: 0.5 }, filter: { type: 'lowpass', freq: 2400, freqEnd: 300, sweep: 1.2 } }),
+        thud(55, 0.8, 1),
+        noise('pink', { gain: 0.35, env: { attack: 0.01, decay: 1 }, filter: { type: 'lowpass', freq: 1200 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.4 } },
+    ),
+    { variants: 3, gainDb: -3, priority: 95, minInterval: 1, maxInstances: 1 },
+  ),
+  // 勝利：上行的和弦（介面）。
+  'boss.victory': sound(
+    'ui',
+    recipe(
+      1.3,
+      [
+        tone('sine', 523, { gain: 0.4, env: { decay: 0.4 } }),
+        tone('sine', 659, { gain: 0.4, delay: 0.12, env: { decay: 0.4 } }),
+        tone('sine', 784, { gain: 0.4, delay: 0.24, env: { decay: 0.5 } }),
+        tone('triangle', 1047, { gain: 0.35, delay: 0.38, env: { hold: 0.2, decay: 0.6 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.2 } },
+    ),
+    { variants: 3, bus: 'ui', gainDb: -5, priority: 90, minInterval: 1, maxInstances: 1 },
+  ),
+  // Boss 的扇形能量彈。
+  'boss.volley': sound(
+    'enemy',
+    recipe(0.3, [tone('square', 620, { freqEnd: 260, glide: 0.18, gain: 0.35, env: { attack: 0.003, decay: 0.2 }, filter: { type: 'lowpass', freq: 2600 } }), noise('white', { gain: 0.3, env: { decay: 0.1 }, filter: { type: 'bandpass', freq: 2200, q: 1 } })]),
+    { gainDb: -10, priority: 64, minInterval: 0.08, maxInstances: 2, spatial: true },
+  ),
   dodge: sound('status', recipe(0.3, [noise('white', { gain: 0.6, env: { attack: 0.01, decay: 0.18 }, filter: { type: 'bandpass', freq: 2400, freqEnd: 900, sweep: 0.2, q: 0.8 } })]), {
     gainDb: -10,
     priority: 60,

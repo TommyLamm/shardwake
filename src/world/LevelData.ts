@@ -26,6 +26,8 @@ export interface PrimitiveFlags {
   noCollide?: boolean;
   /** 只有碰撞體、沒有網格（隱形牆）。 */
   noRender?: boolean;
+  /** 不放進導航網格（M3-04：Boss 競技場等不需要地面敵人尋路的區域，避免導航網格的範圍與建置時間變大）。 */
+  noNav?: boolean;
 }
 
 interface PrimitiveBase {

@@ -14,6 +14,7 @@
 //   浮台群        x[20,80]    z[24,50]：高 3 m，間距 4／7／10／14 m
 //   無人機戰區    x[20,80]    z[-34,24]：開放空間 + 掩體（M1-12）；也是 AI 測試區（M3-01：跳台與跳躍連結、敵人生成點）
 //   高塔          x[20,80]    z[-34,-80]：20／30／40 m，塔頂與塔間為抓鉤練習區
+//   Boss 競技場   x[82,155]   z[-93,-31]：東牆開口（z[-66,-58]）外的附屬區（M3-04，見 BossArena.ts）
 import type {
   Checkpoint,
   CylinderPrimitive,
@@ -27,6 +28,7 @@ import type {
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { DataLevel } from '@/world/Level';
 import { halfPipe } from '@/world/LevelShapes';
+import { BOSS_ARENA, BOSS_CHECKPOINT, BOSS_ZONE, bossArenaLabels, bossArenaPrimitives } from '@/world/levels/BossArena';
 
 export const TRAINING_GROUND_ID = 'training-ground';
 
@@ -228,7 +230,10 @@ function buildPrimitives(): LevelPrimitive[] {
     boxMinMax('wall-north', 'wall', [-82, -1, -82], [82, 12, -80]),
     boxMinMax('wall-south', 'wall', [-82, -1, 80], [82, 12, 82]),
     boxMinMax('wall-west', 'wall', [-82, -1, -80], [-80, 12, 80]),
-    boxMinMax('wall-east', 'wall', [80, -1, -80], [82, 12, 80]),
+    // 東牆在高塔區留一個通往 Boss 競技場的開口（M3-04：z[-66,-58]、高 7 m，上方門楣）。
+    boxMinMax('wall-east', 'wall', [80, -1, BOSS_ARENA.entranceZ[1]], [82, 12, 80]),
+    boxMinMax('wall-east-n', 'wall', [80, -1, -80], [82, 12, BOSS_ARENA.entranceZ[0]]),
+    boxMinMax('wall-east-lintel', 'wall', [80, 7, BOSS_ARENA.entranceZ[0]], [82, 12, BOSS_ARENA.entranceZ[1]]),
   );
   // 深坑內壁（往下 24 m，看得出深度；無底）。
   P.push(
@@ -341,6 +346,8 @@ function buildPrimitives(): LevelPrimitive[] {
     block('grapple-float-2', 'grapple', 50, -44, [2, 1, 2], 0, 15),
   );
   P.push(...buildGlowStrips());
+  // ── Boss 競技場（M3-04）──
+  P.push(...bossArenaPrimitives());
   return P;
 }
 
@@ -366,7 +373,8 @@ function buildGlowStrips(): LevelPrimitive[] {
       strip(`glow-wall-n-${tag}`, 'glowCyan', [-80, y0, -80], [80, y1, -80 + t]),
       strip(`glow-wall-s-${tag}`, 'glowCyan', [-80, y0, 80 - t], [80, y1, 80]),
       strip(`glow-wall-w-${tag}`, 'glowCyan', [-80, y0, -80], [-80 + t, y1, 80]),
-      strip(`glow-wall-e-${tag}`, 'glowCyan', [80 - t, y0, -80], [80, y1, 80]),
+      strip(`glow-wall-e-${tag}`, 'glowCyan', [80 - t, y0, tag === 'base' ? BOSS_ARENA.entranceZ[1] : -80], [80, y1, 80]),
+      ...(tag === 'base' ? [strip('glow-wall-e-base-n', 'glowCyan', [80 - t, y0, -80], [80, y1, BOSS_ARENA.entranceZ[0]])] : []),
     );
   }
   // 跑牆長廊（內側牆面 x = -37／-31）：頂緣與牆腳。
@@ -499,6 +507,7 @@ function buildLabels(): LevelLabel[] {
     { text: '◀ 跑牆長廊・靶場', pos: [-14, 3.2, 30], yaw: 30, height: 0.8, color: 0xff9cf4 },
     { text: '滑鏟長坡・半管 ▲', pos: [0, 3.6, 26], yaw: 0, height: 0.8, color: 0x9ff4ff },
     { text: '戰區・浮台・高塔 ▶', pos: [14, 3.2, 30], yaw: -30, height: 0.8, color: 0xffc080 },
+    ...bossArenaLabels(),
   ];
   let x = 29;
   PLATFORM_GAPS.forEach((gap) => {
@@ -528,6 +537,7 @@ export const TRAINING_ZONES: readonly Zone[] = [
   { id: 'arena', name: '無人機戰區', pos: [50, 15, -5], size: [60, 34, 58], event: 'arena:enter', spawn: { pos: [50, 0, 22], yaw: 0 } },
   { id: 'tower-top', name: '塔頂抓鉤區', pos: [50, 35, -57], size: [60, 32, 46], event: 'grapple:enter', spawn: { pos: [32, TOWER_HEIGHTS[0], -51], yaw: 0 } },
   { id: 'towers', name: '高塔', pos: [50, 8.5, -57], size: [60, 21, 46], spawn: { pos: [50, 0, -38], yaw: 0 } },
+  BOSS_ZONE,
 ];
 
 /** 重生檢查點（每區一個）與跑酷路線（course 'parkour'，M1-15 計時賽使用）。 */
@@ -543,6 +553,7 @@ export const TRAINING_CHECKPOINTS: readonly Checkpoint[] = [
   { id: 'cp-platforms', pos: [26.5, 0, 46], yaw: 0 },
   { id: 'cp-arena', pos: [50, 0, 22], yaw: 0 },
   { id: 'cp-towers', pos: [50, 0, -38], yaw: 0 },
+  BOSS_CHECKPOINT,
   // 跑酷路線（M1-15 定案；pos 為環的中心）：出生平台 → 跑牆長廊（南進北出）→ Z 字牆板越過深坑 → 沿北側往東 →
   // 抓鉤上 20 m 高塔 → 跳下進半管北端 → 半管滑到南端 → 浮台群（起點台到最後一台）→ 攀爬牆前的終點。
   // 原本的「坡頂 → 滑下」要先跑上 40 m 長坡（坡頂平台沒有其他上去的方法），改成半管段；yaw 只是重生面向，環的朝向依前後檢查點決定。

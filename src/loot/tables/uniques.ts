@@ -14,6 +14,7 @@ export interface UniqueDef {
   defaultRoll: number;
   /** 專屬詞綴（M2-02 實作）。 */
   affix: string;
+  /** 一般掉落的權重；0 = 只從指定來源掉落（例如 Boss 專屬，M3-04；生成時以 uniqueId 指定）。 */
   weight: number;
 }
 
@@ -72,5 +73,17 @@ export const UNIQUES: Record<string, UniqueDef> = {
     defaultRoll: 0.85,
     affix: 'unique.severedShadow',
     weight: 1,
+  },
+  // M3-04：Boss「守門者」專屬（weight 0：一般的原型擲骰不會抽到，只由 Boss 勝利掉落以 uniqueId 指定）。
+  gatebreaker: {
+    id: 'gatebreaker',
+    name: '破閘者',
+    description: '守門者的鑰匙。空中或跑牆時命中累積「破閘」，滿層後下一發引發電弧爆炸。',
+    archetype: 'handCannon',
+    manufacturer: 'pulse',
+    rolls: { damage: 1, handling: 0.95 },
+    defaultRoll: 0.85,
+    affix: 'unique.gatebreaker',
+    weight: 0,
   },
 };

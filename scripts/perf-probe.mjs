@@ -8,6 +8,8 @@
 //        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
 //        [--enemies 30]（M3-01、M3-02：AI 測試區維持 N 個混合敵人（7 種正式敵人；加 --test-enemies 改用 M3-01 測試敵人）；被擊毀時補上，不掉落）
 //        [--encounter siege --difficulty 3]（M3-03：在 AI 測試區跑遭遇戰（導演、生成預警、精英色環與名牌）；結束後以下一個種子重新開始，不掉落）
+//        [--boss --difficulty 3]（M3-04：在 Boss 競技場跑守門者最激烈的狀態：第三階段 + 狂暴、Boss 不會死；
+//          場地攻擊（雷射牆／地面電弧）與追蹤飛彈一結束就再施放，護衛照常召喚；玩家無敵、朝 Boss 連射）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -63,7 +65,7 @@ const SCENARIO = String.raw`(() => {
     out.move.y = (held & A.fwd ? 1 : 0) - (held & A.back ? 1 : 0);
     const len = Math.hypot(out.move.x, out.move.y);
     if (len > 1) { out.move.x /= len; out.move.y /= len; }
-    out.yaw = Math.sin(t * 0.6) * 1.0;
+    out.yaw = (window.__perfYaw0 ?? 0) + Math.sin(t * 0.6) * 1.0;
     out.pitch = 0.18 + Math.sin(t * 1.1) * 0.12;
     out.held = held >>> 0;
     out.pressed = (held & ~prev) >>> 0;
@@ -204,6 +206,46 @@ try {
     })()`);
     console.log(`遭遇戰：${JSON.stringify(report.encounter)}`);
   }
+  if (flag('boss')) {
+    const difficulty = Number(opt('difficulty', 3));
+    report.boss = await page.evaluate(`(async () => {
+      const sw = window.__shardwake;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const b = sw.boss;
+      sw.ai.AI_CONFIG.lootDrops = false;
+      sw.settings.set('trainingDrones', false);
+      b.system.config.immortal = true;
+      window.__perfYaw0 = -Math.PI / 2;
+      sw.player.teleport({ x: 108, y: 0, z: -62 }, -Math.PI / 2, 0);
+      await wait(200);
+      if (!b.start(${difficulty})) return { error: '無法開始' };
+      const sys = b.system;
+      let d = performance.now() + 8000;
+      while (sys.boss.state !== 'fight' && performance.now() < d) await wait(50);
+      // 直接進入第三階段並狂暴。
+      for (let i = 0; i < 2; i++) {
+        sys.boss.forcePhaseClear();
+        d = performance.now() + 8000;
+        while (!(sys.boss.state === 'fight' && sys.boss.phaseIndex === i + 1) && performance.now() < d) await wait(50);
+      }
+      sys.boss.hull = sys.boss.maxHull * sys.def.enrage.hullFraction * 0.9;
+      sys.boss.enraged = true;
+      const m = (window.__perfBoss = { casts: 0, maxMissiles: 0, maxGuards: 0, lasers: 0, arcs: 0 });
+      let alt = 0;
+      window.__perfBossTick = setInterval(() => {
+        if (sys.state !== 'active' || sys.boss.state !== 'fight') return;
+        const ch = sys.scheduler.channels;
+        if (!ch.field.current) { b.castAttack(alt++ % 2 === 0 ? 'laserWalls' : 'arcZones'); m.casts++; }
+        if (!ch.projectile.current) { b.castAttack('missiles'); m.casts++; }
+        m.maxMissiles = Math.max(m.maxMissiles, sys.missiles.activeCount);
+        m.maxGuards = Math.max(m.maxGuards, sys.guardsAlive);
+        if (sys.lasers.busy) m.lasers++;
+        if (sys.arcs.busy) m.arcs++;
+      }, 100);
+      return { difficulty: ${difficulty}, phase: sys.boss.phaseIndex, enraged: sys.boss.enraged };
+    })()`);
+    console.log(`Boss：${JSON.stringify(report.boss)}`);
+  }
   console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
 
@@ -341,6 +383,11 @@ try {
     const m = await page.evaluate(`window.__perfEncounter`);
     report.encounter = { ...report.encounter, runs: m.runs, maxAlive: m.maxAlive, avgAlive: +(m.sum / Math.max(1, m.samples)).toFixed(1), maxElites: m.maxElites, maxPending: m.maxPending };
     console.log(`遭遇戰統計：${JSON.stringify(report.encounter)}`);
+  }
+  if (report.boss) {
+    const m = await page.evaluate(`({ ...window.__perfBoss, state: window.__shardwake.boss.system.state, phase: window.__shardwake.boss.system.boss.phaseIndex })`);
+    report.boss = { ...report.boss, ...m };
+    console.log(`Boss 統計：${JSON.stringify(report.boss)}`);
   }
   report.errors = page.errors;
   report.consoleErrors = page.console.filter((c) => c.type === 'error').map((c) => c.text);

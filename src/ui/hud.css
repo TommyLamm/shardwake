@@ -909,3 +909,126 @@
   transform-origin: 0 50%;
   transform: scaleX(0);
 }
+
+/* ── Boss 血條（M3-04，上方）：名稱與時間、分層血條（機體｜裝甲｜護盾；層間刻度 = 階段門檻）、階段與狀態、攻擊預警橫幅。 */
+.sw-boss {
+  display: grid;
+  gap: calc(3px * var(--s));
+  width: min(calc(560px * var(--s)), 70vw);
+}
+
+.sw-boss-head {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8px * var(--s));
+}
+
+.sw-boss-title {
+  flex: 1;
+  font-size: calc(14px * var(--s));
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #ffd2b0;
+}
+
+.sw-boss-time {
+  font-size: calc(12px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+.sw-boss-enraged {
+  padding: 0 calc(6px * var(--s));
+  font-size: calc(11px * var(--s));
+  font-weight: 700;
+  color: #fff;
+  background: #c8202c;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 85%);
+  animation: sw-pulse 0.5s ease-in-out infinite alternate;
+}
+
+.sw-boss-bar {
+  display: flex;
+  gap: calc(2px * var(--s));
+  height: calc(10px * var(--s));
+  padding: 1px;
+  background: rgb(0 0 0 / 65%);
+  outline: 1px solid rgb(0 0 0 / 85%);
+  transform: skewX(-20deg);
+}
+
+.sw-boss-seg {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+}
+
+.sw-boss-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  will-change: transform;
+  transition: transform 0.12s linear;
+}
+
+.sw-boss-seg.is-hull .sw-boss-fill {
+  background: #ff5a4a;
+}
+
+.sw-boss-seg.is-armor .sw-boss-fill {
+  background: #ffc63a;
+}
+
+.sw-boss-seg.is-shield .sw-boss-fill {
+  background: #4fd8ff;
+}
+
+.sw-boss-bar.is-immune .sw-boss-fill {
+  filter: saturate(0.25) brightness(1.3);
+}
+
+.sw-boss-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(10px * var(--s));
+  font-size: calc(11px * var(--s));
+}
+
+.sw-boss-phase {
+  color: var(--sw-hud-dim);
+}
+
+.sw-boss-status {
+  color: #ffd2b0;
+}
+
+.sw-boss-status.is-hot {
+  color: #fff;
+  font-weight: 700;
+  animation: sw-pulse 0.4s ease-in-out infinite alternate;
+}
+
+.sw-boss-warn {
+  --c: #ff6a2a;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: calc(8px * var(--s));
+  margin-top: calc(2px * var(--s));
+  padding: calc(2px * var(--s)) calc(10px * var(--s));
+  background: rgb(0 0 0 / 70%);
+  border-left: calc(3px * var(--s)) solid var(--c);
+  border-right: calc(3px * var(--s)) solid var(--c);
+}
+
+.sw-boss-warn-name {
+  font-size: calc(15px * var(--s));
+  font-weight: 700;
+  color: var(--c);
+}
+
+.sw-boss-warn-hint {
+  font-size: calc(12px * var(--s));
+  color: #fff;
+}

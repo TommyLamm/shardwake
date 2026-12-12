@@ -50,6 +50,8 @@ export interface GenerateOptions {
   manufacturer?: ManufacturerId;
   /** 取得時間（預設 0；拾取端寫入 Date.now）。 */
   acquiredAt?: number;
+  /** 指定原型武器（uniques.ts 的 id；M3-04 的 Boss 專屬）：稀有度固定為原型，忽略 rarity／archetype／manufacturer。不存在時照常生成。 */
+  uniqueId?: string;
 }
 
 /** 詞綴欄位的最大數量（每件物品固定抽取這麼多個詞綴擲骰值，保持亂數序列固定）。 */
@@ -94,10 +96,12 @@ export function generate(options: Readonly<GenerateOptions>, tables: Readonly<Lo
   const affixRolls = Array.from({ length: AFFIX_DRAWS }, () => rng.float());
   const uName = rng.float();
 
-  let rarity: RarityId =
-    options.rarity ?? pickWeighted(RARITY_IDS, (id) => tables.rarities[id].weight, uRarity) ?? 'common';
-  let unique: UniqueDef | undefined;
-  if (rarity === 'prototype') {
+  const forced = options.uniqueId !== undefined ? tables.uniques[options.uniqueId] : undefined;
+  let rarity: RarityId = forced
+    ? 'prototype'
+    : (options.rarity ?? pickWeighted(RARITY_IDS, (id) => tables.rarities[id].weight, uRarity) ?? 'common');
+  let unique: UniqueDef | undefined = forced;
+  if (rarity === 'prototype' && !unique) {
     const candidates = Object.values(tables.uniques).filter(
       (u) => (!options.archetype || u.archetype === options.archetype) && (!options.manufacturer || u.manufacturer === options.manufacturer),
     );

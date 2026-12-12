@@ -18,7 +18,8 @@
 //   unlocks: [],                                      // 預留（M4、M5）
 //   progression: {},                                  // 預留（M5-01 等級、經驗、技能）
 //   stats: { weaponsLooted, creditsEarned, chestsOpened, targetsKilled },
-//   loot: { pity }                                    // 掉落保底的連續未中次數
+//   loot: { pity },                                   // 掉落保底的連續未中次數
+//   bosses: { [bossId]: { attempts, kills, bestTime, highestTier, firstClearAt } }   // M3-04 Boss 戰紀錄（可省略）
 // }
 // 相容性（預覽版與已發布版共用遊戲來源，可能共用存檔）：
 // - 不認得的頂層欄位與 profile／equipped 裡不認得的欄位原樣保留並寫回；progression 整個原樣保留。
@@ -27,6 +28,8 @@
 // - M2-06 的模組（inventory 裡 kind 'module' 的物品、equipped.modules）是「加欄位」的相容變更，格式仍是 1：
 //   M2-05 以前的版本把模組當成無法解讀的物品原樣保留、把 equipped.modules 當成不認得的欄位保留，不會刪掉。
 //   沒有 modules 的舊存檔讀成三個空的模組欄。
+// - M3-04 的 bosses（Boss 戰紀錄）同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它當成不認得的頂層欄位原樣保留；
+//   沒有 bosses 的舊存檔讀成空的紀錄。紀錄裡不認得的欄位（較新版本加的）原樣保留並寫回；不是物件的紀錄原樣保留。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
 import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
@@ -86,6 +89,30 @@ export interface SavePreserved {
   items: unknown[];
   /** equipped.modules 中不認得的模組欄（較新版本）。 */
   modules: JsonObject;
+  /** bosses 中無法解讀的紀錄（不是物件；原樣寫回）。 */
+  bosses: JsonObject;
+}
+
+/** Boss 戰紀錄（M3-04；id → 紀錄）。 */
+export interface BossRecord {
+  /** 開始挑戰次數。 */
+  attempts: number;
+  /** 擊敗次數。 */
+  kills: number;
+  /** 最快擊敗時間（秒；0 = 尚未擊敗）。 */
+  bestTime: number;
+  /** 擊敗過的最高難度（難度階級 + 1；0 = 尚未擊敗）。 */
+  highestTier: number;
+  /** 第一次擊敗的時間（ms 時間戳；0 = 尚未擊敗）。 */
+  firstClearAt: number;
+  /** 不認得的欄位（較新版本）：原樣保留。 */
+  extra: JsonObject;
+}
+
+export const BOSS_RECORD_FIELDS = ['attempts', 'kills', 'bestTime', 'highestTier', 'firstClearAt'] as const;
+
+export function emptyBossRecord(): BossRecord {
+  return { attempts: 0, kills: 0, bestTime: 0, highestTier: 0, firstClearAt: 0, extra: {} };
 }
 
 export interface SaveData {
@@ -101,6 +128,8 @@ export interface SaveData {
   progression: JsonObject;
   stats: Record<string, number>;
   loot: { pity: number };
+  /** Boss 戰紀錄（M3-04）。 */
+  bosses: Record<string, BossRecord>;
   preserved: SavePreserved;
 }
 
@@ -110,7 +139,7 @@ export interface SaveMeta {
 }
 
 export function emptyPreserved(): SavePreserved {
-  return { fields: {}, profile: {}, equipped: {}, items: [], modules: {} };
+  return { fields: {}, profile: {}, equipped: {}, items: [], modules: {}, bosses: {} };
 }
 
 /** 新存檔。 */
@@ -127,11 +156,12 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
     progression: {},
     stats,
     loot: { pity: 0 },
+    bosses: {},
     preserved: emptyPreserved(),
   };
 }
 
-const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot']);
+const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses']);
 const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
 const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
 
@@ -235,6 +265,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
     equipped: cloneJson(pickUnknown(s.equipped, KNOWN_EQUIPPED)),
     items: [],
     modules: {},
+    bosses: {},
   };
 
   const inventory: GearItem[] = [];
@@ -299,6 +330,8 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
   const lootRaw = isJsonObject(s.loot) ? s.loot : {};
   const pity = Math.round(nonNeg(lootRaw.pity, 0));
 
+  const bosses = parseBossRecords(s.bosses, preserved, warnings);
+
   const meta: Partial<SaveMeta> = {};
   if (finite(s.savedAt)) meta.savedAt = s.savedAt;
   if (typeof s.gameVersion === 'string') meta.gameVersion = s.gameVersion;
@@ -315,6 +348,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
       progression,
       stats,
       loot: { pity },
+      bosses,
       preserved,
     },
     format,
@@ -353,7 +387,56 @@ export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: num
     progression: d.progression,
     stats: { ...d.stats },
     loot: { pity: d.loot.pity },
+    // bosses 原本不是物件（無法解讀）且沒有新紀錄時，原樣寫回。
+    bosses:
+      Object.keys(d.bosses ?? {}).length === 0 && d.preserved.fields.bosses !== undefined
+        ? d.preserved.fields.bosses
+        : serializeBossRecords(d.bosses ?? {}, d.preserved.bosses ?? {}),
   };
+}
+
+/** 解讀 bosses：每筆紀錄的已知欄位取非負數，不認得的欄位放進 extra；不是物件的紀錄原樣保留在 preserved.bosses。 */
+function parseBossRecords(raw: unknown, preserved: SavePreserved, warnings: string[]): Record<string, BossRecord> {
+  const out: Record<string, BossRecord> = {};
+  if (raw === undefined || raw === null) return out;
+  if (!isJsonObject(raw)) {
+    warnings.push('bosses 不是物件，原樣保留');
+    preserved.fields.bosses = cloneJson(raw) as JsonObject;
+    return out;
+  }
+  for (const [id, rec] of Object.entries(raw)) {
+    if (!isJsonObject(rec)) {
+      warnings.push(`bosses.${id} 不是物件，原樣保留`);
+      preserved.bosses[id] = cloneJson(rec) as JsonObject;
+      continue;
+    }
+    const r = emptyBossRecord();
+    for (const k of BOSS_RECORD_FIELDS) {
+      const v = rec[k];
+      if (v === undefined) continue;
+      if (finite(v) && v >= 0) r[k] = k === 'bestTime' ? v : Math.round(v);
+      else warnings.push(`bosses.${id}.${k} 不是非負數，已略過`);
+    }
+    for (const [k, v] of Object.entries(rec)) if (!(BOSS_RECORD_FIELDS as readonly string[]).includes(k)) r.extra[k] = cloneJson(v) as JsonObject;
+    out[id] = r;
+  }
+  return out;
+}
+
+function serializeBossRecords(bosses: Readonly<Record<string, BossRecord>>, raw: Readonly<JsonObject>): JsonObject {
+  const out: JsonObject = { ...raw };
+  for (const [id, r] of Object.entries(bosses)) {
+    out[id] = {
+      ...r.extra,
+      attempts: r.attempts,
+      kills: r.kills,
+      // 時間存到 0.01 秒。
+      bestTime: Math.round(r.bestTime * 100) / 100,
+      highestTier: r.highestTier,
+      firstClearAt: Math.round(r.firstClearAt),
+    };
+  }
+  return out;
 }
 
 /** 字串的 UTF-8 位元組數（雲端存檔 64 KiB 上限以此計算）。 */

@@ -1,5 +1,5 @@
 // 導航網格的輸入幾何（M3-01）：由 LevelData 的基本體產生世界座標三角形（與碰撞體同一份資料、同一個變換）。
-// 只取有碰撞的基本體（noCollide 的裝飾、發光條不算；noRender 的隱形牆要算）。純函式，可無頭測試。
+// 只取有碰撞的基本體（noCollide 的裝飾、發光條不算；noRender 的隱形牆要算；noNav 的基本體不算，M3-04）。純函式，可無頭測試。
 import { primitiveWorldGeometry } from '@/world/LevelBuilder';
 import type { LevelData, NavLink } from '@/world/LevelData';
 
@@ -19,7 +19,7 @@ export function levelNavGeometry(data: Pick<LevelData, 'primitives'>): NavGeomet
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const p of data.primitives) {
-    if (p.flags?.noCollide) continue;
+    if (p.flags?.noCollide || p.flags?.noNav) continue;
     const geo = primitiveWorldGeometry(p, 5);
     const attr = geo.getAttribute('position');
     const base = pos.length / 3;
