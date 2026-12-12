@@ -242,6 +242,29 @@ const concreteSlab: ConcretePattern = {
   seed: 59,
 };
 
+/** 錨點站的牆板（M4-02）：橫向長板、少量面板接縫發光（青）、編號與標語較多；只在錨點站使用（離開時釋放）。 */
+const stationPanel: PanelPattern = {
+  ...floorPanel,
+  panelW: 2.5,
+  panelH: 1.25,
+  seamWidth: 0.035,
+  gridMeters: 0,
+  base: 0.86,
+  variation: 0.03,
+  noise: 0.02,
+  boltInset: 0.09,
+  boltRadius: 0.016,
+  glowWidth: 0.03,
+  seamGlow: 0.12,
+  seamDark: 0.5,
+  bump: 1.3,
+  roughPanel: 0.65,
+  seed: 89,
+  stencilChance: 0.16,
+  stencilHeight: 0.08,
+  stencilLevel: 0.4,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -254,6 +277,7 @@ export const PATTERNS = {
   ventGrille,
   pipeRun,
   concreteSlab,
+  stationPanel,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -426,6 +450,26 @@ export const LEVEL_MATERIALS = {
   glowCyan: { label: '發光條・青', color: 0x39e6ff, surface: 'metal', kind: 'glow', emissiveIntensity: 3.2 },
   glowMagenta: { label: '發光條・洋紅', color: 0xff3df0, surface: 'metal', kind: 'glow', emissiveIntensity: 5.4 },
   glowOrange: { label: '發光條・橘', color: 0xff8a20, surface: 'metal', kind: 'glow', emissiveIntensity: 4.2 },
+  // ── 錨點站（M4-02）：白色面板、柔和的頂光；只有錨點站使用的材質在離開時釋放（共用的發光條、警示、抓鉤點保留）。──
+  hubFloor: { label: '站內地板', color: 0xd9dee4, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.1, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.08, grime: 0.06 },
+  hubDeck: { label: '觀景台', color: 0xdde2ea, surface: 'grate', pattern: 'hexPlate', roughness: 0.45, metalness: 0.2, emissive: 0x39e6ff, emissiveIntensity: 1 },
+  hubWall: {
+    label: '站內牆板',
+    color: 0xdfe5ec,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'stationPanel',
+    roughness: 0.55,
+    metalness: 0.18,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.1,
+    grime: 0.05,
+  },
+  hubTrim: { label: '結構框架', color: 0x59626d, surface: 'metal', pattern: 'wornPlate', roughness: 0.95, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.2, wearWidth: 0.03, wearColor: 0xa9b1bb },
+  // 天花板不投射陰影：方向光穿過天花板照進站內（「柔和的頂光」，側翼不會整片落在陰影裡）；底面只受半球光，自然比牆面暗。
+  hubCeiling: { label: '天花板', color: 0xcfd6de, surface: 'metal', pattern: 'towerPanel', roughness: 0.7, metalness: 0.1, emissive: 0x39e6ff, emissiveIntensity: 0.9, castShadow: false },
+  hubGlass: { label: '觀景窗', color: 0xd2efff, surface: 'glass', kind: 'glass', opacity: 0.1, roughness: 0.45, metalness: 0.1, envIntensity: 1.1 },
+  hubLight: { label: '頂燈', color: 0xeef6ff, surface: 'metal', kind: 'glow', emissiveIntensity: 2.1 },
 } satisfies Record<string, LevelMaterialDef>;
 
 export type LevelMaterialId = keyof typeof LEVEL_MATERIALS;

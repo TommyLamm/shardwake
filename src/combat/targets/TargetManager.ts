@@ -73,7 +73,8 @@ export class TargetManager implements GameSystem {
   readonly name = 'targets';
   readonly order = SystemOrder.ai;
   readonly config: TargetConfig;
-  readonly layout: TargetLayout;
+  /** 目前的擺放（build(layout) 可換成別的關卡的擺放，M4-02）。 */
+  layout: TargetLayout;
   readonly bolts: HostileBolts;
   readonly dps: DpsMeter;
   readonly visuals: TargetVisuals | null;
@@ -133,9 +134,10 @@ export class TargetManager implements GameSystem {
     return [...this.dummies, ...this.drones];
   }
 
-  /** 建立靶標與碰撞體（關卡載入後呼叫；重複呼叫會先清掉）。 */
-  build(): void {
+  /** 建立靶標與碰撞體（關卡載入後呼叫；重複呼叫會先清掉）。layout 有給時換成這份擺放（錨點站與訓練場各自一份）。 */
+  build(layout?: TargetLayout): void {
     this.destroy();
+    if (layout) this.layout = layout;
     const L = this.layout;
     const cfg = this.config;
     const vis = this.visuals;
@@ -164,7 +166,7 @@ export class TargetManager implements GameSystem {
       this.dummies.push(t);
       if (vis) this.rails.push(vis.createRail(r.xMin, r.xMax, r.y, r.z));
     }
-    for (let i = 0; i < MAX_DRONES; i++) {
+    for (let i = 0; i < (L.drones === false ? 0 : MAX_DRONES); i++) {
       const h = L.arena.home[i % L.arena.home.length]!;
       const rng = new Rng(`shardwake:drone:${i}`);
       const t = new DroneTarget(

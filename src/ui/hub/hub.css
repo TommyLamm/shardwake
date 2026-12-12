@@ -1,0 +1,237 @@
+/* 錨點站介面（M4-02）：軍需官、倉庫、任務終端與場景切換的載入畫面。沿用背包（.sw-inv）的面板、格子與詳細樣式。
+   文字色沿用 INVENTORY_PALETTE（對比度 ≥ 4.5:1）；價格用主要文字色，買不起的格子整體降低不透明度（仍保留文字對比）。 */
+
+.sw-menu:is([data-root='vendor'], [data-root='stash'], [data-root='terminal']) .sw-menu-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
+    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+}
+
+.sw-menu:is([data-root='vendor'], [data-root='stash']) .sw-menu-stage {
+  padding: calc(14px * var(--u));
+}
+
+.sw-hub-sub {
+  color: var(--inv-dim);
+  font-size: calc(12px * var(--u));
+}
+
+.sw-hub .sw-inv-wallet {
+  margin-left: auto;
+}
+
+.sw-hub .sw-inv-close {
+  margin-left: calc(12px * var(--u));
+}
+
+.sw-stash .sw-inv-close {
+  margin-left: auto;
+}
+
+/* 本體：兩個格子欄 + 詳細 */
+.sw-hub-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) calc(320px * var(--u));
+  gap: calc(12px * var(--u));
+  min-height: 0;
+}
+
+.sw-hub-col {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--u));
+  min-height: 0;
+  min-width: 0;
+}
+
+.sw-hub-colhead {
+  display: flex;
+  align-items: baseline;
+  gap: calc(10px * var(--u));
+}
+
+.sw-hub-count {
+  color: var(--inv-dim);
+}
+
+.sw-hub-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--u));
+}
+
+.sw-hub-tools .sw-tabs {
+  margin: 0;
+}
+
+.sw-hub-scroll {
+  border: 1px dashed transparent;
+  border-radius: calc(3px * var(--u));
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.sw-hub-scroll.is-dropping {
+  border-color: var(--sw-cyan);
+  background: rgb(57 230 255 / 6%);
+}
+
+.sw-hub-grid {
+  grid-template-columns: repeat(auto-fill, minmax(calc(118px * var(--u)), 1fr));
+  min-height: calc(120px * var(--u));
+}
+
+.sw-inv-tile.is-dim {
+  opacity: 0.62;
+}
+
+.sw-inv-tile-dps.is-price::before {
+  content: none;
+}
+
+.sw-inv-tile[draggable='true'] {
+  cursor: grab;
+}
+
+.sw-hub-d-price {
+  color: var(--inv-text);
+  font-size: calc(14px * var(--u));
+  font-weight: 600;
+}
+
+.sw-hub-d-price:empty {
+  display: none;
+}
+
+/* 倉庫的批次列 */
+.sw-hub-foot {
+  flex-wrap: wrap;
+}
+
+.sw-hub-batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--u));
+  margin-right: auto;
+}
+
+.sw-hub-batch .sw-btn {
+  padding: calc(4px * var(--u)) calc(12px * var(--u));
+  font-size: calc(12px * var(--u));
+}
+
+.sw-hub-multi.is-on {
+  color: #05080d;
+  background: var(--sw-cyan);
+}
+
+/* 任務終端 */
+.sw-hub-term {
+  --inv-text: #e4f2f5;
+  --inv-dim: #a9c3ca;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--u));
+  width: min(calc(620px * var(--u)), 100%);
+  padding: calc(14px * var(--u)) calc(18px * var(--u)) calc(18px * var(--u));
+  color: var(--inv-text);
+  font-size: calc(14px * var(--u));
+}
+
+.sw-hub-term .sw-inv-close {
+  margin-left: auto;
+}
+
+.sw-hub-term-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--u));
+}
+
+.sw-hub-term-body p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.sw-hub-term-note {
+  color: var(--inv-dim);
+}
+
+.sw-hub-term-go {
+  align-self: flex-start;
+  margin-top: calc(6px * var(--u));
+}
+
+/* ── 場景切換的載入畫面 ─────────────────────────────── */
+.sw-load {
+  --sw-load-fade: 0.2s;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 55%, rgb(14 30 44 / 92%), rgb(4 7 11 / 98%) 75%),
+    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  opacity: 0;
+  transition: opacity var(--sw-load-fade) ease;
+  pointer-events: none;
+}
+
+.sw-load.is-on {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sw-load[hidden] {
+  display: none;
+}
+
+.sw-load-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(12px * var(--sw-ui-scale, 1));
+  width: min(calc(560px * var(--sw-ui-scale, 1)), 86%);
+  color: #e4f2f5;
+  text-align: center;
+}
+
+.sw-load-title {
+  font-size: calc(26px * var(--sw-ui-scale, 1));
+  letter-spacing: 0.18em;
+  color: #39e6ff;
+}
+
+.sw-load-bar {
+  position: relative;
+  width: 100%;
+  height: calc(6px * var(--sw-ui-scale, 1));
+  overflow: hidden;
+  background: rgb(57 230 255 / 14%);
+  border: 1px solid rgb(57 230 255 / 35%);
+}
+
+.sw-load-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #39e6ff, #9ff4ff);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.12s linear;
+}
+
+.sw-load-stage {
+  min-height: 1.6em;
+  font-size: calc(14px * var(--sw-ui-scale, 1));
+  color: #a9c3ca;
+}
+
+.sw-load-tip {
+  margin: calc(10px * var(--sw-ui-scale, 1)) 0 0;
+  max-width: 100%;
+  font-size: calc(13px * var(--sw-ui-scale, 1));
+  line-height: 1.7;
+  color: #cfe3e8;
+}

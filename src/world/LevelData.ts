@@ -159,6 +159,8 @@ export interface LevelData {
   labels: readonly LevelLabel[];
   /** 導航連結（M3-01，選填）。 */
   navLinks?: readonly NavLink[];
+  /** 是否建導航網格（M4-02，預設 true）：沒有地面敵人的關卡（錨點站）設 false，省下建置時間。 */
+  navigation?: boolean;
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;

@@ -229,6 +229,12 @@ export const DAYLIGHT_LOOK: LookProfile = {
 
 /** M1-09 材質表的外觀數值（沒有寫明的粗糙度 0.7、金屬度 0.4 也列出，才能從晴空切回）。 */
 const NIGHT_MATERIALS: Record<string, MaterialLook> = {
+  // 錨點站（M4-02）的白色面板在夜間換成 M1-09 風格的深色（夜間只是對照用的色調檔）。
+  hubFloor: { color: 0x4a5464, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.7, metalness: 0.4 },
+  hubDeck: { color: 0x465062, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.6, metalness: 0.4 },
+  hubWall: { color: 0x3a4456, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.6 },
+  hubTrim: { color: 0x2e3542, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.6, metalness: 0.6 },
+  hubCeiling: { color: 0x323a48, emissive: 0x39e6ff, emissiveIntensity: 1, roughness: 0.7, metalness: 0.4 },
   floor: { color: 0x4a5464, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.7, metalness: 0.4 },
   wall: { color: 0x3a4456, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.6 },
   spawn: { color: 0x3c5a66, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.5 },
@@ -330,12 +336,57 @@ export const NIGHT_LOOK: LookProfile = {
     towerPanel: { base: 0.55, variation: 0.08, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
     coverPanel: { base: 0.5, variation: 0.08, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
     hexPlate: { base: 0.5, lineLevel: 0.2, fillLevel: 0.08 },
+    stationPanel: { base: 0.55, variation: 0.06, seamWidth: 0.035, glowAlbedo: 1, seamDark: 0.55 },
   },
+};
+
+// ── 錨點站（M4-02）────────────────────────────────────
+// 以晴空為基礎：站內是白色面板，太陽稍低、半球光提高（太陽 + 天光的總量不變，受光上限不變），讓兩翼與天花板下不會
+// 落入硬陰影（柔和的頂光）。天空：氣態巨星移到正北方（觀景窗正前方）低空、放大；碎晶航跡斜切過觀景窗；霧變淡，
+// 窗外的停泊臂與遠處碎晶看得清楚。材質與圖樣不覆寫（切換不重新生成貼圖）。
+export const STATION_LOOK: LookProfile = {
+  ...DAYLIGHT_LOOK,
+  id: 'station',
+  label: '錨點站',
+  lighting: {
+    ...DAYLIGHT_LOOK.lighting,
+    hemiSky: 0xd4e2f2,
+    hemiGround: 0xa4a6a8,
+    hemiIntensity: 1.5,
+    sunIntensity: 1.2,
+    sunAzimuth: 200,
+    sunElevation: 70,
+  },
+  environment: { intensity: 0.14 },
+  sky: {
+    ...DAYLIGHT_LOOK.sky,
+    zenith: 0x2f6fc4,
+    horizon: 0xdce8f6,
+    fogColor: 0xc8d6e6,
+    fogDensity: 0.0017,
+    structureHazeLow: 0.5,
+    structureHazeHigh: 0.16,
+    planetAzimuth: 4,
+    planetElevation: 15,
+    planetRadius: 19,
+    planetStrength: 0.95,
+    planetBands: 14,
+    planetHaze: 0.18,
+    beltStrength: 0.55,
+    beltTilt: 17,
+    beltAzimuth: 300,
+    beltWidth: 3.2,
+    beltSparkle: 0.7,
+  },
+  post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.28 },
+  materials: {},
+  patterns: {},
 };
 
 export const LOOK_PROFILES: Readonly<Record<string, LookProfile>> = {
   daylight: DAYLIGHT_LOOK,
   night: NIGHT_LOOK,
+  station: STATION_LOOK,
 };
 
 export type LookProfileId = keyof typeof LOOK_PROFILES;

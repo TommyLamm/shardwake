@@ -52,7 +52,7 @@ function brightestAlbedo(p: LookProfile, patternId: string | undefined): number 
 describe('色調檔', () => {
   it('晴空與夜間：欄位完整、數值在範圍內、材質與圖樣 id 存在、沒有新增發光', () => {
     for (const p of Object.values(LOOK_PROFILES)) expect(validateLookProfile(p, ctx), p.id).toEqual([]);
-    expect(Object.keys(LOOK_PROFILES)).toEqual(['daylight', 'night']);
+    expect(Object.keys(LOOK_PROFILES)).toEqual(['daylight', 'night', 'station']);
   });
 
   it('驗證會抓出缺欄位、超出範圍與新增發光', () => {
@@ -114,8 +114,8 @@ describe('亮度定標（估算；實際畫面用 npm run look -- --calibrate �
       }
     });
 
-    // 夜間是 M1-09 的對照基準（原值保留，橘色、洋紅發光條不到 2 倍），只檢查晴空。
-    it.runIf(p.id === 'daylight')(`${p.label}：發光材質的亮度 ≥ Bloom 閾值 × ${GLOW_MIN}`, () => {
+    // 夜間是 M1-09 的對照基準（原值保留，橘色、洋紅發光條不到 2 倍），只檢查晴空與錨點站。
+    it.runIf(p.id !== 'night')(`${p.label}：發光材質的亮度 ≥ Bloom 閾值 × ${GLOW_MIN}`, () => {
       const need = p.post.bloomThreshold * GLOW_MIN;
       let n = 0;
       for (const [id, def] of Object.entries(materialsOf(p))) {

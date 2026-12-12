@@ -81,6 +81,15 @@ export class Backpack {
     return v;
   }
 
+  /** 花費晶幣（M4-02 商人）；不夠時回傳 false、不扣款。 */
+  spendCredits(n: number): boolean {
+    const v = Math.max(0, Math.round(n));
+    if (v > this.credits) return false;
+    this.credits -= v;
+    if (v > 0) this.version++;
+    return true;
+  }
+
   addShards(n: number): number {
     const v = Math.max(0, Math.round(n));
     this.shards += v;

@@ -9,7 +9,8 @@
 // HUD、選單與設定（M1-14：ui/Hud 與 ui/hud/ 的元件、ui/menu/ 的標題／暫停／設定／按鍵配置／操作說明、i18n 字串表）、
 // 調校工具（M1-15：tools/ 的預設組合、輸入錄製與確定性重播、鬼影、跑酷計時賽、#demo 示範，調參面板「工具」）、
 // 本機存檔（M2-04：save/ 的 SaveSystem 與 setupSave，設定頁「存檔」）、
-// 背包與物品介面（M2-05：inventory/ 的 Inventory 模型、ui/inventory/ 的背包畫面；Tab 開啟時以暫停原因 'inventory' 暫停）。
+// 背包與物品介面（M2-05：inventory/ 的 Inventory 模型、ui/inventory/ 的背包畫面；Tab 開啟時以暫停原因 'inventory' 暫停）、
+// 錨點站（M4-02：world/levels/Hub.ts、hub/ 的倉庫與軍需官、場景切換 SceneFlow 與載入畫面；預設從錨點站開始，#training 直接進訓練場）。
 // renderer.setAnimationLoop 每畫面呼叫 Game.frame()：beginFrame（滑鼠視角）→ 固定步長模擬 → update → render（PostFX）。
 // 滑鼠鎖定流程見 input/LockFlow.ts：選單的「開始／繼續」按鈕與點擊背景在點擊事件中請求鎖定。
 // 鏡頭由 CameraRig 放在玩家插值後的眼睛位置並疊加鏡頭效果（M1-08）；自由飛行相機保留為除錯用的穿牆飛行。
@@ -138,10 +139,19 @@ import {
   type AiSpawnArea,
 } from '@/ai';
 import { Rng } from '@/core/Rng';
+import { HUB_ID, HUB_NAME, Hub } from '@/world/levels/Hub';
+import { HUB_TARGET_LAYOUT, setupHub, type HubScreen } from '@/hub/setup';
+import { SceneFlow, type TravelTarget } from '@/hub/SceneFlow';
+import { TRAINING_TARGET_LAYOUT } from '@/combat/targets/TargetConfig';
+import { LoadingScreen } from '@/ui/hub/LoadingScreen';
+import { TerminalScreen } from '@/ui/hub/TerminalScreen';
+import { StashScreen } from '@/ui/stash/StashScreen';
+import { VendorScreen } from '@/ui/vendor/VendorScreen';
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
 import './ui/inventory/inventory.css';
+import './ui/hub/hub.css';
 
 interface BootUi {
   app: HTMLElement;
@@ -342,9 +352,14 @@ async function boot(ui: BootUi): Promise<void> {
       ? focusFeet.set(freeCam.position.x, freeCam.position.y - freeCam.config.eyeHeight, freeCam.position.z)
       : focusFeet.copy(player.position);
   levels.setFocus(getFocus);
-  bootScreen.stage(t('boot.stage.level'));
+  // M4-02：預設從錨點站開始（玩家的基地，M4-05 任務流程的起點與終點）；#training 直接進訓練場（開發與自動化檢查），
+  // #demo（示範錄影）與 #cover（封面取景）固定在訓練場。
+  const bootTraining = coverMode || hasHashFlag(location.hash, 'demo') || hasHashFlag(location.hash, 'training');
+  bootScreen.stage(t(bootTraining ? 'boot.stage.level' : 'boot.stage.hub'));
   // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
-  const level = await runStage('建立訓練場', 'boot', () => levels.load(new TrainingGround(), { waitForVisuals: false }));
+  const level = await runStage(bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
+    levels.load(bootTraining ? new TrainingGround() : new Hub(), { waitForVisuals: false }),
+  );
   const spawn = level.getSpawn();
   player.teleport(spawn.pos, spawn.yaw);
   const teleportActive = (s: { pos: THREE.Vector3; yaw: number }): void => {
@@ -429,9 +444,12 @@ async function boot(ui: BootUi): Promise<void> {
     onWeaponDamage: (info, raw, element) => void statusEffects.onWeaponDamage(info, raw, element),
     statusConfig: statusEffects.config,
   });
-  // 備彈池（M2-03）：普通／特殊／重型三種共用備彈；訓練場預設無限（設定「訓練場無限備彈」）。
+  // 備彈池（M2-03）：普通／特殊／重型三種共用備彈；訓練場與錨點站的靶場預設無限（設定「訓練場無限備彈」）。
   const ammoPools = new AmmoPools({
-    isInfinite: () => settings.get('trainingInfiniteAmmo') && (currentDataLevel()?.id ?? TRAINING_GROUND_ID) === TRAINING_GROUND_ID,
+    isInfinite: () => {
+      const id = currentDataLevel()?.id ?? TRAINING_GROUND_ID;
+      return settings.get('trainingInfiniteAmmo') && (id === TRAINING_GROUND_ID || id === HUB_ID);
+    },
   });
   const weapons = new WeaponManager({
     ammo: ammoPools,
@@ -588,9 +606,14 @@ async function boot(ui: BootUi): Promise<void> {
     weaponName,
     clearStatus: (t) => statusEffects.clearTarget(t),
   });
-  if (level.id === TRAINING_GROUND_ID) targets.build();
+  // 靶標依關卡擺放（M4-02）：訓練場（假人、移動靶、無人機）、錨點站的站內靶場（假人與移動靶，不掉落物品）。
+  const buildTargets = (id: string): void => {
+    const layout = id === TRAINING_GROUND_ID ? TRAINING_TARGET_LAYOUT : id === HUB_ID ? HUB_TARGET_LAYOUT : null;
+    if (layout) targets.build(layout);
+  };
+  buildTargets(level.id);
   bus.on('level:loaded', ({ id }) => {
-    if (id === TRAINING_GROUND_ID) targets.build();
+    buildTargets(id);
     health.reset();
   });
   game.addSystem(targets);
@@ -630,6 +653,12 @@ async function boot(ui: BootUi): Promise<void> {
   const rebuildNav = (): void => {
     const data = currentDataLevel()?.data ?? null;
     if (!data) return;
+    // M4-02：沒有地面敵人的關卡（錨點站）不建導航網格與飛行路點圖。
+    if (data.navigation === false) {
+      enemies.rebindNav();
+      aiDebug.invalidate();
+      return;
+    }
     const r = nav.build(data);
     if (r.ok) {
       console.info(`[shardwake] 導航網格：${r.ms.toFixed(0)} ms、${r.navTriangles} 個三角形、${r.links} 條跳躍連結`);
@@ -1194,7 +1223,10 @@ async function boot(ui: BootUi): Promise<void> {
     viewmodel,
     onTexturesChanged: () => void warmup('色調檔'),
   });
-  look.apply();
+  // M4-02：錨點站用「錨點站」色調檔（氣態巨星在觀景窗正前方、柔和的頂光），其他關卡用晴空；調參面板手動切換的檔案在換關卡時重設。
+  const lookFor = (id: string | null): string => (id === HUB_ID ? 'station' : 'daylight');
+  if (!look.setProfile(lookFor(level.id))) look.apply();
+  bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
   game.addSystem(
     bindVisualPanel({
       look,
@@ -1362,7 +1394,7 @@ async function boot(ui: BootUi): Promise<void> {
     },
     restartTraining: () => {
       restartTraining();
-      hudMessages.push(t('hud.msg.trainingRestarted'), { key: 'reset', tone: 'good' });
+      hudMessages.push(t(currentDataLevel()?.id === HUB_ID ? 'hud.msg.hubRestarted' : 'hud.msg.trainingRestarted'), { key: 'reset', tone: 'good' });
       void lockFlow.click();
     },
     toTitle: () => {
@@ -1371,6 +1403,20 @@ async function boot(ui: BootUi): Promise<void> {
     startTimeTrial: () => {
       tools.restartCourse();
       void lockFlow.click();
+    },
+    // M4-02：錨點站 ↔ 訓練室（暫停選單的按鈕；文字與計時賽按鈕依目前關卡）。
+    travel: () => {
+      const to: TravelTarget = sceneFlow.here === 'hub' ? 'training' : 'hub';
+      void lockFlow.click();
+      travelTo(to, to === 'hub' ? 'from-training' : undefined);
+    },
+    context: () => {
+      const here = sceneFlow.here;
+      return {
+        travel: here === 'hub' ? t('menu.travelTraining') : here === 'training' ? t('menu.travelHub') : null,
+        restart: here === 'hub' ? t('menu.restartHub') : t('menu.restartTraining'),
+        timeTrial: here !== 'hub',
+      };
     },
   };
   const fullscreen = new FullscreenControl({ embedded: lifecycle.embedded });
@@ -1414,8 +1460,9 @@ async function boot(ui: BootUi): Promise<void> {
   // 關閉：背包鍵或「關閉並繼續」在使用者操作中請求滑鼠鎖定，成功就繼續遊玩；瀏覽器拒絕（例如剛解除鎖定）時改顯示
   // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 直接回到暫停選單（Esc 不算可以鎖定滑鼠的操作）。
   const openInventory = (): boolean => (game.mode === 'playing' ? game.pause('inventory') : false);
-  const closeInventory = (relock: boolean): void => {
-    if (game.mode !== 'paused' || game.pauseReason !== 'inventory') return;
+  // 關閉以自己的根畫面顯示的介面（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02）：同一套重新鎖定流程。
+  const closeScreenFor = (reason: 'inventory' | HubScreen, relock: boolean): void => {
+    if (game.mode !== 'paused' || game.pauseReason !== reason) return;
     if (!relock) {
       game.setPauseReason('user');
       return;
@@ -1425,9 +1472,10 @@ async function boot(ui: BootUi): Promise<void> {
       return;
     }
     void lockFlow.click().then(() => {
-      if (game.mode === 'paused' && game.pauseReason === 'inventory') game.setPauseReason('pointerlock');
+      if (game.mode === 'paused' && game.pauseReason === reason) game.setPauseReason('pointerlock');
     });
   };
+  const closeInventory = (relock: boolean): void => closeScreenFor('inventory', relock);
   const inventoryScreen = menu.register(
     new InventoryScreen({
       inventory: loot.inventory,
@@ -1440,12 +1488,130 @@ async function boot(ui: BootUi): Promise<void> {
     }),
   ) as InventoryScreen;
   input.onAction('inventory', () => void openInventory());
+  // ── 錨點站（M4-02）────────────────────────────────────
+  // 倉庫與軍需官（存檔參與者）、站內終端與裝飾；軍需官、倉庫、任務終端以暫停原因 'vendor'／'stash'／'terminal' 暫停並顯示各自的畫面，
+  // 關閉流程與背包相同。場景切換（錨點站 ↔ 訓練室）由 SceneFlow 負責：載入畫面、存檔、卸載與重建、出生點、預熱。
+  const openHubScreen = (screen: HubScreen): boolean => (game.mode === 'playing' ? game.pause(screen) : false);
+  const closeHubScreen = (screen: HubScreen, relock: boolean): void => closeScreenFor(screen, relock);
+  let travelTo = (_target: TravelTarget, _spawnId?: string): void => {};
+  const hubHandles = setupHub({
+    game,
+    bus,
+    panel,
+    scene,
+    physics,
+    interaction: loot.interaction,
+    save: saveSystem,
+    levelId: () => currentDataLevel()?.id ?? null,
+    openScreen: openHubScreen,
+    travel: (target, spawnId) => travelTo(target, spawnId),
+    keyLabel: (action) => bindings.labelFor(action),
+    message: (text, opts) => hudMessages.push(text, opts),
+  });
+  const vendorScreen = menu.register(
+    new VendorScreen({
+      vendor: hubHandles.vendor,
+      backpack: loot.backpack,
+      inventory: loot.inventory,
+      stats: loot.itemStats,
+      bindings,
+      close: () => closeHubScreen('vendor', true),
+      toPause: () => closeHubScreen('vendor', false),
+    }),
+  ) as VendorScreen;
+  const stashScreen = menu.register(
+    new StashScreen({
+      stash: hubHandles.stash,
+      backpack: loot.backpack,
+      inventory: loot.inventory,
+      stats: loot.itemStats,
+      bindings,
+      close: () => closeHubScreen('stash', true),
+      toPause: () => closeHubScreen('stash', false),
+    }),
+  ) as StashScreen;
+  const terminalScreen = menu.register(
+    new TerminalScreen({
+      bindings,
+      missionReturns: () => hubHandles.missionReturns(),
+      toTraining: () => {
+        closeHubScreen('terminal', true);
+        travelTo('training');
+      },
+      close: () => closeHubScreen('terminal', true),
+      toPause: () => closeHubScreen('terminal', false),
+    }),
+  ) as TerminalScreen;
+  const loadingScreen = new LoadingScreen(app);
+  let timeScaleBeforeTravel = 1;
+  const sceneFlow = new SceneFlow({
+    levels,
+    create: (target) => (target === 'hub' ? new Hub() : new TrainingGround()),
+    nameOf: (target) => (target === 'hub' ? HUB_NAME : t('hub.name.training')),
+    targetOf: (id) => (id === HUB_ID ? 'hub' : id === TRAINING_GROUND_ID ? 'training' : null),
+    textures: () => ({ done: library.textures.size - library.textures.pendingCount, total: library.textures.size }),
+    saveFlush: () => void saveSystem.flush('level'),
+    beforeUnload: () => {
+      if (encounterHandles.encounters.active) encounterHandles.encounters.stop();
+      encounterHandles.effects.clear();
+      bossHandles.system.reset();
+      enemies.clear();
+      ballistics.clear();
+      targets.clearBolts();
+      enemies.bolts.clear();
+      damageOverlay.clear();
+      damageNumbers.clear();
+      tools.trial.reset();
+    },
+    place: (lvl, spawnId) => {
+      resetPlayerTo(lvl.getSpawn(spawnId));
+      health.reset();
+    },
+    warmup: () => warmup('關卡'),
+    freeze: (on) => {
+      if (on) {
+        timeScaleBeforeTravel = game.loop.timeScale || 1;
+        game.loop.timeScale = 0;
+      } else game.loop.timeScale = timeScaleBeforeTravel;
+    },
+    loading: loadingScreen,
+    stageText: (stage, p) =>
+      stage === 'textures'
+        ? t('travel.stage.textures', { done: p.done ?? 0, total: p.total ?? 0 })
+        : t(`travel.stage.${stage}`, { name: p.name }),
+    onDone: (r) => {
+      console.info(
+        `[shardwake] 場景切換 → ${r.to}：${r.ok ? '完成' : `失敗（${r.error ?? ''}）`} ${r.ms.toFixed(0)} ms` +
+          `（存檔 ${r.stages.save.toFixed(0)}、載入 ${r.stages.load.toFixed(0)}、預熱 ${r.stages.warmup.toFixed(0)} ms）`,
+      );
+    },
+  });
+  travelTo = (target, spawnId) => {
+    if (sceneFlow.busy) {
+      hudMessages.push(t('travel.busy'), { key: 'travel', duration: 1.5 });
+      return;
+    }
+    sceneFlow
+      .travel(target, spawnId)
+      .then((r) => {
+        if (!r) return;
+        if (r.ok) hudMessages.push(t('hud.msg.arrived', { name: sceneFlow.here === 'hub' ? HUB_NAME : t('hub.name.training') }), { key: 'travel', tone: 'good', duration: 2.5 });
+        else hudMessages.push(t('travel.failed', { error: r.error ?? '' }), { key: 'travel', tone: 'warn', duration: 5 });
+      })
+      .catch((err: unknown) => {
+        document.documentElement.dataset.swBoot = 'error';
+        errorScreen.show(classifyError(err));
+      });
+  };
   // 背包預熱：標題畫面閒置時先做一次樣式與版面計算（第一次開背包的樣式與字型排版成本先做掉）。
   let inventoryWarm = 0;
   const prewarmInventory = (): void => {
     const run = (): void => {
       if (game.mode === 'playing' && menu.isOpen) return;
       menu.prewarm('inventory');
+      // M4-02：錨點站的軍需官與倉庫畫面（同樣的格子與詳細樣式）。
+      menu.prewarm('vendor');
+      menu.prewarm('stash');
     };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) ric(run, { timeout: 3000 });
@@ -1594,6 +1760,20 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
+        ...{
+          hub: {
+            ...hubHandles,
+            flow: sceneFlow,
+            travel: (target: TravelTarget, spawnId?: string) => sceneFlow.travel(target, spawnId),
+            loading: loadingScreen,
+            vendorScreen,
+            stashScreen,
+            terminalScreen,
+            openScreen: openHubScreen,
+            closeScreen: closeHubScreen,
+            HUB_ID,
+          },
+        },
         ...{ encounters: { ...encounterHandles, ENCOUNTERS, encounterById, area: TRAINING_ENCOUNTER_AREA } },
         ...{ boss: { ...bossHandles, arena: BOSS_ARENA } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
@@ -1654,7 +1834,10 @@ async function boot(ui: BootUi): Promise<void> {
   game.setMode('title');
   syncMode(game.mode);
   // M4-01：之後切換關卡（錨點站、任務地圖）時，新關卡的材質與貼圖載入後重新預熱（著色器變體共用，通常只上傳貼圖）。
-  bus.on('level:loaded', () => void warmup('關卡'));
+  // 場景切換（SceneFlow）自己等預熱完成才關閉載入畫面；其他載入（除錯）在這裡預熱。
+  bus.on('level:loaded', () => {
+    if (!sceneFlow.busy) void warmup('關卡');
+  });
   renderer.setAnimationLoop((now: number) => {
     if (contextLost) return;
     frameGuard.run(() => {

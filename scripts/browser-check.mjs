@@ -1,4 +1,5 @@
 // 瀏覽器煙霧測試（M1-16，npm run check:browser）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）實測 dist/：
+// （M4-02 起預設啟動到錨點站；訓練場的情境一律用 #debug&nolock&training 開啟。）
 //   boot        直接開遊戲：載入完成、開始遊玩、HUD 顯示、主控台沒有錯誤。
 //   loot        M2-01：生成 9 種原型（含 4 種新原型與 PULSE 過熱式）裝備後開火；過熱式顯示熱量條；切換後著色器程式數不增加。
 //               有 --shots 時存下 4 種新原型的遊戲內畫面 M2-01-ingame-*.png。
@@ -12,6 +13,7 @@
 //   inventory   M2-05：拾取 → 物品卡按住比較鍵的詳細數值 → 開背包（暫停、選單根畫面 inventory）→ 點格子比較、按住比較鍵看擊殺時間
 //               → 雙擊裝備 → 鎖定、右鍵標記垃圾、分解、一鍵分解垃圾 → 背包鍵關閉回到遊玩 → 重新整理後背包、武器欄、旗標與碎片一致；
 //               Esc 回到暫停選單；60 件時開啟 < 50 ms。全部用滑鼠事件（click／dblclick／contextmenu）操作。
+//               （M4-02 起格子只算背包畫面的：軍需官與倉庫畫面也用 .sw-inv-tile，且會在閒置時預先排版。）
 //               有 --shots 時存下 M2-05-*.png。
 //   gear        M2-06：地上的推進器模組（額外 Dash）→ 準星指向顯示模組卡（含「裝備後」預覽）→ 長按 E 裝備 → Dash 充能 2 → 3、
 //               HUD 顯示 3 格 → 開背包看模組欄與詳細 → 暫停後重新整理，模組欄與 Dash 充能仍在；著色器程式數不增加、沒有主控台錯誤。
@@ -30,11 +32,17 @@
 //               三個階段的轉換（無敵）、晶核循環；玩家死亡 → 挑戰失敗、在入口重生、Boss 重置；再挑戰 → 擊敗：掉落（≥ 3 把武器、保證史詩）、
 //               戰鬥紀錄寫入存檔（bosses 欄位）；著色器程式數不增加、沒有主控台錯誤。
 //               有 --shots 時存下 M3-04-terminal.png、M3-04-intro.png、M3-04-lasers.png、M3-04-missiles.png、M3-04-arcs.png、M3-04-core.png、M3-04-victory.png。
+//   hub         M4-02：不帶 #training 啟動 → 錨點站（「錨點站」色調檔）；觀景窗、中庭、全息桌截圖；軍需官終端提示 → 點按 E 開啟；
+//               軍需官（滑鼠）：雙擊買入、按鈕賣出、高稀有度二次確認、拖放賣出、買回頁籤雙擊買回、一鍵賣垃圾；
+//               倉庫（滑鼠）：Ctrl 多選存入、拖放取回、雙擊存入、全部存入／全部取出；暫停（立即存檔）→ 重新整理後倉庫、商人庫存與買回一致；
+//               錨點站 ↔ 訓練室往返 20 次：切換時間、碰撞體、貼圖、材質、GPU 貼圖、場景子物件回到基準，幾何不成長，JS 堆積（GC 後）不持續成長，
+//               背包不變、著色器程式數不增加。有 --shots 時存下 M4-02-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
-//               M2-05：再以 #debug&nolock 重新載入，開背包、雙擊裝備、關閉回到遊玩。
+//               M2-05：再以 #debug&nolock&training 重新載入，開背包、雙擊裝備、關閉回到遊玩。
 //               M3-01：同一頁在 crossOriginIsolated = false 下導航網格已生成，生成 6 個測試敵人後 AI 正常思考。
+//               M4-02：同一頁切換到錨點站再回到訓練室（場景切換流程），背包不變。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -106,7 +114,7 @@ const server = await serveDir(dist);
 try {
   await withBrowser(FLAGS, async (browser) => {
     await scenario('boot', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       const bootGone = await page.evaluate(`!document.getElementById('sw-boot')`);
@@ -124,7 +132,7 @@ try {
     });
 
     await scenario('loot', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -179,7 +187,7 @@ try {
     });
 
     await scenario('elements', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -268,7 +276,7 @@ try {
     });
 
     await scenario('drops', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -439,7 +447,7 @@ try {
     });
 
     await scenario('save', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       const boot = async () => {
         await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
         if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
@@ -535,7 +543,7 @@ try {
     });
 
     await scenario('inventory', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       const boot = async () => {
         await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
         if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
@@ -606,25 +614,25 @@ try {
         const grid = document.querySelector('.sw-inv-grid');
         grid.getBoundingClientRect();
         const ms = performance.now() - t0;
-        return { ok, ms, mode: sw.game.mode, reason: sw.game.pauseReason, menu: document.documentElement.dataset.swMenu, tiles: document.querySelectorAll('.sw-inv-tile').length, count: sw.loot.backpack.count };
+        return { ok, ms, mode: sw.game.mode, reason: sw.game.pauseReason, menu: document.documentElement.dataset.swMenu, tiles: document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile').length, count: sw.loot.backpack.count };
       })()`);
       await sleep(300);
       // 3. 點傳說步槍的格子（比較）→ 按住比較鍵看擊殺時間 → 截圖。
-      const compared = await page.evaluate(`!!document.querySelector('.sw-inv-tile[data-uid="${card.uid}"]')`);
+      const compared = await page.evaluate(`!!document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="${card.uid}"]')`);
       const cmp = await page.evaluate(`(async () => {
         const sw = window.__shardwake;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const uid = ${JSON.stringify(card.uid)};
         document.querySelector('.sw-inv-slot[data-slot="0"]').click();
         await wait(50);
-        document.querySelector('.sw-inv-tile[data-uid="' + uid + '"]').click();
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + uid + '"]').click();
         await wait(100);
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', bubbles: true, cancelable: true }));
         await wait(150);
         const wrap = document.querySelector('.sw-inv-d-detailwrap');
         const deltas = [...document.querySelectorAll('.sw-inv-d-stats .sw-cmp-delta')].map((d) => d.textContent);
         const out = {
-          selected: document.querySelector('.sw-inv-tile.is-selected')?.dataset.uid === uid,
+          selected: document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile.is-selected')?.dataset.uid === uid,
           compare: document.querySelector('.sw-inv-d-compare')?.textContent ?? '',
           deltas,
           detail: !!wrap && !wrap.hidden,
@@ -644,14 +652,14 @@ try {
         const detailAfterUp = !document.querySelector('.sw-inv-d-detailwrap').hidden;
         const bp = sw.loot.backpack;
         const before = bp.count;
-        document.querySelector('.sw-inv-tile[data-uid="' + uid + '"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + uid + '"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
         await wait(100);
         const equipped = sw.weapons.slots[0]?.def.id === uid && bp.equippedAt(0, uid)?.uid === uid;
         const afterEquip = bp.count;
-        const tile = (pred) => [...document.querySelectorAll('.sw-inv-tile')].find((t) => pred(bp.items.find((i) => i.uid === t.dataset.uid)));
+        const tile = (pred) => [...document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile')].find((t) => pred(bp.items.find((i) => i.uid === t.dataset.uid)));
         // 鎖定原型物品（按鈕）。
         const proto = bp.items.find((i) => i.rarity === 'prototype');
-        document.querySelector('.sw-inv-tile[data-uid="' + proto.uid + '"]').click();
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + proto.uid + '"]').click();
         await wait(60);
         document.querySelector('.sw-inv-act-lock').click();
         await wait(60);
@@ -659,16 +667,16 @@ try {
         // 右鍵標記兩件普通、一件精良為垃圾；右鍵鎖定的原型不會變垃圾。
         const marks = bp.items.filter((i) => i.rarity === 'common' || i.rarity === 'uncommon').map((i) => i.uid);
         for (const u of marks) {
-          document.querySelector('.sw-inv-tile[data-uid="' + u + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+          document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + u + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
           await wait(30);
         }
-        document.querySelector('.sw-inv-tile[data-uid="' + proto.uid + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + proto.uid + '"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
         await wait(30);
         const junkCount = bp.items.filter((i) => i.junk).length;
         const protoJunk = proto.junk;
         // 分解一件稀有（不需要確認）。
         const rare = bp.items.find((i) => i.rarity === 'rare');
-        document.querySelector('.sw-inv-tile[data-uid="' + rare.uid + '"]').click();
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + rare.uid + '"]').click();
         await wait(60);
         const shards0 = bp.shards;
         document.querySelector('.sw-inv-act-salvage').click();
@@ -677,7 +685,7 @@ try {
         const shards1 = bp.shards;
         // 史詩：第一次只進入確認。
         const epic = bp.items.find((i) => i.rarity === 'epic');
-        document.querySelector('.sw-inv-tile[data-uid="' + epic.uid + '"]').click();
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile[data-uid="' + epic.uid + '"]').click();
         await wait(60);
         document.querySelector('.sw-inv-act-salvage').click();
         await wait(60);
@@ -692,7 +700,7 @@ try {
         await wait(100);
         const shards2 = bp.shards;
         // 詳細數值的按鈕（只用滑鼠）。
-        document.querySelector('.sw-inv-tile').click();
+        document.querySelector('.sw-inv:not(.sw-hub) .sw-inv-tile').click();
         await wait(50);
         document.querySelector('.sw-inv-detail-toggle').click();
         await wait(80);
@@ -702,10 +710,10 @@ try {
         // 篩選：只看傳說以上（點稀有度晶片）→ 清除。
         document.querySelector('.sw-inv-chip[data-rarity="prototype"]').click();
         await wait(60);
-        const filtered = document.querySelectorAll('.sw-inv-tile').length;
+        const filtered = document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile').length;
         document.querySelector('.sw-inv-reset').click();
         await wait(60);
-        return { detailAfterUp, equipped, before, afterEquip, lockedOk, junkCount, protoJunk, rareGone, shards0, shards1, epicArmed, label, armedLabel, shards2, count: bp.count, toggleDetail, filtered, tiles: document.querySelectorAll('.sw-inv-tile').length };
+        return { detailAfterUp, equipped, before, afterEquip, lockedOk, junkCount, protoJunk, rareGone, shards0, shards1, epicArmed, label, armedLabel, shards2, count: bp.count, toggleDetail, filtered, tiles: document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile').length };
       })()`);
       if (shotsDir) saveShot('M2-05-inventory.png', quantizePng(await page.screenshot(), 256));
       // 5. Esc → 暫停選單；再開背包；背包鍵關閉 → 回到遊玩（#nolock 直接繼續）。
@@ -756,7 +764,7 @@ try {
           await wait(60);
           if (i < 2) { sw.closeInventory(true); await wait(120); }
         }
-        return { times, internal: sw.inventoryScreen.lastOpenMs, tiles: document.querySelectorAll('.sw-inv-tile').length, count: bp.count };
+        return { times, internal: sw.inventoryScreen.lastOpenMs, tiles: document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile').length, count: bp.count };
       })()`);
       await sleep(300);
       if (shotsDir) saveShot('M2-05-inventory-60.png', quantizePng(await page.screenshot(), 256));
@@ -784,7 +792,7 @@ try {
     });
 
     await scenario('gear', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       const boot = async () => {
         await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
         if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
@@ -892,7 +900,7 @@ try {
     });
 
     await scenario('ai', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -969,7 +977,7 @@ try {
     });
 
     await scenario('roster', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -1090,7 +1098,7 @@ try {
     });
 
     await scenario('encounter', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -1249,7 +1257,7 @@ try {
     });
 
     await scenario('boss', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -1435,6 +1443,267 @@ try {
       return `終端「${terminal.hold}」；開場碰撞體 ${intro.colliders}；雷射牆 draw call ${p1.calls}；階段 ${ev.phases.join('→')}；飛彈 ${ev.missiles.launch}／爆炸 ${ev.missiles.blast}；電弧「${p2b.pattern}」；晶核 ${ev.core.join('→')}；失敗後入口重生（${fail.dist.toFixed(1)} m）；擊敗掉落 ${win.weapons} 把（${win.rarities.join('、')}）、紀錄 ${JSON.stringify(win.record && { attempts: win.record.attempts, kills: win.record.kills, bestTime: +win.record.bestTime.toFixed(1) })}；著色器程式 ${programs0} → ${programs1}`;
     });
 
+    await scenario('hub', async () => {
+      // M4-02：不帶 #training 啟動 → 錨點站。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      const reload = async () => {
+        await page.evaluate(`window.__swMark = 1; location.reload()`);
+        await sleep(300);
+        await boot();
+      };
+      const shot = async (name) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      };
+      const view = (x, y, z, yawDeg, pitchDeg = 0) =>
+        page.evaluate(`(() => { const sw = window.__shardwake; sw.player.teleport({ x: ${x}, y: ${y}, z: ${z} }, ${yawDeg} * Math.PI / 180, 0); sw.input.view.set(${yawDeg} * Math.PI / 180, ${pitchDeg} * Math.PI / 180); })()`);
+      await boot();
+      const start = await page.evaluate(`(() => { const sw = window.__shardwake; sw.panel.close(); sw.save.deleteSave(); sw.menuActions.start(); return { level: sw.levels.current.id, look: sw.look.profileId, nav: sw.nav.report?.ok ?? null }; })()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(1200);
+      const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      // 1. 觀景窗、中庭、全息桌：截圖。
+      await view(0, 0.9, -22, 0, 9);
+      await sleep(900);
+      await shot('M4-02-deck.png');
+      await view(0, 0, 27, 0, 5);
+      await sleep(700);
+      await shot('M4-02-atrium.png');
+      await view(0, 5, -14, 180, -10);
+      await sleep(700);
+      await shot('M4-02-holo.png');
+      // 2. 軍需官終端：準星對準時的提示 → 點按 E 開啟軍需官畫面。
+      await view(-20.9, 0, -4, 90, -22);
+      await sleep(700);
+      const term = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const st = sw.loot.interaction.state;
+        const p = st.focused ? st.focused.prompt() : null;
+        const out = { kind: st.focused?.kind ?? null, inRange: st.inRange, press: p?.press ?? '' };
+        const bit = sw.actionBit.interact;
+        let n = 0;
+        sw.input.setFrameSource((f) => { n++; if (n <= 2) f.held |= bit; if (n === 1) f.pressed |= bit; return n < 6; });
+        await wait(350);
+        sw.input.setFrameSource(null);
+        out.mode = sw.game.mode;
+        out.reason = sw.game.pauseReason;
+        out.menu = document.documentElement.dataset.swMenu;
+        return out;
+      })()`);
+      await shot('M4-02-vendor-terminal.png');
+      // 3. 軍需官：滑鼠操作買入、賣出、買回、拖放賣出、一鍵賣垃圾。
+      const vend = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const bp = sw.loot.backpack;
+        const v = sw.hub.vendor;
+        if (sw.game.mode !== 'paused') sw.hub.openScreen('vendor');
+        await wait(120);
+        bp.addCredits(20000);
+        for (let i = 0; i < 4; i++) bp.add(sw.loot.generate({ level: 10, seed: 7700 + i, rarity: ['uncommon', 'rare', 'common', 'common'][i] }));
+        bp.items[bp.items.length - 1].junk = true;
+        bp.items[bp.items.length - 2].junk = true;
+        bp.touch?.();
+        await wait(120);
+        const tile = (grid, uid) => document.querySelector('.sw-vendor [data-grid="' + grid + '"] .sw-inv-tile' + (uid ? '[data-uid="' + uid + '"]' : ''));
+        const out = { stock: v.stock.length, tiles: document.querySelectorAll('.sw-vendor [data-grid="vendor"] .sw-inv-tile').length, openMs: Math.round(sw.hub.vendorScreen.lastOpenMs) };
+        // 雙擊商品 → 買入。
+        const buyUid = v.stock[0].uid;
+        const price = v.priceOf(v.stock[0]);
+        const c0 = bp.credits;
+        tile('vendor', buyUid).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await wait(100);
+        out.bought = bp.items.some((i) => i.uid === buyUid) && bp.credits === c0 - price && !v.stock.some((i) => i.uid === buyUid);
+        // 點選背包裡的精良武器 → 按「賣出」。
+        const sellItem = bp.items.find((i) => i.rarity === 'uncommon');
+        const c1 = bp.credits;
+        tile('backpack', sellItem.uid).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await wait(80);
+        document.querySelector('.sw-vendor .sw-hub-act-sell').click();
+        await wait(80);
+        const gain = bp.credits - c1;
+        out.sold = !bp.items.includes(sellItem) && gain === v.sellValue(sellItem) && v.buyback[0]?.item.uid === sellItem.uid;
+        // 剛買的高稀有度：第一次按賣出只進入確認。
+        const hi = bp.items.find((i) => i.uid === buyUid);
+        tile('backpack', buyUid).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await wait(80);
+        document.querySelector('.sw-vendor .sw-hub-act-sell').click();
+        await wait(80);
+        out.confirm = v.needsConfirm(hi) ? bp.items.includes(hi) && document.querySelector('.sw-vendor .sw-hub-act-sell').classList.contains('is-armed') : true;
+        // 拖放：背包的稀有武器拖到商人那側 → 賣出（不確認）。
+        const dragItem = bp.items.find((i) => i.rarity === 'rare' && i.uid !== buyUid);
+        const dt = new DataTransfer();
+        tile('backpack', dragItem.uid).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const drop = document.querySelector('.sw-vendor [data-drop="vendor"]');
+        drop.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        drop.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        tile('backpack', dragItem.uid)?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+        await wait(80);
+        out.dragSold = !bp.items.includes(dragItem) && v.buyback[0]?.item.uid === dragItem.uid;
+        // 買回頁籤 → 雙擊 → 以賣出價買回。
+        [...document.querySelectorAll('.sw-vendor .sw-tab, .sw-vendor [role="tab"]')].find((b) => b.textContent.includes('買回'))?.click();
+        await wait(100);
+        out.buybackTiles = document.querySelectorAll('.sw-vendor [data-grid="vendor"] .sw-inv-tile').length;
+        const c2 = bp.credits;
+        const back = v.buyback.find((e) => e.item.uid === sellItem.uid);
+        tile('vendor', sellItem.uid).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await wait(100);
+        out.boughtBack = bp.items.some((i) => i.uid === sellItem.uid) && c2 - bp.credits === back.price;
+        // 一鍵賣垃圾。
+        const junk = bp.items.filter((i) => i.junk && !i.locked).length;
+        const c3 = bp.credits;
+        document.querySelector('.sw-vendor .sw-inv-junk-all').click();
+        await wait(100);
+        out.junk = { before: junk, after: bp.items.filter((i) => i.junk).length, gained: bp.credits - c3 };
+        out.buyback = v.buyback.length;
+        out.credits = bp.credits;
+        return out;
+      })()`);
+      await shot('M4-02-vendor.png');
+      const closed = await page.evaluate(`(async () => { const sw = window.__shardwake; document.querySelector('.sw-vendor .sw-inv-close').click(); await new Promise((r) => setTimeout(r, 120)); return { mode: sw.game.mode, menu: document.documentElement.dataset.swMenu }; })()`);
+      // 4. 倉庫：多選存入、拖放取回、全部存入／全部取出。
+      await view(-20.4, 0, 22, 90, -22);
+      await sleep(400);
+      const stash = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const bp = sw.loot.backpack;
+        const s = sw.hub.stash;
+        for (let i = 0; i < 6; i++) bp.add(sw.loot.generate({ level: 12, seed: 8800 + i, rarity: ['rare', 'epic', 'legendary', 'uncommon', 'prototype', 'rare'][i] }));
+        sw.hub.openScreen('stash');
+        await wait(150);
+        const tile = (grid, uid) => document.querySelector('.sw-stash [data-grid="' + grid + '"] .sw-inv-tile' + (uid ? '[data-uid="' + uid + '"]' : ''));
+        const out = { open: sw.game.pauseReason, n0: { bp: bp.count, stash: s.count } };
+        const [a, b] = bp.items.slice(-2);
+        tile('backpack', a.uid).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        tile('backpack', b.uid).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+        await wait(80);
+        out.picked = sw.hub.stashScreen.selection.uids.length;
+        document.querySelector('.sw-hub-act-deposit').click();
+        await wait(100);
+        out.deposited = s.items.some((i) => i.uid === a.uid) && s.items.some((i) => i.uid === b.uid) && !bp.items.includes(a);
+        // 拖放：倉庫 → 背包。
+        const dt = new DataTransfer();
+        tile('stash', a.uid).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const drop = document.querySelector('.sw-stash [data-drop="backpack"]');
+        drop.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        drop.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        await wait(100);
+        out.dragged = bp.items.some((i) => i.uid === a.uid) && !s.items.some((i) => i.uid === a.uid);
+        // 雙擊：存入一件。
+        const c = bp.items[0];
+        tile('backpack', c.uid).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await wait(100);
+        out.dbl = s.items.some((i) => i.uid === c.uid);
+        document.querySelector('.sw-hub-act-depositall').click();
+        await wait(100);
+        out.afterAll = { bp: bp.count, stash: s.count };
+        document.querySelector('.sw-hub-act-withdrawall').click();
+        await wait(100);
+        out.afterWithdraw = { bp: bp.count, stash: s.count };
+        // 留 3 件在倉庫（給存檔檢查）。
+        for (const it of bp.items.slice(0, 3)) tile('backpack', it.uid).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await wait(100);
+        out.final = { bp: bp.count, stash: s.count };
+        return out;
+      })()`);
+      await shot('M4-02-stash.png');
+      await page.evaluate(`document.querySelector('.sw-stash .sw-inv-close').click()`);
+      await sleep(150);
+      // 5. 存檔 → 重新整理：倉庫、商人庫存與買回清單一致。
+      const hubSnap = `(() => {
+        const sw = window.__shardwake;
+        const v = sw.hub.vendor;
+        return JSON.stringify({
+          stash: sw.hub.stash.items.map((i) => i.uid + ':' + i.rarity),
+          refresh: v.refreshIndex,
+          stock: v.stock.map((i) => i.uid),
+          buyback: v.buyback.map((e) => e.item.uid + '@' + e.price),
+          backpack: sw.loot.backpack.items.map((i) => i.uid),
+          credits: sw.loot.backpack.credits,
+        });
+      })()`;
+      await page.evaluate(`window.__shardwake.game.pause('user')`);
+      await sleep(200);
+      const before = await page.evaluate(hubSnap);
+      await reload();
+      const after = await page.evaluate(hubSnap);
+      const level2 = await page.evaluate(`window.__shardwake.levels.current.id`);
+      // 6. 錨點站 ↔ 訓練室 20 次：切換時間、碰撞體、貼圖、GPU 記憶體、JS 堆積回到基準；背包不變。
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.panel.close(); sw.menuActions.start(); })()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(500);
+      const stats = async () => {
+        await page.send('HeapProfiler.collectGarbage').catch(() => {});
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), bodies: sw.physics.world.bodies.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0, scene: sw.scene.children.length, bp: sw.loot.backpack.items.map((i) => i.uid).join(), credits: sw.loot.backpack.credits }; })()`);
+      };
+      const base = await stats();
+      const trips = [];
+      let hubFirst = null;
+      let trainFirst = null;
+      let hubLast = null;
+      let trainLast = null;
+      for (let i = 0; i < 20; i++) {
+        const p1 = page.evaluate(`window.__shardwake.hub.travel('training').then((r) => r && { ok: r.ok, ms: r.ms, error: r.error ?? null })`);
+        if (i === 0) {
+          await sleep(220);
+          await shot('M4-02-loading.png');
+        }
+        const r1 = await p1;
+        if (i === 0) {
+          await view(-4.2, 0.3, 61, 15, -12);
+          await sleep(500);
+          await shot('M4-02-training-return.png');
+        }
+        const s1 = await stats();
+        const r2 = await page.evaluate(`window.__shardwake.hub.travel('hub', 'from-training').then((r) => r && { ok: r.ok, ms: r.ms, error: r.error ?? null })`);
+        const s2 = await stats();
+        trips.push(r1, r2);
+        if (i === 0) [trainFirst, hubFirst] = [s1, s2];
+        [trainLast, hubLast] = [s1, s2];
+      }
+      const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (start.level !== 'anchor-station' || start.look !== 'station') problems.push(`啟動關卡 ${JSON.stringify(start)}`);
+      if (term.kind !== 'terminal' || !term.inRange || term.reason !== 'vendor' || term.menu !== 'vendor') problems.push(`軍需官終端 ${JSON.stringify(term)}`);
+      if (vend.stock < 8 || vend.tiles !== vend.stock || !vend.bought || !vend.sold || !vend.confirm || !vend.dragSold || !vend.boughtBack || vend.buybackTiles < 2 || vend.junk.before !== 2 || vend.junk.after !== 0 || vend.junk.gained <= 0)
+        problems.push(`軍需官 ${JSON.stringify(vend)}`);
+      if (closed.mode !== 'playing' || closed.menu !== 'none') problems.push(`關閉軍需官 ${JSON.stringify(closed)}`);
+      if (stash.open !== 'stash' || stash.picked !== 2 || !stash.deposited || !stash.dragged || !stash.dbl || stash.afterAll.bp !== 0 || stash.afterWithdraw.stash !== 0 || stash.final.stash !== 3)
+        problems.push(`倉庫 ${JSON.stringify(stash)}`);
+      if (before !== after) problems.push(`重新整理後不一致：${before} ≠ ${after}`);
+      if (level2 !== 'anchor-station') problems.push(`重新整理後的關卡 ${level2}`);
+      if (trips.some((r) => !r?.ok)) problems.push(`切換失敗 ${JSON.stringify(trips.filter((r) => !r?.ok))}`);
+      const same = (a, b, keys) => keys.every((k) => a[k] === b[k]);
+      // 幾何數（renderer.info.memory.geometries）含特效的暫用幾何，第一次載入時偏多：只要求不成長。
+      const K = ['level', 'colliders', 'bodies', 'tex', 'mats', 'gpuTex', 'scene'];
+      if (!same(base, hubLast, K) || !same(hubFirst, hubLast, K) || hubLast.geoms > Math.max(base.geoms, hubFirst.geoms)) problems.push(`錨點站資源沒有回到基準 ${JSON.stringify({ base, hubFirst, hubLast })}`);
+      if (!same(trainFirst, trainLast, K) || trainLast.geoms > trainFirst.geoms) problems.push(`訓練室資源沒有回到基準 ${JSON.stringify({ trainFirst, trainLast })}`);
+      if (hubLast.bp !== base.bp || hubLast.credits !== base.credits) problems.push('切換後背包或晶幣改變');
+      if (base.heap && hubLast.heap > base.heap + 40) problems.push(`JS 堆積成長 ${base.heap} → ${hubLast.heap} MiB`);
+      if (programs1 > programs0 + 6) problems.push(`著色器程式數 ${programs0} → ${programs1}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      const ms = (list) => {
+        const v = list.map((r) => r.ms).sort((a, b) => a - b);
+        return `平均 ${Math.round(v.reduce((s, x) => s + x, 0) / v.length)}／最長 ${Math.round(v[v.length - 1])} ms`;
+      };
+      const toTrain = trips.filter((_, i) => i % 2 === 0);
+      const toHub = trips.filter((_, i) => i % 2 === 1);
+      return (
+        `啟動到錨點站；軍需官（庫存 ${vend.stock}、開啟 ${vend.openMs} ms）雙擊買入、按鈕賣出、高稀有度二次確認、拖放賣出、買回、一鍵賣垃圾 ${vend.junk.before} 件；` +
+        `倉庫多選存入、拖放取回、雙擊、全部存入／取出；重新整理後倉庫 ${JSON.parse(after).stash.length} 件、商人庫存與買回 ${JSON.parse(after).buyback.length} 件一致；` +
+        `往返 20 次：→訓練室 ${ms(toTrain)}、→錨點站 ${ms(toHub)}；碰撞體 ${base.colliders}／${trainFirst.colliders}、貼圖 ${base.tex}／${trainFirst.tex}、GPU 貼圖 ${base.gpuTex}／${trainFirst.gpuTex}、幾何 ${base.geoms}／${trainFirst.geoms} 回到基準；` +
+        `JS 堆積 ${base.heap} → ${hubLast.heap} MiB；著色器程式 ${programs0} → ${programs1}`
+      );
+    });
+
     await scenario('cover', async () => {
       const page = await browser.newPage(`${server.url}#cover`);
       await page.waitFor(`document.documentElement.dataset.swCover === 'ready'`, { timeout: 90000 });
@@ -1470,7 +1739,7 @@ try {
       await page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('儲存已停用（測試）', 'SecurityError'); } });`,
       });
-      await page.send('Page.navigate', { url: `${server.url}#debug&nolock` });
+      await page.send('Page.navigate', { url: `${server.url}#debug&nolock&training` });
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start()`);
@@ -1501,7 +1770,7 @@ try {
     });
 
     await scenario('contextlost', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`${bootState} === 'ready'`, { timeout: 90000 });
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start(); window.__lose = window.__shardwake.renderer.getContext().getExtension('WEBGL_lose_context'); window.__lose.loseContext();`);
       await page.waitFor(`document.documentElement.dataset.swError === 'contextLost'`, { timeout: 5000 });
@@ -1524,7 +1793,7 @@ try {
     });
 
     await scenario('runtime', async () => {
-      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`${bootState} === 'ready'`, { timeout: 90000 });
       await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.game.addSystem({ name: 'boom', update() { throw new Error('測試：畫面更新錯誤'); } })`);
       await page.waitFor(`document.documentElement.dataset.swError === 'runtime'`, { timeout: 5000 });
@@ -1580,8 +1849,8 @@ try {
           if (Date.now() > end) throw new Error(`逾時：${JSON.stringify(state)}`);
         }
         if (state.demo !== 'done' || state.combo !== 'ok' || state.embedded !== 'true' || state.coi !== false) throw new Error(JSON.stringify(state));
-        // M2-05：同一個 iframe 改成 #debug&nolock 重新載入，開關背包（暫停、選單根畫面 inventory → 背包鍵回到遊玩）。
-        await fe(`location.hash = '#debug&nolock'; location.reload()`).catch(() => {});
+        // M2-05：同一個 iframe 改成 #debug&nolock&training 重新載入，開關背包（暫停、選單根畫面 inventory → 背包鍵回到遊玩）。
+        await fe(`location.hash = '#debug&nolock&training'; location.reload()`).catch(() => {});
         let inv = null;
         const end2 = Date.now() + 120000;
         for (;;) {
@@ -1620,7 +1889,13 @@ try {
                         const ts = sw.library.stats?.();
                         const verify = await sw.library.textures.verifyWorker?.();
                         const tex = ts ? { mode: ts.mode, workers: ts.workers, pending: ts.pending, same: verify?.same ?? null } : null;
-                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, ai, tex });
+                        // M4-02：iframe 內的場景切換（訓練室 → 錨點站 → 訓練室），背包保持不變。
+                        const bpBefore = sw.loot.backpack.items.map((i) => i.uid).join();
+                        const t1 = await sw.hub.travel('hub');
+                        const lvl1 = sw.levels.current.id;
+                        const t2 = await sw.hub.travel('training');
+                        const travel = { a: !!t1?.ok, b: !!t2?.ok, lvl1, lvl2: sw.levels.current.id, ms: [Math.round(t1?.ms ?? -1), Math.round(t2?.ms ?? -1)], bp: sw.loot.backpack.items.map((i) => i.uid).join() === bpBefore, mode: sw.game.mode };
+                        const out = JSON.stringify({ open, shown, equipped, closed: sw.game.mode, menu: document.documentElement.dataset.swMenu, ai, tex, travel });
                         sw.save.deleteSave();
                         return out;
                       })()`,
@@ -1643,9 +1918,11 @@ try {
           throw new Error(`iframe 內背包異常 ${JSON.stringify(inv)}`);
         if (!inv.ai.navOk || inv.ai.spawned !== 6 || inv.ai.alive < 6 || inv.ai.thinks < 30 || inv.ai.coi !== false) throw new Error(`iframe 內 AI 異常 ${JSON.stringify(inv.ai)}`);
         if (inv.tex && (inv.tex.pending !== 0 || inv.tex.same === false)) throw new Error(`iframe 內程序貼圖異常 ${JSON.stringify(inv.tex)}`);
+        if (!inv.travel.a || !inv.travel.b || inv.travel.lvl1 !== 'anchor-station' || inv.travel.lvl2 !== 'training-ground' || !inv.travel.bp || inv.travel.mode !== 'playing')
+          throw new Error(`iframe 內場景切換異常 ${JSON.stringify(inv.travel)}`);
         const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
         if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
-        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）${inv.tex ? `；程序貼圖 ${inv.tex.mode}${inv.tex.workers ? ` × ${inv.tex.workers}` : ''}（與主執行緒相同：${inv.tex.same}）` : ''}`;
+        return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）${inv.tex ? `；程序貼圖 ${inv.tex.mode}${inv.tex.workers ? ` × ${inv.tex.workers}` : ''}（與主執行緒相同：${inv.tex.same}）` : ''}；場景切換 訓練室 → 錨點站 ${inv.travel.ms[0]} ms → 訓練室 ${inv.travel.ms[1]} ms（背包不變）`;
       });
     } finally {
       sim.kill();

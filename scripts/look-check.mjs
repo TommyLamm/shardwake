@@ -1,5 +1,5 @@
-// 色調檔與亮度定標實測（M2-00，npm run look）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock，
-// 在代表性視角（出生區、跑牆長廊、靶場、無人機戰區、高塔頂、俯瞰、深坑）逐一：
+// 色調檔與亮度定標實測（M2-00，npm run look）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock&training，
+// 在代表性視角（出生區、跑牆長廊、靶場、無人機戰區、高塔頂、俯瞰、深坑；M4-02 起加上錨點站的中庭、觀景台、軍需官、全息桌、靶場）逐一：
 //   1. 切換色調檔與畫質（--profiles、--qualities），傳送玩家並凍結模擬，畫幾個畫面後截圖（--shots 資料夾，可量化成 256 色）。
 //   2. --calibrate：以定標監看（__shardwake.look.measure）讀回 HDR 緩衝，記錄「發光倍率 0 + 隱藏天空」與「正常」兩種情況下
 //      超過 Bloom 閾值的像素比例與最亮值；任何受光表面超過閾值時列出。
@@ -59,8 +59,14 @@ const VIEWS = {
   explosion: { zone: 'arena', yaw: 0, pitch: -12, script: [[0, 0.05, 'weapon5'], [0.9, 1.0, 'fire']], settle: 1.3, fx: true },
   speed: { zone: 'spawn', yaw: 0, pitch: 0, speedLines: 1 },
   grapple: { zone: 'tower-top', anchor: 1, script: [[0, 0.6, 'grapple']], settle: 0.3, fx: true },
+  // M4-02：錨點站（level: 'hub' → 先以場景切換流程換到錨點站；沒有指定 --profiles 時用關卡自己的「錨點站」色調檔）。
+  hubatrium: { level: 'hub', feet: [0, 0, 27], yaw: 0, pitch: 5 },
+  hubdeck: { level: 'hub', feet: [0, 0.9, -22], yaw: 0, pitch: 9 },
+  hubvendor: { level: 'hub', feet: [-19, 0, -4], yaw: 90, pitch: 0 },
+  hubholo: { level: 'hub', feet: [0, 5, -14], yaw: 180, pitch: -10 },
+  hubrange: { level: 'hub', feet: [25, 0, 8], yaw: 0, pitch: 0 },
 };
-const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit'];
+const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit', 'hubatrium', 'hubdeck', 'hubvendor', 'hubholo', 'hubrange'];
 const views = opt('views', DEFAULT_VIEWS.join(','))
   .split(',')
   .filter((v) => VIEWS[v]);
@@ -130,7 +136,7 @@ const results = [];
 const server = await serveDir(dist);
 const browser = await launchBrowser({ browser: browserName, width, height, flags: FLAGS });
 try {
-  const page = await browser.newPage(`${server.url}#debug&nolock`, { viewport: { width, height } });
+  const page = await browser.newPage(`${server.url}#debug&nolock&training`, { viewport: { width, height } });
   await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot)`, { timeout: 90000 });
   if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);
   const hasLook = await page.evaluate(`!!window.__shardwake.look`);
@@ -154,6 +160,14 @@ try {
       }
       for (const name of views) {
         const v = VIEWS[name];
+        // M4-02：視角屬於另一個關卡時先切換（訓練場 ↔ 錨點站），切換後重新套用指定的色調檔。
+        const want = v.level === 'hub' ? 'anchor-station' : 'training-ground';
+        if (hasLook && (await page.evaluate(`!!__shardwake.hub && __shardwake.levels.current.id !== ${JSON.stringify(want)}`))) {
+          const r = await page.evaluate(`(async () => { const sw = __shardwake; sw.game.loop.timeScale = 1; if (sw.game.mode !== 'playing') sw.game.start(); const r = await sw.hub.travel(${JSON.stringify(v.level === 'hub' ? 'hub' : 'training')}); return r ? r.ok : null; })()`);
+          if (r === false) throw new Error(`切換到 ${want} 失敗`);
+          if (profile) await page.evaluate(`__shardwake.look.setProfile(${JSON.stringify(profile)})`);
+          await sleep(600);
+        }
         if (v.drones) await page.evaluate(`(__shardwake.settings.set('trainingDrones', true), true)`);
         await page.evaluate(PLACE(v));
         await sleep(v.freeze ? 100 : v.settle ? v.settle * 1000 : 900);

@@ -10,6 +10,7 @@
 //        [--encounter siege --difficulty 3]（M3-03：在 AI 測試區跑遭遇戰（導演、生成預警、精英色環與名牌）；結束後以下一個種子重新開始，不掉落）
 //        [--boss --difficulty 3]（M3-04：在 Boss 競技場跑守門者最激烈的狀態：第三階段 + 狂暴、Boss 不會死；
 //          場地攻擊（雷射牆／地面電弧）與追蹤飛彈一結束就再施放，護衛照常召喚；玩家無敵、朝 Boss 連射）
+//        [--hub]（M4-02：不帶 #training 啟動 → 在錨點站中央大廳跑同一段腳本（面向觀景窗、全息桌與窗外碎晶），沒有無人機）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -76,7 +77,8 @@ const SCENARIO = String.raw`(() => {
   sw.health.config.invulnerable = true;
   sw.settings.set('trainingDrones', true);
   const arena = sw.levels.current.data.zones.find((z) => z.id === 'arena');
-  const sp = arena.spawn;
+  // M4-02：錨點站沒有無人機戰區 → 從中央大廳 (0, 0, 14) 面向觀景窗開始。
+  const sp = arena ? arena.spawn : { pos: [0, 0, 20] };
   if (sw.game.mode === 'title') sw.game.start();
   sw.player.teleport({ x: sp.pos[0], y: sp.pos[1], z: sp.pos[2] - 6 }, 0);
   sw.input.setFrameSource(source);
@@ -139,7 +141,9 @@ const flags = vsync ? GPU_FLAGS.filter((f) => f !== '--disable-gpu-vsync' && f !
 const browser = await launchBrowser({ browser: browserName, width, height, flags });
 const report = { browser: browserName, date: new Date().toISOString(), width, height, vsync, panel: keepPanel };
 try {
-  const page = await browser.newPage(`${server.url}#debug&nolock`);
+  const hubMode = flag('hub');
+  report.level = hubMode ? 'hub' : 'training';
+  const page = await browser.newPage(`${server.url}#debug&nolock${hubMode ? '' : '&training'}`);
   await page.waitFor(`document.documentElement.dataset.swBoot === 'ready' || document.documentElement.dataset.swBoot === 'error'`, { timeout: 90000 });
   const boot = await page.evaluate(`document.documentElement.dataset.swBoot`);
   if (boot !== 'ready') throw new Error(`遊戲啟動失敗：${page.errors.join('\n')}`);

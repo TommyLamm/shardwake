@@ -20,6 +20,8 @@
 //   stats: { weaponsLooted, creditsEarned, chestsOpened, targetsKilled },
 //   loot: { pity },                                   // 掉落保底的連續未中次數
 //   bosses: { [bossId]: { attempts, kills, bestTime, highestTier, firstClearAt } }   // M3-04 Boss 戰紀錄（可省略）
+//   stash: [SerializedItem | SerializedModule…],      // M4-02 錨點站的倉庫（可省略）
+//   vendor: { refresh, stock: [物品…], buyback: [{ item, price }…] }   // M4-02 軍需官的庫存與買回清單（可省略）
 // }
 // 相容性（預覽版與已發布版共用遊戲來源，可能共用存檔）：
 // - 不認得的頂層欄位與 profile／equipped 裡不認得的欄位原樣保留並寫回；progression 整個原樣保留。
@@ -30,6 +32,10 @@
 //   沒有 modules 的舊存檔讀成三個空的模組欄。
 // - M3-04 的 bosses（Boss 戰紀錄）同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它當成不認得的頂層欄位原樣保留；
 //   沒有 bosses 的舊存檔讀成空的紀錄。紀錄裡不認得的欄位（較新版本加的）原樣保留並寫回；不是物件的紀錄原樣保留。
+// - M4-02 的 stash（倉庫）與 vendor（商人）同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它們當成不認得的頂層欄位原樣保留
+//   （倉庫裡的物品不會因為用舊版本開啟而消失）；沒有這兩個欄位的舊存檔讀成空倉庫、商人未生成（第一次進錨點站時依任務次數生成）。
+//   倉庫裡無法解讀的物品原樣保留在 stash 末尾；買回清單裡無法解讀的項目原樣保留；庫存裡無法解讀的物品略過（庫存可以重新生成，
+//   不是玩家的物品）；vendor 裡不認得的欄位原樣保留。stats.missionReturns（任務返回次數）是商人刷新的種子。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
 import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
@@ -58,7 +64,7 @@ export const SAVE_FORMAT = 1;
 export const READABLE_SAVE_FORMATS: readonly number[] = [1];
 
 /** 統計欄位（只加不減的計數）。 */
-export const SAVE_STAT_IDS = ['weaponsLooted', 'creditsEarned', 'chestsOpened', 'targetsKilled', 'modulesLooted'] as const;
+export const SAVE_STAT_IDS = ['weaponsLooted', 'creditsEarned', 'chestsOpened', 'targetsKilled', 'modulesLooted', 'missionReturns'] as const;
 export type SaveStatId = (typeof SAVE_STAT_IDS)[number];
 
 export interface SaveProfile {
@@ -91,6 +97,21 @@ export interface SavePreserved {
   modules: JsonObject;
   /** bosses 中無法解讀的紀錄（不是物件；原樣寫回）。 */
   bosses: JsonObject;
+  /** 倉庫裡無法解讀的物品（M4-02；寫回 stash 末尾）。 */
+  stash: unknown[];
+  /** 買回清單裡無法解讀的項目（M4-02；寫回 buyback 末尾）。 */
+  buyback: unknown[];
+}
+
+/** 商人的存檔內容（M4-02）。 */
+export interface SavedVendor {
+  /** 庫存對應的任務次數。 */
+  refresh: number;
+  stock: GearItem[];
+  /** 最近賣掉的物品（新的在前）與賣出時拿到的晶幣。 */
+  buyback: { item: GearItem; price: number }[];
+  /** 不認得的欄位（較新版本）：原樣保留。 */
+  extra: JsonObject;
 }
 
 /** Boss 戰紀錄（M3-04；id → 紀錄）。 */
@@ -130,6 +151,10 @@ export interface SaveData {
   loot: { pity: number };
   /** Boss 戰紀錄（M3-04）。 */
   bosses: Record<string, BossRecord>;
+  /** 倉庫（M4-02）。 */
+  stash: GearItem[];
+  /** 商人（M4-02；null = 尚未生成）。 */
+  vendor: SavedVendor | null;
   preserved: SavePreserved;
 }
 
@@ -139,7 +164,7 @@ export interface SaveMeta {
 }
 
 export function emptyPreserved(): SavePreserved {
-  return { fields: {}, profile: {}, equipped: {}, items: [], modules: {}, bosses: {} };
+  return { fields: {}, profile: {}, equipped: {}, items: [], modules: {}, bosses: {}, stash: [], buyback: [] };
 }
 
 /** 新存檔。 */
@@ -157,11 +182,13 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
     stats,
     loot: { pity: 0 },
     bosses: {},
+    stash: [],
+    vendor: null,
     preserved: emptyPreserved(),
   };
 }
 
-const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses']);
+const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses', 'stash', 'vendor']);
 const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
 const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
 
@@ -266,6 +293,8 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
     items: [],
     modules: {},
     bosses: {},
+    stash: [],
+    buyback: [],
   };
 
   const inventory: GearItem[] = [];
@@ -331,6 +360,8 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
   const pity = Math.round(nonNeg(lootRaw.pity, 0));
 
   const bosses = parseBossRecords(s.bosses, preserved, warnings);
+  const stash = parseStash(s.stash, preserved, warnings, itemMigrations, moduleMigrations);
+  const vendor = parseVendor(s.vendor, preserved, warnings, itemMigrations, moduleMigrations);
 
   const meta: Partial<SaveMeta> = {};
   if (finite(s.savedAt)) meta.savedAt = s.savedAt;
@@ -349,6 +380,8 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
       stats,
       loot: { pity },
       bosses,
+      stash,
+      vendor,
       preserved,
     },
     format,
@@ -392,7 +425,94 @@ export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: num
       Object.keys(d.bosses ?? {}).length === 0 && d.preserved.fields.bosses !== undefined
         ? d.preserved.fields.bosses
         : serializeBossRecords(d.bosses ?? {}, d.preserved.bosses ?? {}),
+    // M4-02：倉庫與商人（沒有內容時不寫；原本不是陣列／物件的內容已由 preserved.fields 原樣寫回）。
+    ...serializeHub(d),
   };
+}
+
+const serializeGear = (it: GearItem): unknown => (it.kind === 'module' ? serializeModule(it) : serializeItem(it));
+
+function serializeHub(d: Readonly<SaveData>): JsonObject {
+  const out: JsonObject = {};
+  const stash = d.stash ?? [];
+  const keptStash = d.preserved.stash ?? [];
+  // 空倉庫不寫（舊存檔維持原本的內容）；原本不是陣列的 stash 已由 preserved.fields 原樣寫回，倉庫有物品時才取代。
+  if (stash.length > 0 || keptStash.length > 0) out.stash = [...stash.map(serializeGear), ...keptStash];
+  const v = d.vendor;
+  if (v) {
+    out.vendor = {
+      ...v.extra,
+      refresh: Math.max(-1, Math.round(v.refresh)),
+      stock: v.stock.map(serializeGear),
+      buyback: [...v.buyback.map((e) => ({ item: serializeGear(e.item), price: Math.max(0, Math.round(e.price)) })), ...(d.preserved.buyback ?? [])],
+    };
+  }
+  return out;
+}
+
+/** 解讀倉庫：無法解讀的物品原樣保留（寫回末尾）；不是陣列時原樣保留整個欄位。 */
+function parseStash(
+  raw: unknown,
+  preserved: SavePreserved,
+  warnings: string[],
+  items: Readonly<Record<number, ItemMigration>>,
+  modules: Readonly<Record<number, ItemMigration>>,
+): GearItem[] {
+  const out: GearItem[] = [];
+  if (raw === undefined || raw === null) return out;
+  if (!Array.isArray(raw)) {
+    warnings.push('stash 不是陣列，原樣保留');
+    preserved.fields.stash = cloneJson(raw) as JsonObject;
+    return out;
+  }
+  raw.forEach((rawItem, i) => {
+    const item = readGearItem(rawItem, items, modules);
+    if (item) out.push(item);
+    else {
+      preserved.stash.push(cloneJson(rawItem));
+      warnings.push(`stash[${i}] 無法解讀，原樣保留`);
+    }
+  });
+  return out;
+}
+
+/** 解讀商人：庫存裡無法解讀的物品略過；買回清單裡無法解讀的項目原樣保留；不認得的欄位放進 extra。 */
+function parseVendor(
+  raw: unknown,
+  preserved: SavePreserved,
+  warnings: string[],
+  items: Readonly<Record<number, ItemMigration>>,
+  modules: Readonly<Record<number, ItemMigration>>,
+): SavedVendor | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isJsonObject(raw)) {
+    warnings.push('vendor 不是物件，原樣保留');
+    preserved.fields.vendor = cloneJson(raw) as JsonObject;
+    return null;
+  }
+  const refresh = Number.isInteger(raw.refresh) && (raw.refresh as number) >= -1 ? (raw.refresh as number) : -1;
+  const stock: GearItem[] = [];
+  if (Array.isArray(raw.stock)) {
+    raw.stock.forEach((rawItem, i) => {
+      const item = readGearItem(rawItem, items, modules);
+      if (item) stock.push(item);
+      else warnings.push(`vendor.stock[${i}] 無法解讀，已略過`);
+    });
+  }
+  const buyback: { item: GearItem; price: number }[] = [];
+  if (Array.isArray(raw.buyback)) {
+    raw.buyback.forEach((entry, i) => {
+      const item = isJsonObject(entry) ? readGearItem(entry.item, items, modules) : null;
+      const price = isJsonObject(entry) ? entry.price : undefined;
+      if (item && finite(price) && price >= 0) buyback.push({ item, price: Math.round(price) });
+      else {
+        preserved.buyback.push(cloneJson(entry));
+        warnings.push(`vendor.buyback[${i}] 無法解讀，原樣保留`);
+      }
+    });
+  }
+  const extra = cloneJson(pickUnknown(raw, new Set(['refresh', 'stock', 'buyback'])));
+  return { refresh, stock, buyback, extra };
 }
 
 /** 解讀 bosses：每筆紀錄的已知欄位取非負數，不認得的欄位放進 extra；不是物件的紀錄原樣保留在 preserved.bosses。 */

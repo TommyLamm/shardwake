@@ -237,6 +237,8 @@ export interface TargetLayout {
   };
   /** DPS 計看板：中心位置、面向（度）、寬高（m）。 */
   board: { pos: readonly [number, number, number]; yaw: number; width: number; height: number };
+  /** 是否建立無人機（M4-02，預設 true；錨點站的靶場只有假人與移動靶）。 */
+  drones?: boolean;
 }
 
 const FZ = RANGE_FIRING_LINE_Z;

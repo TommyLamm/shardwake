@@ -1,19 +1,23 @@
 // 選單導覽狀態機（M1-14，純邏輯、可無頭測試）。
 //
-// 根畫面由遊戲模式決定：title → 'title'、paused → 'pause'（暫停原因為背包時 → 'inventory'，M2-05）、playing／boot → 關閉。根畫面之上是子畫面堆疊
+// 根畫面由遊戲模式決定：title → 'title'、paused → 'pause'（暫停原因為背包時 → 'inventory'，M2-05；
+// 錨點站的軍需官、倉庫、任務終端 → 'vendor'／'stash'／'terminal'，M4-02）、playing／boot → 關閉。根畫面之上是子畫面堆疊
 // （設定、按鍵配置、操作說明；M2-05 的背包、M4 的終端沿用 push／back）。
 // - syncMode(mode)：模式改變時呼叫。換到不同的根畫面時清空堆疊；同一個根畫面（例如暫停中又因失焦暫停）保留堆疊。
 // - back()：Esc／返回按鈕。堆疊有子畫面時彈出一層並回傳 true；已在根畫面時不動作（回傳 false），
 //   所以「Esc 解除滑鼠鎖定 → 進入暫停」之後同一個 Esc 再送到遊戲也不會重複切換。
 import type { GameMode, PauseReason } from '@/core/events';
 
-export type MenuRoot = 'title' | 'pause' | 'inventory';
+export type MenuRoot = 'title' | 'pause' | 'inventory' | 'vendor' | 'stash' | 'terminal';
+
+/** 以自己的根畫面顯示的暫停原因（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02）。 */
+const SCREEN_REASONS: ReadonlySet<string> = new Set(['inventory', 'vendor', 'stash', 'terminal']);
 
 export type MenuNavListener = (nav: MenuNav, previous: string | null) => void;
 
 export function rootForMode(mode: GameMode, reason?: PauseReason): MenuRoot | null {
   if (mode === 'title') return 'title';
-  if (mode === 'paused') return reason === 'inventory' ? 'inventory' : 'pause';
+  if (mode === 'paused') return reason && SCREEN_REASONS.has(reason) ? (reason as MenuRoot) : 'pause';
   return null;
 }
 

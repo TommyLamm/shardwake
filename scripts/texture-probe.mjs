@@ -1,4 +1,4 @@
-// 貼圖與載入探針（M4-01，npm run textures）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock，量測：
+// 貼圖與載入探針（M4-01，npm run textures）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock&training，量測：
 //   1. 載入：導覽到 swBoot = ready 的時間、載入期間的主執行緒長任務（PerformanceObserver longtask，> 50 ms）。
 //   2. 程序貼圖：各畫質的貼圖數、估計記憶體（含 mipmap）、解析度、anisotropy、生成時間、生成方式（Worker／主執行緒）、
 //      生成與上傳時最長的主執行緒區段；切換畫質期間的長任務；renderer.info 的貼圖數與著色器程式數。
@@ -66,7 +66,7 @@ try {
     const page = await browser.newPage('about:blank', { viewport: { width, height } });
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: PRELUDE });
     const t0 = Date.now();
-    await page.send('Page.navigate', { url: `${server.url}#debug&nolock` });
+    await page.send('Page.navigate', { url: `${server.url}#debug&nolock&training` });
     await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot)`, { timeout: 120000, interval: 50 });
     const wall = Date.now() - t0;
     if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);

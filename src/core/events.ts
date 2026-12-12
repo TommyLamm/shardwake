@@ -10,7 +10,8 @@ import type { TimeTrialResult } from '@/tools/TimeTrial';
 export type GameMode = 'boot' | 'title' | 'playing' | 'paused';
 
 /** 進入暫停的原因；UI 依此決定顯示內容（例如「點擊繼續」）。 */
-export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory';
+/** 暫停原因。inventory（M2-05）與 vendor／stash／terminal（M4-02 錨點站的介面）以自己的根畫面顯示。 */
+export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory' | 'vendor' | 'stash' | 'terminal';
 
 /** 地面掉落物的種類（M2-03）。 */
 export type LootKind = 'weapon' | 'module' | 'ammo' | 'credits' | 'orb';
