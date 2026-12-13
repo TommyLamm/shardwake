@@ -42,6 +42,10 @@
 //               天穹廣場的可讀性：敵人、生成預警、攻擊預警、掉落光柱在白牆、玻璃與天空前截圖；發光倍率 0 時受光表面不超過 Bloom 閾值；
 //               調參面板「房間模組」的疊加顯示（連接點與標記）；再巡一次 14 個模組：著色器程式數不增加、資源回到基準、沒有主控台錯誤。
 //               有 --shots 時存下 M4-03-*.png。
+//   mission     M4-04：#mission=1A2B-3C4D 啟動 → 生成的任務地圖（晴空市區色調檔、生態區、導航網格）、HUD 角落的種子；
+//               相同種子在頁面內重新生成完全相同；寶箱數量與內容一致；導航網格沿入口 → Boss 大門的路徑每一段都走得到，每個連接都跨得過門洞；
+//               在戰鬥區開始房間的遭遇戰（生成預警）；場景切換到另一個種子再回來（載入畫面標題含種子、資源回到基準、著色器程式數不增加）；
+//               批次驗證 200 個種子；調參面板的俯瞰圖；#mission= 格式錯誤時改用錨點站、不出錯。有 --shots 時存下 M4-04-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -1888,6 +1892,192 @@ try {
         `導航網格（ms）${navs}；draw call 最多 ${largest.calls}（${largest.id}）；程序貼圖最多 ${texMax} MiB／預算 ${largest.budgetMiB}；` +
         `資源第二輪回到基準；可讀性 ${read.enemies} 敵人 + ${read.drops} 光柱；遭遇戰預警 ${fight.pending}、攻擊預警 ${fight.telegraphs}；` +
         `發光 0 受光最亮 ${Math.max(...cal.map((c) => c.max))}（> 閾值 0%）；疊加 ${overlay.lines} 線段、${overlay.labels} 標籤；著色器程式 ${programsEnd}`
+      );
+    });
+
+    await scenario('mission', async () => {
+      // M4-04：#mission=<種子> 直接進入生成的任務地圖。
+      const SEED = '1A2B-3C4D';
+      const page = await browser.newPage(`${server.url}#debug&nolock&mission=${SEED}`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      const shot = async (name) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      };
+      const start = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.menuActions.start();
+        sw.health.config.invulnerable = true;
+        const m = sw.missions.current();
+        return { level: sw.levels.current.id, look: sw.look.profileId, biome: sw.rooms.biome.active?.id ?? null, nav: sw.nav.report ? { ok: sw.nav.report.ok, ms: Math.round(sw.nav.report.ms), tris: sw.nav.report.navTriangles } : null,
+          seed: m?.seedText ?? null, rooms: m?.layout.rooms.length ?? 0, combat: m?.layout.combatZones ?? 0, branches: m?.layout.branches.length ?? 0, minutes: m?.layout.minutes ?? 0, genMs: m ? +m.ms.total.toFixed(1) : null,
+          prims: m?.data.primitives.length ?? 0, chests: m?.content.chests.length ?? 0, placedChests: sw.loot.chests.chests.length, hidden: m?.content.hidden.length ?? 0, encounters: m?.content.encounters.length ?? 0 };
+      })()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(800);
+      const hudSeed = await page.evaluate(`(() => { const el = document.querySelector('.sw-mission-seed'); return el && !el.hidden && el.offsetParent !== null ? el.textContent : null; })()`);
+      // 相同種子在頁面內重新生成：版面、內容、LevelData 都相同。
+      const same = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const m = sw.missions.current();
+        const t0 = performance.now();
+        const a = sw.missions.generate(m.seed);
+        const ms = performance.now() - t0;
+        const b = sw.missions.generate(m.seed);
+        const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+        const diff = eq(a.content, m.content) ? null : ['encounters', 'chests', 'hidden', 'totalBudget'].filter((k) => !eq(a.content[k], m.content[k])).map((k) => k === 'encounters' ? JSON.stringify(a.content.encounters.find((e, i) => !eq(e, m.content.encounters[i]))).slice(0, 600) + ' VS ' + JSON.stringify(m.content.encounters.find((e, i) => !eq(e, a.content.encounters[i]))).slice(0, 600) : k);
+        return { layout: eq(a.layout, m.layout) && eq(b.layout, m.layout), content: eq(a.content, m.content) && eq(b.content, a.content), data: eq(a.data, m.data), ms: +ms.toFixed(1), diff };
+      })()`);
+      // 導航網格：沿主線（入口 → 每個連接的門內兩側 → Boss 大門）每一段都走得到；每個連接（含支線）都跨得過門洞。
+      const navCheck = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const m = sw.missions.current();
+        const L = m.layout;
+        const V = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+        const inside = (pos, dir, k) => ({ x: pos[0] + V[dir][0] * k, y: pos[1], z: pos[2] + V[dir][1] * k });
+        const path = [];
+        const ok = (a, b) => { const n = sw.nav.findPath(a, b, path); if (n === 0) return false; const l = path[n - 1]; return Math.hypot(l.x - b.x, l.z - b.z) < 1.5 && Math.abs(l.y - b.y) < 0.8; };
+        const sp = m.data.spawnPoints[0].pos;
+        const pts = [{ x: sp[0], y: sp[1], z: sp[2] }];
+        for (let i = 1; i < m.route.length; i++) {
+          const a = m.route[i - 1], b = m.route[i];
+          const c = L.connections.find((x) => x.a === a && x.b === b);
+          if (!c) return { error: 'route 沒有對應的連接' };
+          pts.push(inside(c.pos, c.dir, -2.5), inside(c.pos, c.dir, 2.5));
+        }
+        const bd = L.bossDoor.world;
+        pts.push(inside(bd.pos, bd.dir, -2.5));
+        const bad = [];
+        for (let i = 1; i < pts.length; i++) if (!ok(pts[i - 1], pts[i])) bad.push('route#' + i);
+        for (const c of L.connections) if (!ok(inside(c.pos, c.dir, -2.5), inside(c.pos, c.dir, 2.5))) bad.push('conn ' + c.a + '→' + c.b);
+        return { segments: pts.length - 1, connections: L.connections.length, bad };
+      })()`);
+      // 截圖：入口（面向主線出口）。
+      await page.evaluate(`(() => { const sw = window.__shardwake; const s = sw.missions.current().data.spawnPoints[0]; sw.player.teleport({ x: s.pos[0], y: s.pos[1], z: s.pos[2] }, s.yaw * Math.PI / 180, 0); sw.input.view.set(s.yaw * Math.PI / 180, 0.08); })()`);
+      await sleep(900);
+      await shot('M4-04-entry.png');
+      // 戰鬥區：最大的戰鬥房間中央，開始房間的遭遇戰（生成預警）。
+      const fight = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.ai.AI_CONFIG.lootDrops = false;
+        const m = sw.missions.current();
+        const encs = m.content.encounters.filter((e) => m.layout.rooms[e.room].role === 'combat');
+        const e = encs.find((x) => m.layout.rooms[x.room].kind === 'largeCombat') ?? encs[0];
+        const r = m.layout.rooms[e.room];
+        // 從房間入口內側的檢查點進去（房間中央可能是水池或雕塑），面向房間中央。
+        const cp = m.data.checkpoints.find((c) => c.id === 'r' + e.room + '-cp-' + r.entryConnector);
+        const yaw = Math.atan2(-(e.area.center[0] - cp.pos[0]), -(e.area.center[1] - cp.pos[2]));
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, yaw, 0);
+        sw.input.view.set(yaw, 0.1);
+        await wait(300);
+        const inRoom = sw.missions.level().roomAt(sw.player.position)?.index ?? null;
+        const started = sw.missions.startEncounter(e.room);
+        let pending = 0, alive = 0;
+        const deadline = performance.now() + 8000;
+        while (performance.now() < deadline) {
+          await wait(50);
+          pending = Math.max(pending, sw.encounters.encounters.pending.length);
+          alive = Math.max(alive, sw.enemies.aliveCount);
+          if (alive >= 3) break;
+        }
+        return { room: e.room, module: r.moduleId, inRoom, started, pending, alive, budget: e.def.budget, template: e.template };
+      })()`);
+      await sleep(400);
+      await shot('M4-04-combat.png');
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.encounters.encounters.stop(); sw.enemies.clear(); })()`);
+      // 隱藏區：從平台下方的地面仰望（有生成的隱藏平台時）。
+      const hidden = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const m = sw.missions.current();
+        const h = m.content.hidden[0];
+        if (!h) return null;
+        const r = m.layout.rooms[h.room];
+        const cx = (r.bounds.min[0] + r.bounds.max[0]) / 2, cz = (r.bounds.min[2] + r.bounds.max[2]) / 2;
+        const dx = h.pos[0] - cx, dz = h.pos[2] - cz, d = Math.hypot(dx, dz) || 1;
+        const px = h.pos[0] - dx / d * 9, pz = h.pos[2] - dz / d * 9;
+        const yaw = Math.atan2(-(h.pos[0] - px), -(h.pos[2] - pz));
+        const pitch = Math.atan2(h.pos[1] - r.transform.pos[1] - 1.6, 9);
+        sw.player.teleport({ x: px, y: r.transform.pos[1] + 0.5, z: pz }, yaw, 0);
+        sw.input.view.set(yaw, Math.min(1.2, pitch));
+        return { room: h.room, module: r.moduleId, pos: h.pos, rise: h.rise };
+      })()`);
+      if (hidden) {
+        await sleep(900);
+        await shot('M4-04-hidden.png');
+      }
+      // 俯瞰圖（調參面板開著時顯示）。
+      const map = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const s = sw.missions.current().data.spawnPoints[0];
+        sw.player.teleport({ x: s.pos[0], y: s.pos[1], z: s.pos[2] }, s.yaw * Math.PI / 180, 0);
+        sw.input.view.set(s.yaw * Math.PI / 180, 0.05);
+        sw.missions.debug.map = true;
+        await sw.panel.open();
+        await wait(500);
+        const c = document.querySelector('.sw-mission-map');
+        const visible = !!c && !c.hidden && getComputedStyle(c).display !== 'none';
+        const monitor = { ...sw.missions.panel.monitor };
+        return { visible, monitor };
+      })()`);
+      await shot('M4-04-map.png');
+      const batch = await page.evaluate(`window.__shardwake.missions.panel.batch(200)`);
+      await page.evaluate(`window.__shardwake.panel.close()`);
+      await sleep(200);
+      const mapHidden = await page.evaluate(`(() => { const c = document.querySelector('.sw-mission-map'); return !c || (c.hidden && getComputedStyle(c).display === 'none'); })()`);
+      // 場景切換：另一個種子 → 回到原本的種子（資源回到基準）。
+      const stats = async () => {
+        await page.send('HeapProfiler.collectGarbage').catch(() => {});
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, gpuTex: m.textures, geoms: m.geometries, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, programs: sw.renderer.info.programs.length, calls: sw.renderer.info.render.calls }; })()`);
+      };
+      const base = await stats();
+      const trips = [];
+      for (const seed of [0xbeef, 0x1a2b3c4d, 0xbeef, 0x1a2b3c4d]) {
+        const r = await page.evaluate(`window.__shardwake.missions.travel(${seed}).then((r) => r && { ok: r.ok, ms: Math.round(r.ms), error: r.error ?? null, to: r.to })`);
+        const title = await page.evaluate(`document.querySelector('.sw-load-title')?.textContent ?? ''`);
+        await sleep(400);
+        const st = await stats();
+        const nav = await page.evaluate(`(() => { const n = window.__shardwake.nav.report; return n ? { ok: n.ok, ms: Math.round(n.ms) } : null; })()`);
+        trips.push({ seed, travel: r, title, nav, ...st });
+      }
+      // 格式錯誤的 #mission= → 錨點站，沒有錯誤。
+      const errs = realErrors(page);
+      await page.close();
+      const page2 = await browser.newPage(`${server.url}#debug&nolock&mission=%ZZ`);
+      await page2.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      const bad = { boot: await page2.evaluate(bootState), level: await page2.evaluate(`window.__shardwake?.levels.current?.id ?? null`), warned: page2.console.some((c) => c.text.includes('任務種子格式錯誤')) };
+      const errs2 = realErrors(page2);
+      await page2.close();
+      const problems = [];
+      if (start.level !== 'mission-1a2b3c4d' || start.look !== 'skyCity' || start.biome !== 'skyCity' || !start.nav?.ok || start.seed !== SEED) problems.push(`啟動 ${JSON.stringify(start)}`);
+      if (start.placedChests !== start.chests || start.chests === 0) problems.push(`寶箱 ${start.placedChests}／${start.chests}`);
+      if (!hudSeed || !hudSeed.includes(SEED)) problems.push(`HUD 種子 ${hudSeed}`);
+      if (!same.layout || !same.content || !same.data) problems.push(`重新生成不一致 ${JSON.stringify(same)}`);
+      if (navCheck.error || navCheck.bad.length) problems.push(`導航 ${JSON.stringify(navCheck)}`);
+      if (!fight.started || fight.inRoom !== fight.room || fight.pending + fight.alive === 0) problems.push(`遭遇戰 ${JSON.stringify(fight)}`);
+      if (!map.visible || !mapHidden) problems.push(`俯瞰圖 ${JSON.stringify({ map, mapHidden })}`);
+      if (batch.failed.length) problems.push(`批次驗證 ${batch.failed.slice(0, 3).join('；')}`);
+      for (const t of trips) {
+        if (!t.travel?.ok || !t.nav?.ok || !t.within) problems.push(`切換 ${JSON.stringify(t)}`);
+        if (!t.title.includes(t.seed === 0xbeef ? '0000-BEEF' : SEED)) problems.push(`載入畫面標題 ${t.title}`);
+      }
+      const back = trips[3];
+      const K = ['colliders', 'tex', 'mats', 'gpuTex', 'scene'];
+      if (!K.every((k) => back[k] === base[k]) || back.geoms > base.geoms + 2) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
+      if (trips[2].programs > trips[0].programs) problems.push(`著色器程式增加 ${trips[0].programs} → ${trips[2].programs}`);
+      if (bad.boot !== 'ready' || bad.level !== 'anchor-station' || !bad.warned) problems.push(`格式錯誤的種子 ${JSON.stringify(bad)}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (errs2.length) problems.push(`主控台錯誤（格式錯誤的種子）：${errs2.join('；')}`);
+      if (process.env.SHARDWAKE_MISSION_JSON) writeFileSync(process.env.SHARDWAKE_MISSION_JSON, JSON.stringify({ start, hudSeed, same, navCheck, fight, hidden, map, batch: { failed: batch.failed.length, ms: Math.round(batch.ms) }, base, trips, bad }, null, 2));
+      if (problems.length) throw new Error(problems.join('、'));
+      const travelMs = trips.map((t) => t.travel.ms);
+      return (
+        `種子 ${start.seed}：${start.rooms} 間（戰鬥區 ${start.combat}、支線 ${start.branches}）、約 ${start.minutes} 分、生成 ${start.genMs} ms（頁面內重新生成 ${same.ms} ms，完全相同）；` +
+        `導航網格 ${start.nav.ms} ms／${start.nav.tris} 三角形，主線 ${navCheck.segments} 段與 ${navCheck.connections} 個連接都走得到；寶箱 ${start.chests}、隱藏平台 ${start.hidden}、遭遇戰 ${start.encounters}；` +
+        `${fight.module} 遭遇戰（${fight.template}、預算 ${fight.budget}）預警 ${fight.pending}、敵人 ${fight.alive}；批次 200 種子 ${Math.round(batch.ms)} ms 全部通過；` +
+        `切換 ${travelMs.join('／')} ms，資源回到基準，程序貼圖 ${Math.max(...trips.map((t) => t.texMiB))} MiB／預算 ${base.budgetMiB}；格式錯誤的種子改用錨點站`
       );
     });
 

@@ -1,0 +1,109 @@
+// 任務版面 + 內容 → 可載入的 LevelData（M4-04）。
+// - 每間房：模組的基本體（加上沒用到的連接點的封牆、Boss 大門的封口）→ placeRoom（id 加上 r<序號>- 前綴）；
+//   出生點只保留入口的（改名 start，放在第一個）；檢查點、區域、看板、導航連結照搬；列車路線跟著變換。
+// - 隱藏平台的幾何（content）。
+// - 整張地圖下方一個 killVolume（最低的房間地面 − killDepth）。
+// - 生態區：biome 欄位與整張地圖範圍（含 Boss 預留空間）的遠景。
+import type { Checkpoint, KillVolume, LevelData, LevelLabel, LevelPrimitive, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
+import {
+  ROOM_KIT_CONFIG,
+  connectorSeal,
+  placeRoom,
+  transformPoint,
+  type RoomKitConfig,
+  type TrainLine,
+} from '@/world/rooms/RoomFormat';
+import { biomeOf } from '@/world/rooms/biomes';
+import type { MissionContent } from '@/missions/generator/content';
+import type { MissionLayout } from '@/missions/generator/layout';
+import type { RoomLibrary } from '@/missions/generator/library';
+
+export interface MissionLevelData extends LevelData {
+  biome: string;
+  trainLines: TrainLine[];
+}
+
+export interface AssembleOptions {
+  id: string;
+  name: string;
+  kit?: RoomKitConfig;
+  /** 加上生態區遠景（預設 true）。 */
+  backdrop?: boolean;
+}
+
+export function assembleMission(layout: MissionLayout, content: MissionContent, lib: RoomLibrary, o: AssembleOptions): MissionLevelData {
+  const kit = o.kit ?? ROOM_KIT_CONFIG;
+  const primitives: LevelPrimitive[] = [];
+  const spawnPoints: SpawnPoint[] = [];
+  const checkpoints: Checkpoint[] = [];
+  const zones: Zone[] = [];
+  const labels: LevelLabel[] = [];
+  const navLinks: NavLink[] = [];
+  const trainLines: TrainLine[] = [];
+  const sealedBy = new Map<number, string[]>();
+  for (const s of layout.sealed) (sealedBy.get(s.room) ?? sealedBy.set(s.room, []).get(s.room)!).push(s.connector);
+  let lowest = Infinity;
+  for (const r of layout.rooms) {
+    const m = lib.byId.get(r.moduleId)!.module;
+    const prefix = `r${r.index}-`;
+    const extra: LevelPrimitive[] = [];
+    for (const cid of sealedBy.get(r.index) ?? []) {
+      const c = m.connectors.find((x) => x.id === cid)!;
+      extra.push(...connectorSeal(c, kit, 'seal-'));
+    }
+    if (layout.bossDoor.room === r.index) {
+      const c = m.connectors.find((x) => x.id === layout.bossDoor.connector)!;
+      extra.push(...connectorSeal(c, kit, 'bossdoor-'));
+    }
+    const placed = placeRoom({ ...m, primitives: [...m.primitives, ...extra] }, r.transform, prefix);
+    primitives.push(...placed.primitives);
+    if (r.role === 'entry') {
+      const s = placed.spawnPoints[0];
+      if (s) spawnPoints.unshift({ ...s, id: 'start' });
+    } else spawnPoints.push(...placed.spawnPoints);
+    checkpoints.push(...placed.checkpoints);
+    zones.push(...placed.zones);
+    labels.push(...placed.labels);
+    navLinks.push(...(placed.navLinks ?? []));
+    for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
+    lowest = Math.min(lowest, r.transform.pos[1] + Math.min(0, ...m.floorLevels));
+  }
+  for (const h of content.hidden) primitives.push(...h.primitives);
+  // Boss 大門前的區域（M4-05 的 Boss 房在這裡接上）。
+  const door = layout.bossDoor.world;
+  zones.push({
+    id: 'boss-door',
+    name: 'Boss 大門',
+    pos: [door.pos[0], door.pos[1] + door.height / 2, door.pos[2]],
+    size: door.dir === 'N' || door.dir === 'S' ? [door.width, door.height, 4] : [4, door.height, door.width],
+    event: 'mission:bossDoor',
+  });
+  const b = layout.bounds;
+  const kill: KillVolume = {
+    id: 'mission-void',
+    pos: [(b.min[0] + b.max[0]) / 2, lowest - kit.killDepth - 30, (b.min[2] + b.max[2]) / 2],
+    size: [b.max[0] - b.min[0] + 400, 60, b.max[2] - b.min[2] + 400],
+  };
+  const data: MissionLevelData = {
+    id: o.id,
+    name: o.name,
+    version: 1,
+    biome: lib.biome,
+    primitives,
+    spawnPoints,
+    checkpoints,
+    killVolumes: [kill],
+    zones,
+    labels,
+    navLinks,
+    trainLines,
+  };
+  const biome = biomeOf(lib.biome);
+  if (biome && o.backdrop !== false) {
+    const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] });
+    data.primitives = [...primitives, ...bd.primitives];
+    data.labels = [...labels, ...bd.labels];
+    data.trainLines = [...trainLines, ...bd.trainLines];
+  }
+  return data;
+}

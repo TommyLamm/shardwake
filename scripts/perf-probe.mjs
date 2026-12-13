@@ -13,6 +13,8 @@
 //        [--hub]（M4-02：不帶 #training 啟動 → 在錨點站中央大廳跑同一段腳本（面向觀景窗、全息桌與窗外碎晶），沒有無人機）
 //        [--room city-plaza]（M4-03：#room=<id> 啟動 → 在房間模組預覽（含晴空市區遠景、列車與環境音）的出生點跑同一段腳本；
 //          可加 --encounter siege 在模組的生成點跑遭遇戰）
+//        [--mission 1A2B-3C4D]（M4-04：#mission=<種子> 啟動 → 在生成的任務地圖入口跑同一段腳本（整張地圖都在場景裡）；
+//          加 --encounter <id> 改到第一個大型（沒有就小型）戰鬥區的中央，用該房間的生成點跑遭遇戰；另外記錄生成時間與程序貼圖記憶體）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -82,7 +84,9 @@ const SCENARIO = String.raw`(() => {
   // M4-02：錨點站沒有無人機戰區 → 從中央大廳 (0, 0, 14) 面向觀景窗開始。
   // M4-03：房間模組預覽 → 從模組的出生點往內 3 m、面向模組內部開始。
   const room = sw.rooms && sw.rooms.current ? sw.rooms.current() : null;
-  const roomSpawn = room ? room.spawnPoints[0] : null;
+  // M4-04：任務地圖 → 從入口的出生點開始。
+  const mission = sw.missions && sw.missions.current ? sw.missions.current() : null;
+  const roomSpawn = room ? room.spawnPoints[0] : mission ? mission.data.spawnPoints[0] : null;
   const sp = arena ? arena.spawn : roomSpawn ? { pos: [roomSpawn.pos[0], roomSpawn.pos[1], roomSpawn.pos[2] + 6] } : { pos: [0, 0, 20] };
   if (roomSpawn) window.__perfYaw0 = (roomSpawn.yaw * Math.PI) / 180;
   if (sw.game.mode === 'title') sw.game.start();
@@ -149,8 +153,9 @@ const report = { browser: browserName, date: new Date().toISOString(), width, he
 try {
   const hubMode = flag('hub');
   const roomId = opt('room', null);
-  report.level = roomId ? `room:${roomId}` : hubMode ? 'hub' : 'training';
-  const page = await browser.newPage(`${server.url}#debug&nolock${roomId ? `&room=${encodeURIComponent(roomId)}` : hubMode ? '' : '&training'}`);
+  const missionSeed = opt('mission', null);
+  report.level = roomId ? `room:${roomId}` : missionSeed ? `mission:${missionSeed}` : hubMode ? 'hub' : 'training';
+  const page = await browser.newPage(`${server.url}#debug&nolock${roomId ? `&room=${encodeURIComponent(roomId)}` : missionSeed ? `&mission=${encodeURIComponent(missionSeed)}` : hubMode ? '' : '&training'}`);
   await page.waitFor(`document.documentElement.dataset.swBoot === 'ready' || document.documentElement.dataset.swBoot === 'error'`, { timeout: 90000 });
   const boot = await page.evaluate(`document.documentElement.dataset.swBoot`);
   if (boot !== 'ready') throw new Error(`遊戲啟動失敗：${page.errors.join('\n')}`);
@@ -158,6 +163,32 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   if (!keepPanel) await page.evaluate(`window.__shardwake.panel.close()`);
   Object.assign(report, await page.evaluate(SCENARIO));
+  if (missionSeed) {
+    report.mission = await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const m = sw.missions.current();
+      if (!m) return { error: '沒有進入任務地圖' };
+      return { seed: m.seedText, rooms: m.layout.rooms.length, combat: m.layout.combatZones, branches: m.layout.branches.length, primitives: m.data.primitives.length, genMs: +m.ms.total.toFixed(1), nav: sw.nav.report ? { ok: sw.nav.report.ok, ms: Math.round(sw.nav.report.ms), tris: sw.nav.report.navTriangles } : null };
+    })()`);
+    console.log(`任務地圖：${JSON.stringify(report.mission)}`);
+    if (report.mission.error) throw new Error(report.mission.error);
+    if (opt('encounter', null)) {
+      report.mission.encounterRoom = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const m = sw.missions.current();
+        const encs = m.content.encounters.filter((e) => m.layout.rooms[e.room].role === 'combat');
+        const e = encs.find((x) => m.layout.rooms[x.room].kind === 'largeCombat') ?? encs[0];
+        if (!e) return null;
+        const r = m.layout.rooms[e.room];
+        // 從房間入口內側的檢查點進去（房間中央可能是水池或雕塑），面向房間中央。
+        const cp = m.data.checkpoints.find((c) => c.id === 'r' + e.room + '-cp-' + r.entryConnector);
+        window.__perfYaw0 = Math.atan2(-(e.area.center[0] - cp.pos[0]), -(e.area.center[1] - cp.pos[2]));
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, window.__perfYaw0, 0);
+        return { room: e.room, module: r.moduleId };
+      })()`);
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
   const drops = Number(opt('drops', 0));
   if (drops > 0) {
     report.drops = await page.evaluate(`(() => {
@@ -258,6 +289,8 @@ try {
     console.log(`Boss：${JSON.stringify(report.boss)}`);
   }
   console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
+  report.textures = await page.evaluate(`(() => { const ls = window.__shardwake.library.stats(); return { MiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, count: window.__shardwake.library.textures.size }; })()`);
+  console.log(`程序貼圖：${report.textures.MiB} MiB／預算 ${report.textures.budgetMiB} MiB（${report.textures.count} 張）`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
 
   // 1. rAF 驅動 + Tracing（GC、長任務）。

@@ -24,7 +24,7 @@ import { Inventory } from '@/inventory/Inventory';
 import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
 import { ItemStatsCache } from '@/ui/inventory/itemStats';
 import { Backpack } from '@/loot/Backpack';
-import { Chests } from '@/loot/Chests';
+import { Chests, type ChestDef } from '@/loot/Chests';
 import { bindDropPanel } from '@/loot/DropPanel';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import type { GearPreviewRow } from '@/gear/GearSystem';
@@ -105,6 +105,8 @@ export interface LootSetupOptions {
   previewModule?: (slot: ModuleSlotId, item: ModuleItem) => GearPreviewRow[];
   /** 玩家數值修正的版本（預覽重畫用）。 */
   statsRevision?: () => number;
+  /** M4-04：目前關卡的寶箱（任務地圖的內容填入；省略或回傳 null = 沒有，訓練場固定用測試寶箱）。 */
+  levelChests?: () => readonly ChestDef[] | null;
 }
 
 export function setupLoot(o: LootSetupOptions) {
@@ -269,13 +271,16 @@ export function setupLoot(o: LootSetupOptions) {
     parent: o.scene,
     interaction,
     bus,
-    onOpen: (_def, at) => {
-      spawner.drop('chest', at);
-      o.message(t('loot.msg.chest'), { key: 'chest', duration: 1.6 });
+    onOpen: (def, at) => {
+      // M4-04：任務地圖的寶箱帶自己的來源、次數與等級加成（隱藏區擲 2 次、等級 +2）。
+      const rolls = Math.max(1, Math.round(def.rolls ?? 1));
+      const ctx = def.levelBonus ? { level: TRAINING_LOOT_CONFIG.level + def.levelBonus } : undefined;
+      for (let i = 0; i < rolls; i++) spawner.drop(def.source ?? 'chest', at, ctx);
+      o.message(t(def.tier === 'secret' ? 'loot.msg.secretChest' : 'loot.msg.chest'), { key: 'chest', duration: 1.6 });
     },
   });
   const applyLevel = (id: string | null): void => {
-    chests.setChests(id === TRAINING_GROUND_ID ? TRAINING_CHESTS : []);
+    chests.setChests(id === TRAINING_GROUND_ID ? TRAINING_CHESTS : (o.levelChests?.() ?? []));
   };
   applyLevel(o.getLevel()?.id ?? null);
   bus.on('level:loaded', ({ id }) => applyLevel(id));

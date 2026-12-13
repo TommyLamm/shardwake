@@ -10,12 +10,20 @@ import { t } from '@/i18n';
 import type { Interactable, InteractionSystem } from '@/interaction';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 import { calibratedGlow, GLOW_TARGET } from '@/world/LookProfile';
+import type { DropSource } from '@/loot/LootTables';
 
 /** 寶箱的擺放（關卡資料）。yaw：正面朝向（度；0 = 正面朝 +Z，-90 = 朝 -X）。 */
 export interface ChestDef {
   id: string;
   pos: readonly [number, number, number];
   yaw: number;
+  /** M4-04：任務地圖的寶箱——掉落來源（預設 chest）、擲幾次（預設 1）、等級加成（隱藏區的寶箱較好）、種類。 */
+  source?: DropSource;
+  rolls?: number;
+  levelBonus?: number;
+  tier?: 'chest' | 'cache' | 'secret';
+  /** 只能開一次（任務地圖的寶箱；預設依 resetTime 重置）。 */
+  once?: boolean;
 }
 
 export interface ChestConfig {
@@ -201,7 +209,7 @@ export class Chests implements GameSystem {
       const before = st.sinceOpen;
       st.sinceOpen += dt;
       if (before < this.config.openTime + 0.05) this.dirty = true;
-      if (reset > 0 && st.sinceOpen >= reset) {
+      if (reset > 0 && !st.def.once && st.sinceOpen >= reset) {
         st.opened = false;
         st.sinceOpen = 0;
         this.dirty = true;

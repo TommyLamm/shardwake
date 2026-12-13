@@ -1032,3 +1032,20 @@
   font-size: calc(12px * var(--s));
   color: #fff;
 }
+
+/* 任務種子（M4-04）：左上角，方便截圖分享。 */
+.sw-mission-seed {
+  padding: calc(2px * var(--s)) calc(8px * var(--s));
+  font-family: var(--sw-font-mono, ui-monospace, monospace);
+  font-size: calc(12px * var(--s));
+  letter-spacing: 0.06em;
+  color: #e8fbff;
+  background: var(--sw-hud-msg-bg);
+  border-left: 2px solid rgb(57 230 255 / 70%);
+  white-space: nowrap;
+}
+
+/* FPS 顯示（設定「顯示 FPS」，左上角 2 行、約 52 px 高）開著時，左上角的 HUD 元件移到它下方。 */
+body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
+  top: calc(var(--sw-hud-margin) + 52px);
+}

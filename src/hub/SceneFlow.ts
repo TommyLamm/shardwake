@@ -11,12 +11,20 @@
 import type { Level } from '@/world/Level';
 import { TRAVEL_CONFIG, type TravelConfig } from '@/hub/HubConfig';
 
-/** 目的地：錨點站、訓練室、房間模組預覽（M4-03：'room:<模組 id>'，調參面板與 #room=<id>）。 */
-export type TravelTarget = 'hub' | 'training' | `room:${string}`;
+/**
+ * 目的地：錨點站、訓練室、房間模組預覽（M4-03：'room:<模組 id>'，調參面板與 #room=<id>）、
+ * 任務地圖（M4-04：'mission:<8 位十六進位種子>'，調參面板「任務生成器」與 #mission=<種子>；M4-05 的任務終端出發）。
+ */
+export type TravelTarget = 'hub' | 'training' | `room:${string}` | `mission:${string}`;
 
 /** 'room:<id>' → 模組 id；其他目的地 null。 */
 export function roomOfTarget(target: TravelTarget | null): string | null {
   return target && target.startsWith('room:') ? target.slice(5) : null;
+}
+
+/** 'mission:<種子>' → 種子（十六進位字串）；其他目的地 null。 */
+export function missionOfTarget(target: TravelTarget | null): string | null {
+  return target && target.startsWith('mission:') ? target.slice(8) : null;
 }
 
 export interface TravelResult {
