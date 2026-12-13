@@ -1,5 +1,6 @@
 // 色調檔與亮度定標實測（M2-00，npm run look）：用本機 Chrome／Edge 的 headless 模式（實體 GPU）開 dist/ 的 #debug&nolock&training，
-// 在代表性視角（出生區、跑牆長廊、靶場、無人機戰區、高塔頂、俯瞰、深坑；M4-02 起加上錨點站的中庭、觀景台、軍需官、全息桌、靶場）逐一：
+// 在代表性視角（出生區、跑牆長廊、靶場、無人機戰區、高塔頂、俯瞰、深坑；M4-02 起加上錨點站的中庭、觀景台、軍需官、全息桌、靶場；
+// M4-03 起加上晴空市區的房間模組：入口、街道、噴泉、天穹廣場與高台、玻璃峽谷、環線車站、中庭垂直井、寶庫、空中俯瞰天際線）逐一：
 //   1. 切換色調檔與畫質（--profiles、--qualities），傳送玩家並凍結模擬，畫幾個畫面後截圖（--shots 資料夾，可量化成 256 色）。
 //   2. --calibrate：以定標監看（__shardwake.look.measure）讀回 HDR 緩衝，記錄「發光倍率 0 + 隱藏天空」與「正常」兩種情況下
 //      超過 Bloom 閾值的像素比例與最亮值；任何受光表面超過閾值時列出。
@@ -65,8 +66,24 @@ const VIEWS = {
   hubvendor: { level: 'hub', feet: [-19, 0, -4], yaw: 90, pitch: 0 },
   hubholo: { level: 'hub', feet: [0, 5, -14], yaw: 180, pitch: -10 },
   hubrange: { level: 'hub', feet: [25, 0, 8], yaw: 0, pitch: 0 },
+  // M4-03：晴空市區的房間模組（level: 'room:<id>' → 以場景切換流程載入模組預覽；沒有指定 --profiles 時用「晴空市區」色調檔）。
+  cityentry: { level: 'room:city-entry', feet: [0, 1.5, 15], yaw: 0, pitch: 6 },
+  citystreet: { level: 'room:city-street', feet: [-3, 0, 19], yaw: 0, pitch: 12 },
+  cityfountain: { level: 'room:city-fountain', feet: [-3, 0, 13], yaw: 0, pitch: 4 },
+  citymarket: { level: 'room:city-market', feet: [2, 0, 15], yaw: 0, pitch: 4 },
+  cityplaza: { level: 'room:city-plaza', feet: [0, 0, 24], yaw: 0, pitch: 8 },
+  cityplazaterrace: { level: 'room:city-plaza', feet: [-24, 6, 12], yaw: -55, pitch: -4 },
+  citycanyon: { level: 'room:city-canyon', feet: [-6, 0, 29], yaw: 0, pitch: 7 },
+  citystation: { level: 'room:city-station', feet: [20, 3, 10], yaw: 90, pitch: 3 },
+  cityatrium: { level: 'room:city-atrium', feet: [-5, 0, 6], yaw: 30, pitch: 38 },
+  cityvault: { level: 'room:city-vault', feet: [0, 0, 10], yaw: 0, pitch: 6 },
+  cityantechamber: { level: 'room:city-antechamber', feet: [0, 0, 16], yaw: 0, pitch: 5 },
+  cityskyline: { level: 'room:city-plaza', feet: [10, 30, 30], yaw: 20, pitch: -6, freeze: true },
+  // 濕潤的池底與水面（反射太陽的最壞情況：第一版池底濕潤粗糙度 0.18 在發光 0 時最亮 3.4）。
+  citypool: { level: 'room:city-plaza', feet: [-7, 0, 7], yaw: -45, pitch: -22 },
 };
-const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit', 'hubatrium', 'hubdeck', 'hubvendor', 'hubholo', 'hubrange'];
+const CITY_VIEWS = ['cityentry', 'citystreet', 'cityfountain', 'cityplaza', 'cityplazaterrace', 'citypool', 'citycanyon', 'citystation', 'cityatrium', 'cityvault', 'cityskyline'];
+const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit', 'hubatrium', 'hubdeck', 'hubvendor', 'hubholo', 'hubrange', ...CITY_VIEWS];
 const views = opt('views', DEFAULT_VIEWS.join(','))
   .split(',')
   .filter((v) => VIEWS[v]);
@@ -160,10 +177,11 @@ try {
       }
       for (const name of views) {
         const v = VIEWS[name];
-        // M4-02：視角屬於另一個關卡時先切換（訓練場 ↔ 錨點站），切換後重新套用指定的色調檔。
-        const want = v.level === 'hub' ? 'anchor-station' : 'training-ground';
+        // M4-02：視角屬於另一個關卡時先切換（訓練場 ↔ 錨點站；M4-03 起加上房間模組 'room:<id>'），切換後重新套用指定的色調檔。
+        const target = v.level ?? 'training';
+        const want = target === 'hub' ? 'anchor-station' : target.startsWith('room:') ? target.slice(5) : 'training-ground';
         if (hasLook && (await page.evaluate(`!!__shardwake.hub && __shardwake.levels.current.id !== ${JSON.stringify(want)}`))) {
-          const r = await page.evaluate(`(async () => { const sw = __shardwake; sw.game.loop.timeScale = 1; if (sw.game.mode !== 'playing') sw.game.start(); const r = await sw.hub.travel(${JSON.stringify(v.level === 'hub' ? 'hub' : 'training')}); return r ? r.ok : null; })()`);
+          const r = await page.evaluate(`(async () => { const sw = __shardwake; sw.game.loop.timeScale = 1; if (sw.game.mode !== 'playing') sw.game.start(); const r = await sw.hub.travel(${JSON.stringify(target)}); return r ? r.ok : null; })()`);
           if (r === false) throw new Error(`切換到 ${want} 失敗`);
           if (profile) await page.evaluate(`__shardwake.look.setProfile(${JSON.stringify(profile)})`);
           await sleep(600);

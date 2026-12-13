@@ -14,6 +14,7 @@ import type { SurfaceFinish } from '@/world/SurfaceShader';
 import type {
   ConcretePattern,
   DetailPattern,
+  FacadePattern,
   GunPattern,
   HazardPattern,
   HexPattern,
@@ -265,6 +266,64 @@ const stationPanel: PanelPattern = {
   stencilLevel: 0.4,
 };
 
+/** 晴空市區（M4-03）：高樓的帷幕牆——1.25 m 窗格、2.5 m 樓層（每 tile 兩層）、白色直櫺與樓板帶、藍灰玻璃。 */
+const cityFacade: FacadePattern = {
+  kind: 'facade',
+  bayW: 1.25,
+  floorH: 2.5,
+  mullion: 0.05,
+  spandrel: 0.55,
+  base: 0.88,
+  glassColor: 0x4a6a86,
+  glassVariation: 0.12,
+  reflect: 0.55,
+  blinds: 0.18,
+  glowChance: 0.22,
+  glowWidth: 0.05,
+  bump: 1.4,
+  roughPanel: 0.75,
+  roughGlass: 0.42,
+  metalPanel: 0.25,
+  metalGlass: 0.85,
+  seed: 97,
+};
+
+/** 晴空市區的街面鋪面：1.25 m 方磚（伸縮縫）、細裂紋，保留 1.25 m 細格線與 5 m 青色發光線（速度感）。 */
+const cityPaving: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.8,
+  variation: 0.035,
+  pores: 0.2,
+  jointSpacing: 1.25,
+  jointWidth: 0.025,
+  crack: 0.3,
+  gridMeters: 0,
+  glowWidth: 0.05,
+  glowAlbedo: 0.35,
+  seed: 101,
+};
+
+/** 水池的池底磁磚（0.625 m 小磚，搭配濕潤度）。 */
+const poolTile: PanelPattern = {
+  ...floorPanel,
+  panelW: 0.625,
+  panelH: 0.625,
+  seamWidth: 0.02,
+  gridMeters: 0,
+  base: 0.84,
+  variation: 0.06,
+  noise: 0.015,
+  boltRadius: 0,
+  glowWidth: 0,
+  seamGlow: 0,
+  seamDark: 0.35,
+  bump: 1,
+  roughPanel: 0.5,
+  roughSeam: 0.8,
+  seed: 103,
+  stencilChance: 0,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -278,6 +337,9 @@ export const PATTERNS = {
   pipeRun,
   concreteSlab,
   stationPanel,
+  cityFacade,
+  cityPaving,
+  poolTile,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -470,6 +532,51 @@ export const LEVEL_MATERIALS = {
   hubCeiling: { label: '天花板', color: 0xcfd6de, surface: 'metal', pattern: 'towerPanel', roughness: 0.7, metalness: 0.1, emissive: 0x39e6ff, emissiveIntensity: 0.9, castShadow: false },
   hubGlass: { label: '觀景窗', color: 0xd2efff, surface: 'glass', kind: 'glass', opacity: 0.1, roughness: 0.45, metalness: 0.1, envIntensity: 1.1 },
   hubLight: { label: '頂燈', color: 0xeef6ff, surface: 'metal', kind: 'glow', emissiveIntensity: 2.1 },
+  // ── 晴空市區（M4-03）：白與淺灰為底、青色主色、橘色警示。只有市區用的材質在離開時釋放（共用的發光條、警示、掩體、抓鉤點保留）。
+  // 亮度定標（M2-00）：最亮的底色 ≤ #e6ebf0；玻璃與水面的粗糙度 ≥ 0.4（錨點站實測，0.03 會把太陽反射到閾值的數百倍）。──
+  cityPaving: { label: '市區鋪面', color: 0xd6dadd, surface: 'concrete', pattern: 'cityPaving', roughness: 0.85, metalness: 0.05, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.1, grime: 0.18, grimeHeight: 0.4 },
+  cityTerrace: { label: '平台地板', color: 0xdfe4ea, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.12, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.12, grime: 0.1 },
+  cityFacade: {
+    label: '高樓立面',
+    color: 0xe6ebf0,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'cityFacade',
+    roughness: 0.9,
+    metalness: 0.6,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.2,
+    wear: 0.05,
+    grime: 0.12,
+    grimeHeight: 1.2,
+    variation: 0.05,
+    variationMeters: 14,
+  },
+  // 遠景高樓（M4-03 生態區遠景）：同一張立面貼圖，不投射陰影。
+  cityFacadeFar: { label: '遠景高樓', color: 0xe2e8ef, surface: 'metal', pattern: 'cityFacade', roughness: 0.9, metalness: 0.5, emissive: 0x39e6ff, emissiveIntensity: 1.1, wear: 0, grime: 0, castShadow: false },
+  cityRunWall: {
+    label: '跑牆面板',
+    color: 0xdde4ec,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'wallPanel',
+    roughness: 0.6,
+    metalness: 0.2,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.3,
+    grime: 0.08,
+  },
+  cityTrim: { label: '市區結構', color: 0x56606b, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b1bb },
+  cityTrimFar: { label: '遠景結構', color: 0x56606b, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b1bb, castShadow: false },
+  // 懸浮列車車身（BiomeSystem 的 InstancedMesh；車窗帶用 glowCyan）。
+  cityTrain: { label: '懸浮列車', color: 0xeef2f6, surface: 'metal', pattern: 'coverPanel', roughness: 0.55, metalness: 0.35, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.1, grime: 0.05, castShadow: false },
+  cityGlass: { label: '天橋玻璃', color: 0xd0eefc, surface: 'glass', kind: 'glass', opacity: 0.2, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
+  cityPool: { label: '池底磁磚', color: 0xa9dde2, surface: 'concrete', pattern: 'poolTile', roughness: 0.6, metalness: 0.05, wetness: 1, wetDarken: 0.35, wetRoughness: 0.45, grime: 0, wear: 0 },
+  cityWater: { label: '淺水', color: 0x6cc6d2, surface: 'glass', kind: 'glass', opacity: 0.38, roughness: 0.4, metalness: 0.05, envIntensity: 1.4 },
+  cityPlanter: { label: '花台', color: 0xd9d5cd, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.25, grimeHeight: 0.35 },
+  cityFoliage: { label: '綠籬', color: 0x5d9468, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
+  cityAccent: { label: '橘色塗裝', color: 0xe8843c, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
+  citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 
 export type LevelMaterialId = keyof typeof LEVEL_MATERIALS;

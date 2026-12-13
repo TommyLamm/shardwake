@@ -24,7 +24,7 @@ import type { EncounterDef, EncounterRewards } from '@/encounters/EncounterDef';
 import { EncounterSystem, type EncounterRewardContext } from '@/encounters/EncounterSystem';
 import { EncounterTerminals } from '@/encounters/Terminals';
 import { waveShares } from '@/encounters/budget';
-import type { SpawnArea, SpawnViewer } from '@/encounters/spawnPoints';
+import { spawnPointY, type SpawnArea, type SpawnViewer } from '@/encounters/spawnPoints';
 import { Rng } from '@/core/Rng';
 import { QueryMask } from '@/physics/groups';
 
@@ -314,7 +314,8 @@ export function setupEncounters(o: EncounterSetupOptions) {
     for (let i = 0; i < count; i++) {
       const p = pts[testRng.int(0, pts.length - 1)]!;
       const flying = def.locomotion === 'flying';
-      const y = flying ? area.y + testRng.range(area.flyHeight[0], area.flyHeight[1]) : area.y;
+      const baseY = spawnPointY(area, p);
+      const y = flying ? baseY + testRng.range(area.flyHeight[0], area.flyHeight[1]) : baseY;
       const aff = affixes ?? rollEliteAffixes(testRng, def, testRng.int(1, 3));
       if (manager.spawn(def, { x: p[0] + testRng.range(-1, 1), y, z: p[1] + testRng.range(-1, 1) }, { difficulty: sel.difficulty, elite: aff })) n++;
     }

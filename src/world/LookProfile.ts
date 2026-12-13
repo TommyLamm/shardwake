@@ -337,6 +337,8 @@ export const NIGHT_LOOK: LookProfile = {
     coverPanel: { base: 0.5, variation: 0.08, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
     hexPlate: { base: 0.5, lineLevel: 0.2, fillLevel: 0.08 },
     stationPanel: { base: 0.55, variation: 0.06, seamWidth: 0.035, glowAlbedo: 1, seamDark: 0.55 },
+    // 晴空市區（M4-03）的白色帷幕牆在夜間換成深色窗間牆（與錨點站相同的處理）。
+    cityFacade: { base: 0.55, spandrel: 0.4 },
   },
 };
 
@@ -383,10 +385,58 @@ export const STATION_LOOK: LookProfile = {
   patterns: {},
 };
 
+// ── 晴空市區（M4-03）──────────────────────────────────
+// 以晴空為基礎：崩落的城市區塊在日光下——天空更藍、地平線更白，淺霧（比晴空略濃、偏冷），遠景高樓融入霧色；
+// 氣態巨星在東北方中空、較大，碎晶航跡斜切過天頂。太陽稍高（街谷裡的陰影較短），半球光略強（白牆的背光面不會太暗）；
+// 太陽 + 天光總量與晴空相近（受光上限不變，M2-00 定標）。材質與圖樣不覆寫（切換不重新生成貼圖）。
+export const SKY_CITY_LOOK: LookProfile = {
+  ...DAYLIGHT_LOOK,
+  id: 'skyCity',
+  label: '晴空市區',
+  lighting: {
+    ...DAYLIGHT_LOOK.lighting,
+    hemiSky: 0xc4dcf4,
+    hemiGround: 0x9a9890,
+    hemiIntensity: 1.25,
+    sunIntensity: 1.55,
+    sunAzimuth: 225,
+    sunElevation: 58,
+  },
+  environment: { intensity: 0.13 },
+  sky: {
+    ...DAYLIGHT_LOOK.sky,
+    zenith: 0x3a82da,
+    horizon: 0xe8f0f8,
+    ground: 0xd8e2ec,
+    gradientPower: 0.46,
+    fogColor: 0xcfdbe8,
+    fogDensity: 0.0034,
+    structureColor: 0x9aa6b4,
+    structureHazeLow: 0.66,
+    structureHazeHigh: 0.28,
+    windowIntensity: 0.2,
+    planetAzimuth: 48,
+    planetElevation: 27,
+    planetRadius: 14,
+    planetStrength: 0.92,
+    planetBands: 12,
+    planetHaze: 0.24,
+    beltStrength: 0.48,
+    beltTilt: 34,
+    beltAzimuth: 140,
+    beltWidth: 2.8,
+    beltSparkle: 0.6,
+  },
+  post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.3 },
+  materials: {},
+  patterns: {},
+};
+
 export const LOOK_PROFILES: Readonly<Record<string, LookProfile>> = {
   daylight: DAYLIGHT_LOOK,
   night: NIGHT_LOOK,
   station: STATION_LOOK,
+  skyCity: SKY_CITY_LOOK,
 };
 
 export type LookProfileId = keyof typeof LOOK_PROFILES;

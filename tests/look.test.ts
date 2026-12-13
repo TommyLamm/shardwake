@@ -52,7 +52,7 @@ function brightestAlbedo(p: LookProfile, patternId: string | undefined): number 
 describe('色調檔', () => {
   it('晴空與夜間：欄位完整、數值在範圍內、材質與圖樣 id 存在、沒有新增發光', () => {
     for (const p of Object.values(LOOK_PROFILES)) expect(validateLookProfile(p, ctx), p.id).toEqual([]);
-    expect(Object.keys(LOOK_PROFILES)).toEqual(['daylight', 'night', 'station']);
+    expect(Object.keys(LOOK_PROFILES)).toEqual(['daylight', 'night', 'station', 'skyCity']);
   });
 
   it('驗證會抓出缺欄位、超出範圍與新增發光', () => {

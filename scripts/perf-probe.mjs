@@ -11,6 +11,8 @@
 //        [--boss --difficulty 3]（M3-04：在 Boss 競技場跑守門者最激烈的狀態：第三階段 + 狂暴、Boss 不會死；
 //          場地攻擊（雷射牆／地面電弧）與追蹤飛彈一結束就再施放，護衛照常召喚；玩家無敵、朝 Boss 連射）
 //        [--hub]（M4-02：不帶 #training 啟動 → 在錨點站中央大廳跑同一段腳本（面向觀景窗、全息桌與窗外碎晶），沒有無人機）
+//        [--room city-plaza]（M4-03：#room=<id> 啟動 → 在房間模組預覽（含晴空市區遠景、列車與環境音）的出生點跑同一段腳本；
+//          可加 --encounter siege 在模組的生成點跑遭遇戰）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -78,9 +80,13 @@ const SCENARIO = String.raw`(() => {
   sw.settings.set('trainingDrones', true);
   const arena = sw.levels.current.data.zones.find((z) => z.id === 'arena');
   // M4-02：錨點站沒有無人機戰區 → 從中央大廳 (0, 0, 14) 面向觀景窗開始。
-  const sp = arena ? arena.spawn : { pos: [0, 0, 20] };
+  // M4-03：房間模組預覽 → 從模組的出生點往內 3 m、面向模組內部開始。
+  const room = sw.rooms && sw.rooms.current ? sw.rooms.current() : null;
+  const roomSpawn = room ? room.spawnPoints[0] : null;
+  const sp = arena ? arena.spawn : roomSpawn ? { pos: [roomSpawn.pos[0], roomSpawn.pos[1], roomSpawn.pos[2] + 6] } : { pos: [0, 0, 20] };
+  if (roomSpawn) window.__perfYaw0 = (roomSpawn.yaw * Math.PI) / 180;
   if (sw.game.mode === 'title') sw.game.start();
-  sw.player.teleport({ x: sp.pos[0], y: sp.pos[1], z: sp.pos[2] - 6 }, 0);
+  sw.player.teleport({ x: sp.pos[0], y: sp.pos[1], z: sp.pos[2] - 6 }, window.__perfYaw0 ?? 0);
   sw.input.setFrameSource(source);
   // 量測鉤子：每畫面 CPU 時間（game.frame）、畫面間隔、renderer.info 最大值、特效數。
   const m = (window.__perf = { cpu: [], interval: [], calls: 0, triangles: 0, lastNow: 0, recording: false, steps: 0, fx: 0, spikes: [] });
@@ -142,8 +148,9 @@ const browser = await launchBrowser({ browser: browserName, width, height, flags
 const report = { browser: browserName, date: new Date().toISOString(), width, height, vsync, panel: keepPanel };
 try {
   const hubMode = flag('hub');
-  report.level = hubMode ? 'hub' : 'training';
-  const page = await browser.newPage(`${server.url}#debug&nolock${hubMode ? '' : '&training'}`);
+  const roomId = opt('room', null);
+  report.level = roomId ? `room:${roomId}` : hubMode ? 'hub' : 'training';
+  const page = await browser.newPage(`${server.url}#debug&nolock${roomId ? `&room=${encodeURIComponent(roomId)}` : hubMode ? '' : '&training'}`);
   await page.waitFor(`document.documentElement.dataset.swBoot === 'ready' || document.documentElement.dataset.swBoot === 'error'`, { timeout: 90000 });
   const boot = await page.evaluate(`document.documentElement.dataset.swBoot`);
   if (boot !== 'ready') throw new Error(`遊戲啟動失敗：${page.errors.join('\n')}`);

@@ -4,13 +4,24 @@ import type { Rng } from '@/core/Rng';
 import type { Vec3Like } from '@/physics/Physics';
 import type { SpawnRules } from '@/encounters/encounters';
 
-/** 遭遇戰區域（M4-03 的房間模組提供自己的區域）：生成點群組（xz）、地面高度、飛行高度範圍、中心。 */
+/**
+ * 生成點：[x, z] 或 [x, z, y]。第三個值是該點的地面高度（M4-03：多層的房間模組，例如平台與天橋上的生成點）；
+ * 省略時用區域的 y。
+ */
+export type SpawnAreaPoint = readonly [number, number] | readonly [number, number, number];
+
+/** 遭遇戰區域（M4-03 的房間模組提供自己的區域）：生成點群組（xz，可帶地面高度）、地面高度、飛行高度範圍、中心。 */
 export interface SpawnArea {
   id: string;
   y: number;
   flyHeight: readonly [number, number];
   center: readonly [number, number];
-  groups: Readonly<Record<string, readonly (readonly [number, number])[]>>;
+  groups: Readonly<Record<string, readonly SpawnAreaPoint[]>>;
+}
+
+/** 生成點的地面高度（有第三個值時用它，否則用區域的 y）。 */
+export function spawnPointY(area: Readonly<SpawnArea>, p: SpawnAreaPoint): number {
+  return p.length > 2 ? (p as readonly [number, number, number])[2] : area.y;
 }
 
 export interface SpawnViewer {
@@ -35,8 +46,8 @@ export interface SpawnEnv {
 export type SpawnPick = 'hidden' | 'visible';
 
 /** 群組名稱 → 生成點（空陣列或都不存在 = 全部群組）。 */
-export function areaPoints(area: Readonly<SpawnArea>, groups: readonly string[]): (readonly [number, number])[] {
-  const out: (readonly [number, number])[] = [];
+export function areaPoints(area: Readonly<SpawnArea>, groups: readonly string[]): SpawnAreaPoint[] {
+  const out: SpawnAreaPoint[] = [];
   for (const g of groups) for (const p of area.groups[g] ?? []) out.push(p);
   if (out.length > 0) return out;
   for (const list of Object.values(area.groups)) for (const p of list) out.push(p);
@@ -92,9 +103,9 @@ export function pickSpawnPoint(
     const r = rules.jitter * Math.sqrt(rng.float());
     c.x = base[0] + Math.cos(ang) * r;
     c.z = base[1] + Math.sin(ang) * r;
-    c.y = area.y;
+    c.y = spawnPointY(area, base);
     if (flying) {
-      c.y = area.y + rng.range(area.flyHeight[0], Math.max(area.flyHeight[0], area.flyHeight[1]));
+      c.y += rng.range(area.flyHeight[0], Math.max(area.flyHeight[0], area.flyHeight[1]));
       if (!env.clearAir(c, radius)) continue;
     } else if (!env.snapGround(c)) continue;
     const dPlayer = pl ? Math.hypot(c.x - pl.feet.x, c.z - pl.feet.z) : Infinity;

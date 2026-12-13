@@ -37,6 +37,11 @@
 //               倉庫（滑鼠）：Ctrl 多選存入、拖放取回、雙擊存入、全部存入／全部取出；暫停（立即存檔）→ 重新整理後倉庫、商人庫存與買回一致；
 //               錨點站 ↔ 訓練室往返 20 次：切換時間、碰撞體、貼圖、材質、GPU 貼圖、場景子物件回到基準，幾何不成長，JS 堆積（GC 後）不持續成長，
 //               背包不變、著色器程式數不增加。有 --shots 時存下 M4-02-*.png。
+//   rooms       M4-03：#room=city-entry 啟動 → 晴空市區色調檔、生態區（列車、環境音）；依序載入 14 個房間模組（場景切換 'room:<id>'）：
+//               每個都載入成功、導航網格生成、全部通過驗證、列車在動；記錄切換時間、導航網格時間、draw call、貼圖記憶體（高畫質預算內）；
+//               天穹廣場的可讀性：敵人、生成預警、攻擊預警、掉落光柱在白牆、玻璃與天空前截圖；發光倍率 0 時受光表面不超過 Bloom 閾值；
+//               調參面板「房間模組」的疊加顯示（連接點與標記）；再巡一次 14 個模組：著色器程式數不增加、資源回到基準、沒有主控台錯誤。
+//               有 --shots 時存下 M4-03-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -1701,6 +1706,188 @@ try {
         `倉庫多選存入、拖放取回、雙擊、全部存入／取出；重新整理後倉庫 ${JSON.parse(after).stash.length} 件、商人庫存與買回 ${JSON.parse(after).buyback.length} 件一致；` +
         `往返 20 次：→訓練室 ${ms(toTrain)}、→錨點站 ${ms(toHub)}；碰撞體 ${base.colliders}／${trainFirst.colliders}、貼圖 ${base.tex}／${trainFirst.tex}、GPU 貼圖 ${base.gpuTex}／${trainFirst.gpuTex}、幾何 ${base.geoms}／${trainFirst.geoms} 回到基準；` +
         `JS 堆積 ${base.heap} → ${hubLast.heap} MiB；著色器程式 ${programs0} → ${programs1}`
+      );
+    });
+
+    await scenario('rooms', async () => {
+      // M4-03：#room=<id> 直接進入模組預覽。
+      const page = await browser.newPage(`${server.url}#debug&nolock&room=city-entry`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      const shot = async (name) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      };
+      const view = (x, y, z, yawDeg, pitchDeg = 0) =>
+        page.evaluate(`(() => { const sw = window.__shardwake; sw.player.teleport({ x: ${x}, y: ${y}, z: ${z} }, ${yawDeg} * Math.PI / 180, 0); sw.input.view.set(${yawDeg} * Math.PI / 180, ${pitchDeg} * Math.PI / 180); })()`);
+      const start = await page.evaluate(`(() => { const sw = window.__shardwake; sw.panel.close(); sw.menuActions.start(); sw.health.config.invulnerable = true; return { level: sw.levels.current.id, look: sw.look.profileId, biome: sw.rooms.biome.active?.id ?? null, trains: sw.rooms.biome.stats.cars, nav: sw.nav.report?.ok ?? null }; })()`);
+      await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
+      await sleep(1200);
+      const valid = await page.evaluate(`(() => { const r = window.__shardwake.rooms.panel.validateAll(); return Object.entries(r).filter(([, e]) => e.length > 0).map(([id, e]) => id + ':' + e[0]); })()`);
+      const stats = async () => {
+        await page.send('HeapProfiler.collectGarbage').catch(() => {});
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0 }; })()`);
+      };
+      const ids = await page.evaluate(`[...window.__shardwake.rooms.ids]`);
+      const rows = [];
+      const first = {};
+      for (const pass of [0, 1]) {
+        for (const id of ids) {
+          const r = await page.evaluate(`window.__shardwake.rooms.travel(${JSON.stringify(id)}).then((r) => r && { ok: r.ok, ms: r.ms, error: r.error ?? null })`);
+          await sleep(350);
+          const info = await page.evaluate(`(async () => {
+            const sw = window.__shardwake;
+            const t0 = sw.rooms.biome.stats.visibleCars;
+            let calls = 0;
+            for (let i = 0; i < 8; i++) { await new Promise((r) => requestAnimationFrame(() => r())); calls = Math.max(calls, sw.renderer.info.render.calls); }
+            const n = sw.nav.report;
+            return { level: sw.levels.current.id, look: sw.look.profileId, nav: n ? { ok: n.ok, ms: Math.round(n.ms), tris: n.navTriangles } : null, calls, cars: sw.rooms.biome.stats.cars, visibleCars: sw.rooms.biome.stats.visibleCars, t0 };
+          })()`);
+          const st = await stats();
+          const row = { id, pass, travel: r, ...info, ...st };
+          rows.push(row);
+          if (pass === 0) first[id] = row;
+        }
+      }
+      // 截圖：各模組的代表視角（模組預覽、晴空市區色調檔）。
+      const shots = [
+        ['city-entry', [0, 1.5, 15, 0, 6], 'M4-03-entry.png'],
+        ['city-street', [-3, 0, 19, 0, 12], 'M4-03-street.png'],
+        ['city-fountain', [-3, 0, 13, 0, 4], 'M4-03-fountain.png'],
+        ['city-canyon', [-6, 0, 29, 0, 7], 'M4-03-canyon.png'],
+        ['city-station', [20, 3, 10, 90, 3], 'M4-03-station.png'],
+        ['city-atrium', [-5, 0, 6, 30, 38], 'M4-03-atrium.png'],
+        ['city-vault', [0, 0, 10, 0, 6], 'M4-03-vault.png'],
+        ['city-antechamber', [0, 0, 16, 0, 5], 'M4-03-antechamber.png'],
+        ['city-plaza', [4, 0, 24, 0, 8], 'M4-03-plaza.png'],
+      ];
+      for (const [id, v, name] of shots) {
+        await page.evaluate(`window.__shardwake.rooms.travel(${JSON.stringify(id)})`);
+        await view(...v);
+        await sleep(900);
+        await shot(name);
+      }
+      // 天際線（從廣場上空俯瞰；模擬凍結）。
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.game.loop.timeScale = 0; })()`);
+      await view(10, 30, 30, 20, -6);
+      await sleep(400);
+      await shot('M4-03-skyline.png');
+      await page.evaluate(`(() => { const sw = window.__shardwake; sw.game.loop.timeScale = 1; })()`);
+      // 可讀性：天穹廣場的白色帷幕牆與天空前，敵人（AI 暫停、面向玩家）、掉落光柱、攻擊預警。
+      const read = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.player.teleport({ x: 0, y: 0, z: 20 }, 0, 0);
+        sw.input.view.set(0, 0.06);
+        await wait(300);
+        sw.ai.AI_CONFIG.enabled = false;
+        const R = sw.ai.ENEMY_ROSTER;
+        const made = [];
+        const list = [['sentinel', -9, 0, 8], ['hound', -5, 0, 9], ['longsight', 5, 0, 9], ['bulwark', 10, 0, 7], ['stinger', -3, 7, 6], ['mite', 3, 0, 10], ['weaver', 8, 0, 5]];
+        for (const [id, x, y, z] of list) {
+          const d = R.find((e) => e.id === id) ?? R[made.length % R.length];
+          const e = sw.enemies.spawn(d, { x, y, z }, id === 'longsight' ? { elite: ['armored'] } : undefined);
+          if (e) { e.yaw = 0; made.push(e); }
+        }
+        const rar = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'prototype'];
+        rar.forEach((r, i) => {
+          const item = sw.loot.generate({ level: 20, seed: 900 + i, rarity: r, ...(r === 'prototype' ? {} : { archetype: 'assaultRifle' }) });
+          sw.loot.spawner.spawnWeapon(item, { x: (i - 2.5) * 1.8, y: 0.8, z: 14 }, { eject: false, yaw: 0 });
+        });
+        await wait(2200);
+        return { enemies: made.length, drops: sw.loot.spawner.weaponCount };
+      })()`);
+      await shot('M4-03-readability-wall.png');
+      await view(0, 0, 20, 0, 24);
+      await sleep(300);
+      await shot('M4-03-readability-sky.png');
+      // 攻擊預警與生成預警：AI 開啟、交戰 + 遭遇戰（天穹廣場的生成點）。
+      const fight = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.ai.AI_CONFIG.enabled = true;
+        sw.player.teleport({ x: 0, y: 0, z: 22 }, 0, 0);
+        sw.input.view.set(0, 0.08);
+        const enc = sw.encounters;
+        const plan = enc.start(enc.ENCOUNTERS.find((e) => e.id === 'assault'), 2, 7);
+        let telegraphs = 0, pending = 0;
+        sw.bus.on('enemy:telegraph', () => telegraphs++);
+        // 等生成預警，再等第一個攻擊預警（截圖時預警還在畫面上）。
+        const deadline = performance.now() + 12000;
+        while (performance.now() < deadline) {
+          await wait(40);
+          pending = Math.max(pending, enc.encounters.pending.length);
+          if (telegraphs > 0) { await wait(120); break; }
+        }
+        return { started: !!plan, telegraphs, pending, alive: sw.enemies.aliveCount };
+      })()`);
+      await shot('M4-03-combat.png');
+      // 定標：發光倍率 0、隱藏天空時，受光表面不超過 Bloom 閾值（停止戰鬥後，面向白牆與太陽方向）。
+      const cal = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        sw.encounters.encounters.stop();
+        sw.enemies.clear();
+        await wait(300);
+        const out = [];
+        for (const [x, y, z, yaw, pitch] of [[0, 0, 20, 0, 0.1], [-20, 6, 0, -1.2, -0.1], [0, 0, 0, 2.4, -0.35], [16, 4, -16, 0.8, 0.05]]) {
+          sw.player.teleport({ x, y, z }, yaw, 0);
+          sw.input.view.set(yaw, pitch);
+          await wait(250);
+          const lit = await sw.look.measure({ glow: 0, hideSky: true });
+          const full = await sw.look.measure({});
+          out.push({ over: lit.overRatio, max: +lit.max.toFixed(3), near: +lit.nearRatio.toFixed(4), fullMax: +full.max.toFixed(2) });
+        }
+        return out;
+      })()`);
+      // 編輯輔助：調參面板「房間模組」的疊加顯示。
+      const overlay = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        await sw.panel.open();
+        await wait(300);
+        sw.player.teleport({ x: 0, y: 0, z: 26 }, 0, 0);
+        sw.input.view.set(0, 0.25);
+        await wait(400);
+        const g = sw.scene.getObjectByName('debug:room');
+        const lines = g ? g.children.filter((c) => c.isLineSegments).reduce((n, c) => n + c.geometry.getAttribute('position').count / 2, 0) : 0;
+        const labels = g ? g.children.filter((c) => c.isSprite).length : 0;
+        return { lines, labels, monitor: { ...sw.rooms.panel.monitor } };
+      })()`);
+      await shot('M4-03-preview-overlay.png');
+      await page.evaluate(`window.__shardwake.panel.close()`);
+      const programsEnd = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const errs = realErrors(page);
+      await page.close();
+      const problems = [];
+      if (start.level !== 'city-entry' || start.look !== 'skyCity' || start.biome !== 'skyCity' || !(start.trains > 0) || start.nav !== true) problems.push(`啟動 ${JSON.stringify(start)}`);
+      if (valid.length) problems.push(`驗證失敗 ${valid.join('；')}`);
+      for (const r of rows) {
+        // 已經在該模組時 travel 回傳 null（不切換）。
+        if (!(r.travel?.ok || r.travel === null) || r.level !== r.id || r.look !== 'skyCity' || !r.nav?.ok || !r.within) problems.push(`${r.id}（第 ${r.pass + 1} 輪）${JSON.stringify(r)}`);
+      }
+      const K = ['colliders', 'tex', 'mats', 'gpuTex', 'scene'];
+      for (const r of rows.filter((x) => x.pass === 1)) {
+        const f = first[r.id];
+        if (!K.every((k) => f[k] === r[k]) || r.geoms > f.geoms + 2) problems.push(`${r.id} 資源沒有回到基準 ${JSON.stringify({ first: f, second: r })}`);
+      }
+      const pass2 = rows.filter((x) => x.pass === 1);
+      if (read.enemies < 6 || read.drops < 6) problems.push(`可讀性場景 ${JSON.stringify(read)}`);
+      if (!fight.started || fight.pending + fight.alive === 0) problems.push(`戰鬥 ${JSON.stringify(fight)}`);
+      if (cal.some((c) => c.over > 0)) problems.push(`發光 0 時受光表面超過閾值 ${JSON.stringify(cal)}`);
+      if (overlay.lines < 50 || overlay.labels < 3) problems.push(`疊加顯示 ${JSON.stringify(overlay)}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      const largest = [...pass2].sort((a, b) => b.calls - a.calls)[0];
+      const travel = rows.filter((r) => r.travel).map((r) => r.travel.ms).sort((a, b) => a - b);
+      const navs = pass2.map((r) => `${r.id.replace('city-', '')} ${r.nav.ms}`).join('、');
+      const texMax = Math.max(...rows.map((r) => r.texMiB));
+      if (process.env.SHARDWAKE_ROOMS_JSON) writeFileSync(process.env.SHARDWAKE_ROOMS_JSON, JSON.stringify({ start, rows, read, fight, cal, overlay, programsEnd }, null, 2));
+      return (
+        `14 個模組載入 2 輪：切換平均 ${Math.round(travel.reduce((s, x) => s + x, 0) / travel.length)}／最長 ${Math.round(travel[travel.length - 1])} ms；` +
+        `導航網格（ms）${navs}；draw call 最多 ${largest.calls}（${largest.id}）；程序貼圖最多 ${texMax} MiB／預算 ${largest.budgetMiB}；` +
+        `資源第二輪回到基準；可讀性 ${read.enemies} 敵人 + ${read.drops} 光柱；遭遇戰預警 ${fight.pending}、攻擊預警 ${fight.telegraphs}；` +
+        `發光 0 受光最亮 ${Math.max(...cal.map((c) => c.max))}（> 閾值 0%）；疊加 ${overlay.lines} 線段、${overlay.labels} 標籤；著色器程式 ${programsEnd}`
       );
     });
 

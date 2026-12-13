@@ -547,6 +547,12 @@ export const ZH_TW = {
   'travel.tip.4': '提示：抓鉤可以勾住發光的錨點；放開時保留速度，接上跳躍能飛得更遠。',
   'travel.tip.5': '提示：鎖定的物品不會被分解或賣出；標記為垃圾的物品可以在軍需官一鍵賣掉。',
   'travel.tip.6': '提示：Dash 有一小段無敵時間，看到敵人攻擊預警時往側邊閃。',
+  // ── 房間模組預覽（M4-03）──
+  'boot.stage.room': '建立模組預覽：{name}…',
+  'room.name': '模組預覽・{name}',
+  'menu.restartRoom': '重新開始模組預覽',
+  'hud.msg.roomRestarted': '已回到模組入口',
+  'hud.msg.roomPreview': '模組預覽：{name}（調參面板「房間模組」可切換模組與顯示標記）',
   'hub.prompt.mission': '任務終端',
   'hub.prompt.vendor': '軍需官（買賣）',
   'hub.prompt.stash': '倉庫（存取物品）',

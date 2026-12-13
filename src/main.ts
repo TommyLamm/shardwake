@@ -141,7 +141,13 @@ import {
 import { Rng } from '@/core/Rng';
 import { HUB_ID, HUB_NAME, Hub } from '@/world/levels/Hub';
 import { HUB_TARGET_LAYOUT, setupHub, type HubScreen } from '@/hub/setup';
-import { SceneFlow, type TravelTarget } from '@/hub/SceneFlow';
+import { SceneFlow, roomOfTarget, type TravelTarget } from '@/hub/SceneFlow';
+import { roomSpawnArea } from '@/world/rooms/RoomFormat';
+import { RoomLevel } from '@/world/rooms/RoomLevel';
+import { BiomeSystem } from '@/world/rooms/BiomeSystem';
+import { biomeOf } from '@/world/rooms/biomes';
+import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
+import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS, isSkyCityRoom } from '@/world/rooms/skyCity';
 import { TRAINING_TARGET_LAYOUT } from '@/combat/targets/TargetConfig';
 import { LoadingScreen } from '@/ui/hub/LoadingScreen';
 import { TerminalScreen } from '@/ui/hub/TerminalScreen';
@@ -355,10 +361,15 @@ async function boot(ui: BootUi): Promise<void> {
   // M4-02：預設從錨點站開始（玩家的基地，M4-05 任務流程的起點與終點）；#training 直接進訓練場（開發與自動化檢查），
   // #demo（示範錄影）與 #cover（封面取景）固定在訓練場。
   const bootTraining = coverMode || hasHashFlag(location.hash, 'demo') || hasHashFlag(location.hash, 'training');
-  bootScreen.stage(t(bootTraining ? 'boot.stage.level' : 'boot.stage.hub'));
+  // M4-03：#room=<模組 id>（例如 #room=city-plaza）直接進入房間模組的預覽（單獨載入一個模組遊玩，調參面板「房間模組」可切換）。
+  const bootRoomId = hashValue(location.hash, ROOM_HASH_KEY);
+  const bootRoom = !bootTraining && bootRoomId !== null && isSkyCityRoom(bootRoomId) ? bootRoomId : null;
+  if (bootRoomId !== null && !bootRoom) console.warn(`[shardwake] 未知的房間模組「${bootRoomId}」（可用：${SKY_CITY_ROOM_IDS.join('、')}）`);
+  if (bootRoom) ROOM_PREVIEW.room = bootRoom;
+  bootScreen.stage(bootRoom ? t('boot.stage.room', { name: SKY_CITY_PARAMS[bootRoom].name }) : t(bootTraining ? 'boot.stage.level' : 'boot.stage.hub'));
   // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
-  const level = await runStage(bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
-    levels.load(bootTraining ? new TrainingGround() : new Hub(), { waitForVisuals: false }),
+  const level = await runStage(bootRoom ? '建立模組預覽' : bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
+    levels.load(bootRoom ? createRoomLevel(bootRoom) : bootTraining ? new TrainingGround() : new Hub(), { waitForVisuals: false }),
   );
   const spawn = level.getSpawn();
   player.teleport(spawn.pos, spawn.yaw);
@@ -448,7 +459,8 @@ async function boot(ui: BootUi): Promise<void> {
   const ammoPools = new AmmoPools({
     isInfinite: () => {
       const id = currentDataLevel()?.id ?? TRAINING_GROUND_ID;
-      return settings.get('trainingInfiniteAmmo') && (id === TRAINING_GROUND_ID || id === HUB_ID);
+      // M4-03：房間模組預覽與訓練場相同（開發與試玩用）。
+      return settings.get('trainingInfiniteAmmo') && (id === TRAINING_GROUND_ID || id === HUB_ID || levels.current instanceof RoomLevel);
     },
   });
   const weapons = new WeaponManager({
@@ -816,6 +828,7 @@ async function boot(ui: BootUi): Promise<void> {
   // ── 遭遇戰導演與精英（M3-03）───────────────────────────
   // 訓練場 AI 測試區的「遭遇戰測試」：南側入口兩旁的終端（或調參面板「遭遇戰」）選遭遇戰與難度後開始。
   const encounterViewer = { eye: { x: 0, y: 0, z: 0 }, feet: { x: 0, y: 0, z: 0 }, yaw: 0 };
+  let roomAreaCache: { module: RoomLevel['module']; area: ReturnType<typeof roomSpawnArea> } | null = null;
   const encounterHandles = setupEncounters({
     game,
     bus,
@@ -841,7 +854,15 @@ async function boot(ui: BootUi): Promise<void> {
       v.yaw = input.view.viewYaw;
       return v;
     },
-    getArea: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? TRAINING_ENCOUNTER_AREA : null),
+    // M4-03：房間模組預覽用模組自己的生成點（帶各自的地面高度）與飛行高度；遭遇戰從調參面板「遭遇戰」開始。
+    getArea: () => {
+      const lvl = levels.current;
+      if (lvl instanceof RoomLevel) {
+        if (roomAreaCache?.module !== lvl.module) roomAreaCache = { module: lvl.module, area: roomSpawnArea(lvl.module) };
+        return roomAreaCache.area;
+      }
+      return currentDataLevel()?.data.id === TRAINING_GROUND_ID ? TRAINING_ENCOUNTER_AREA : null;
+    },
     terminals: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? ENCOUNTER_TERMINALS : null),
     onReward: (rewards, at, ctx) => {
       for (let i = 0; i < rewards.rolls; i++) loot.spawner.drop(rewards.source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus });
@@ -1224,7 +1245,12 @@ async function boot(ui: BootUi): Promise<void> {
     onTexturesChanged: () => void warmup('色調檔'),
   });
   // M4-02：錨點站用「錨點站」色調檔（氣態巨星在觀景窗正前方、柔和的頂光），其他關卡用晴空；調參面板手動切換的檔案在換關卡時重設。
-  const lookFor = (id: string | null): string => (id === HUB_ID ? 'station' : 'daylight');
+  // M4-03：帶生態區的關卡（房間模組、之後的任務地圖）用生態區的色調檔（晴空市區）。
+  const lookFor = (id: string | null): string => {
+    if (id === HUB_ID) return 'station';
+    const biome = biomeOf(currentDataLevel()?.data.biome);
+    return biome?.look ?? 'daylight';
+  };
   if (!look.setProfile(lookFor(level.id))) look.apply();
   bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
   game.addSystem(
@@ -1394,7 +1420,8 @@ async function boot(ui: BootUi): Promise<void> {
     },
     restartTraining: () => {
       restartTraining();
-      hudMessages.push(t(currentDataLevel()?.id === HUB_ID ? 'hud.msg.hubRestarted' : 'hud.msg.trainingRestarted'), { key: 'reset', tone: 'good' });
+      const restartedKey = currentDataLevel()?.id === HUB_ID ? 'hud.msg.hubRestarted' : levels.current instanceof RoomLevel ? 'hud.msg.roomRestarted' : 'hud.msg.trainingRestarted';
+      hudMessages.push(t(restartedKey), { key: 'reset', tone: 'good' });
       void lockFlow.click();
     },
     toTitle: () => {
@@ -1406,16 +1433,18 @@ async function boot(ui: BootUi): Promise<void> {
     },
     // M4-02：錨點站 ↔ 訓練室（暫停選單的按鈕；文字與計時賽按鈕依目前關卡）。
     travel: () => {
-      const to: TravelTarget = sceneFlow.here === 'hub' ? 'training' : 'hub';
+      const here = sceneFlow.here;
+      const to: TravelTarget = here === 'hub' ? 'training' : 'hub';
       void lockFlow.click();
-      travelTo(to, to === 'hub' ? 'from-training' : undefined);
+      travelTo(to, here === 'training' ? 'from-training' : undefined);
     },
     context: () => {
       const here = sceneFlow.here;
+      const room = roomOfTarget(here) !== null;
       return {
-        travel: here === 'hub' ? t('menu.travelTraining') : here === 'training' ? t('menu.travelHub') : null,
-        restart: here === 'hub' ? t('menu.restartHub') : t('menu.restartTraining'),
-        timeTrial: here !== 'hub',
+        travel: here === 'hub' ? t('menu.travelTraining') : here === 'training' || room ? t('menu.travelHub') : null,
+        restart: here === 'hub' ? t('menu.restartHub') : room ? t('menu.restartRoom') : t('menu.restartTraining'),
+        timeTrial: here !== 'hub' && !room,
       };
     },
   };
@@ -1542,13 +1571,25 @@ async function boot(ui: BootUi): Promise<void> {
       toPause: () => closeHubScreen('terminal', false),
     }),
   ) as TerminalScreen;
+  const travelName = (target: TravelTarget): string => {
+    const room = roomOfTarget(target);
+    if (room !== null) return t('room.name', { name: isSkyCityRoom(room) ? SKY_CITY_PARAMS[room].name : room });
+    return target === 'hub' ? HUB_NAME : t('hub.name.training');
+  };
   const loadingScreen = new LoadingScreen(app);
   let timeScaleBeforeTravel = 1;
   const sceneFlow = new SceneFlow({
     levels,
-    create: (target) => (target === 'hub' ? new Hub() : new TrainingGround()),
-    nameOf: (target) => (target === 'hub' ? HUB_NAME : t('hub.name.training')),
-    targetOf: (id) => (id === HUB_ID ? 'hub' : id === TRAINING_GROUND_ID ? 'training' : null),
+    create: (target) => {
+      const room = roomOfTarget(target);
+      if (room !== null) {
+        if (!isSkyCityRoom(room)) throw new Error(`未知的房間模組「${room}」`);
+        return createRoomLevel(room);
+      }
+      return target === 'hub' ? new Hub() : new TrainingGround();
+    },
+    nameOf: travelName,
+    targetOf: (id) => (id === HUB_ID ? 'hub' : id === TRAINING_GROUND_ID ? 'training' : id !== null && isSkyCityRoom(id) ? `room:${id}` : null),
     textures: () => ({ done: library.textures.size - library.textures.pendingCount, total: library.textures.size }),
     saveFlush: () => void saveSystem.flush('level'),
     beforeUnload: () => {
@@ -1595,7 +1636,7 @@ async function boot(ui: BootUi): Promise<void> {
       .travel(target, spawnId)
       .then((r) => {
         if (!r) return;
-        if (r.ok) hudMessages.push(t('hud.msg.arrived', { name: sceneFlow.here === 'hub' ? HUB_NAME : t('hub.name.training') }), { key: 'travel', tone: 'good', duration: 2.5 });
+        if (r.ok) hudMessages.push(t('hud.msg.arrived', { name: sceneFlow.here ? travelName(sceneFlow.here) : '' }), { key: 'travel', tone: 'good', duration: 2.5 });
         else hudMessages.push(t('travel.failed', { error: r.error ?? '' }), { key: 'travel', tone: 'warn', duration: 5 });
       })
       .catch((err: unknown) => {
@@ -1603,6 +1644,34 @@ async function boot(ui: BootUi): Promise<void> {
         errorScreen.show(classifyError(err));
       });
   };
+  // ── 房間模組與生態區（M4-03）──────────────────────────────
+  // 生態區執行期：帶 biome 的關卡播放懸浮列車與環境音（風、列車、風鈴、月台廣播）。
+  const biomeSystem = new BiomeSystem({
+    scene,
+    bus,
+    getLevel: () => currentDataLevel()?.data ?? null,
+    material: (id, owner) => library.material(id, owner),
+    audio,
+    getListener: () => camera.position,
+    timeScale: () => (game.mode === 'playing' ? game.loop.timeScale : 0),
+  });
+  biomeSystem.attach();
+  game.addSystem(biomeSystem);
+  // 調參面板「房間模組」：單獨預覽模組（SceneFlow 的 'room:<id>'）、連接點與標記的疊加顯示、驗證與導航網格監看、各項設定。
+  const roomPanel = new RoomPanel({
+    panel,
+    scene,
+    levels,
+    bus,
+    travel: (id) => travelTo(`room:${id}`),
+    navReport: () => nav.report,
+    onBiomeChange: () => biomeSystem.attach(),
+    onLookChange: () => {
+      if (look.profileId === 'skyCity') look.setProfile('skyCity');
+    },
+  });
+  game.addSystem(roomPanel);
+  if (bootRoom) hudMessages.push(t('hud.msg.roomPreview', { name: SKY_CITY_PARAMS[bootRoom].name }), { key: 'travel', duration: 5 });
   // 背包預熱：標題畫面閒置時先做一次樣式與版面計算（第一次開背包的樣式與字型排版成本先做掉）。
   let inventoryWarm = 0;
   const prewarmInventory = (): void => {
@@ -1776,6 +1845,7 @@ async function boot(ui: BootUi): Promise<void> {
         },
         ...{ encounters: { ...encounterHandles, ENCOUNTERS, encounterById, area: TRAINING_ENCOUNTER_AREA } },
         ...{ boss: { ...bossHandles, arena: BOSS_ARENA } },
+        ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;

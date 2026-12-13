@@ -161,6 +161,11 @@ export interface LevelData {
   navLinks?: readonly NavLink[];
   /** 是否建導航網格（M4-02，預設 true）：沒有地面敵人的關卡（錨點站）設 false，省下建置時間。 */
   navigation?: boolean;
+  /**
+   * 生態區（M4-03，選填）：例如 'skyCity'（晴空市區）。有給時套用該生態區的色調檔、遠景與環境音（world/rooms/biomes.ts）；
+   * 沒有給時沿用關卡自己的設定（訓練場 = 晴空、錨點站 = 錨點站色調檔）。
+   */
+  biome?: string;
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;

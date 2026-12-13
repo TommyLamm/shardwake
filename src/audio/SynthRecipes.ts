@@ -1456,6 +1456,63 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     minInterval: 0.2,
   }),
 
+  // ── 生態區環境音（M4-03 晴空市區；BiomeSystem 排程）──
+  // 高空的風（循環）、懸浮列車經過（空間循環音，跟著列車移動）、遠處的風鈴與月台廣播（叮咚 + 含糊的人聲共振峰）。
+  'amb.city.wind': sound(
+    'ambient',
+    recipe(
+      4.0,
+      [
+        noise('pink', { gain: 1, filter: { type: 'bandpass', freq: 360, q: 0.55, lfoFreq: 0.25, lfoDepth: 0.5 } }),
+        noise('brown', { gain: 0.6, filter: { type: 'lowpass', freq: 220, lfoFreq: 0.5, lfoDepth: 0.3 } }),
+        noise('white', { gain: 0.12, filter: { type: 'bandpass', freq: 2400, q: 2.5, lfoFreq: 0.75, lfoDepth: 0.6 } }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -16 },
+  ),
+  'amb.city.train': sound(
+    'ambient',
+    recipe(
+      3.0,
+      [
+        tone('saw', 46, { gain: 0.5, filter: { type: 'lowpass', freq: 320 }, amFreq: 4, amDepth: 0.25 }),
+        noise('brown', { gain: 0.8, filter: { type: 'lowpass', freq: 700, lfoFreq: 1, lfoDepth: 0.3 } }),
+        tone('sine', 932, { gain: 0.07, amFreq: 2, amDepth: 0.4, partials: [1.5] }),
+        noise('pink', { gain: 0.25, filter: { type: 'bandpass', freq: 1800, q: 0.8 }, amFreq: 8, amDepth: 0.5 }),
+      ],
+      { loop: true, reverb: { mix: 0.25, decay: 1.4, size: 0.9 } },
+    ),
+    { gainDb: -3, spatial: true },
+  ),
+  'amb.city.chime': sound(
+    'ambient',
+    recipe(
+      1.6,
+      [
+        tone('sine', 1568, { gain: 0.5, env: { attack: 0.004, decay: 1.0 }, partials: [2.76] }),
+        tone('sine', 2093, { gain: 0.4, delay: 0.18, env: { attack: 0.004, decay: 0.9 }, partials: [2.76] }),
+        tone('sine', 2637, { gain: 0.3, delay: 0.42, env: { attack: 0.004, decay: 0.8 } }),
+      ],
+      { reverb: { mix: 0.4, decay: 1.6, size: 0.9, damp: 0.5 }, vary: { pitch: 0.12 } },
+    ),
+    { gainDb: -10, variants: 3, spatial: true, minInterval: 2 },
+  ),
+  'amb.city.pa': sound(
+    'ambient',
+    recipe(
+      2.4,
+      [
+        tone('sine', 784, { gain: 0.45, env: { attack: 0.01, decay: 0.45 } }),
+        tone('sine', 659, { gain: 0.45, delay: 0.32, env: { attack: 0.01, decay: 0.5 } }),
+        noise('pink', { gain: 0.55, delay: 0.9, env: { attack: 0.05, hold: 1.0, decay: 0.3 }, filter: { type: 'bandpass', freq: 650, q: 3, lfoFreq: 3.1, lfoDepth: 0.35 }, amFreq: 5.2, amDepth: 0.85 }),
+        noise('pink', { gain: 0.35, delay: 0.9, env: { attack: 0.05, hold: 1.0, decay: 0.3 }, filter: { type: 'bandpass', freq: 1700, q: 4, lfoFreq: 4.3, lfoDepth: 0.4 }, amFreq: 7.3, amDepth: 0.8 }),
+      ],
+      { reverb: { mix: 0.5, decay: 1.8, size: 1, damp: 0.6 } },
+    ),
+    { gainDb: -9, variants: 3, spatial: true, minInterval: 4 },
+  ),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

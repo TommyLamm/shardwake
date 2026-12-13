@@ -49,7 +49,7 @@
 | [M3-04](docs/plans/M3-04-first-boss.md) | 首個 Boss 與 v0.3.0 ★ | M3-03 | 完成（v0.3.0 發布待授權） |
 | [M4-01](docs/plans/M4-01-materials-textures.md) | 材質與貼圖升級：品質、記憶體與生成預算 | M2-00（建議先完成 M2-01、M3-02） | 完成 |
 | [M4-02](docs/plans/M4-02-hub-station.md) | 錨點站（基地） | M2（建議先完成 M3、M4-01） | 完成 |
-| [M4-03](docs/plans/M4-03-room-kits-biome1.md) | 房間模組與第一個生態區 | M4-02（建議先完成 M3-03） | 未開始 |
+| [M4-03](docs/plans/M4-03-room-kits-biome1.md) | 房間模組與第一個生態區 | M4-02（建議先完成 M3-03） | 完成 |
 | [M4-04](docs/plans/M4-04-mission-generator.md) | 任務地圖生成器 | M4-03 | 未開始 |
 | [M4-05](docs/plans/M4-05-mission-flow.md) | 任務流程、目標、結算與 v0.4.0 ★ | M4-04、M3-04 | 未開始 |
 | [M5-01](docs/plans/M5-01-progression-skills.md) | 等級與技能樹 | M4 | 未開始 |
