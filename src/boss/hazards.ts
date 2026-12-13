@@ -502,7 +502,8 @@ export class ArcField {
   /** 累計：造成傷害次數。 */
   tickCount = 0;
 
-  constructor(readonly floor: ArcFloor) {}
+  /** 地板（M4-05：換競技場時由 BossSystem.setArena 換掉）。 */
+  constructor(public floor: ArcFloor) {}
 
   get busy(): boolean {
     return this.stage !== 'idle';

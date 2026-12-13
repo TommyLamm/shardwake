@@ -13,6 +13,7 @@ import { skyCityLibrary, type RoomLibrary } from '@/missions/generator/library';
 import { layoutMission, MissionGenError, type MissionLayout } from '@/missions/generator/layout';
 import { formatSeed, seedKey } from '@/missions/generator/seed';
 import { reachability, validateLayout } from '@/missions/generator/validate';
+import { missionArena, type MissionArena } from '@/world/levels/BossArena';
 
 export * from '@/missions/generator/assemble';
 export * from '@/missions/generator/config';
@@ -35,6 +36,8 @@ export interface MissionParams {
   kit?: RoomKitConfig;
   /** 加上生態區遠景（預設 true）。 */
   backdrop?: boolean;
+  /** M4-05：在 Boss 大門外接上競技場（預設 true；false = M4-04 的鐵捲門）。 */
+  arena?: boolean;
 }
 
 export interface MissionTimings {
@@ -58,6 +61,8 @@ export interface Mission {
   data: MissionLevelData;
   /** Boss 大門的最短路徑（房間序號）。 */
   route: number[];
+  /** M4-05：Boss 大門外的競技場（arena: false 時 null）。 */
+  arena: MissionArena | null;
   ms: MissionTimings;
 }
 
@@ -90,7 +95,8 @@ export function generateMission(seed: number, params: MissionParams = {}): Missi
   const content = fillContent(layout, lib, cfg);
   const t4 = now();
   const seedText = formatSeed(s);
-  const data = assembleMission(layout, content, lib, { id: `${MISSION_LEVEL_PREFIX}${seedKey(s)}`, name: `碎片區 ${seedText}`, kit, backdrop: params.backdrop });
+  const arena = params.arena === false ? null : missionArena(layout.bossDoor.world);
+  const data = assembleMission(layout, content, lib, { id: `${MISSION_LEVEL_PREFIX}${seedKey(s)}`, name: `碎片區 ${seedText}`, kit, backdrop: params.backdrop, arena });
   const t5 = now();
   return {
     seed: s,
@@ -102,6 +108,7 @@ export function generateMission(seed: number, params: MissionParams = {}): Missi
     content,
     data,
     route,
+    arena,
     ms: { library: t1 - t0, layout: t2 - t1, validate: t3 - t2, content: t4 - t3, assemble: t5 - t4, total: t5 - t0 },
   };
 }

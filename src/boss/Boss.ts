@@ -130,7 +130,8 @@ export class Boss implements Damageable {
 
   constructor(
     public def: BossDef,
-    readonly arena: BossArenaRef,
+    /** 競技場（M4-05：任務地圖的競技場位置與朝向不同，BossSystem.setArena 換掉）。 */
+    public arena: BossArenaRef,
     public hooks: BossHooks = {},
   ) {
     this.id = `boss:${def.id}`;

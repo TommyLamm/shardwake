@@ -128,6 +128,8 @@ export class BossSystem implements GameSystem {
   readonly lasers = new LaserWallField();
   readonly missiles = new MissileSwarm(40);
   readonly arcs: ArcField;
+  /** 換競技場的次數（BossVisuals 依此重新擺放屏障與電弧平面）。 */
+  arenaVersion = 0;
   readonly config: BossSystemConfig;
   state: BossFightState = 'idle';
   /** 戰鬥時間（s，開場起算；死亡時停止）。 */
@@ -243,6 +245,20 @@ export class BossSystem implements GameSystem {
 
   get arenaGeometry(): BossArenaGeometry {
     return this.options.arena;
+  }
+
+  /**
+   * 換競技場（M4-05：訓練場東側的固定競技場 ↔ 任務地圖 Boss 大門外的競技場，位置與朝向依地圖而定）。
+   * 戰鬥中先放棄；Boss 回到新競技場的待機位置，地面電弧的地板一併換掉（外觀由 BossVisuals.syncArena 跟上）。
+   */
+  setArena(arena: BossArenaGeometry): void {
+    if (this.options.arena === arena) return;
+    this.reset();
+    this.options.arena = arena;
+    this.boss.arena = arena;
+    this.arcs.floor = { center: { x: arena.center[0], z: arena.center[1] }, min: arena.floorMin, max: arena.floorMax, y: arena.floorY };
+    this.boss.placeIdle();
+    this.arenaVersion++;
   }
 
   get active(): boolean {

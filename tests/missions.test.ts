@@ -250,12 +250,19 @@ describe('1000 個種子', () => {
       expect(errs, `${seed}: ${errs.slice(0, 3).join('；')}`).toEqual([]);
       const seals = m.data.primitives.filter((p) => p.id && /^r\d+-seal-/.test(p.id) && !p.id.endsWith('-glow'));
       expect(seals.length, `${seed}`).toBe(m.layout.sealed.length);
-      expect(m.data.primitives.some((p) => p.id === `r${m.layout.bossDoor.room}-bossdoor-boss`)).toBe(true);
+      // M4-05：Boss 大門後方接上競技場（不再封門；閘門是執行期的物件），競技場在 Boss 預留空間內。
+      expect(m.data.primitives.some((p) => p.id === `r${m.layout.bossDoor.room}-bossdoor-boss`)).toBe(false);
+      expect(m.arena).not.toBeNull();
+      const ab = m.arena!.bounds;
+      const rv = m.layout.bossReserve;
+      expect(ab.min[0] >= rv.min[0] - 0.01 && ab.max[0] <= rv.max[0] + 0.01 && ab.min[2] >= rv.min[2] - 0.01 && ab.max[2] <= rv.max[2] + 0.01, `${seed} 競技場超出預留空間`).toBe(true);
+      expect(ab.min[1] >= rv.min[1] - 0.01 && ab.max[1] <= rv.max[1] + 0.01, `${seed} 競技場高度`).toBe(true);
+      expect(m.data.checkpoints.some((c) => c.id === 'arena-cp-boss')).toBe(true);
       expect(m.data.spawnPoints[0]!.id).toBe('start');
       const entry = m.layout.rooms[0]!;
       const sp = m.data.spawnPoints[0]!.pos;
       expect(sp[0] >= entry.bounds.min[0] && sp[0] <= entry.bounds.max[0] && sp[2] >= entry.bounds.min[2] && sp[2] <= entry.bounds.max[2]).toBe(true);
-      expect(m.data.killVolumes.length).toBe(1);
+      expect(m.data.killVolumes.length).toBe(2);
       const lowest = Math.min(...m.layout.rooms.map((r) => r.transform.pos[1]));
       expect(m.data.killVolumes[0]!.pos[1] + m.data.killVolumes[0]!.size[1] / 2).toBeLessThan(lowest - 4);
       expect(m.data.biome).toBe('skyCity');

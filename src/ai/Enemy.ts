@@ -84,6 +84,8 @@ export interface EnemyWorld {
   onBlocked(e: Enemy, info: Readonly<DamageInfo>): void;
   /** 俯衝的這一步位移（from → to，碰撞半徑 r）碰到玩家。 */
   contactPlayer(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, r: number): boolean;
+  /** M4-05：套用到每個新生成敵人的數值修正（任務修飾詞；空陣列 = 沒有）。 */
+  readonly globalMods?: readonly EnemyStatMod[];
   /** 近戰命中玩家（俯衝）：傷害、命中點。 */
   meleeHit(e: Enemy, a: AttackDef, damage: number, point: Readonly<Vec3Like>): void;
   /** 部署砲台（生成 a.deployDef，主人為 owner）；成功回傳 true。 */
@@ -236,6 +238,9 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     if (fixed.length > 0) this.stats.setSource('spawn', 'gear', fixed);
     const affixes = opts.elite && opts.elite.length > 0 ? [...opts.elite] : null;
     if (affixes) for (const src of eliteStatSources(affixes)) this.stats.setSource(src.source, 'buff', src.mods);
+    // M4-05：任務修飾詞（例如護盾強化）——EnemyManager.globalMods 套用到之後生成的每個敵人。
+    const gm = world.globalMods;
+    if (gm && gm.length > 0) this.stats.setSource('mission', 'buff', gm);
     this.lootEnabled = opts.loot ?? true;
     this.splitChild = opts.splitChild ?? false;
     this.tag = opts.tag ?? '';

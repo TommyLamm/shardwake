@@ -3,6 +3,7 @@
 //   出生點只保留入口的（改名 start，放在第一個）；檢查點、區域、看板、導航連結照搬；列車路線跟著變換。
 // - 隱藏平台的幾何（content）。
 // - 整張地圖下方一個 killVolume（最低的房間地面 − killDepth）。
+// - M4-05：Boss 大門外接上 M3-04 的競技場（world/levels/BossArena.ts 的 missionArena；坑裡另一個 killVolume）。
 // - 生態區：biome 欄位與整張地圖範圍（含 Boss 預留空間）的遠景。
 import type { Checkpoint, KillVolume, LevelData, LevelLabel, LevelPrimitive, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
 import {
@@ -16,6 +17,7 @@ import {
 import { biomeOf } from '@/world/rooms/biomes';
 import type { MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
+import type { MissionArena } from '@/world/levels/BossArena';
 import type { RoomLibrary } from '@/missions/generator/library';
 
 export interface MissionLevelData extends LevelData {
@@ -29,6 +31,8 @@ export interface AssembleOptions {
   kit?: RoomKitConfig;
   /** 加上生態區遠景（預設 true）。 */
   backdrop?: boolean;
+  /** M4-05：接在 Boss 大門外的競技場（省略 = M4-04 的鐵捲門封住大門）。 */
+  arena?: MissionArena | null;
 }
 
 export function assembleMission(layout: MissionLayout, content: MissionContent, lib: RoomLibrary, o: AssembleOptions): MissionLevelData {
@@ -51,7 +55,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
       const c = m.connectors.find((x) => x.id === cid)!;
       extra.push(...connectorSeal(c, kit, 'seal-'));
     }
-    if (layout.bossDoor.room === r.index) {
+    if (layout.bossDoor.room === r.index && !o.arena) {
       const c = m.connectors.find((x) => x.id === layout.bossDoor.connector)!;
       extra.push(...connectorSeal(c, kit, 'bossdoor-'));
     }
@@ -69,6 +73,13 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     lowest = Math.min(lowest, r.transform.pos[1] + Math.min(0, ...m.floorLevels));
   }
   for (const h of content.hidden) primitives.push(...h.primitives);
+  // M4-05：Boss 競技場（大門的鐵門改成執行期的閘門，由任務流程開關）。
+  const arena = o.arena ?? null;
+  if (arena) {
+    primitives.push(...arena.primitives);
+    checkpoints.push(arena.checkpoint);
+    zones.push(arena.zone);
+  }
   // Boss 大門前的區域（M4-05 的 Boss 房在這裡接上）。
   const door = layout.bossDoor.world;
   zones.push({
@@ -92,7 +103,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     primitives,
     spawnPoints,
     checkpoints,
-    killVolumes: [kill],
+    killVolumes: arena ? [kill, arena.killVolume] : [kill],
     zones,
     labels,
     navLinks,

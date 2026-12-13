@@ -39,8 +39,10 @@ export interface BossSetupOptions {
   interaction: InteractionSystem;
   glow: GlowScaleSource;
   save: SaveSystem;
-  /** 競技場（目前關卡沒有時 null：終端與開始都停用）。 */
+  /** 競技場（目前關卡沒有時 null：終端與開始都停用）。M4-05：任務地圖回傳 Boss 大門外的競技場（BossSystem.setArena 換過去）。 */
   getArena: () => BossArenaGeometry | null;
+  /** 是否顯示競技場入口的 Boss 終端（M4-05：任務地圖的 Boss 戰由任務流程開始，沒有終端；省略 = 有競技場就顯示）。 */
+  terminalEnabled?: () => boolean;
   /** 固定的競技場幾何（BOSS_ARENA）與終端位置。 */
   arena: BossArenaGeometry & { readonly terminal: { readonly pos: readonly [number, number, number]; readonly yaw: number } };
   /** 玩家（每步讀取；沒有時 null）。 */
@@ -217,7 +219,9 @@ export function setupBoss(o: BossSetupOptions) {
   const sel = { difficulty: 0 };
   const tierName = (i: number): string => difficultyTier(i)?.name ?? String(i);
   const start = (difficulty = sel.difficulty): boolean => {
-    if (!o.getArena()) return false;
+    const arena = o.getArena();
+    if (!arena) return false;
+    system.setArena(arena);
     BOSS_SYSTEM_CONFIG.difficulty = difficulty;
     return system.start(difficulty);
   };
@@ -258,7 +262,9 @@ export function setupBoss(o: BossSetupOptions) {
   const terminals = new EncounterTerminals(o.interaction, o.physics);
   o.scene.add(terminals.root);
   const applyTerminals = (): void => {
-    if (!o.getArena()) {
+    const arena = o.getArena();
+    if (arena) system.setArena(arena);
+    if (!arena || !(o.terminalEnabled?.() ?? true)) {
       terminals.set([]);
       return;
     }

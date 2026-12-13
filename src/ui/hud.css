@@ -1049,3 +1049,148 @@
 body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
   top: calc(var(--sw-hud-margin) + 52px);
 }
+
+/* ── 任務目標與羅盤（M4-05）─────────────────────────────── */
+.sw-mobj {
+  display: grid;
+  gap: calc(4px * var(--s));
+  min-width: calc(220px * var(--s));
+  max-width: calc(300px * var(--s));
+  font-size: calc(13px * var(--s));
+  color: var(--sw-hud-health);
+  text-shadow: var(--sw-hud-outline);
+}
+
+.sw-mobj-title {
+  font-size: calc(10px * var(--s));
+  letter-spacing: 0.18em;
+  color: var(--sw-hud-dim);
+}
+
+.sw-mobj-list {
+  display: grid;
+  gap: calc(3px * var(--s));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sw-mobj-line {
+  position: relative;
+  padding-left: calc(16px * var(--s));
+  color: var(--sw-hud-dim);
+  line-height: 1.35;
+}
+
+.sw-mobj-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(5px * var(--s));
+  width: calc(8px * var(--s));
+  height: calc(8px * var(--s));
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.sw-mobj-line.is-active {
+  color: var(--sw-hud-health);
+  font-weight: 600;
+}
+
+.sw-mobj-line.is-active::before {
+  background: var(--sw-cyan);
+  border-color: var(--sw-cyan);
+  box-shadow: 0 0 6px var(--sw-cyan);
+}
+
+.sw-mobj-line.is-done {
+  color: var(--sw-hud-good);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.sw-mobj-line.is-done::before {
+  background: var(--sw-hud-good);
+  border-color: var(--sw-hud-good);
+}
+
+.sw-mobj-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(12px * var(--s));
+  font-size: calc(12px * var(--s));
+  color: var(--sw-hud-dim);
+}
+
+.sw-mobj-time.is-warn {
+  color: var(--sw-hud-warn);
+}
+
+.sw-mcompass {
+  width: min(calc(520px * var(--s)), 60vw);
+  pointer-events: none;
+}
+
+.sw-mcompass-bar {
+  position: relative;
+  height: calc(34px * var(--s));
+  border-bottom: 1px solid var(--sw-hud-line);
+  background: linear-gradient(90deg, transparent, rgb(4 10 18 / 45%) 20%, rgb(4 10 18 / 45%) 80%, transparent);
+}
+
+.sw-mcompass-tick {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: calc(8px * var(--s));
+  background: var(--sw-hud-dim);
+}
+
+.sw-mcompass-mark {
+  position: absolute;
+  bottom: calc(2px * var(--s));
+  display: grid;
+  justify-items: center;
+  transform: translateX(-50%);
+  font-size: calc(10px * var(--s));
+  line-height: 1.1;
+  color: var(--sw-cyan);
+  text-shadow: var(--sw-hud-outline);
+  white-space: nowrap;
+}
+
+.sw-mcompass-pip {
+  order: 3;
+  width: calc(8px * var(--s));
+  height: calc(8px * var(--s));
+  background: currentColor;
+  transform: rotate(45deg);
+  box-shadow: 0 0 6px currentColor;
+}
+
+.sw-mcompass-dist {
+  color: var(--sw-hud-health);
+}
+
+.sw-mcompass-mark.is-edge {
+  opacity: 0.6;
+}
+
+.sw-mcompass-mark[data-kind='boss'],
+.sw-mcompass-mark[data-kind='target'] {
+  color: var(--sw-hud-danger);
+}
+
+.sw-mcompass-mark[data-kind='extract'] {
+  color: var(--sw-hud-good);
+}
+
+.sw-mcompass-mark[data-kind='core'] {
+  color: #ff7af4;
+}
+
+.sw-mcompass-mark[data-kind='uplink'] {
+  color: var(--sw-hud-warn);
+}

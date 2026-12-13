@@ -26,7 +26,7 @@ import { FREE_CAMERA_CONFIG, FreeCamera } from '@/camera/FreeCamera';
 import { LOOP_CONFIG, VIEWPORT_CONFIG } from '@/core/config';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents, GameMode } from '@/core/events';
-import { Game, SystemOrder } from '@/core/Game';
+import { Game, SystemOrder, type GameSystem } from '@/core/Game';
 import { Lifecycle } from '@/core/Lifecycle';
 import { QUALITY_SETTING_KEYS, SETTINGS_SCHEMA, SettingsStore, type QualityPreset, type Settings, type SettingsKey } from '@/core/Settings';
 import { GameStorage } from '@/core/Storage';
@@ -154,6 +154,9 @@ import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS, isSkyCityRoom } from '@/world/rooms
 import { TRAINING_TARGET_LAYOUT } from '@/combat/targets/TargetConfig';
 import { LoadingScreen } from '@/ui/hub/LoadingScreen';
 import { TerminalScreen } from '@/ui/hub/TerminalScreen';
+import { AbandonScreen, DebriefScreen } from '@/ui/mission/DebriefScreen';
+import { setupMissionFlow, type MissionHandles } from '@/missions/flow/setup';
+import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { StashScreen } from '@/ui/stash/StashScreen';
 import { VendorScreen } from '@/ui/vendor/VendorScreen';
 import './style.css';
@@ -438,6 +441,8 @@ async function boot(ui: BootUi): Promise<void> {
   game.addSystem(cameraRig);
   // 玩家生命與護盾（M1-12）：敵方能量球、自傷打在這裡；死亡淡出後在出生點（或最近檢查點）重生。
   let onPlayerRespawn = (): void => {};
+  // 任務流程（M4-05；在錨點站與場景切換之後建立，重生與遭遇戰區域先以這個參考讀取）。
+  let missionHandles: (MissionHandles & GameSystem) | null = null;
   const health = new PlayerHealth({
     bus,
     stats: playerStats,
@@ -883,6 +888,9 @@ async function boot(ui: BootUi): Promise<void> {
       }
       // M4-04：任務地圖用玩家所在房間的生成點（內容填入時已換成世界座標）；不在有遭遇戰的房間時沒有區域。
       if (lvl instanceof MissionLevel) {
+        // M4-05：任務流程開始的遭遇戰（房間、上傳防守）用那個房間的生成點。
+        const flowArea = missionHandles?.encounterArea();
+        if (flowArea !== undefined) return flowArea;
         const room = lvl.roomAt(player.position);
         return room ? (lvl.encounterOf(room.index)?.area ?? null) : null;
       }
@@ -932,7 +940,9 @@ async function boot(ui: BootUi): Promise<void> {
     glow: library,
     save: saveSystem,
     arena: BOSS_ARENA,
-    getArena: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? BOSS_ARENA : null),
+    // M4-05：任務地圖的競技場（Boss 大門後方；沒有終端，由任務流程在玩家站上地板後開始）。
+    getArena: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? BOSS_ARENA : levels.current instanceof MissionLevel ? (levels.current.mission.arena?.geometry ?? null) : null),
+    terminalEnabled: () => !(levels.current instanceof MissionLevel),
     player: {
       get enabled() {
         return player.enabled;
@@ -965,11 +975,15 @@ async function boot(ui: BootUi): Promise<void> {
     const cp = health.config.respawnAt === 'checkpoint' && lvl ? lvl.nearestCheckpoint(player.position) : null;
     // Boss 戰失敗：在競技場入口重生（M3-04）。
     const boss = bossHandles.system.consumeRespawn();
+    // M4-05：任務中在最後到達的檢查點重生（剛走進來的門內側；競技場內是競技場入口）。
+    const missionCp = missionHandles?.respawnPoint() ?? null;
     const target = boss
       ? { pos: new THREE.Vector3(boss.pos[0], boss.pos[1], boss.pos[2]), yaw: THREE.MathUtils.degToRad(boss.yaw) }
-      : cp && lvl
-        ? lvl.checkpointSpawn(cp)
-        : (levels.current?.getSpawn() ?? spawn);
+      : missionCp
+        ? { pos: new THREE.Vector3(missionCp.pos[0], missionCp.pos[1], missionCp.pos[2]), yaw: THREE.MathUtils.degToRad(missionCp.yaw) }
+        : cp && lvl
+          ? lvl.checkpointSpawn(cp)
+          : (levels.current?.getSpawn() ?? spawn);
     if (player.enabled) player.respawn(target);
     ballistics.clear();
     targets.clearBolts();
@@ -1444,6 +1458,12 @@ async function boot(ui: BootUi): Promise<void> {
       void lockFlow.click();
     },
     restartTraining: () => {
+      // M4-05：任務地圖 = 同一個種子與選擇重新載入（這一次算放棄）。
+      if (levels.current instanceof MissionLevel && missionHandles) {
+        void lockFlow.click();
+        missionHandles.restart();
+        return;
+      }
       restartTraining();
       const restartedKey =
         currentDataLevel()?.id === HUB_ID ? 'hud.msg.hubRestarted' : levels.current instanceof RoomLevel ? 'hud.msg.roomRestarted' : levels.current instanceof MissionLevel ? 'hud.msg.missionRestarted' : 'hud.msg.trainingRestarted';
@@ -1451,7 +1471,14 @@ async function boot(ui: BootUi): Promise<void> {
       void lockFlow.click();
     },
     toTitle: () => {
+      // M4-05：任務中返回標題 = 放棄（不顯示結算），回到錨點站。
+      const inMission = levels.current instanceof MissionLevel;
+      if (inMission) missionHandles?.abandonQuietly();
       game.setMode('title');
+      if (inMission) travelTo('hub');
+    },
+    abandon: () => {
+      menu.open('abandon');
     },
     startTimeTrial: () => {
       tools.restartCourse();
@@ -1461,6 +1488,8 @@ async function boot(ui: BootUi): Promise<void> {
     travel: () => {
       const here = sceneFlow.here;
       const to: TravelTarget = here === 'hub' ? 'training' : 'hub';
+      // M4-05：任務中回到錨點站 = 放棄（不顯示結算）。
+      if (missionOfTarget(here) !== null) missionHandles?.abandonQuietly();
       void lockFlow.click();
       travelTo(to, here === 'training' ? 'from-training' : undefined);
     },
@@ -1472,6 +1501,7 @@ async function boot(ui: BootUi): Promise<void> {
         travel: here === 'hub' ? t('menu.travelTraining') : here === 'training' || room || mission ? t('menu.travelHub') : null,
         restart: here === 'hub' ? t('menu.restartHub') : room ? t('menu.restartRoom') : mission ? t('menu.restartMission') : t('menu.restartTraining'),
         timeTrial: here !== 'hub' && !room && !mission,
+        abandon: mission && Boolean(missionHandles?.flow.inProgress),
       };
     },
   };
@@ -1517,7 +1547,7 @@ async function boot(ui: BootUi): Promise<void> {
   // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 直接回到暫停選單（Esc 不算可以鎖定滑鼠的操作）。
   const openInventory = (): boolean => (game.mode === 'playing' ? game.pause('inventory') : false);
   // 關閉以自己的根畫面顯示的介面（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02）：同一套重新鎖定流程。
-  const closeScreenFor = (reason: 'inventory' | HubScreen, relock: boolean): void => {
+  const closeScreenFor = (reason: 'inventory' | HubScreen | 'debrief', relock: boolean): void => {
     if (game.mode !== 'paused' || game.pauseReason !== reason) return;
     if (!relock) {
       game.setPauseReason('user');
@@ -1549,7 +1579,7 @@ async function boot(ui: BootUi): Promise<void> {
   // 關閉流程與背包相同。場景切換（錨點站 ↔ 訓練室）由 SceneFlow 負責：載入畫面、存檔、卸載與重建、出生點、預熱。
   const openHubScreen = (screen: HubScreen): boolean => (game.mode === 'playing' ? game.pause(screen) : false);
   const closeHubScreen = (screen: HubScreen, relock: boolean): void => closeScreenFor(screen, relock);
-  let travelTo = (_target: TravelTarget, _spawnId?: string): void => {};
+  let travelTo = (_target: TravelTarget, _spawnId?: string, _opts?: { force?: boolean }): void => {};
   const hubHandles = setupHub({
     game,
     bus,
@@ -1590,6 +1620,19 @@ async function boot(ui: BootUi): Promise<void> {
     new TerminalScreen({
       bindings,
       missionReturns: () => hubHandles.missionReturns(),
+      difficulties: () => ENEMY_DIFFICULTY.tiers.map((x) => x.name),
+      config: () => missionHandles!.config,
+      selection: () => missionHandles!.progress.selection,
+      setSelection: (sel) => missionHandles!.progress.setSelection(sel),
+      seed: () => missionHandles!.progress.currentSeed(),
+      nextSeed: () => missionHandles!.progress.nextSeed(),
+      setSeed: (seed) => missionHandles!.progress.setSeed(seed),
+      estimate: (sel) => missionHandles!.estimate(sel),
+      record: () => missionHandles!.progress,
+      depart: (seed, sel) => {
+        closeHubScreen('terminal', true);
+        missionHandles!.depart(seed, sel);
+      },
       toTraining: () => {
         closeHubScreen('terminal', true);
         travelTo('training');
@@ -1620,7 +1663,8 @@ async function boot(ui: BootUi): Promise<void> {
       if (mission !== null) {
         const seed = parseSeed(mission);
         if (seed === null) throw new Error(`任務種子格式錯誤「${mission}」`);
-        const lvl = MissionLevel.create(seed, { difficulty: MISSION_DEBUG.difficulty });
+        // M4-05：任務終端出發時用選擇的難度（其他入口用調參面板「任務生成器」的難度）。
+        const lvl = MissionLevel.create(seed, { difficulty: missionHandles?.difficultyFor(seed) ?? MISSION_DEBUG.difficulty });
         console.info(`[shardwake] 任務地圖 ${lvl.mission.seedText}：生成 ${lvl.mission.ms.total.toFixed(1)} ms、${lvl.mission.layout.rooms.length} 間房、${lvl.mission.data.primitives.length} 個基本體`);
         return lvl;
       }
@@ -1671,13 +1715,13 @@ async function boot(ui: BootUi): Promise<void> {
       );
     },
   });
-  travelTo = (target, spawnId) => {
+  travelTo = (target, spawnId, opts) => {
     if (sceneFlow.busy) {
       hudMessages.push(t('travel.busy'), { key: 'travel', duration: 1.5 });
       return;
     }
     sceneFlow
-      .travel(target, spawnId)
+      .travel(target, spawnId, opts)
       .then((r) => {
         if (!r) return;
         if (r.ok) hudMessages.push(t('hud.msg.arrived', { name: sceneFlow.here ? travelName(sceneFlow.here) : '' }), { key: 'travel', tone: 'good', duration: 2.5 });
@@ -1688,6 +1732,72 @@ async function boot(ui: BootUi): Promise<void> {
         errorScreen.show(classifyError(err));
       });
   };
+  // ── 任務流程（M4-05）────────────────────────────────────
+  // 任務終端出發 → 任務地圖 → 主要目標 → Boss 戰 → 撤離 → 結算 → 錨點站。結算以暫停原因 'debrief' 顯示（Esc 不關閉；
+  // 遊戲因為任何原因回到遊玩中時重新顯示），按鈕：返回錨點站、再挑戰。
+  const showDebrief = (): void => {
+    if (game.mode === 'playing') game.pause('debrief');
+    else if (game.mode === 'paused') game.setPauseReason('debrief');
+  };
+  const leaveDebrief = (go: () => void): void => {
+    if (game.mode === 'paused' && game.pauseReason === 'debrief') closeScreenFor('debrief', true);
+    go();
+  };
+  missionHandles = setupMissionFlow({
+    game,
+    bus,
+    panel,
+    scene,
+    physics,
+    interaction: loot.interaction,
+    enemies,
+    encounters: encounterHandles.encounters,
+    stats: playerStats,
+    player,
+    alive: () => health.alive,
+    viewYaw: () => input.view.viewYaw,
+    hud,
+    save: saveSystem,
+    message: (text, opts) => hudMessages.push(text, opts),
+    level: () => (levels.current instanceof MissionLevel ? levels.current : null),
+    gateMaterial: () => library.material('hazard'),
+    boss: { start: (d) => bossHandles.start(d), stop: () => bossHandles.stop() },
+    dropReward: (def, at, difficulty) => {
+      const tier = ENEMY_DIFFICULTY.tiers[difficulty];
+      for (let i = 0; i < def.rewards.rolls; i++) loot.spawner.drop(def.rewards.source, at, { difficulty, level: TRAINING_LOOT_CONFIG.level + (tier?.levelBonus ?? 0) });
+    },
+    addCredits: (n) => void loot.backpack.addCredits(n),
+    completeMission: () => void hubHandles.completeMission(),
+    travel: (target, opts) => travelTo(target as TravelTarget, undefined, opts),
+    showDebrief,
+  });
+  game.addSystem(missionHandles);
+  const debriefScreen = menu.register(
+    new DebriefScreen({
+      data: () => missionHandles?.debrief() ?? null,
+      difficultyName: (i) => missionHandles?.difficultyName(i) ?? String(i),
+      toHub: () => leaveDebrief(() => missionHandles?.toHub()),
+      retry: () => leaveDebrief(() => missionHandles?.restart()),
+    }),
+  ) as DebriefScreen;
+  menu.register(
+    new AbandonScreen({
+      confirm: () => {
+        menu.back();
+        missionHandles?.abandon();
+      },
+    }),
+  );
+  // 結算中遊戲回到遊玩（例如點擊背景重新鎖定）：重新顯示結算。
+  game.addSystem({
+    name: 'debriefGuard',
+    order: SystemOrder.ui,
+    update() {
+      if (missionHandles?.flow.state !== 'debrief' || sceneFlow.busy) return;
+      if (game.mode === 'playing') game.pause('debrief');
+      else if (game.mode === 'paused' && game.pauseReason !== 'debrief') game.setPauseReason('debrief');
+    },
+  });
   // ── 房間模組與生態區（M4-03）──────────────────────────────
   // 生態區執行期：帶 biome 的關卡播放懸浮列車與環境音（風、列車、風鈴、月台廣播）。
   const biomeSystem = new BiomeSystem({
@@ -1932,6 +2042,7 @@ async function boot(ui: BootUi): Promise<void> {
             startEncounter: startMissionEncounter,
           },
         },
+        ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };

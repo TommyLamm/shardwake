@@ -15,6 +15,9 @@
 //          可加 --encounter siege 在模組的生成點跑遭遇戰）
 //        [--mission 1A2B-3C4D]（M4-04：#mission=<種子> 啟動 → 在生成的任務地圖入口跑同一段腳本（整張地圖都在場景裡）；
 //          加 --encounter <id> 改到第一個大型（沒有就小型）戰鬥區的中央，用該房間的生成點跑遭遇戰；另外記錄生成時間與程序貼圖記憶體）
+//        [--mission 1A2B-3C4D --objective uplink|boss --difficulty 3]（M4-05：用任務流程重新出發（任務終端同一條路徑，指定目標與難度）：
+//          uplink = 在上傳信標啟動上傳防守，等到最後一波（強制精英）生成後才量測（上傳進度固定在一半，不會完成）；
+//          boss = 走進 Boss 大門後的競技場，Boss 由任務流程開始，之後同 --boss：第三階段 + 狂暴、不會死、場地攻擊與飛彈一結束就再施放）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -188,6 +191,76 @@ try {
       })()`);
       await new Promise((r) => setTimeout(r, 400));
     }
+  }
+  const objective = missionSeed ? opt('objective', null) : null;
+  if (objective) {
+    const difficulty = Number(opt('difficulty', 3));
+    report.missionFlow = await page.evaluate(`(async () => {
+      const sw = window.__shardwake;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (fn, ms) => { const end = performance.now() + ms; while (!fn()) { if (performance.now() > end) return false; await wait(50); } return true; };
+      sw.ai.AI_CONFIG.lootDrops = false;
+      sw.settings.set('trainingDrones', false);
+      const mf = sw.missionFlow;
+      const seed = sw.missions.current().seed;
+      mf.depart(seed, { biome: 'skyCity', difficulty: ${difficulty}, objective: ${JSON.stringify(objective)}, modifiers: [] });
+      if (!(await until(() => !sw.hub.flow.busy && mf.flow.state === 'active', 60000))) return { error: '任務沒有開始' };
+      sw.health.config.invulnerable = true;
+      if (sw.game.mode !== 'playing') sw.game.resume();
+      const run = mf.flow.run;
+      if (${JSON.stringify(objective)} === 'uplink') {
+        const up = run.plan.uplink;
+        const b = run.mission.layout.rooms[up.room].bounds;
+        const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+        window.__perfYaw0 = Math.atan2(-(cx - up.pos[0]), -(cz - up.pos[2]));
+        sw.player.teleport({ x: up.pos[0], y: up.pos[1], z: up.pos[2] }, window.__perfYaw0, 0);
+        await wait(300);
+        if (!mf.flow.activateUplink()) return { error: '無法啟動上傳' };
+        // 進度固定在一半（不會完成）；等到最後一波生成。
+        const half = mf.config.uplink.duration / 2;
+        window.__perfUplink = setInterval(() => { if (run.uplinkProgress > half) run.uplinkProgress = half; if (run.uplinkState === 'idle') mf.flow.activateUplink(); }, 100);
+        let waves = 0;
+        sw.bus.on('encounter:wave', (e) => { waves = Math.max(waves, e.index + 1); });
+        const total = Math.round(mf.config.uplink.waves);
+        await until(() => waves >= total, 120000);
+        await wait(2000);
+        const own = sw.enemies.enemies.filter((e) => e.alive);
+        return { objective: 'uplink', difficulty: run.selection.difficulty, room: up.room, waves, alive: own.length, elites: own.filter((e) => e.isElite).length, budget: sw.encounters.encounters.plan?.budget ?? null };
+      }
+      // Boss：走進競技場，任務流程讓 Boss 甦醒。
+      const g = run.plan.arena.geometry;
+      const cp = run.plan.arena.checkpoint;
+      const fx = cp.pos[0] + (g.center[0] - cp.pos[0]) * 0.4, fz = cp.pos[2] + (g.center[1] - cp.pos[2]) * 0.4;
+      window.__perfYaw0 = Math.atan2(-(g.center[0] - fx), -(g.center[1] - fz));
+      sw.player.teleport({ x: fx, y: g.floorY + 0.1, z: fz }, window.__perfYaw0, 0);
+      const b = sw.boss;
+      b.system.config.immortal = true;
+      if (!(await until(() => run.bossActive && b.system.active, 10000))) return { error: 'Boss 沒有甦醒' };
+      const sys = b.system;
+      await until(() => sys.boss.state === 'fight', 8000);
+      for (let i = 0; i < 2; i++) {
+        sys.boss.forcePhaseClear();
+        await until(() => sys.boss.state === 'fight' && sys.boss.phaseIndex === i + 1, 8000);
+      }
+      sys.boss.hull = sys.boss.maxHull * sys.def.enrage.hullFraction * 0.9;
+      sys.boss.enraged = true;
+      const m = (window.__perfBoss = { casts: 0, maxMissiles: 0, maxGuards: 0, lasers: 0, arcs: 0 });
+      let alt = 0;
+      window.__perfBossTick = setInterval(() => {
+        if (sys.state !== 'active' || sys.boss.state !== 'fight') return;
+        const ch = sys.scheduler.channels;
+        if (!ch.field.current) { b.castAttack(alt++ % 2 === 0 ? 'laserWalls' : 'arcZones'); m.casts++; }
+        if (!ch.projectile.current) { b.castAttack('missiles'); m.casts++; }
+        m.maxMissiles = Math.max(m.maxMissiles, sys.missiles.activeCount);
+        m.maxGuards = Math.max(m.maxGuards, sys.guardsAlive);
+        if (sys.lasers.busy) m.lasers++;
+        if (sys.arcs.busy) m.arcs++;
+      }, 100);
+      return { objective: 'boss', difficulty: sys.difficulty, phase: sys.boss.phaseIndex, enraged: sys.boss.enraged };
+    })()`);
+    console.log(`任務流程：${JSON.stringify(report.missionFlow)}`);
+    if (report.missionFlow.error) throw new Error(report.missionFlow.error);
+    if (objective === 'boss') report.boss = { ...report.missionFlow };
   }
   const drops = Number(opt('drops', 0));
   if (drops > 0) {

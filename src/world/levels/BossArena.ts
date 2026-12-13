@@ -10,7 +10,8 @@
 //               也會擋住旋轉雷射牆（柱後是安全區）。
 //   高台        4 座懸空平台在四角上空（頂面 y = 12，6 × 6 m）：可抓鉤，第三階段從這裡才有打到核心的角度。
 // 所有基本體都標 noNav（地面敵人不進競技場；Boss 的護衛是飛行敵人），導航網格的範圍與建置時間不變。
-import type { Checkpoint, LevelLabel, LevelPrimitive, PrimitiveFlags, Vec3Tuple, Zone } from '@/world/LevelData';
+import type { Checkpoint, KillVolume, LevelLabel, LevelPrimitive, PrimitiveFlags, Vec3Tuple, Zone } from '@/world/LevelData';
+import { alignTransform, transformPoint, transformPrimitive, transformSize, type RoomConnector, type RoomTransform, type WorldConnector } from '@/world/rooms/RoomFormat';
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 
 export const BOSS_ARENA = {
@@ -77,8 +78,16 @@ export function pylonYaw(x: number, z: number): number {
   return dx * dz > 0 ? 45 : -45;
 }
 
-export function bossArenaPrimitives(): LevelPrimitive[] {
+export interface ArenaBuildOptions {
+  /** 外牆底部的高度（m；訓練場 -26。M4-05 任務地圖 -10：不超出 Boss 預留空間的下緣，坑底另有地板）。 */
+  wallBottom?: number;
+  /** 坑底地板（任務地圖：坑底以下可能有其他房間，墜落區要有底）。 */
+  pitFloor?: boolean;
+}
+
+export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitive[] {
   const A = BOSS_ARENA;
+  const wb = opts.wallBottom ?? -26;
   const P: LevelPrimitive[] = [];
   const [ez0, ez1] = A.entranceZ;
   const [fx0, fz0] = A.floorMin;
@@ -99,18 +108,19 @@ export function bossArenaPrimitives(): LevelPrimitive[] {
   // ── 主地板與墜落區內壁 ──
   P.push(box('boss-floor', 'arena', [fx0, -1, fz0], [fx1, 0, fz1]));
   P.push(
-    box('boss-pit-liner-n', 'pit', [fx0, -25, fz0 - 1], [fx1, -1, fz0]),
-    box('boss-pit-liner-s', 'pit', [fx0, -25, fz1], [fx1, -1, fz1 + 1]),
-    box('boss-pit-liner-w', 'pit', [fx0 - 1, -25, fz0], [fx0, -1, fz1]),
-    box('boss-pit-liner-e', 'pit', [fx1, -25, fz0], [fx1 + 1, -1, fz1]),
+    box('boss-pit-liner-n', 'pit', [fx0, wb + 1, fz0 - 1], [fx1, -1, fz0]),
+    box('boss-pit-liner-s', 'pit', [fx0, wb + 1, fz1], [fx1, -1, fz1 + 1]),
+    box('boss-pit-liner-w', 'pit', [fx0 - 1, wb + 1, fz0], [fx0, -1, fz1]),
+    box('boss-pit-liner-e', 'pit', [fx1, wb + 1, fz0], [fx1 + 1, -1, fz1]),
   );
+  if (opts.pitFloor) P.push(box('boss-pit-floor', 'pit', [wx0, wb, wz0], [wx1, wb + 1, wz1]));
   // ── 外牆（入口在西牆；可跑牆、不可抓鉤）──
   P.push(
-    box('boss-wall-n', 'wall', [wx0 - 1, -26, wz0 - 1], [wx1 + 1, H, wz0], noGrapple),
-    box('boss-wall-s', 'wall', [wx0 - 1, -26, wz1], [wx1 + 1, H, wz1 + 1], noGrapple),
-    box('boss-wall-e', 'wall', [wx1, -26, wz0], [wx1 + 1, H, wz1], noGrapple),
-    box('boss-wall-w-n', 'wall', [wx0 - 1, -26, wz0], [wx0, H, ez0], noGrapple),
-    box('boss-wall-w-s', 'wall', [wx0 - 1, -26, ez1], [wx0, H, wz1], noGrapple),
+    box('boss-wall-n', 'wall', [wx0 - 1, wb, wz0 - 1], [wx1 + 1, H, wz0], noGrapple),
+    box('boss-wall-s', 'wall', [wx0 - 1, wb, wz1], [wx1 + 1, H, wz1 + 1], noGrapple),
+    box('boss-wall-e', 'wall', [wx1, wb, wz0], [wx1 + 1, H, wz1], noGrapple),
+    box('boss-wall-w-n', 'wall', [wx0 - 1, wb, wz0], [wx0, H, ez0], noGrapple),
+    box('boss-wall-w-s', 'wall', [wx0 - 1, wb, ez1], [wx0, H, wz1], noGrapple),
     box('boss-wall-w-lintel', 'wall', [wx0 - 1, 8, ez0], [wx0, H, ez1], noGrapple),
   );
   // ── 跑牆柱（長邊沿切線）與頂上的抓鉤柱 ──
@@ -224,4 +234,104 @@ export function bossArenaLabels(): LevelLabel[] {
     // 競技場內，入口終端上方。
     { text: '守門者', sub: '點按：切換難度・長按：開始／放棄', pos: [A.terminal.pos[0], 3.4, A.terminal.pos[2] - 0.2], yaw: 0, height: 0.5, color: 0xffc080 },
   ];
+}
+
+// ── M4-05：任務地圖的 Boss 競技場 ─────────────────────────────
+// 同一份幾何（M3-04）接在任務地圖 Boss 前廳的大門外：local 原點 = 通道入口（訓練場座標 ARENA_MOUTH），入口朝 -X（連接點方向 W）；
+// 依大門的世界座標與方向對齊（只有 90° 倍數的旋轉），整個競技場（含通道，深 73 m、寬 62 m、外牆 y −10…16）落在 M4-04 的 Boss 預留空間
+// （寬 64、深 76、門底下 10 m 到上方 40 m）內。通道的牆與頂（寬 10、高 8）正好填滿大門的門洞；大門的鐵門改成執行期的閘門（任務流程開關）。
+// 墜落區有底（坑底地板在 y −10），坑裡 y −9…−5 是 killVolume：掉下去回到競技場入口的檢查點（Boss 戰中另扣墜落傷害）。
+
+/** 通道入口（訓練場座標；任務地圖 local 原點）。 */
+export const ARENA_MOUTH: Vec3Tuple = [BOSS_ARENA.corridorX[0], BOSS_ARENA.floorY, (BOSS_ARENA.entranceZ[0] + BOSS_ARENA.entranceZ[1]) / 2];
+/** 任務地圖競技場的外牆底部（local y；Boss 預留空間的下緣是門底下 10 m）。 */
+export const MISSION_ARENA_BOTTOM = -10;
+
+export interface MissionArenaGeometry {
+  readonly id: string;
+  readonly center: readonly [number, number];
+  readonly floorY: number;
+  readonly floorMin: readonly [number, number];
+  readonly floorMax: readonly [number, number];
+  readonly wallMin: readonly [number, number];
+  readonly wallMax: readonly [number, number];
+  readonly wallHeight: number;
+  readonly barrier: { readonly pos: readonly [number, number, number]; readonly size: readonly [number, number, number] };
+  readonly spawn: { readonly pos: readonly [number, number, number]; readonly yaw: number };
+}
+
+export interface MissionArena {
+  transform: RoomTransform;
+  geometry: MissionArenaGeometry;
+  primitives: LevelPrimitive[];
+  checkpoint: Checkpoint;
+  killVolume: KillVolume;
+  zone: Zone;
+  /** 撤離點（腳底，世界座標）：入口內側、屏障與第一根柱子之間。 */
+  extract: Vec3Tuple;
+  /** 整個競技場（含通道）的世界 AABB。 */
+  bounds: { min: Vec3Tuple; max: Vec3Tuple };
+}
+
+/** 訓練場座標 → 任務地圖世界座標。 */
+function arenaPoint(p: readonly [number, number, number], t: RoomTransform): Vec3Tuple {
+  return transformPoint([p[0] - ARENA_MOUTH[0], p[1] - ARENA_MOUTH[1], p[2] - ARENA_MOUTH[2]], t);
+}
+
+function rectXZ(a: readonly [number, number], b: readonly [number, number], t: RoomTransform): { min: [number, number]; max: [number, number] } {
+  const p = arenaPoint([a[0], 0, a[1]], t);
+  const q = arenaPoint([b[0], 0, b[1]], t);
+  return { min: [Math.min(p[0], q[0]), Math.min(p[2], q[2])], max: [Math.max(p[0], q[0]), Math.max(p[2], q[2])] };
+}
+
+/** 大門（Boss 前廳的連接點，世界座標）→ 接在門外的競技場。 */
+export function missionArena(door: WorldConnector, idPrefix = 'arena-'): MissionArena {
+  const A = BOSS_ARENA;
+  const moving = { id: 'arena', spec: door.spec, pos: [0, 0, 0], dir: 'W', width: door.width, height: door.height } as unknown as RoomConnector;
+  const t = alignTransform(door, moving);
+  const dyaw = t.quarter * 90;
+  const primitives = bossArenaPrimitives({ wallBottom: MISSION_ARENA_BOTTOM, pitFloor: true }).map((p) =>
+    transformPrimitive({ ...p, pos: [p.pos[0] - ARENA_MOUTH[0], p.pos[1] - ARENA_MOUTH[1], p.pos[2] - ARENA_MOUTH[2]] }, t, idPrefix),
+  );
+  const floor = rectXZ(A.floorMin, A.floorMax, t);
+  const wall = rectXZ(A.wallMin, A.wallMax, t);
+  const c = arenaPoint([A.center[0], 0, A.center[1]], t);
+  const spawnPos = arenaPoint(A.spawn.pos, t);
+  const geometry: MissionArenaGeometry = {
+    id: `${idPrefix}${A.id}`,
+    center: [c[0], c[2]],
+    floorY: t.pos[1] + A.floorY,
+    floorMin: floor.min,
+    floorMax: floor.max,
+    wallMin: wall.min,
+    wallMax: wall.max,
+    wallHeight: A.wallHeight,
+    barrier: { pos: arenaPoint(A.barrier.pos, t), size: transformSize(A.barrier.size, t.quarter) },
+    spawn: { pos: spawnPos, yaw: A.spawn.yaw + dyaw },
+  };
+  const checkpoint: Checkpoint = { id: `${idPrefix}cp-boss`, pos: spawnPos, yaw: A.spawn.yaw + dyaw };
+  const [wx0, wz0] = A.wallMin;
+  const [wx1, wz1] = A.wallMax;
+  const kb = MISSION_ARENA_BOTTOM;
+  const killVolume: KillVolume = {
+    id: `${idPrefix}pit`,
+    pos: arenaPoint([(wx0 + wx1) / 2, kb + 3, (wz0 + wz1) / 2], t),
+    size: transformSize([wx1 - wx0, 4, wz1 - wz0], t.quarter),
+  };
+  const zone: Zone = {
+    id: `${idPrefix}boss`,
+    name: BOSS_ZONE.name,
+    pos: arenaPoint([A.center[0], 12, A.center[1]], t),
+    size: transformSize([wx1 - wx0, 44, wz1 - wz0], t.quarter),
+    event: 'boss:enter',
+    spawn: { pos: spawnPos, yaw: A.spawn.yaw + dyaw },
+  };
+  const extract = arenaPoint([A.floorMin[0] + 5, 0, A.center[1]], t);
+  const lo = arenaPoint([A.corridorX[0], MISSION_ARENA_BOTTOM, wz0 - 1], t);
+  const hi = arenaPoint([wx1 + 1, A.wallHeight, wz1 + 1], t);
+  const bounds = {
+    min: [Math.min(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.min(lo[2], hi[2])] as Vec3Tuple,
+    max: [Math.max(lo[0], hi[0]), Math.max(lo[1], hi[1]), Math.max(lo[2], hi[2])] as Vec3Tuple,
+  };
+  return { transform: t, geometry, primitives, checkpoint, killVolume, zone, extract, bounds };
 }

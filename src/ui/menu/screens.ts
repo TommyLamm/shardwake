@@ -27,7 +27,9 @@ export interface MenuActions {
    * 暫停選單依目前關卡改變的按鈕（M4-02）：travel = 前往按鈕的文字（null = 不顯示）、restart = 重新開始按鈕的文字、
    * timeTrial = 是否顯示計時賽。省略時用 M1 的固定按鈕。
    */
-  context?(): { travel: string | null; restart: string; timeTrial: boolean };
+  context?(): { travel: string | null; restart: string; timeTrial: boolean; abandon?: boolean };
+  /** 放棄任務（M4-05）：開啟確認子畫面（'abandon'）；context().abandon 為 true 時才顯示按鈕。 */
+  abandon?(): void;
 }
 
 export const SCREEN = {
@@ -121,6 +123,7 @@ export class PauseScreen implements MenuScreen {
   private travelBtn: HTMLButtonElement | null = null;
   private restartBtn: HTMLButtonElement | null = null;
   private trialBtn: HTMLButtonElement | null = null;
+  private abandonBtn: HTMLButtonElement | null = null;
   private ctxKey = '';
 
   constructor(private readonly deps: RootScreenDeps) {}
@@ -132,6 +135,8 @@ export class PauseScreen implements MenuScreen {
     this.travelBtn = a.travel ? button(t('menu.travelTraining'), () => a.travel?.(), { variant: 'primary', sound: 'none', class: 'sw-btn-travel' }) : null;
     this.restartBtn = button(t('menu.restartTraining'), () => a.restartTraining(), { sound: 'none', class: 'sw-btn-restart' });
     this.trialBtn = a.startTimeTrial ? button(t('menu.timeTrial'), () => a.startTimeTrial?.(), { sound: 'none', class: 'sw-btn-trial' }) : null;
+    this.abandonBtn = a.abandon ? button(t('menu.abandonMission'), () => a.abandon?.(), { variant: 'danger', class: 'sw-btn-abandon' }) : null;
+    if (this.abandonBtn) this.abandonBtn.hidden = true;
     return h('section', { class: 'sw-root-screen sw-pause-screen' }, [
       h('div', { class: 'sw-panel sw-root-panel sw-pause-panel' }, [
         h('h2', { class: 'sw-pause-title', text: t('menu.paused') }),
@@ -146,6 +151,7 @@ export class PauseScreen implements MenuScreen {
           button(t('menu.resetPosition'), () => a.resetPosition(), { sound: 'none' }),
           this.restartBtn,
           this.trialBtn,
+          this.abandonBtn,
           button(t('menu.toTitle'), () => a.toTitle(), { variant: 'danger', sound: 'ui.back' }),
           fs.el,
         ]),
@@ -162,7 +168,7 @@ export class PauseScreen implements MenuScreen {
   update(): void {
     const ctx = this.deps.actions.context?.();
     if (ctx) {
-      const key = `${ctx.travel}|${ctx.restart}|${ctx.timeTrial}`;
+      const key = `${ctx.travel}|${ctx.restart}|${ctx.timeTrial}|${ctx.abandon}`;
       if (key !== this.ctxKey) {
         this.ctxKey = key;
         if (this.travelBtn) {
@@ -171,6 +177,7 @@ export class PauseScreen implements MenuScreen {
         }
         if (this.restartBtn) this.restartBtn.textContent = ctx.restart;
         if (this.trialBtn) this.trialBtn.hidden = !ctx.timeTrial;
+        if (this.abandonBtn) this.abandonBtn.hidden = !ctx.abandon;
       }
     }
     const notes = [...(this.menuRef?.status.notes ?? [])];

@@ -22,6 +22,8 @@
 //   bosses: { [bossId]: { attempts, kills, bestTime, highestTier, firstClearAt } }   // M3-04 Boss 戰紀錄（可省略）
 //   stash: [SerializedItem | SerializedModule…],      // M4-02 錨點站的倉庫（可省略）
 //   vendor: { refresh, stock: [物品…], buyback: [{ item, price }…] }   // M4-02 軍需官的庫存與買回清單（可省略）
+//   missions: { completed, failed, abandoned, xp, credits, bestTime, seed, seedState,      // M4-05 任務紀錄與任務終端的選擇（可省略）
+//               selection: { biome, difficulty, objective, modifiers }, last: {…} }
 // }
 // 相容性（預覽版與已發布版共用遊戲來源，可能共用存檔）：
 // - 不認得的頂層欄位與 profile／equipped 裡不認得的欄位原樣保留並寫回；progression 整個原樣保留。
@@ -36,6 +38,10 @@
 //   （倉庫裡的物品不會因為用舊版本開啟而消失）；沒有這兩個欄位的舊存檔讀成空倉庫、商人未生成（第一次進錨點站時依任務次數生成）。
 //   倉庫裡無法解讀的物品原樣保留在 stash 末尾；買回清單裡無法解讀的項目原樣保留；庫存裡無法解讀的物品略過（庫存可以重新生成，
 //   不是玩家的物品）；vendor 裡不認得的欄位原樣保留。stats.missionReturns（任務返回次數）是商人刷新的種子。
+// - M4-05 的 missions（任務完成／失敗／放棄次數、累計經驗與晶幣、最快完成時間、任務終端的種子序列與上次的選擇、上次的結算摘要）
+//   同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它當成不認得的頂層欄位原樣保留；沒有 missions 的舊存檔讀成空的紀錄
+//   （第一次開任務終端時從固定的種子序列起點產生種子）。不認得的欄位原樣保留；不是物件時整個欄位原樣保留。
+//   任務進行中的狀態不寫進存檔：任務中重新整理會回到錨點站，已拾取的物品（背包、晶幣）照常保留，沒有完成獎勵。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
 import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
@@ -114,6 +120,33 @@ export interface SavedVendor {
   extra: JsonObject;
 }
 
+/** 任務紀錄（M4-05）。 */
+export interface SavedMissions {
+  completed: number;
+  failed: number;
+  abandoned: number;
+  /** 累計任務經驗（M5-01 的等級讀取）與任務完成獎勵的晶幣。 */
+  xp: number;
+  credits: number;
+  /** 最快完成時間（秒；0 = 尚未完成）。 */
+  bestTime: number;
+  /** 任務終端目前的種子與種子序列的 Rng 狀態。 */
+  seed: number;
+  seedState: number;
+  /** 上次的選擇（不認得的值在讀取時改用預設）。 */
+  selection: { biome: string; difficulty: number; objective: string; modifiers: string[] } | null;
+  /** 上次的結算摘要（原樣保留的 JSON 物件）。 */
+  last: JsonObject | null;
+  /** 不認得的欄位（較新版本）：原樣保留。 */
+  extra: JsonObject;
+}
+
+export const MISSION_RECORD_FIELDS = ['completed', 'failed', 'abandoned', 'xp', 'credits', 'bestTime', 'seed', 'seedState'] as const;
+
+export function emptyMissions(): SavedMissions {
+  return { completed: 0, failed: 0, abandoned: 0, xp: 0, credits: 0, bestTime: 0, seed: 0, seedState: 0, selection: null, last: null, extra: {} };
+}
+
 /** Boss 戰紀錄（M3-04；id → 紀錄）。 */
 export interface BossRecord {
   /** 開始挑戰次數。 */
@@ -155,6 +188,8 @@ export interface SaveData {
   stash: GearItem[];
   /** 商人（M4-02；null = 尚未生成）。 */
   vendor: SavedVendor | null;
+  /** 任務紀錄（M4-05；null = 還沒有任務紀錄）。 */
+  missions: SavedMissions | null;
   preserved: SavePreserved;
 }
 
@@ -184,11 +219,12 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
     bosses: {},
     stash: [],
     vendor: null,
+    missions: null,
     preserved: emptyPreserved(),
   };
 }
 
-const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses', 'stash', 'vendor']);
+const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses', 'stash', 'vendor', 'missions']);
 const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
 const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
 
@@ -362,6 +398,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
   const bosses = parseBossRecords(s.bosses, preserved, warnings);
   const stash = parseStash(s.stash, preserved, warnings, itemMigrations, moduleMigrations);
   const vendor = parseVendor(s.vendor, preserved, warnings, itemMigrations, moduleMigrations);
+  const missions = parseMissions(s.missions, preserved, warnings);
 
   const meta: Partial<SaveMeta> = {};
   if (finite(s.savedAt)) meta.savedAt = s.savedAt;
@@ -382,6 +419,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
       bosses,
       stash,
       vendor,
+      missions,
       preserved,
     },
     format,
@@ -427,7 +465,46 @@ export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: num
         : serializeBossRecords(d.bosses ?? {}, d.preserved.bosses ?? {}),
     // M4-02：倉庫與商人（沒有內容時不寫；原本不是陣列／物件的內容已由 preserved.fields 原樣寫回）。
     ...serializeHub(d),
+    // M4-05：任務紀錄（沒有時不寫）。
+    ...(d.missions ? { missions: serializeMissions(d.missions) } : {}),
   };
+}
+
+function serializeMissions(m: Readonly<SavedMissions>): JsonObject {
+  const out: JsonObject = { ...m.extra };
+  for (const k of MISSION_RECORD_FIELDS) out[k] = k === 'bestTime' ? Math.round(m[k] * 10) / 10 : Math.max(0, Math.round(m[k]));
+  if (m.selection) out.selection = { biome: m.selection.biome, difficulty: m.selection.difficulty, objective: m.selection.objective, modifiers: [...m.selection.modifiers] };
+  if (m.last) out.last = cloneJson(m.last);
+  return out;
+}
+
+/** 解讀 missions：已知的計數取非負數（seed／seedState 取 32 位元整數），不認得的欄位放進 extra；不是物件時原樣保留整個欄位。 */
+function parseMissions(raw: unknown, preserved: SavePreserved, warnings: string[]): SavedMissions | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isJsonObject(raw)) {
+    warnings.push('missions 不是物件，原樣保留');
+    preserved.fields.missions = cloneJson(raw) as JsonObject;
+    return null;
+  }
+  const out = emptyMissions();
+  for (const k of MISSION_RECORD_FIELDS) {
+    const v = raw[k];
+    if (v === undefined) continue;
+    if (finite(v) && v >= 0) out[k] = k === 'seed' || k === 'seedState' ? Math.floor(v) >>> 0 : v;
+    else warnings.push(`missions.${k} 不是非負數，已略過`);
+  }
+  const sel = raw.selection;
+  if (isJsonObject(sel)) {
+    out.selection = {
+      biome: typeof sel.biome === 'string' ? sel.biome : 'skyCity',
+      difficulty: Number.isInteger(sel.difficulty) && (sel.difficulty as number) >= 0 ? (sel.difficulty as number) : 0,
+      objective: typeof sel.objective === 'string' ? sel.objective : 'exterminate',
+      modifiers: Array.isArray(sel.modifiers) ? sel.modifiers.filter((x): x is string => typeof x === 'string') : [],
+    };
+  } else if (sel !== undefined && sel !== null) warnings.push('missions.selection 不是物件，已略過');
+  if (isJsonObject(raw.last)) out.last = cloneJson(raw.last);
+  out.extra = cloneJson(pickUnknown(raw, new Set([...MISSION_RECORD_FIELDS, 'selection', 'last'])));
+  return out;
 }
 
 const serializeGear = (it: GearItem): unknown => (it.kind === 'module' ? serializeModule(it) : serializeItem(it));

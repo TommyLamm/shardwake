@@ -46,12 +46,19 @@
 //               相同種子在頁面內重新生成完全相同；寶箱數量與內容一致；導航網格沿入口 → Boss 大門的路徑每一段都走得到，每個連接都跨得過門洞；
 //               在戰鬥區開始房間的遭遇戰（生成預警）；場景切換到另一個種子再回來（載入畫面標題含種子、資源回到基準、著色器程式數不增加）；
 //               批次驗證 200 個種子；調參面板的俯瞰圖；#mission= 格式錯誤時改用錨點站、不出錯。有 --shots 時存下 M4-04-*.png。
+//   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
+//               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
 //               M2-05：再以 #debug&nolock&training 重新載入，開背包、雙擊裝備、關閉回到遊玩。
 //               M3-01：同一頁在 crossOriginIsolated = false 下導航網格已生成，生成 6 個測試敵人後 AI 正常思考。
 //               M4-02：同一頁切換到錨點站再回到訓練室（場景切換流程），背包不變。
+//   loop        M4-05：平台模擬頁的 iframe 內完整循環：錨點站 → 任務終端（滑鼠選難度、類型、修飾詞，預估獎勵）→ 出發 → 任務地圖
+//               （目標 HUD、羅盤、閘門關著）→ 主要目標（除錯捷徑完成）→ 閘門打開 → 競技場 Boss 甦醒（任務難度）→ 擊毀（除錯捷徑）
+//               → 撤離點 → 結算（暫停原因 debrief、Esc 不關閉）→ 返回錨點站：經驗、晶幣、任務紀錄、任務返回次數寫入存檔；
+//               再出發一次 → 暫停選單「放棄任務」（確認）→ 結算（沒有獎勵）→ 再挑戰（同一個種子重新載入）→ 返回標題（回到錨點站）。
+//               有 --shots 時存下 M4-05-terminal.png、M4-05-hud.png、M4-05-boss.png、M4-05-extract.png、M4-05-debrief.png、M4-05-abandon.png。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -117,6 +124,192 @@ async function withBrowser(flags, fn) {
   } finally {
     await browser.close();
   }
+}
+
+
+// ── M4-05：任務循環（在遊戲頁面內執行；ev(expr) 回傳 JSON 可序列化的值）──
+const MISSION_WAIT = `const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms, what) => { const end = performance.now() + ms; while (!fn()) { if (performance.now() > end) throw new Error('逾時：' + what); await wait(50); } };`;
+async function missionLoop(ev, shot) {
+  const out = {};
+  // 1. 錨點站：開始遊玩、記下存檔的起點。
+  out.start = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    sw.panel.close();
+    sw.menuActions.start();
+    await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+    sw.health.config.invulnerable = true;
+    sw.ai.AI_CONFIG.lootDrops = false;
+    // Boss 的掉落裡有晶幣（站在撤離點附近會自動拾取）：另外記下，核對任務獎勵時扣掉。
+    window.__loopPicked = 0;
+    sw.bus.on('loot:pickup', (e) => { if (e.kind === 'credits') window.__loopPicked += e.amount; });
+    const m = sw.missionFlow.progress;
+    return { level: sw.levels.current.id, credits: sw.loot.backpack.credits, completed: m.completed, xp: m.xp, returns: sw.hub.missionReturns() };
+  })()`);
+  if (out.start.level !== 'anchor-station') throw new Error(`沒有從錨點站開始 ${JSON.stringify(out.start)}`);
+  // 2. 任務終端（滑鼠）：難度「困難」、類型「殲滅」、修飾詞「護盾強化」，預估獎勵更新後出發。
+  out.terminal = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    sw.hub.openScreen('terminal');
+    await until(() => document.querySelector('.sw-term-mission') && document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+    const reward0 = document.querySelector('.sw-term-reward').textContent;
+    document.querySelector('.sw-term-chip[data-difficulty="1"]').click();
+    document.querySelector('.sw-term-chip[data-kind="exterminate"]').click();
+    document.querySelector('.sw-term-chip[data-mod="shieldBoost"]').click();
+    await wait(600);
+    const reward1 = document.querySelector('.sw-term-reward').textContent;
+    const seed = document.querySelector('.sw-term-seed').value;
+    const sel = sw.missionFlow.progress.selection;
+    return { reward0, reward1, seed, sel, pause: sw.game.pauseReason };
+  })()`);
+  if (out.terminal.reward0 === out.terminal.reward1 || out.terminal.sel.difficulty !== 1 || out.terminal.sel.objective !== 'exterminate' || !out.terminal.sel.modifiers.includes('shieldBoost'))
+    throw new Error(`任務終端選擇異常 ${JSON.stringify(out.terminal)}`);
+  await shot('M4-05-terminal.png');
+  out.deploy = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    document.querySelector('[data-action="depart"]').click();
+    await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+    await wait(600);
+    const f = sw.missionFlow.flow, run = f.run;
+    const hud = (sel) => { const el = document.querySelector(sel); return !!el && !el.hidden && el.offsetParent !== null; };
+    return { level: sw.levels.current.id, seed: run.mission.seedText, difficulty: run.mission.difficulty, objective: run.objective, mods: run.selection.modifiers, gate: run.gateOpen,
+      shieldMods: sw.enemies.globalMods.length, lines: document.querySelectorAll('.sw-mobj-line').length, hudObj: hud('.sw-mobj'), compass: hud('.sw-mcompass'), lives: run.respawnsLeft, combat: run.plan.combatRooms.length };
+  })()`);
+  if (out.deploy.seed !== out.terminal.seed || out.deploy.difficulty !== 1 || out.deploy.objective !== 'exterminate' || out.deploy.gate || out.deploy.shieldMods !== 2 || out.deploy.lines !== 3 || !out.deploy.hudObj || !out.deploy.compass)
+    throw new Error(`任務開始異常 ${JSON.stringify(out.deploy)}`);
+  await shot('M4-05-hud.png');
+  // 3. 主要目標（除錯捷徑）→ 閘門打開 → 走進競技場 → Boss 甦醒 → 擊毀。
+  out.boss = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    const f = sw.missionFlow.flow, run = f.run;
+    sw.missionFlow.debugCompletePrimary();
+    await until(() => run.gateOpen, 3000, '閘門打開');
+    const g = run.plan.arena.geometry;
+    const cp = run.plan.arena.checkpoint;
+    sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, cp.yaw * Math.PI / 180, 0);
+    await wait(300);
+    const cx = (g.floorMin[0] + g.floorMax[0]) / 2, cz = (g.floorMin[1] + g.floorMax[1]) / 2;
+    const fx = cp.pos[0] + (cx - cp.pos[0]) * 0.35, fz = cp.pos[2] + (cz - cp.pos[2]) * 0.35;
+    const yaw = Math.atan2(-(g.center[0] - fx), -(g.center[1] - fz));
+    sw.player.teleport({ x: fx, y: g.floorY + 0.1, z: fz }, yaw, 0);
+    sw.input.view.set(yaw, 0.12);
+    await until(() => run.bossActive && sw.boss.system.active, 8000, 'Boss 甦醒');
+    const difficulty = sw.boss.system.difficulty ?? null;
+    await wait(2500);
+    return { stage: run.stageKind, difficulty, cp: cp.id, bossActive: run.bossActive };
+  })()`);
+  await shot('M4-05-boss.png');
+  out.extract = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    const f = sw.missionFlow.flow, run = f.run;
+    await until(() => sw.boss.system.boss.state === 'fight', 15000, 'Boss 開場結束');
+    sw.boss.killBoss();
+    await until(() => run.stageKind === 'extract' && f.state === 'extract', 15000, '撤離階段');
+    await wait(1500);
+    const e = run.plan.extract;
+    const g = run.plan.arena.geometry;
+    const yaw = Math.atan2(-(g.center[0] - e[0]), -(g.center[1] - e[2]));
+    // 站在撤離點往競技場中央 8 m 處，回頭看撤離點（光柱與地面環）。
+    sw.player.teleport({ x: e[0] - Math.sin(yaw) * 8, y: e[1] + 0.1, z: e[2] - Math.cos(yaw) * 8 }, yaw + Math.PI, 0);
+    sw.input.view.set(yaw + Math.PI, 0.02);
+    await wait(700);
+    const markers = f.markers().map((m) => m.kind);
+    return { stage: run.stageKind, defeated: run.stats.bossDefeated, markers, extractVisible: sw.missionFlow.visuals.root.children.some((c) => c.visible && c.children.length === 3) };
+  })()`);
+  await shot('M4-05-extract.png');
+  out.debrief = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    const f = sw.missionFlow.flow, run = f.run;
+    const e = run.plan.extract;
+    sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+    await until(() => sw.game.mode === 'paused' && sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief', 10000, '結算畫面');
+    await wait(300);
+    // Esc 不關閉結算。
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
+    await wait(200);
+    const stillDebrief = sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief';
+    const d = sw.missionFlow.debrief();
+    const saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
+    return { result: d.result, xp: d.reward.xp, credits: d.reward.credits, kills: d.stats.kills, time: Math.round(d.stats.time), title: document.querySelector('.sw-debrief-title').textContent, stillDebrief,
+      saved: saved ? { completed: saved.missions?.completed ?? null, xp: saved.missions?.xp ?? null, credits: saved.currencies?.credits ?? null, returns: saved.stats?.missionReturns ?? null } : null,
+      backpack: sw.loot.backpack.credits, picked: window.__loopPicked };
+  })()`);
+  await shot('M4-05-debrief.png');
+  const s0 = out.start;
+  const d = out.debrief;
+  if (d.result !== 'success' || d.xp <= 0 || d.credits <= 0 || !d.stillDebrief) throw new Error(`結算異常 ${JSON.stringify(d)}`);
+  if (d.backpack !== s0.credits + d.credits + d.picked) throw new Error(`晶幣沒有發放 ${JSON.stringify({ s0, d })}`);
+  if (d.saved && (d.saved.completed !== s0.completed + 1 || d.saved.xp !== s0.xp + d.xp || d.saved.credits !== d.backpack || d.saved.returns !== s0.returns + 1))
+    throw new Error(`結算沒有存檔 ${JSON.stringify({ s0, d })}`);
+  // 4. 返回錨點站。
+  out.home = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    document.querySelector('.sw-debrief-hub').click();
+    await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+    await wait(300);
+    return { level: sw.levels.current.id, state: sw.missionFlow.flow.state, gravity: sw.player.gravityScale, mods: sw.enemies.globalMods.length, hud: !document.querySelector('.sw-mobj').hidden, returns: sw.hub.missionReturns() };
+  })()`);
+  if (out.home.state !== 'idle' || out.home.gravity !== 1 || out.home.mods !== 0 || out.home.hud) throw new Error(`回到錨點站後狀態異常 ${JSON.stringify(out.home)}`);
+  // 5. 再出發（Boss 戰、低重力）→ 暫停選單「放棄任務」→ 結算（沒有獎勵）→ 再挑戰 → 返回標題。
+  out.abandon = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    const credits0 = sw.loot.backpack.credits;
+    const abandoned0 = sw.missionFlow.progress.abandoned;
+    sw.hub.openScreen('terminal');
+    await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+    document.querySelector('.sw-term-chip[data-kind="boss"]').click();
+    document.querySelector('.sw-term-chip[data-mod="shieldBoost"]').click();
+    document.querySelector('.sw-term-chip[data-mod="lowGravity"]').click();
+    document.querySelector('[data-action="depart"]').click();
+    await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+    const run1 = sw.missionFlow.flow.run;
+    const gate = run1.gateOpen, gravity = sw.player.gravityScale, objective = run1.objective;
+    sw.game.pause('user');
+    await until(() => document.documentElement.dataset.swMenu === 'pause', 3000, '暫停選單');
+    await wait(100);
+    const btn = document.querySelector('.sw-btn-abandon');
+    const shown = !!btn && !btn.hidden;
+    btn.click();
+    await until(() => document.querySelector('.sw-abandon-confirm')?.offsetParent, 3000, '放棄確認');
+    document.querySelector('.sw-abandon-confirm').click();
+    await until(() => sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief', 5000, '放棄後的結算');
+    await wait(200);
+    const d = sw.missionFlow.debrief();
+    return { gate, gravity, objective, shown, result: d.result, xp: d.reward.xp, credits: sw.loot.backpack.credits - credits0, abandoned: sw.missionFlow.progress.abandoned - abandoned0, seed: run1.mission.seedText, title: document.querySelector('.sw-debrief-title').textContent };
+  })()`);
+  await shot('M4-05-abandon.png');
+  const a = out.abandon;
+  if (!a.gate || a.gravity !== 0.6 || a.objective !== 'boss' || !a.shown || a.result !== 'abandoned' || a.xp !== 0 || a.credits !== 0 || a.abandoned !== 1) throw new Error(`放棄任務異常 ${JSON.stringify(a)}`);
+  out.retry = await ev(`(async () => {
+    ${MISSION_WAIT}
+    const sw = window.__shardwake;
+    document.querySelector('.sw-debrief-retry').click();
+    await until(() => !sw.hub.flow.busy && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '再挑戰');
+    const run = sw.missionFlow.flow.run;
+    const r = { seed: run.mission.seedText, objective: run.objective, lives: run.respawnsLeft };
+    sw.game.pause('user');
+    await wait(100);
+    sw.menuActions.toTitle();
+    await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'title', 60000, '返回標題 → 錨點站');
+    r.title = { level: sw.levels.current.id, mode: sw.game.mode, state: sw.missionFlow.flow.state, abandoned: sw.missionFlow.progress.abandoned };
+    return r;
+  })()`);
+  if (out.retry.seed !== a.seed || out.retry.objective !== 'boss' || out.retry.title.state !== 'idle') throw new Error(`再挑戰或返回標題異常 ${JSON.stringify(out.retry)}`);
+  return out;
+}
+
+
+function loopSummary(o) {
+  return `錨點站 → 任務 ${o.deploy.seed}（困難・殲滅・護盾強化，${o.deploy.combat} 個戰鬥區）→ 閘門開啟 → Boss（難度 ${o.boss.difficulty}）→ 撤離 → 結算（${o.debrief.title}，${o.debrief.time} s、經驗 +${o.debrief.xp}、晶幣 +${o.debrief.credits}，已存檔）→ 錨點站（任務返回 ${o.home.returns}）；` +
+    `再出發（Boss 戰・低重力）→ 放棄任務 → 結算（${o.abandon.title}，沒有獎勵）→ 再挑戰（同一個種子 ${o.retry.seed}）→ 返回標題（${o.retry.title.level}）`;
 }
 
 const server = await serveDir(dist);
@@ -1909,6 +2102,8 @@ try {
         sw.panel.close();
         sw.menuActions.start();
         sw.health.config.invulnerable = true;
+        // M4-05：這個情境檢查生成的地圖本身——關掉任務流程的自動遭遇戰（傳送進房間時不生成敵人，資源基準才一致）。
+        sw.missionFlow.config.autoEncounters = false;
         const m = sw.missions.current();
         return { level: sw.levels.current.id, look: sw.look.profileId, biome: sw.rooms.biome.active?.id ?? null, nav: sw.nav.report ? { ok: sw.nav.report.ok, ms: Math.round(sw.nav.report.ms), tris: sw.nav.report.navTriangles } : null,
           seed: m?.seedText ?? null, rooms: m?.layout.rooms.length ?? 0, combat: m?.layout.combatZones ?? 0, branches: m?.layout.branches.length ?? 0, minutes: m?.layout.minutes ?? 0, genMs: m ? +m.ms.total.toFixed(1) : null,
@@ -2079,6 +2274,59 @@ try {
         `${fight.module} 遭遇戰（${fight.template}、預算 ${fight.budget}）預警 ${fight.pending}、敵人 ${fight.alive}；批次 200 種子 ${Math.round(batch.ms)} ms 全部通過；` +
         `切換 ${travelMs.join('／')} ms，資源回到基準，程序貼圖 ${Math.max(...trips.map((t) => t.texMiB))} MiB／預算 ${base.budgetMiB}；格式錯誤的種子改用錨點站`
       );
+    });
+
+    await scenario('refresh', async () => {
+      // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      const before = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.save.deleteSave();
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.health.config.invulnerable = true;
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        document.querySelector('.sw-term-chip[data-kind="cores"]').click();
+        document.querySelector('[data-action="depart"]').click();
+        await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+        const run = sw.missionFlow.flow.run;
+        // 任務中：拾取武器、撿晶幣、拿一顆晶核（攜帶減速）。
+        const item = sw.loot.generate({ level: 7, seed: 4242, rarity: 'epic' });
+        sw.loot.takeWeapon(item, false);
+        sw.loot.backpack.addCredits(321);
+        const core = run.cores[0];
+        sw.missionFlow.flow.pickCore(core.id);
+        await wait(200);
+
+        sw.save.flush('test');
+        const m = sw.missionFlow.progress;
+        return { uid: item.uid, credits: sw.loot.backpack.credits, count: sw.loot.backpack.count, completed: m.completed, failed: m.failed, abandoned: m.abandoned, xp: m.xp, returns: sw.hub.missionReturns(),
+          hash: location.hash, carried: run.carried, seed: run.mission.seedText };
+      })()`);
+      if (before.hash !== '#debug&nolock' || before.carried !== 1) throw new Error(`任務中狀態異常 ${JSON.stringify(before)}`);
+      await page.evaluate(`location.reload()`).catch(() => {});
+      await sleep(500);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`重新整理後啟動失敗：${realErrors(page).join('；')}`);
+      const after = await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        const m = sw.missionFlow.progress;
+        const saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
+        return { level: sw.levels.current.id, state: sw.missionFlow.flow.state, has: sw.loot.backpack.items.some((i) => i.uid === ${JSON.stringify(before.uid)}),
+          credits: sw.loot.backpack.credits, count: sw.loot.backpack.count, completed: m.completed, failed: m.failed, abandoned: m.abandoned, xp: m.xp, returns: sw.hub.missionReturns(),
+          missionKeys: saved?.missions ? Object.keys(saved.missions).sort() : null, gravity: sw.player.gravityScale };
+      })()`);
+      await page.close();
+      const keys = ['abandoned', 'bestTime', 'completed', 'credits', 'failed', 'seed', 'seedState', 'selection', 'xp'];
+      if (after.level !== 'anchor-station' || after.state !== 'idle' || !after.has || after.credits !== before.credits || after.count !== before.count) throw new Error(`重新整理後物品不一致 ${JSON.stringify({ before, after })}`);
+      if (after.completed !== before.completed || after.failed !== before.failed || after.abandoned !== before.abandoned || after.xp !== before.xp || after.returns !== before.returns) throw new Error(`重新整理後出現了任務獎勵或紀錄 ${JSON.stringify({ before, after })}`);
+      if (!after.missionKeys || after.missionKeys.some((k) => !keys.includes(k) && k !== 'last')) throw new Error(`存檔 missions 有未預期的欄位 ${JSON.stringify(after.missionKeys)}`);
+      return `任務 ${before.seed}（回收晶核）中拾取史詩武器、+321 晶幣、攜帶 1 顆晶核 → 重新整理：回到錨點站、背包 ${after.count} 件與晶幣 ${after.credits} 一致、任務紀錄與返回次數不變、存檔 missions 欄位 ${after.missionKeys.join('／')}`;
     });
 
     await scenario('cover', async () => {
@@ -2300,6 +2548,87 @@ try {
         const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
         if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
         return `embedded=${state.embedded}、crossOriginIsolated=${state.coi}、#demo 連招完成；iframe 內開背包 → 雙擊裝備 → 關閉回到遊玩；導航網格 ${inv.ai.navMs} ms、6 個敵人思考 ${inv.ai.thinks} 次（SharedArrayBuffer：${inv.ai.sab}）${inv.tex ? `；程序貼圖 ${inv.tex.mode}${inv.tex.workers ? ` × ${inv.tex.workers}` : ''}（與主執行緒相同：${inv.tex.same}）` : ''}；場景切換 訓練室 → 錨點站 ${inv.travel.ms[0]} ms → 訓練室 ${inv.travel.ms[1]} ms（背包不變）`;
+      });
+    } finally {
+      sim.kill();
+    }
+  });
+
+  await scenario('loop', async () => {
+    // M4-05：平台模擬頁的 iframe 內完整循環（--loop-direct 改在一般分頁執行，除錯用）。
+    if (args.includes('--loop-direct')) {
+      return withBrowser(FLAGS, async (browser) => {
+        const page = await browser.newPage(`${server.url}#debug&nolock`);
+        await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        await page.evaluate(`window.__shardwake.save.deleteSave()`);
+        const shot = async (name) => {
+          if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+        };
+        const out = await missionLoop((e) => page.evaluate(e), shot);
+        const errs = realErrors(page);
+        await page.close();
+        if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+        return loopSummary(out);
+      });
+    }
+    const env = { ...process.env, SIM_PLATFORM_PORT: '4183', SIM_GAME_PORT: '4184' };
+    const sim = spawn(process.execPath, [resolve(root, 'scripts/platform-sim.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      await new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error('平台模擬頁沒有啟動')), 10000);
+        sim.stdout.on('data', (d) => String(d).includes('平台模擬頁') && (clearTimeout(t), res()));
+        sim.on('exit', (code) => rej(new Error(`平台模擬頁結束（${code}）`)));
+      });
+      return await withBrowser(FLAGS, async (browser) => {
+        const page = await browser.newPage('http://localhost:4183/');
+        await page.waitFor(`document.getElementById('game') && document.getElementById('game').src`, { timeout: 10000 });
+        let frameSession = null;
+        const frameConsole = [];
+        page.on((msg) => {
+          if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') frameSession = msg.params.sessionId;
+        });
+        browser.onEvent((msg) => {
+          if (msg.sessionId && msg.sessionId === frameSession) {
+            if (msg.method === 'Runtime.exceptionThrown') frameConsole.push(msg.params.exceptionDetails.exception?.description ?? 'exception');
+            if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') frameConsole.push(msg.params.args.map((a) => a.value ?? a.description).join(' '));
+          }
+        });
+        await page.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+        await page.evaluate(`(() => { const f = document.getElementById('game'); f.src = f.src.split('#')[0] + '#debug&nolock'; })()`);
+        const fe = async (expr) => {
+          const r = await browser.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, frameSession);
+          if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+          return r.result.value;
+        };
+        const end = Date.now() + 120000;
+        let embedded = null;
+        for (;;) {
+          await sleep(500);
+          if (frameSession) {
+            try {
+              await browser.send('Runtime.enable', {}, frameSession);
+              const st = JSON.parse(await fe(`JSON.stringify({ ok: location.hash.includes('nolock') && document.documentElement.dataset.swBoot === 'ready' && !!window.__shardwake, embedded: document.documentElement.dataset.swEmbedded })`));
+              if (st.ok) {
+                embedded = st.embedded;
+                break;
+              }
+            } catch {
+              /* iframe 載入中 */
+            }
+          }
+          if (Date.now() > end) throw new Error('iframe 內的遊戲沒有載入');
+        }
+        await fe(`window.__shardwake.save.deleteSave()`);
+        // 截圖：iframe 在平台頁面內的位置（整頁截圖，包含平台外框）。
+        const shot = async (name) => {
+          if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+        };
+        const out = await missionLoop(fe, shot);
+        await fe(`window.__shardwake.save.deleteSave()`);
+        await page.close();
+        const errs = frameConsole.filter((t) => !IGNORED.some((re) => re.test(t)));
+        if (errs.length) throw new Error(`iframe 主控台錯誤：${errs.join('；')}`);
+        return `embedded=${embedded}；${loopSummary(out)}`;
       });
     } finally {
       sim.kill();

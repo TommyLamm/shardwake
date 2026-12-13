@@ -264,6 +264,8 @@ export class PlayerController implements GameSystem {
   private readonly pendingImpulse = { x: 0, y: 0, z: 0 };
   /** 這一步的重力（套用時記錄，用來做梯形積分修正）。 */
   private gravityThisStep = 0;
+  /** 重力倍率（M4-05 任務修飾詞「低重力」；1 = 正常）。 */
+  gravityScale = 1;
   private footstepAccum = 0;
 
   // ── 跑牆／蹬牆跳／攀爬（M1-06）──
@@ -659,6 +661,8 @@ export class PlayerController implements GameSystem {
    * g 省略時為玩家重力；跑牆傳入依曲線計算的重力。
    */
   applyGravity(dt: number, g: number = this.config.gravity): void {
+    // M4-05：任務修飾詞「低重力」以 gravityScale 縮放（跳躍初速仍由未縮放的重力推得，所以跳得更高、滯空更久）。
+    g *= this.gravityScale;
     this.velocity.y = Math.max(this.velocity.y - g * dt, -this.config.maxFallSpeed);
     this.gravityThisStep = g;
   }

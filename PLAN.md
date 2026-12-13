@@ -51,7 +51,7 @@
 | [M4-02](docs/plans/M4-02-hub-station.md) | 錨點站（基地） | M2（建議先完成 M3、M4-01） | 完成 |
 | [M4-03](docs/plans/M4-03-room-kits-biome1.md) | 房間模組與第一個生態區 | M4-02（建議先完成 M3-03） | 完成 |
 | [M4-04](docs/plans/M4-04-mission-generator.md) | 任務地圖生成器 | M4-03 | 完成 |
-| [M4-05](docs/plans/M4-05-mission-flow.md) | 任務流程、目標、結算與 v0.4.0 ★ | M4-04、M3-04 | 未開始 |
+| [M4-05](docs/plans/M4-05-mission-flow.md) | 任務流程、目標、結算與 v0.4.0 ★ | M4-04、M3-04 | 完成（v0.4.0 發布尚未取得授權，未執行） |
 | [M5-01](docs/plans/M5-01-progression-skills.md) | 等級與技能樹 | M4 | 未開始 |
 | [M5-02](docs/plans/M5-02-grenades-overdrive.md) | 手雷與超載技能 | M5-01 | 未開始 |
 | [M5-03](docs/plans/M5-03-difficulty-endgame.md) | 難度階級、終局深潛與製作 | M5-01 | 未開始 |

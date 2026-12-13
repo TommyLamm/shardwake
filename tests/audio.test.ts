@@ -445,15 +445,20 @@ function makeEngine(opts: { ctx?: FakeAudioContext | null; throws?: boolean } = 
 describe('AudioEngine', () => {
   it('預渲染：全部音效與 5 把武器的開火、變體數、總時間（記錄實測值）', async () => {
     const engine = new AudioEngine({ config: defaultAudioConfig(), createContext: () => null, log: quiet });
+    const cpu0 = process.cpuUsage();
     const report = await engine.prerender(archetypeAudio);
+    const cpu = process.cpuUsage(cpu0);
+    const cpuMs = (cpu.user + cpu.system) / 1000;
     expect(report.sounds).toBe(Object.keys(SOUND_DEFS).length + archetypeAudio.length);
     expect(report.variants).toBeGreaterThanOrEqual(report.sounds * 1);
     console.info(
       `[M1-13] 預渲染（Node）：${report.sounds} 種、${report.variants} 個變體、${report.seconds.toFixed(1)} s 音訊、` +
-        `${(report.bytes / 1048576).toFixed(1)} MiB、${report.ms.toFixed(0)} ms`,
+        `${(report.bytes / 1048576).toFixed(1)} MiB、${report.ms.toFixed(0)} ms（CPU ${cpuMs.toFixed(0)} ms）`,
     );
-    // 驗收門檻 1.5 s 在瀏覽器量測；測試機的負載不定，這裡放寬為 3 s
-    expect(report.ms).toBeLessThan(3000);
+    // 驗收門檻 1.5 s 在瀏覽器量測；這裡是 Node 的冒煙檢查，門檻 3 s。
+    // 量這個測試行程的 CPU 時間而不是牆鐘時間：整套平行執行時其他測試檔搶 CPU，牆鐘時間會被拉長到 3 s 以上（M4-05 起穩定發生），
+    // CPU 時間只反映預渲染本身的工作量（vitest 預設 forks，每個測試檔一個行程）。
+    expect(cpuMs).toBeLessThan(3000);
   });
 
   it('解鎖前：不建立 AudioContext、play 直接丟棄（不發聲）；玩家操作後才建立並建好音訊圖', () => {

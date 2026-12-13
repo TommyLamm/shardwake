@@ -403,6 +403,8 @@ export class BossVisuals {
   private readonly wallMat: THREE.ShaderMaterial;
   private readonly wallPos: Float32Array;
   private readonly arc: THREE.Mesh;
+  private arcSize: [number, number] = [1, 1];
+  private arenaVersion = -1;
   private readonly arcMat: THREE.ShaderMaterial;
   private readonly missileBody: THREE.InstancedMesh;
   private readonly missileTip: THREE.InstancedMesh;
@@ -602,6 +604,7 @@ export class BossVisuals {
     const d = a.max[1] - a.min[1];
     const pg = new THREE.PlaneGeometry(w, d, 1, 1);
     pg.rotateX(-Math.PI / 2);
+    this.arcSize = [w, d];
     this.arcMat = new THREE.ShaderMaterial({
       name: 'boss:arcZones',
       vertexShader: ARC_VS,
@@ -659,21 +662,36 @@ export class BossVisuals {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const bdef = sys.arenaGeometry.barrier;
-    this.barrier = new THREE.Mesh(new THREE.PlaneGeometry(bdef.size[2], bdef.size[1]), this.barrierMat);
+    this.barrier = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.barrierMat);
     this.barrier.name = 'boss:barrier';
-    this.barrier.position.set(bdef.pos[0], bdef.pos[1], bdef.pos[2]);
-    this.barrier.rotation.y = Math.PI / 2;
     this.barrier.renderOrder = 5;
     this.barrier.visible = false;
     this.root.add(this.barrier);
+    this.syncArena();
     this.setBodyVisible(false);
+  }
+
+  /** 依目前的競技場擺放入口屏障與地面電弧平面（M4-05：任務地圖的競技場可能旋轉 90° 的倍數）。 */
+  syncArena(): void {
+    const sys = this.sys;
+    this.arenaVersion = sys.arenaVersion;
+    const b = sys.arenaGeometry.barrier;
+    // 屏障是薄板：薄的方向是 x（入口朝 ±x）時平面轉 90°，寬度取 z；否則不轉，寬度取 x。
+    const thinX = b.size[0] <= b.size[2];
+    this.barrier.scale.set(thinX ? b.size[2] : b.size[0], b.size[1], 1);
+    this.barrier.rotation.y = thinX ? Math.PI / 2 : 0;
+    this.barrier.position.set(b.pos[0], b.pos[1], b.pos[2]);
+    const a = sys.arcs.floor;
+    this.arc.position.set((a.min[0] + a.max[0]) / 2, a.y + 0.035, (a.min[1] + a.max[1]) / 2);
+    this.arc.scale.set((a.max[0] - a.min[0]) / this.arcSize[0], 1, (a.max[1] - a.min[1]) / this.arcSize[1]);
+    (this.arcMat.uniforms.uCenter!.value as THREE.Vector2).set(a.center.x, a.center.z);
   }
 
   // ── 每畫面 ─────────────────────────────────────────────
 
   render(alpha: number, time: number, dt: number): void {
     const sys = this.sys;
+    if (sys.arenaVersion !== this.arenaVersion) this.syncArena();
     const b = sys.boss;
     const st = this.style;
     const gs = this.glow.glowScale;

@@ -94,13 +94,16 @@ export class SceneFlow {
     return this.o.targetOf(this.o.levels.current?.id ?? null);
   }
 
-  /** 前往目的地；已在目的地或切換中時不動作（回傳 null）。 */
-  async travel(target: TravelTarget, spawnId?: string): Promise<TravelResult | null> {
+  /**
+   * 前往目的地；已在目的地或切換中時不動作（回傳 null）。
+   * force：已在目的地時也重新載入（M4-05「重新開始任務」：同一個種子重新生成並重新開始）。
+   */
+  async travel(target: TravelTarget, spawnId?: string, opts: { force?: boolean } = {}): Promise<TravelResult | null> {
     if (this._busy) return null;
     const o = this.o;
     const fromLevel = o.levels.current?.id ?? null;
     const from = o.targetOf(fromLevel);
-    if (from === target) return null;
+    if (from === target && !opts.force) return null;
     this._busy = true;
     const now = o.now ?? (() => performance.now());
     const wait = o.wait ?? defaultWait;
@@ -155,12 +158,13 @@ export class SceneFlow {
       result.error = err instanceof Error ? err.message : String(err);
       result.ms = now() - t0;
       console.warn('[shardwake] 切換關卡失敗，回到出發的關卡', err);
-      // 回到出發的關卡（沒有出發關卡或再失敗就丟出，由呼叫端顯示錯誤畫面）。
-      if (from && from !== target) {
+      // 回到出發的關卡（沒有出發關卡或再失敗就丟出，由呼叫端顯示錯誤畫面）；重新載入同一個目的地失敗時回到錨點站。
+      const back: TravelTarget | null = from && from !== target ? from : opts.force ? 'hub' : null;
+      if (back) {
         try {
-          const back = o.create(from);
-          await o.levels.load(back, { waitForVisuals: true });
-          o.place(back, undefined, target);
+          const lvl = o.create(back);
+          await o.levels.load(lvl, { waitForVisuals: true });
+          o.place(lvl, undefined, target);
           await o.warmup();
         } catch (err2) {
           this.finish(result);

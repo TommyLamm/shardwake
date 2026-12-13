@@ -21,6 +21,7 @@ import { HostileBolts, type CapsuleLike, type HostileBolt } from '@/combat/Hosti
 import type { TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
+import type { EnemyStatMod } from '@/ai/EnemyStats';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import type { DropSource } from '@/loot/LootTables';
@@ -71,6 +72,8 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   readonly name = 'enemies';
   readonly order = SystemOrder.ai;
   readonly enemies: Enemy[] = [];
+  /** M4-05：套用到每個新生成敵人的數值修正（任務修飾詞「護盾強化」；任務結束時清空）。 */
+  globalMods: EnemyStatMod[] = [];
   readonly bolts: HostileBolts;
   readonly ordnance: Ordnance;
   readonly config: AiConfig;
