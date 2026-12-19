@@ -31,9 +31,9 @@ import {
   type InventoryResult,
 } from '@/inventory/Inventory';
 import type { GearPreviewRow } from '@/gear/GearSystem';
-import { moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
+import { moduleEffectLines, moduleScore, summarizeModule, variantNumbers } from '@/gear/ModuleGenerator';
 import { isModuleItem, isWeaponItem, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
-import { MODULE_SLOT_IDS, MODULE_TYPES, isModuleSlotId, type ModuleSlotId } from '@/gear/ModuleTables';
+import { MODULE_SLOT_IDS, MODULE_TYPES, isModuleSlotId, moduleVariant, type ModuleSlotId } from '@/gear/ModuleTables';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import { MANUFACTURERS } from '@/loot/tables/manufacturers';
 import { RARITIES, RARITY_IDS, type RarityId } from '@/loot/tables/rarity';
@@ -890,7 +890,8 @@ export class InventoryScreen implements MenuScreen {
         v.el.style.removeProperty('--rt');
         delete v.el.dataset.rarity;
         v.name.set(MODULE_TYPES[slot].name);
-        v.sub.set(t('inv.module.empty'));
+        const standard = moduleVariant(slot, null);
+        v.sub.set(standard ? t('inv.module.standard', { name: standard.name }) : t('inv.module.empty'));
       }
     }
   }
@@ -1035,7 +1036,12 @@ export class InventoryScreen implements MenuScreen {
     if (item?.junk) flags.push(t('inv.flag.junk'));
     this.dFlags.set(flags.join(' · '));
     if (!item) {
-      this.dCompare.set(t('inv.module.emptyTip', { slot: type.name }));
+      const standard = moduleVariant(mslot, null);
+      this.dCompare.set(
+        standard
+          ? `${t('inv.module.standard', { name: standard.name })}（${variantNumbers(mslot, standard.id, 1)}）。${t('inv.module.emptyTip', { slot: type.name })}`
+          : t('inv.module.emptyTip', { slot: type.name }),
+      );
       this.dStats.root.hidden = true;
       this.dAffixes.hidden = true;
       this.dActions.replaceChildren();
@@ -1053,8 +1059,8 @@ export class InventoryScreen implements MenuScreen {
       this.dPreviewTitle.textContent = inSlot ? t('inv.preview.unequip') : t('inv.preview.title');
       this.dPreview.set(previewCells(preview));
     }
-    this.dAffixes.replaceChildren(...summary.affixes.map((line) => h('li', { text: line })));
-    this.dAffixes.hidden = summary.affixes.length === 0;
+    this.dAffixes.replaceChildren(...moduleEffectLines(summary).map((line) => h('li', { text: line })));
+    this.dAffixes.hidden = moduleEffectLines(summary).length === 0;
     // 操作
     const acts: HTMLElement[] = [];
     const uid = item.uid;

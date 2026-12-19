@@ -110,6 +110,8 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   };
   /** 額外的預警外觀（M3-03：遭遇戰的生成預警）。 */
   readonly telegraphHooks: TelegraphHook[] = [];
+  /** 世界時間倍率（M5-02 時間緩流；1 = 正常）。只縮放這個系統，固定步長與玩家不變。 */
+  timeScale = 1;
   private readonly byId = new Map<string, Enemy>();
   private readonly lootCtx: EnemyLootContext = { difficulty: 0, levelBonus: 0, elite: false };
   private readonly evElite: GameEvents['elite:spawned'] = { id: '', defId: '', affixes: [], position: v3() };
@@ -642,6 +644,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
 
   fixedUpdate(dt: number): void {
     const t0 = now();
+    dt *= this.timeScale;
     this.time += dt;
     this.flyingContext.time = this.time;
     this.updatePlayer();

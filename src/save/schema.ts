@@ -12,7 +12,7 @@
 //   profile: { createdAt, playTime },                 // ms 時間戳；遊玩秒數
 //   inventory: [SerializedItem | SerializedModule…],  // 背包（物品只存正規化擲骰值，見 ItemInstance.ts、gear/ModuleItem.ts）
 //   equipped: { weapons: [SerializedItem | null…], activeSlot,      // 武器欄（null = M1 原型武器）
-//               modules: { shield, thruster, grapple } },          // M2-06 模組欄（SerializedModule | null；缺少時全部為空）
+//               modules: { shield, thruster, grapple, grenade, overdrive } },          // M2-06 模組欄（SerializedModule | null；缺少時全部為空）
 //   currencies: { credits },                          // 晶幣；之後的貨幣（晶核碎片…）加在同一個物件
 //   ammo: { normal, special, heavy },                 // 備彈池（單位）
 //   unlocks: [],                                      // 預留（M4、M5）
@@ -31,7 +31,10 @@
 // - format 比目前新：不讀取也不寫入（SaveSystem 進入保護模式），避免舊版本覆蓋新版本的存檔。
 // - M2-06 的模組（inventory 裡 kind 'module' 的物品、equipped.modules）是「加欄位」的相容變更，格式仍是 1：
 //   M2-05 以前的版本把模組當成無法解讀的物品原樣保留、把 equipped.modules 當成不認得的欄位保留，不會刪掉。
-//   沒有 modules 的舊存檔讀成三個空的模組欄。
+//   沒有 modules 的舊存檔讀成空的模組欄。
+// - M5-02 的模組欄 grenade、overdrive 與模組物品的 variant（手雷、超載核心的類型）同樣是「加欄位」的相容變更，格式仍是 1：
+//   沒有的舊存檔讀成空欄（使用制式手雷與制式超頻）。M5-01 以前的版本把這兩欄當成不認得的模組欄、把背包與倉庫裡的這類模組當成
+//   無法解讀的物品，全部原樣保留並寫回；只有軍需官庫存裡的會被略過（可重新生成）。不認得的 variant 原樣保留，以預設類型運作。
 // - M3-04 的 bosses（Boss 戰紀錄）同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它當成不認得的頂層欄位原樣保留；
 //   沒有 bosses 的舊存檔讀成空的紀錄。紀錄裡不認得的欄位（較新版本加的）原樣保留並寫回；不是物件的紀錄原樣保留。
 // - M4-02 的 stash（倉庫）與 vendor（商人）同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它們當成不認得的頂層欄位原樣保留
@@ -44,7 +47,7 @@
 //   任務進行中的狀態不寫進存檔：任務中重新整理會回到錨點站，已拾取的物品（背包、晶幣）照常保留，沒有完成獎勵。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
 import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
-import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
+import { MODULE_SLOT_IDS, moduleSlotRecord, type ModuleSlotId } from '@/gear/ModuleTables';
 import { parseItem, serializeItem, type ItemInstance, type SerializedItem } from '@/loot/ItemInstance';
 import {
   ITEM_MIGRATIONS,
@@ -229,7 +232,7 @@ const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
 const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
 
 export function emptyModules(): Record<ModuleSlotId, ModuleItem | null> {
-  return { shield: null, thruster: null, grapple: null };
+  return moduleSlotRecord(() => null);
 }
 
 function pickUnknown(obj: JsonObject, known: ReadonlySet<string>): JsonObject {

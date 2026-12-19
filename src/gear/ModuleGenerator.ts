@@ -4,6 +4,8 @@
 //   亂數序列的消耗順序固定（稀有度、模組欄、3 個基礎數值、3 個詞綴擲骰、名稱），而且「指定條件」時仍照樣抽取，
 //   所以同種子、同條件 → 完全相同的模組；指定其中一項條件不會改變其他欄位的擲骰值。
 //   詞綴用獨立的亂數（seed ^ hash('shardwake:module-affix')）挑選與決定等級，不改變上面的序列。
+//   M5-02：沒有指定模組欄時，用另一個獨立的亂數（seed ^ hash('shardwake:module-support')）決定是否換成手雷或超載核心，並挑選類型；
+//   沒有換掉的種子生成的模組與加入新欄位之前完全相同。
 //   affixes（調參面板、測試）：優先放入這些詞綴（同一模組欄、種類相符的才放得進去），其餘照常抽取。
 // moduleEffects(item)：基礎數值與詞綴 → StatMod（寫入 StatAggregator 的 gear 層）與 perk（GearPerks）。
 // moduleLines(item)：介面用的說明（基礎數值一行一個、詞綴一行一個），數字與效果一致。
@@ -16,6 +18,8 @@ import {
   MODULE_RARITY_SLOTS,
   MODULE_SLOT_IDS,
   MODULE_TYPES,
+  SUPPORT_SLOT_IDS,
+  moduleVariant,
   type ModuleAffixDef,
   type ModuleConfig,
   type ModuleSlotId,
@@ -28,6 +32,8 @@ import { tierWeight } from '@/loot/affixes/roll';
 import { LOOT_CONFIG, clampLevel, levelScale, type LootConfig } from '@/loot/tables/config';
 import { RARITIES, RARITY_IDS, type RarityDef, type RarityId } from '@/loot/tables/rarity';
 import { pickWeighted } from '@/loot/WeaponGenerator';
+import { grenadeType } from '@/grenades/GrenadeConfig';
+import { overdriveType } from '@/overdrive/OverdriveConfig';
 import { PLAYER_STAT_INFO, type PlayerStatId } from '@/stats/PlayerStats';
 import type { StatMod } from '@/stats/StatAggregator';
 
@@ -57,6 +63,8 @@ export interface GenerateModuleOptions {
   seed: number;
   rarity?: RarityId;
   slot?: ModuleSlotId;
+  /** 指定類型（手雷、超載核心；該欄沒有這個類型時照常抽取）。 */
+  variant?: string;
   /** 優先放入的詞綴 id。 */
   affixes?: readonly string[];
   acquiredAt?: number;
@@ -65,6 +73,8 @@ export interface GenerateModuleOptions {
 /** 基礎數值的擲骰數（固定，維持亂數序列）。 */
 const STAT_DRAWS = 3;
 const AFFIX_DRAWS = 3;
+/** 原本的模組欄（主亂數序列仍只在這些欄位中挑選）。 */
+const BASE_SLOT_IDS: readonly ModuleSlotId[] = MODULE_SLOT_IDS.filter((s) => !SUPPORT_SLOT_IDS.includes(s));
 const hex8 = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 const q4 = (x: number): number => Math.round(x * 1e4) / 1e4;
 const lerp = (r: readonly [number, number], t: number): number => r[0] + (r[1] - r[0]) * t;
@@ -83,8 +93,24 @@ export function generateModule(options: Readonly<GenerateModuleOptions>, tables:
   let rarity: RarityId = options.rarity ?? pickWeighted(RARITY_IDS, (id) => tables.rarities[id].weight, uRarity) ?? 'common';
   // 模組沒有原型稀有度。
   if (rarity === 'prototype') rarity = 'legendary';
-  const slot: ModuleSlotId = options.slot ?? pickWeighted(MODULE_SLOT_IDS, (id) => tables.types[id].weight, uSlot) ?? 'shield';
+  let slot: ModuleSlotId = options.slot ?? pickWeighted(BASE_SLOT_IDS, (id) => tables.types[id].weight, uSlot) ?? 'shield';
+  // 手雷與超載核心：獨立的亂數（順序固定：是否替換、哪一欄、類型）。
+  const extra = new Rng((seed ^ hashSeed('shardwake:module-support')) >>> 0);
+  const uSupport = extra.float();
+  const uWhich = extra.float();
+  const uVariant = extra.float();
+  if (!options.slot) {
+    const weightOf = (ids: readonly ModuleSlotId[]): number => ids.reduce((s, id) => s + Math.max(0, tables.types[id].weight), 0);
+    const support = weightOf(SUPPORT_SLOT_IDS);
+    if (support > 0 && uSupport * (support + weightOf(BASE_SLOT_IDS)) < support) slot = pickWeighted(SUPPORT_SLOT_IDS, (id) => tables.types[id].weight, uWhich) ?? slot;
+  }
   const type = tables.types[slot];
+  const variants = type.variants;
+  const variant = variants
+    ? options.variant && Object.hasOwn(variants, options.variant)
+      ? options.variant
+      : (pickWeighted(Object.keys(variants), (id) => variants[id]!.weight, uVariant) ?? type.defaultVariant)
+    : undefined;
   const rdef = tables.rarities[rarity];
 
   const rolls: Record<string, number> = {};
@@ -103,7 +129,7 @@ export function generateModule(options: Readonly<GenerateModuleOptions>, tables:
   const key = nameKey ? tables.affixes[nameKey]!.nameKey : dominantRoll(type, rolls);
   const list = MODULE_NAME_ADJECTIVES[key] ?? MODULE_NAME_FALLBACK;
   const adj = list[Math.min(list.length - 1, Math.floor(uName * list.length))] ?? MODULE_NAME_FALLBACK[0]!;
-  const name = `「${adj}」${type.name}`;
+  const name = `「${adj}」${(variant && variants?.[variant]?.name) || type.name}`;
   const uid = `m${hex8(seed)}${hex8(hashSeed(`${slot}|${rarity}|${level}`))}`;
   return {
     uid,
@@ -118,6 +144,7 @@ export function generateModule(options: Readonly<GenerateModuleOptions>, tables:
     locked: false,
     junk: false,
     acquiredAt: options.acquiredAt ?? 0,
+    ...(variant !== undefined ? { variant } : {}),
   };
 }
 
@@ -264,6 +291,34 @@ export interface ModuleSummary {
   /** 基礎數值說明（與 stats 同順序）。 */
   stats: { id: string; stat: PlayerStatId; op: 'add' | 'mul'; value: number; text: string; lowerBetter: boolean }[];
   affixes: string[];
+  /** 類型說明（手雷的傷害與範圍、超載核心的效果；沒有類型的模組為 null）。 */
+  variant: { name: string; icon: string; description: string; numbers: string } | null;
+}
+
+/** 某類型在某物品等級的數字（不含玩家數值的加成）。 */
+export function variantNumbers(slot: ModuleSlotId, id: string | null | undefined, itemLevel: number, loot: Readonly<LootConfig> = LOOT_CONFIG): string {
+  const k = levelScale(itemLevel, loot);
+  if (slot === 'grenade') {
+    const g = grenadeType(id);
+    return `傷害 ${Math.round(g.damage * k)}・範圍 ${fmt(g.radius)} m${g.field ? `・拉扯 ${fmt(g.field.radius)} m ${fmt(g.field.duration)} 秒` : g.fuse > 0 ? `・引信 ${fmt(g.fuse)} 秒` : ''}`;
+  }
+  if (slot === 'overdrive') {
+    const o = overdriveType(id);
+    if (o.strike) return `${o.strike.shells} 發・每發傷害 ${Math.round(o.strike.damage * k)}・預警 ${fmt(o.strike.delay)} 秒`;
+    if (o.slow) return `敵人時間 ×${fmt(o.slow.scale)}・${fmt(o.duration)} 秒`;
+    return `射速 +${Math.round((o.rate?.bonus ?? 0) * 100)}%・無限彈藥・${fmt(o.duration)} 秒`;
+  }
+  return '';
+}
+
+function summarizeVariant(item: Readonly<ModuleItem>): ModuleSummary['variant'] {
+  const v = moduleVariant(item.slot, item.variant);
+  return v ? { name: v.name, icon: v.icon, description: v.description, numbers: variantNumbers(item.slot, item.variant, item.itemLevel) } : null;
+}
+
+/** 介面的效果清單：類型說明（手雷、超載核心）一行，其後每個詞綴一行。 */
+export function moduleEffectLines(s: Readonly<ModuleSummary>): string[] {
+  return s.variant ? [`${s.variant.icon} ${s.variant.name}：${s.variant.description}（${s.variant.numbers}）`, ...s.affixes] : s.affixes;
 }
 
 /** 介面用的摘要。 */
@@ -274,7 +329,7 @@ export function summarizeModule(item: Readonly<ModuleItem>, tables: Readonly<Mod
     return { id: s.id, stat: s.stat, op: s.op, value, text: moduleStatText(s, value), lowerBetter: PLAYER_STAT_INFO[s.stat].lowerBetter === true };
   });
   const affixes = item.affixes.filter((a) => a.id).map((a) => moduleAffixText(a, item.itemLevel, tables));
-  return { stats, affixes };
+  return { stats, affixes, variant: summarizeVariant(item) };
 }
 
 /** 模組的「分數」（排序用）：基礎數值的平均擲骰 + 每個詞綴 0.5。 */

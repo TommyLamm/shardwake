@@ -242,6 +242,27 @@ export class GroundLocomotion extends Locomotion {
     return true;
   }
 
+  /**
+   * 小步位移（M5-02 奇點手雷；每步幾公分）：只在導航網格上移動。候選點離網格超過 0.25 m（網格邊緣、牆邊、平台邊）時不動，
+   * 所以不會被拉進牆裡或拉出平台。保留插值用的上一步位置，並重新要求原本的移動目標（AI 的決策不受影響）。
+   */
+  nudge(dx: number, dz: number): boolean {
+    if (!this.valid || this.leaping || this.onLink) return false;
+    const p = this.nudgeTmp;
+    p.x = this.position.x + dx;
+    p.y = this.position.y + this.nav.config.cellHeight;
+    p.z = this.position.z + dz;
+    if (!this.nav.closestPoint(p, this.snapped)) return false;
+    const s = this.snapped;
+    if (Math.hypot(s.x - p.x, s.z - p.z) > 0.25 || Math.abs(s.y - p.y) > 0.6) return false;
+    const agent = this.agent!;
+    agent.teleport({ x: s.x, y: s.y, z: s.z });
+    this.readBack();
+    if (this.hasTarget) agent.requestMoveTarget({ x: this.target.x, y: this.target.y, z: this.target.z });
+    return true;
+  }
+  private readonly nudgeTmp = v3();
+
   /** 群體更新前：寫入這一步的最高速度（raw 參數，不配置記憶體）。 */
   preStep(): void {
     if (!this.valid) return;

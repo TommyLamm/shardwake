@@ -1,7 +1,7 @@
 // 動作清單：遊戲邏輯只認動作，不認按鍵。每個動作對應 InputFrame 位元遮罩中的一個位元
 // （ACTION_BIT），陣列順序就是位元順序：只能在尾端新增，不可重排或刪除（錄影與存檔依賴位元位置）。
-// 目前 30 個動作（M2-05 加上背包、比較；M5-01 加上技能樹）；位元遮罩是 32 位元整數，剩 2 個位元（M5-02 的手雷與超載）；
-// 超過 32 個動作時需改成兩個字。
+// 目前 32 個動作（M2-05 加上背包、比較；M5-01 技能樹；M5-02 手雷、超載），32 位元整數已用滿：再加動作時需改成兩個字。
+// 第 32 個動作（overdrive）的位元是 1 << 31：JS 位元運算的結果是負數，所以比較一律用 !== 0、存放前一律 >>> 0。
 
 export const ACTIONS = [
   // 移動
@@ -41,6 +41,9 @@ export const ACTIONS = [
   'compare',
   // M5-01：技能樹（只能接在尾端）
   'skills',
+  // M5-02：手雷與超載（只能接在尾端；32 個位元用滿）
+  'grenade',
+  'overdrive',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -91,6 +94,8 @@ export const ACTION_INFO: Readonly<Record<Action, ActionInfo>> = {
   inventory: { label: '背包', category: 'system', immediate: true },
   compare: { label: '比較詳細數值（按住）', category: 'combat' },
   skills: { label: '技能樹', category: 'system', immediate: true },
+  grenade: { label: '手雷（按住瞄準、放開投擲）', category: 'combat' },
+  overdrive: { label: '超載', category: 'combat' },
 };
 
 /** 可切換「按住／切換」的動作。 */

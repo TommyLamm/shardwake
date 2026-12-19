@@ -1,6 +1,6 @@
 // 地面模組的模型（M2-06）：幾個簡單的幾何體合併成一個頂點色網格（非索引，屬性與 M2-01 低細節槍模相同：
 // position／normal／color），放進地面掉落物的 BatchedMesh，與地上的武器共用材質、一次 multi-draw。
-// 剪影依模組欄區分：護盾 = 六角盾片、推進器 = 本體 + 兩個噴口、抓鉤 = 本體 + 鉤爪；稀有度色出現在發光條上。
+// 剪影依模組欄區分：護盾 = 六角盾片、推進器 = 本體 + 兩個噴口、抓鉤 = 本體 + 鉤爪、手雷 = 球體 + 保險桿、超載核心 = 豎立的八面體 + 環；稀有度色出現在發光條上。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ModuleSlotId } from '@/gear/ModuleTables';
@@ -13,6 +13,8 @@ export const MODULE_MODEL_COLORS: Record<ModuleSlotId | 'body' | 'trim', string>
   shield: '#5fc8ff',
   thruster: '#ff9a3c',
   grapple: '#7dff9a',
+  grenade: '#ff7a4a',
+  overdrive: '#b58cff',
 };
 
 /** 地面幾何的快取鍵。 */
@@ -61,6 +63,18 @@ export function buildModuleGeometry(slot: ModuleSlotId, rarity: RarityId): THREE
       list.push(part(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 8), C.thruster, x, 0, -0.123, Math.PI / 2));
     }
     list.push(part(new THREE.BoxGeometry(0.184, 0.018, 0.04), accent, 0, 0.03, 0.02));
+  } else if (slot === 'grenade') {
+    // 手雷：球體 + 上蓋與保險桿 + 稀有度色的腰環。
+    list.push(part(new THREE.IcosahedronGeometry(0.085, 1), C.body));
+    list.push(part(new THREE.CylinderGeometry(0.089, 0.089, 0.022, 10), accent));
+    list.push(part(new THREE.CylinderGeometry(0.035, 0.04, 0.05, 8), C.trim, 0, 0.095, 0));
+    list.push(part(new THREE.BoxGeometry(0.022, 0.012, 0.11), C.grenade, 0, 0.12, 0.04));
+  } else if (slot === 'overdrive') {
+    // 超載核心：豎立的八面體 + 稀有度色的環 + 上下托座。
+    list.push(part(new THREE.OctahedronGeometry(0.075), C.overdrive));
+    list.push(part(new THREE.TorusGeometry(0.11, 0.012, 5, 14), accent, 0, 0, 0, Math.PI / 2));
+    list.push(part(new THREE.CylinderGeometry(0.04, 0.055, 0.03, 8), C.body, 0, -0.1, 0));
+    list.push(part(new THREE.CylinderGeometry(0.055, 0.04, 0.03, 8), C.trim, 0, 0.1, 0));
   } else {
     // 抓鉤：圓柱本體 + 前端三爪 + 稀有度色的環。
     list.push(part(new THREE.CylinderGeometry(0.04, 0.045, 0.2, 8), C.body, 0, 0, 0, Math.PI / 2));

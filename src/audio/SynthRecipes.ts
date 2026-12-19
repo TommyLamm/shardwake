@@ -1539,6 +1539,27 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     gainDb: -8,
     minInterval: 0.5,
   }),
+  // 手雷與超載（M5-02）：短、層數少、變體少，控制預先算圖的時間。
+  'grenade.throw': sound('movement', recipe(0.16, [noise('white', { gain: 0.5, env: { attack: 0.02, decay: 0.09 }, filter: { type: 'bandpass', freq: 1400, q: 1 } })]), {
+    variants: 3,
+    gainDb: -12,
+    minInterval: 0.1,
+  }),
+  'grenade.contact': sound('impact', recipe(0.09, [tone('triangle', 620, { gain: 0.6, env: { decay: 0.05 } })]), { variants: 3, gainDb: -14, minInterval: 0.05, spatial: true }),
+  'grenade.gravity': sound('explosion', recipe(0.8, [tone('sine', 70, { gain: 0.8, freqEnd: 170, glide: 0.7, env: { attack: 0.08, decay: 0.6 } })]), {
+    variants: 3,
+    gainDb: -6,
+    minInterval: 0.2,
+    spatial: true,
+  }),
+  'overdrive.ready': sound('ui', recipe(0.3, [tone('triangle', 660, { gain: 0.5, env: { decay: 0.1 } }), tone('triangle', 990, { gain: 0.5, delay: 0.09, env: { decay: 0.18 } })]), {
+    variants: 3,
+    bus: 'ui',
+    gainDb: -10,
+    minInterval: 0.5,
+  }),
+  'overdrive.start': sound('movement', recipe(0.5, [tone('saw', 110, { gain: 0.45, freqEnd: 440, glide: 0.35, env: { attack: 0.02, decay: 0.4 } })]), { variants: 3, gainDb: -10, minInterval: 0.3 }),
+  'overdrive.end': sound('movement', recipe(0.36, [tone('sine', 420, { gain: 0.5, freqEnd: 130, glide: 0.3, env: { decay: 0.28 } })]), { variants: 3, gainDb: -12, minInterval: 0.3 }),
   'ui.back': sound('ui', recipe(0.26, [tone('sine', 1320, { gain: 0.5, env: { decay: 0.08 } }), tone('sine', 880, { gain: 0.6, delay: 0.06, env: { decay: 0.12 } })]), {
     variants: 3,
     bus: 'ui',

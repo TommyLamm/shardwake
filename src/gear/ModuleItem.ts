@@ -32,6 +32,8 @@ export interface ModuleItem {
   locked: boolean;
   junk: boolean;
   acquiredAt: number;
+  /** 類型（M5-02：手雷種類、超載核心種類；其他模組省略）。不認得的 id 原樣保留，效果用該欄的預設類型。 */
+  variant?: string;
 }
 
 /** 背包裡的任何物品。 */
@@ -62,6 +64,7 @@ export function serializeModule(item: Readonly<ModuleItem>): SerializedModule {
     locked: item.locked,
     junk: item.junk,
     acquiredAt: item.acquiredAt,
+    ...(item.variant !== undefined ? { variant: item.variant } : {}),
   };
 }
 
@@ -97,6 +100,7 @@ export function validateSerializedModule(raw: unknown): string[] {
   if (typeof r.locked !== 'boolean') errors.push('locked 必須是布林值');
   if (typeof r.junk !== 'boolean') errors.push('junk 必須是布林值');
   if (!isNum(r.acquiredAt)) errors.push('acquiredAt 必須是數字');
+  if (r.variant !== undefined && (typeof r.variant !== 'string' || r.variant.length === 0 || r.variant.length > 64)) errors.push('variant 必須是 1–64 字的字串');
   return errors;
 }
 

@@ -17,6 +17,7 @@ export const BULWARK: EnemyDef = {
   name: '堡壘',
   role: '重裝：正面能量盾、火箭齊射、震地',
   locomotion: 'ground',
+  dragMult: 0.35,
   defense: { shield: 0, armor: 380, hull: 420, shieldRegenDelay: 5, shieldRegenRate: 0 },
   perception: perceptionDef({ sightRange: 45, fovDeg: 120, closeRange: 7, reactionTime: 0.8, farReactionMult: 2, memoryTime: 8, hearingMult: 0.8, eyeHeight: 2.5 }),
   movement: movementDef({ speed: 2.6, combatSpeed: 2.8, acceleration: 8, turnRate: 75, radius: 1, height: 2.8, centerY: 1.5 }),

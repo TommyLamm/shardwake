@@ -6,6 +6,7 @@
 // 數值彙整見 StatAggregator.ts（基礎 → 裝備 → 技能 → 增益）。
 import type { PlayerHealthConfig } from '@/combat/PlayerHealth';
 import type { MovementConfig } from '@/player/MovementConfig';
+import { GRENADE_CONFIG } from '@/grenades/GrenadeConfig';
 import { StatAggregator, type StatRule } from '@/stats/StatAggregator';
 
 /** 可被修正的能力數值（MovementConfig 的欄位；M1-07 起由 Abilities.stat 讀取）。 */
@@ -74,10 +75,20 @@ export const MULT_STATS = [
   'damageHeavy',
   'elementPower',
   'elementChance',
+  // M5-02：手雷與超載（傷害、半徑、超載充能速度、持續時間、強度）。
+  'grenadeDamage',
+  'grenadeRadius',
+  'overdriveCharge',
+  'overdriveDuration',
+  'overdrivePower',
 ] as const;
 export type MultStat = (typeof MULT_STATS)[number];
 
-export const PLAYER_STAT_IDS = [...ABILITY_STATS, ...SHIELD_STATS, ...MULT_STATS] as const;
+/** 手雷充能（M5-02）：基礎值是 GRENADE_CONFIG 的 charges、rechargeTime（調參面板「手雷」）。 */
+export const GRENADE_STATS = ['grenadeCharges', 'grenadeRechargeTime'] as const;
+export type GrenadeStat = (typeof GRENADE_STATS)[number];
+
+export const PLAYER_STAT_IDS = [...ABILITY_STATS, ...SHIELD_STATS, ...MULT_STATS, ...GRENADE_STATS] as const;
 export type PlayerStatId = (typeof PLAYER_STAT_IDS)[number];
 
 export type PlayerStats = StatAggregator<PlayerStatId>;
@@ -105,6 +116,12 @@ export const PLAYER_STAT_RULES: Partial<Record<PlayerStatId, StatRule>> = {
   weaponSwapSpeed: { min: 0.1, max: 5 },
   weaponAdsSpeed: { min: 0.1, max: 5 },
   elementChance: { min: 0, max: 5 },
+  grenadeCharges: { min: 1, max: 8, integer: true },
+  grenadeRechargeTime: { min: 0.5 },
+  grenadeRadius: { min: 0.1, max: 3 },
+  overdriveCharge: { min: 0, max: 10 },
+  overdriveDuration: { min: 0.1, max: 4 },
+  overdrivePower: { min: 0.1, max: 4 },
 };
 
 /** 武器類型專精的分類（M5-01）：自動、精準、重型；不認得的原型不屬於任何一類。 */
@@ -142,6 +159,8 @@ export function createPlayerStats(src: PlayerStatsSources): PlayerStats {
     base: (key) => {
       if (ABILITY_SET.has(key)) return src.movement[key as AbilityStat] as number;
       if (SHIELD_SET.has(key)) return src.health ? src.health[key as ShieldStat] : SHIELD_DEFAULTS[key as ShieldStat];
+      if (key === 'grenadeCharges') return GRENADE_CONFIG.charges;
+      if (key === 'grenadeRechargeTime') return GRENADE_CONFIG.rechargeTime;
       return 1;
     },
     rules: PLAYER_STAT_RULES,
@@ -211,4 +230,11 @@ export const PLAYER_STAT_INFO: Record<PlayerStatId, PlayerStatInfo> = {
   damageHeavy: { label: '重型武器傷害', unit: '×' },
   elementPower: { label: '元素效果強度', unit: '×' },
   elementChance: { label: '元素觸發機率', unit: '×' },
+  grenadeDamage: { label: '手雷傷害', unit: '×' },
+  grenadeRadius: { label: '手雷範圍', unit: '×' },
+  overdriveCharge: { label: '超載充能', unit: '×' },
+  overdriveDuration: { label: '超載持續時間', unit: '×' },
+  overdrivePower: { label: '超載強度', unit: '×' },
+  grenadeCharges: { label: '手雷數量', unit: '枚' },
+  grenadeRechargeTime: { label: '手雷充能時間', unit: 's', lowerBetter: true },
 };

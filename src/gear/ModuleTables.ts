@@ -1,4 +1,5 @@
-// 裝備模組資料表（M2-06）：三種模組欄（護盾、推進器、抓鉤）、各自的基礎數值、詞綴與名稱。純資料，調參面板「裝備模組」可調。
+// 裝備模組資料表（M2-06；M5-02 加上手雷與超載核心，共 5 欄）：各自的基礎數值、詞綴與名稱。純資料，調參面板「裝備模組」可調。
+// 手雷與超載核心另有「類型」（variants：GrenadeConfig、OverdriveConfig 的資料），存在物品的 variant。
 //
 // - 模組物品只存正規化擲骰值（0–1），最終數值 = 這裡的範圍 × 擲骰值（與 M2-01 的武器相同），平衡調整會套用到舊物品。
 // - 基礎數值（stats）：每個模組都有，擲骰值依稀有度的擲骰下限（RARITIES.rollFloor）。
@@ -7,11 +8,20 @@
 //   詞綴的數值在等級範圍內以詞綴自己的擲骰值內插；mods 修正玩家數值（StatAggregator 的 gear 層），perk 是事件效果（GearPerks.ts）。
 //   說明文字的數字就是效果用的數字（百分比是 % 數值）。
 import type { RarityId } from '@/loot/tables/rarity';
+import { DEFAULT_GRENADE_TYPE, GRENADE_TYPES } from '@/grenades/GrenadeConfig';
+import { DEFAULT_OVERDRIVE_TYPE, OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import type { PlayerStatId } from '@/stats/PlayerStats';
 import type { StatMod } from '@/stats/StatAggregator';
 
-export type ModuleSlotId = 'shield' | 'thruster' | 'grapple';
-export const MODULE_SLOT_IDS: readonly ModuleSlotId[] = ['shield', 'thruster', 'grapple'];
+export type ModuleSlotId = 'shield' | 'thruster' | 'grapple' | 'grenade' | 'overdrive';
+export const MODULE_SLOT_IDS: readonly ModuleSlotId[] = ['shield', 'thruster', 'grapple', 'grenade', 'overdrive'];
+/** M5-02 加入的欄位：生成時用獨立的亂數決定是否換成這些欄位，其餘種子生成的模組與之前完全相同。 */
+export const SUPPORT_SLOT_IDS: readonly ModuleSlotId[] = ['grenade', 'overdrive'];
+
+/** 每一欄各一個值。 */
+export function moduleSlotRecord<T>(make: (slot: ModuleSlotId) => T): Record<ModuleSlotId, T> {
+  return Object.fromEntries(MODULE_SLOT_IDS.map((s) => [s, make(s)])) as Record<ModuleSlotId, T>;
+}
 
 export function isModuleSlotId(x: unknown): x is ModuleSlotId {
   return typeof x === 'string' && (MODULE_SLOT_IDS as readonly string[]).includes(x);
@@ -29,6 +39,15 @@ export interface ModuleStatDef {
   levelScaled?: boolean;
 }
 
+/** 模組的類型（M5-02：手雷種類、超載核心種類）。 */
+export interface ModuleVariantDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  weight: number;
+}
+
 export interface ModuleTypeDef {
   id: ModuleSlotId;
   name: string;
@@ -39,6 +58,9 @@ export interface ModuleTypeDef {
   weight: number;
   /** 地面模型配色（sRGB）。 */
   colors: { body: string; accent: string };
+  /** 類型（有的欄位才有）與不認得時使用的類型。 */
+  variants?: Readonly<Record<string, ModuleVariantDef>>;
+  defaultVariant?: string;
 }
 
 export const MODULE_TYPES: Record<ModuleSlotId, ModuleTypeDef> = {
@@ -77,6 +99,34 @@ export const MODULE_TYPES: Record<ModuleSlotId, ModuleTypeDef> = {
     ],
     weight: 1,
     colors: { body: '#cfd6cc', accent: '#2fae6a' },
+  },
+  grenade: {
+    id: 'grenade',
+    name: '手雷模組',
+    description: '決定手雷類型；充能時間、傷害與範圍',
+    stats: [
+      { id: 'recharge', stat: 'grenadeRechargeTime', op: 'mul', range: [1, 0.78] },
+      { id: 'damage', stat: 'grenadeDamage', op: 'mul', range: [1, 1.25] },
+      { id: 'radius', stat: 'grenadeRadius', op: 'mul', range: [1, 1.12] },
+    ],
+    weight: 0.75,
+    colors: { body: '#d6cfc6', accent: '#c9572f' },
+    variants: GRENADE_TYPES,
+    defaultVariant: DEFAULT_GRENADE_TYPE,
+  },
+  overdrive: {
+    id: 'overdrive',
+    name: '超載核心',
+    description: '決定超載技能；充能速度、持續時間與強度',
+    stats: [
+      { id: 'charge', stat: 'overdriveCharge', op: 'mul', range: [1, 1.2] },
+      { id: 'duration', stat: 'overdriveDuration', op: 'mul', range: [1, 1.2] },
+      { id: 'power', stat: 'overdrivePower', op: 'mul', range: [1, 1.2] },
+    ],
+    weight: 0.75,
+    colors: { body: '#d2cedb', accent: '#8a5bd6' },
+    variants: OVERDRIVE_TYPES,
+    defaultVariant: DEFAULT_OVERDRIVE_TYPE,
   },
 };
 
@@ -328,6 +378,130 @@ const LIST: ModuleAffixDef[] = [
     perk: 'grapple.slingshot',
     weight: 1,
   },
+  // ── 手雷（M5-02）──
+  {
+    id: 'grenade.extraCharge',
+    slot: 'grenade',
+    kind: 'normal',
+    nameKey: 'bandolier',
+    text: '手雷數量 +{charges}',
+    values: [{ id: 'charges', tiers: T([1, 1], [1, 1], [1, 1]) }],
+    mods: (v) => [{ stat: 'grenadeCharges', add: v.charges! }],
+    weight: 0.8,
+  },
+  {
+    id: 'grenade.payload',
+    slot: 'grenade',
+    kind: 'normal',
+    nameKey: 'payload',
+    text: '手雷傷害 +{pct}%',
+    values: [{ id: 'pct', tiers: T([8, 12], [12, 18], [18, 25]) }],
+    mods: (v) => [{ stat: 'grenadeDamage', mul: 1 + pct(v.pct!) }],
+    weight: 1,
+  },
+  {
+    id: 'grenade.wideBlast',
+    slot: 'grenade',
+    kind: 'normal',
+    nameKey: 'wideBlast',
+    text: '手雷範圍 +{pct}%',
+    values: [{ id: 'pct', tiers: T([6, 10], [10, 14], [14, 20]) }],
+    mods: (v) => [{ stat: 'grenadeRadius', mul: 1 + pct(v.pct!) }],
+    weight: 1,
+  },
+  {
+    id: 'grenade.killCharge',
+    slot: 'grenade',
+    kind: 'normal',
+    nameKey: 'scavenge',
+    text: '擊毀敵人時回充 {pct}% 的一枚手雷（冷卻 {cooldown} 秒）',
+    values: [{ id: 'pct', tiers: T([10, 14], [14, 18], [18, 24]) }],
+    fixed: { cooldown: 1 },
+    perk: 'grenade.killCharge',
+    weight: 0.9,
+  },
+  {
+    id: 'grenade.throwFury',
+    slot: 'grenade',
+    kind: 'normal',
+    nameKey: 'fury',
+    text: '投擲後 {duration} 秒武器傷害 +{pct}%',
+    values: [{ id: 'pct', tiers: T([8, 12], [12, 16], [16, 22]) }],
+    fixed: { duration: 4 },
+    perk: 'grenade.throwFury',
+    weight: 0.9,
+  },
+  {
+    id: 'grenade.legend.twin',
+    slot: 'grenade',
+    kind: 'legendary',
+    nameKey: 'twin',
+    text: '投擲時多投出一枚，造成 {pct}% 傷害（不消耗數量）',
+    values: [{ id: 'pct', tiers: T([45, 65], [45, 65], [45, 65]) }],
+    perk: 'grenade.twin',
+    weight: 1,
+  },
+  // ── 超載核心（M5-02）──
+  {
+    id: 'overdrive.quickCharge',
+    slot: 'overdrive',
+    kind: 'normal',
+    nameKey: 'conduit',
+    text: '超載充能 +{pct}%',
+    values: [{ id: 'pct', tiers: T([6, 10], [10, 15], [15, 20]) }],
+    mods: (v) => [{ stat: 'overdriveCharge', mul: 1 + pct(v.pct!) }],
+    weight: 1,
+  },
+  {
+    id: 'overdrive.longer',
+    slot: 'overdrive',
+    kind: 'normal',
+    nameKey: 'sustain',
+    text: '超載持續時間 +{pct}%（軌道打擊為砲彈數）',
+    values: [{ id: 'pct', tiers: T([8, 12], [12, 18], [18, 25]) }],
+    mods: (v) => [{ stat: 'overdriveDuration', mul: 1 + pct(v.pct!) }],
+    weight: 1,
+  },
+  {
+    id: 'overdrive.amplify',
+    slot: 'overdrive',
+    kind: 'normal',
+    nameKey: 'amplify',
+    text: '超載強度 +{pct}%（緩流更慢、超頻更快、轟炸傷害更高）',
+    values: [{ id: 'pct', tiers: T([8, 12], [12, 18], [18, 25]) }],
+    mods: (v) => [{ stat: 'overdrivePower', mul: 1 + pct(v.pct!) }],
+    weight: 1,
+  },
+  {
+    id: 'overdrive.barrier',
+    slot: 'overdrive',
+    kind: 'normal',
+    nameKey: 'barrier',
+    text: '啟動超載時回復 {pct}% 護盾',
+    values: [{ id: 'pct', tiers: T([25, 35], [35, 50], [50, 70]) }],
+    perk: 'overdrive.barrier',
+    weight: 0.9,
+  },
+  {
+    id: 'overdrive.haste',
+    slot: 'overdrive',
+    kind: 'normal',
+    nameKey: 'rushing',
+    text: '超載生效期間移動速度 +{pct}%',
+    values: [{ id: 'pct', tiers: T([8, 12], [12, 16], [16, 22]) }],
+    perk: 'overdrive.haste',
+    weight: 0.9,
+  },
+  {
+    id: 'overdrive.legend.residual',
+    slot: 'overdrive',
+    kind: 'legendary',
+    nameKey: 'residual',
+    text: '超載自然結束後保留 {pct}% 充能',
+    values: [{ id: 'pct', tiers: T([18, 28], [18, 28], [18, 28]) }],
+    perk: 'overdrive.residual',
+    weight: 1,
+  },
 ];
 
 export const MODULE_AFFIXES: Record<string, ModuleAffixDef> = Object.fromEntries(LIST.map((a) => [a.id, a]));
@@ -364,6 +538,18 @@ export const MODULE_NAME_ADJECTIVES: Record<string, readonly string[]> = {
   quake: ['震鉤', '撼地'],
   seize: ['擒拿', '奪命'],
   slingshot: ['彈弓', '投石'],
+  bandolier: ['彈帶', '滿袋'],
+  payload: ['重裝', '烈性'],
+  wideBlast: ['廣域', '擴散'],
+  scavenge: ['拾荒', '回收'],
+  fury: ['狂擲', '乘勢'],
+  twin: ['雙生', '成對'],
+  conduit: ['導流', '引能'],
+  sustain: ['綿長', '恆久'],
+  amplify: ['增幅', '極化'],
+  barrier: ['壁壘', '屏障'],
+  rushing: ['奔湧', '疾流'],
+  residual: ['餘燼', '迴響'],
   // 基礎數值
   capacity: ['厚實', '充盈'],
   delay: ['敏捷', '速應'],
@@ -374,6 +560,12 @@ export const MODULE_NAME_ADJECTIVES: Record<string, readonly string[]> = {
   cooldown: ['輕捷', '連環'],
   range: ['遠望', '長索'],
   pull: ['強拉', '巨力'],
+  recharge: ['速裝', '連投'],
+  damage: ['猛爆', '熾烈'],
+  radius: ['寬幅', '席捲'],
+  charge: ['蓄勢', '聚能'],
+  duration: ['延時', '長鳴'],
+  power: ['過載', '強能'],
 };
 
 export const MODULE_NAME_FALLBACK: readonly string[] = ['標準', '制式'];
@@ -383,6 +575,13 @@ export interface ModuleConfig {
   capacityGrowth: number;
   /** 分解得到的晶核碎片倍率（相對武器）。 */
   salvageMult: number;
+}
+
+/** 模組的類型資料；不認得的 id（較新版本）用該欄的預設類型；沒有類型的欄位回傳 null。 */
+export function moduleVariant(slot: ModuleSlotId, variant: string | null | undefined): ModuleVariantDef | null {
+  const type = MODULE_TYPES[slot];
+  if (!type.variants) return null;
+  return (variant && Object.hasOwn(type.variants, variant) ? type.variants[variant] : type.variants[type.defaultVariant ?? '']) ?? null;
 }
 
 export const MODULE_CONFIG: ModuleConfig = {

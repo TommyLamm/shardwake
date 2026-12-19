@@ -292,7 +292,11 @@ export class EncounterSystem implements GameSystem {
     return true;
   }
 
+  /** 世界時間倍率（M5-02 時間緩流；1 = 正常）。只縮放這個系統，固定步長與玩家不變。 */
+  timeScale = 1;
+
   fixedUpdate(dt: number): void {
+    dt *= this.timeScale;
     const d = this.director;
     if (!d) return;
     // 預警結束 → 生成。

@@ -354,6 +354,13 @@ export class DroneTarget extends TrainingTarget {
     v.z = dz * k;
   }
 
+  /** 奇點手雷的持續拉扯（M5-02）：改速度，移動邏輯照常限制在活動範圍內。 */
+  drag(toward: Readonly<Vec3Like>, speed: number, dt: number): boolean {
+    if (!(dt > 0)) return false;
+    this.pull(toward, speed, 0.8);
+    return true;
+  }
+
   getCenter(out: Vec3Like): Vec3Like {
     const p = this.motion.position;
     out.x = p.x;

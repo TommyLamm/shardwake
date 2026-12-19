@@ -1194,3 +1194,96 @@ body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
 .sw-mcompass-mark[data-kind='uplink'] {
   color: var(--sw-hud-warn);
 }
+
+/* ── 左下：手雷與超載（M5-02）──────────────────────── */
+.sw-support {
+  margin-top: calc(6px * var(--s));
+  white-space: nowrap;
+}
+
+.sw-support-key {
+  min-width: calc(16px * var(--s));
+  padding: calc(1px * var(--s)) calc(4px * var(--s));
+  border: 1px solid var(--sw-hud-line);
+  font-family: var(--sw-font-mono);
+  font-size: calc(10px * var(--s));
+  text-align: center;
+  color: var(--sw-text);
+}
+
+.sw-support-icon {
+  width: calc(16px * var(--s));
+  font-size: calc(15px * var(--s));
+  line-height: 1;
+  text-align: center;
+  color: var(--sw-text);
+}
+
+.sw-support-grenade.is-empty .sw-support-icon {
+  opacity: 0.4;
+}
+
+.sw-support-grenade.is-denied .sw-pips {
+  outline: 2px solid #ff8a5c;
+  outline-offset: calc(2px * var(--s));
+}
+
+.sw-support-grenade.is-aiming .sw-ability-label {
+  color: var(--sw-text);
+}
+
+.sw-support-track {
+  width: calc(84px * var(--s));
+  color: #8fa3ff;
+}
+
+.sw-support-state {
+  min-width: calc(34px * var(--s));
+  font-family: var(--sw-font-mono);
+}
+
+.sw-support-overdrive.is-ready .sw-support-track {
+  color: #ffd76a;
+  box-shadow: 0 0 0 calc(2px * var(--s)) #ffd76a;
+}
+
+.sw-support-overdrive.is-ready .sw-support-state,
+.sw-support-overdrive.is-active .sw-support-state {
+  color: #ffe9a8;
+  font-weight: 700;
+}
+
+.sw-overdrive-banner {
+  position: absolute;
+  left: 0;
+  top: calc(-190px * var(--s));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(15px * var(--s));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--sw-text);
+}
+
+/* 生效中的畫面邊框：靜態、不閃爍；三種核心的線條樣式不同。 */
+.sw-overdrive-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: calc(3px * var(--s)) solid rgb(127 216 255 / 70%);
+  box-shadow: inset 0 0 calc(90px * var(--s)) rgb(80 170 255 / 34%);
+}
+
+.sw-overdrive-frame[data-kind='rate'] {
+  border-style: dashed;
+  border-color: rgb(255 176 58 / 75%);
+  box-shadow: inset 0 0 calc(60px * var(--s)) rgb(255 150 40 / 22%);
+}
+
+.sw-overdrive-frame[data-kind='strike'] {
+  border-style: double;
+  border-width: calc(6px * var(--s));
+  border-color: rgb(255 228 92 / 70%);
+  box-shadow: none;
+}

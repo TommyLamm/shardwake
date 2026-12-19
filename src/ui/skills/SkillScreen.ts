@@ -32,8 +32,8 @@ export interface SkillScreenOptions {
   now?: () => number;
 }
 
-/** 畫布座標（未縮放的 px）。 */
-export const SKILL_LAYOUT = { cellW: 124, cellH: 112, nodeW: 118, nodeH: 68, treeGap: 40, top: 58, pad: 14 };
+/** 畫布座標（未縮放的 px）。bottom：最下面一列與縮放按鈕之間的空間（M5-02 起科技樹有第 6 列）。 */
+export const SKILL_LAYOUT = { cellW: 124, cellH: 112, nodeW: 118, nodeH: 68, treeGap: 40, top: 58, pad: 14, bottom: 78 };
 const COLS = 3;
 export const ZOOM_MIN = 0.7;
 export const ZOOM_MAX = 2.6;
@@ -55,7 +55,7 @@ export function nodePosition(n: Readonly<SkillNodeDef>): { x: number; y: number 
 export function worldSize(nodes: readonly SkillNodeDef[]): { w: number; h: number } {
   const L = SKILL_LAYOUT;
   const rows = nodes.reduce((m, n) => Math.max(m, n.pos[1] + 1), 1);
-  return { w: L.pad * 2 + SKILL_TREE_IDS.length * treeWidth() + (SKILL_TREE_IDS.length - 1) * L.treeGap, h: L.top + (rows - 1) * L.cellH + L.nodeH + L.pad };
+  return { w: L.pad * 2 + SKILL_TREE_IDS.length * treeWidth() + (SKILL_TREE_IDS.length - 1) * L.treeGap, h: L.top + (rows - 1) * L.cellH + L.nodeH + L.bottom };
 }
 
 /** 方向鍵的下一個節點：該方向上最近的（主軸距離 + 2 × 橫向偏移）；沒有時回傳原節點。 */

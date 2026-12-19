@@ -99,6 +99,11 @@ export interface Damageable {
   status?: DamageStatusView | null;
   /** 被拉向 toward（speed m/s；M2-06 抓鉤模組詞綴；不能移動的目標省略）。 */
   pull?(toward: Readonly<Vec3Like>, speed: number): void;
+  /**
+   * 持續拉扯（M5-02 奇點手雷；每個固定步呼叫）：往 toward 移動最多 speed × dt 公尺，不離開可走的範圍、不穿牆。
+   * 重型與精英依抗性打折；Boss、固定砲台與不能移動的目標省略或回傳 false。
+   */
+  drag?(toward: Readonly<Vec3Like>, speed: number, dt: number): boolean;
 }
 
 /** 碰撞體對應的目標與部位。 */

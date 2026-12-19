@@ -11,7 +11,7 @@ import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import { GEAR_PERKS, type GearBuffs, type GearHost, type GearPerkContext, type GearPerkHooks } from '@/gear/GearPerks';
 import type { ModuleItem } from '@/gear/ModuleItem';
-import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
+import { MODULE_SLOT_IDS, moduleSlotRecord, type ModuleSlotId } from '@/gear/ModuleTables';
 import { MODULE_TABLES, moduleEffects, type ModuleTables } from '@/gear/ModuleGenerator';
 import type { Vec3Like } from '@/physics/Physics';
 import { PLAYER_STAT_INFO, type PlayerStatId, type PlayerStats } from '@/stats/PlayerStats';
@@ -67,7 +67,7 @@ export class GearSystem implements GameSystem {
   constructor(private readonly options: GearSystemOptions) {
     this.stats = options.stats;
     this.tables = options.tables ?? MODULE_TABLES;
-    this.slots = { shield: { uid: null, hooks: [] }, thruster: { uid: null, hooks: [] }, grapple: { uid: null, hooks: [] } };
+    this.slots = moduleSlotRecord(() => ({ uid: null, hooks: [] }));
     this.buffApi = {
       set: (id, mods, duration) => this.setBuff(id, mods, duration),
       clear: (id) => this.clearBuff(id),
@@ -90,6 +90,13 @@ export class GearSystem implements GameSystem {
         bus.on('player:grappleFire', (e) => this.fireGrapple(e.origin, e.dir)),
         bus.on('player:grappleRelease', (e) => this.fireRelease(e.reason)),
         bus.on('target:killed', () => this.fire('onKill')),
+        bus.on('player:grenade', (e) => {
+          if (e.phase === 'throw' && !e.extra) this.fire('onGrenadeThrow');
+        }),
+        bus.on('player:overdrive', (e) => {
+          if (e.phase === 'start') this.fire('onOverdriveStart');
+          else if (e.phase === 'end') this.fireOverdriveEnd(e.natural);
+        }),
         bus.on('player:died', () => this.resetEffects()),
         bus.on('level:unloaded', () => this.resetEffects()),
       );
@@ -158,7 +165,7 @@ export class GearSystem implements GameSystem {
     hooks.reset?.(this.context(key));
   }
 
-  private fire(hook: 'onShieldBreak' | 'onDash' | 'onKill'): void {
+  private fire(hook: 'onShieldBreak' | 'onDash' | 'onKill' | 'onGrenadeThrow' | 'onOverdriveStart'): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks[hook]?.(this.context(h.key));
     for (const h of this.extra) h.hooks[hook]?.(this.context(h.key));
   }
@@ -171,6 +178,11 @@ export class GearSystem implements GameSystem {
   private fireRelease(reason: string): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks.onGrappleRelease?.(this.context(h.key), reason);
     for (const h of this.extra) h.hooks.onGrappleRelease?.(this.context(h.key), reason);
+  }
+
+  private fireOverdriveEnd(natural: boolean): void {
+    for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks.onOverdriveEnd?.(this.context(h.key), natural);
+    for (const h of this.extra) h.hooks.onOverdriveEnd?.(this.context(h.key), natural);
   }
 
   private notify(perk: string): void {

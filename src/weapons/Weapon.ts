@@ -116,10 +116,14 @@ export interface WeaponMods {
   reloadTime: number;
   /** 彈匣容量（過熱式為到過熱的發數）。 */
   mag: number;
+  /** 射速倍率（M5-02 武器超頻）。 */
+  rate: number;
+  /** 射擊不消耗彈藥、不累積熱量（M5-02 武器超頻）；空彈匣與過熱時也能射擊，結束後彈藥與熱量保持原狀。 */
+  freeAmmo: boolean;
 }
 
 export function createWeaponMods(): WeaponMods {
-  return { damage: 1, crit: 1, recoil: 1, spread: 1, adsTime: 1, swapTime: 1, reloadTime: 1, mag: 1 };
+  return { damage: 1, crit: 1, recoil: 1, spread: 1, adsTime: 1, swapTime: 1, reloadTime: 1, mag: 1, rate: 1, freeAmmo: false };
 }
 
 export function defaultPerkEnv(): PerkEnv {
@@ -601,6 +605,12 @@ export class Weapon {
     }
     // 換彈中按開火：逐發裝填直接中斷；彈匣式在補彈點之後可以取消剩下的動作。
     // 過熱式：手動散熱（不是過熱）可以被開火中斷。
+    const free = this.env.mods?.freeAmmo === true;
+    if (free && this.reload.active && (ctx.firePressed || ctx.fireHeld) && ctx.readyTime < t1) {
+      // 武器超頻：任何換彈與散熱都可以直接開火中斷（已補的彈藥、已散的熱量保留）。
+      this.advanceReload(t0);
+      if (this.reload.active) this.cancelReload(t0, 'fire');
+    }
     if (this.reload.active && ctx.firePressed && ctx.readyTime < t1) {
       this.advanceReload(t0);
       if (this.reload.active) {
@@ -626,7 +636,7 @@ export class Weapon {
         continue;
       }
       // 過熱：立刻開始強制散熱（切槍等不能換彈時等待；熱量自然冷卻到 0 也會解除）。
-      if (heat && this.overheated) {
+      if (heat && this.overheated && !free) {
         const at = Math.max(t, this.overheatAt);
         if (this.heatAt(at) <= 1e-9) {
           this.settleHeat(at);
@@ -645,7 +655,7 @@ export class Weapon {
         break;
       }
       // 空倉：射擊週期結束後自動換彈。
-      if (!heat && this.ammo <= 0) {
+      if (!heat && this.ammo <= 0 && !free) {
         const at = Math.max(t, this.nextShotTime);
         if (this.config.autoReload && ctx.canReload && this.reserve > 0) {
           if (at < t1 - EDGE_EPS) {
@@ -689,7 +699,10 @@ export class Weapon {
     this.settleBloom(ts);
     const spread = Math.min(def.spread.max, ctx.baseSpread + this.bloom);
     const heat = this.heatDef;
-    if (heat) {
+    const free = this.env.mods?.freeAmmo === true;
+    if (free) {
+      // 武器超頻：不動彈匣、備彈與熱量。
+    } else if (heat) {
       // 過熱式：加熱；滿了就過熱（下一輪迴圈開始強制散熱）。
       this.settleHeat(ts);
       this.heat = Math.min(1, this.heat + this.heatPerShotOf(heat));
@@ -702,7 +715,7 @@ export class Weapon {
       }
       this.ammo = this.shotsLeft(this.heat);
     } else this.ammo--;
-    const emptied = heat ? this.overheated : this.ammo <= 0;
+    const emptied = free ? false : heat ? this.overheated : this.ammo <= 0;
     this.shotsFired++;
     this.lastShotTime = ts;
     this.bloom = Math.min(this.bloom + def.spread.perShot, def.spread.max);
@@ -722,7 +735,7 @@ export class Weapon {
       }
       this.burstLeft--;
       this.nextShotTime = this.burstLeft > 0 ? ts + inner : Math.max(ts + inner, this.burstStart + interval);
-      if (this.ammo <= 0) this.burstLeft = 0;
+      if (this.ammo <= 0 && !free) this.burstLeft = 0;
     } else {
       // 按住全自動時 ts == nextShotTime：nextShotTime += interval，保證 RPM 與步長無關。
       this.nextShotTime = ts + interval;

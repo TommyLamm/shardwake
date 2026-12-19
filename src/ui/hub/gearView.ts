@@ -5,7 +5,7 @@
 import { ELEMENTS } from '@/combat/DamagePipeline';
 import { t } from '@/i18n';
 import { INVENTORY_CATEGORIES, INVENTORY_SORTS, defaultQuery, queryItems, type Inventory, type InventoryCategory, type InventoryQuery } from '@/inventory/Inventory';
-import { moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
+import { moduleEffectLines, moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
 import { isModuleItem, isWeaponItem, type GearItem } from '@/gear/ModuleItem';
 import { MODULE_TYPES } from '@/gear/ModuleTables';
 import { MANUFACTURERS } from '@/loot/tables/manufacturers';
@@ -317,8 +317,8 @@ export class GearDetail {
       this.stats.set(moduleStatCells(item, same ? null : other, summary));
       this.element.hidden = true;
       this.quirk.hidden = true;
-      this.affixes.replaceChildren(...summary.affixes.map((line) => h('li', { text: line })));
-      this.affixes.hidden = summary.affixes.length === 0;
+      this.affixes.replaceChildren(...moduleEffectLines(summary).map((line) => h('li', { text: line })));
+      this.affixes.hidden = moduleEffectLines(summary).length === 0;
     }
   }
 

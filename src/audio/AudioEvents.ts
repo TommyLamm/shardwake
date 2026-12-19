@@ -386,6 +386,18 @@ export class AudioEventBinder implements GameSystem {
     on('loot:denied', () => this.play('interact.deny'));
     // ── 等級（M5-01）──
     on('progress:levelUp', () => this.play('ui.levelUp'));
+    // ── 手雷與超載（M5-02；爆炸沿用 weapon:explosion）──
+    on('player:grenade', (e) => {
+      if (e.phase === 'throw') this.play('grenade.throw');
+      else if (e.phase === 'bounce' || e.phase === 'stick') this.play('grenade.contact', 0, e.position);
+      else if (e.phase === 'field') this.play('grenade.gravity', 0, e.position);
+    });
+    on('player:overdrive', (e) => {
+      if (e.phase === 'ready') this.play('overdrive.ready');
+      else if (e.phase === 'start') this.play('overdrive.start');
+      else if (e.phase === 'end') this.play('overdrive.end');
+      else if (e.phase === 'denied') this.play('interact.deny');
+    });
     on('chest:open', (e) => this.play('chest.open', 0, e.position));
   }
 

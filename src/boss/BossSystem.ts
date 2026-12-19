@@ -352,7 +352,12 @@ export class BossSystem implements GameSystem {
 
   // ── 每步 ─────────────────────────────────────────────
 
-  fixedUpdate(dt: number): void {
+  /** 世界時間倍率（M5-02 時間緩流；1 = 正常）。只縮放這個系統，固定步長與玩家不變。 */
+  timeScale = 1;
+
+  fixedUpdate(realDt: number): void {
+    // 戰鬥紀錄的時間與離場寬限用實際時間；Boss 的動作、攻擊與狂暴計時用緩流後的時間。
+    const dt = realDt * this.timeScale;
     this.now += dt;
     const boss = this.boss;
     if (this.state !== 'active') {
@@ -360,11 +365,11 @@ export class BossSystem implements GameSystem {
       if (boss.state !== 'idle' && boss.state !== 'dead') boss.step(dt);
       return;
     }
-    this.time += boss.state === 'dying' ? 0 : dt;
+    this.time += boss.state === 'dying' ? 0 : realDt;
     const player = this.readPlayer();
     // 離開競技場（傳送出去）太久：放棄。
     if (player && !this.insideArena(player.feet)) {
-      this.outsideTime += dt;
+      this.outsideTime += realDt;
       if (this.outsideTime >= this.config.leaveGrace) {
         this.stop('stopped');
         return;

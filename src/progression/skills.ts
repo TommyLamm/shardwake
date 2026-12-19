@@ -1,4 +1,4 @@
-// 技能樹資料（M5-01）：疾行、槍械、科技三條樹，各 12 個節點、共 20 級；每條樹 1 個終極節點。純資料 + 驗證。
+// 技能樹資料（M5-01）：疾行、槍械（各 12 個節點、20 級）與科技（14 個節點、24 級；M5-02 加上手雷與超載充能）三條樹；每條樹 1 個終極節點。純資料 + 驗證。
 //
 // 節點的效果只有兩種：
 // - mods：玩家數值的修正，寫入 StatAggregator 的 skill 層（來源 `skill:<節點>`）。數值是「每一級」的量：
@@ -7,7 +7,7 @@
 //   kind 'weapon' 為武器詞綴的 hook（weapons/perks.ts：命中、換彈…）。參數可以是每一級一個值的陣列。
 // 名稱與說明在 i18n（`skill.<id>.name`、`skill.<id>.desc`；說明可用 {參數} 代入 perk 的參數）。
 //
-// 擴充（M5-02 的手雷、超載充能）：加一個玩家數值或 perk，再在這裡加節點即可；沒有實際效果的節點通不過 validateSkillTrees，
+// 擴充（例：M5-02 的手雷、超載充能）：加一個玩家數值或 perk，再在這裡加節點即可；沒有實際效果的節點通不過 validateSkillTrees，
 // 所以還沒做的系統不會先出現買得到卻沒用的節點。存檔裡不認得的節點（較新版本）原樣保留（Progression）。
 import { GEAR_PERKS } from '@/gear/GearPerks';
 import { isPlayerStatId, type PlayerStatId } from '@/stats/PlayerStats';
@@ -92,6 +92,9 @@ export const SKILL_NODES: readonly SkillNodeDef[] = [
   node('tech.overload', 1, [2, 3], ['tech.nova'], { perk: { kind: 'gear', id: 'shield.fullPower', params: { pct: 10 } } }),
   node('tech.mark', 1, [0, 4], ['tech.burst'], { perk: { kind: 'weapon', id: 'affix.mark', params: { pct: 8, duration: 3 } } }),
   node('tech.reactor', 1, [1, 4], ['tech.burst'], { treePoints: 10, capstone: true, perk: { kind: 'gear', id: 'skill.reactor', params: { pct: 80, radius: 6, restore: 8, cooldown: 1.5 } } }),
+  // M5-02：手雷與超載充能（接在資料尾端，既有節點的 id、級數、前置與位置不變）。
+  node('tech.ordnance', 2, [2, 4], ['tech.overload'], { mods: [{ stat: 'grenadeRechargeTime', mul: 0.9 }] }),
+  node('tech.capacitor', 2, [2, 5], ['tech.ordnance'], { mods: [{ stat: 'overdriveCharge', mul: 1.08 }] }),
 ];
 
 const BY_ID: ReadonlyMap<string, SkillNodeDef> = new Map(SKILL_NODES.map((n) => [n.id, n]));

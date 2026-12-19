@@ -57,6 +57,7 @@ import { makeHitbox, registerHitbox } from '@/combat/Damage';
 import { HitConfirmSystem } from '@/combat/HitConfirm';
 import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
 import { setupGear } from '@/gear/GearSetup';
+import { setupSupport, type SupportHandles } from '@/overdrive/setup';
 import { createPlayerStats } from '@/stats/PlayerStats';
 import { MOVEMENT_CONFIG } from '@/player/MovementConfig';
 import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetManager';
@@ -447,6 +448,8 @@ async function boot(ui: BootUi): Promise<void> {
   let onPlayerRespawn = (): void => {};
   // 任務流程（M4-05；在錨點站與場景切換之後建立，重生與遭遇戰區域先以這個參考讀取）。
   let missionHandles: (MissionHandles & GameSystem) | null = null;
+  // 手雷與超載（M5-02；在 Boss 與遭遇戰之後建立，武器與裝備先以這個參考讀取）。
+  let support: SupportHandles | null = null;
   const health = new PlayerHealth({
     bus,
     stats: playerStats,
@@ -513,7 +516,10 @@ async function boot(ui: BootUi): Promise<void> {
       mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
       // 裝備模組（M2-06）與之後的技能、增益：武器傷害倍率。
       damageMult: () => playerStats.get('weaponDamage'),
-      weaponMods: (def, out) => weaponModsFrom(playerStats, def?.archetype ?? null, out),
+      weaponMods: (def, out) => {
+        weaponModsFrom(playerStats, def?.archetype ?? null, out);
+        support?.overdrive.applyWeaponMods(out);
+      },
       feet: (out) => {
         if (!player.enabled) return null;
         out.x = player.position.x;
@@ -855,6 +861,7 @@ async function boot(ui: BootUi): Promise<void> {
     mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
     message: (text, opts) => hudMessages.push(text, opts),
     level: () => TRAINING_LOOT_CONFIG.level,
+    support: () => support,
   });
   // ── 遭遇戰導演與精英（M3-03）───────────────────────────
   // 訓練場 AI 測試區的「遭遇戰測試」：南側入口兩旁的終端（或調參面板「遭遇戰」）選遭遇戰與難度後開始。
@@ -970,6 +977,30 @@ async function boot(ui: BootUi): Promise<void> {
     lootLevel: () => TRAINING_LOOT_CONFIG.level,
     explode: (point, radius) => weaponFx.spawnExplosion(point, { x: 0, y: 1, z: 0 }, radius, { scorch: false }),
     shake: (point, amount, radius) => (point ? cameraRig.addTraumaAt(point, amount, radius) : cameraRig.addTrauma(amount)),
+  });
+  // ── 手雷與超載（M5-02）────────────────────────────────
+  support = setupSupport({
+    game,
+    bus,
+    panel,
+    physics,
+    scene,
+    hud,
+    stats: playerStats,
+    ballistics,
+    getFrame: () => input.frame,
+    player,
+    isActive: () => player.enabled && health.alive,
+    modules: loot.backpack,
+    weaponLevel: () => loot.backpack.equipped[weapons.activeSlot]?.itemLevel ?? 1,
+    getSelf: () => health,
+    world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets],
+    telegraphHooks: enemies.telegraphHooks,
+    camera: cameraRig,
+    pulseAberration: (strength, duration) => postfx.pulseAberration(strength, duration),
+    getQuality: () => settings.get('quality'),
+    keyLabel: (action) => bindings.labelFor(action),
+    message: (text, opts) => hudMessages.push(text, opts),
   });
   bus.on('level:respawn', () => hudMessages.push(t('hud.msg.checkpoint'), { key: 'respawn' }));
   bus.on('player:revived', () => hudMessages.push(t('hud.msg.revived'), { key: 'respawn' }));
@@ -1409,6 +1440,7 @@ async function boot(ui: BootUi): Promise<void> {
     weaponFx.clear();
     damageNumbers.clear();
     loot.reset();
+    support?.reset();
     hud.reset();
     tools.trial.reset();
   };
@@ -1436,6 +1468,7 @@ async function boot(ui: BootUi): Promise<void> {
     resetPlayerTo,
     teleport: teleportActive,
     clearEffects: () => {
+      support?.reset();
       statusEffects.clear();
       damageNumbers.clear();
       damageOverlay.clear();
@@ -1782,6 +1815,8 @@ async function boot(ui: BootUi): Promise<void> {
   // 任務終端出發 → 任務地圖 → 主要目標 → Boss 戰 → 撤離 → 結算 → 錨點站。結算以暫停原因 'debrief' 顯示（Esc 不關閉；
   // 遊戲因為任何原因回到遊玩中時重新顯示），按鈕：返回錨點站、再挑戰。
   const showDebrief = (): void => {
+    // 結算：中斷生效中的超載與飛行中的手雷（M5-02）。
+    support?.cancel();
     if (game.mode === 'playing') game.pause('debrief');
     else if (game.mode === 'paused') game.setPauseReason('debrief');
   };
@@ -2058,6 +2093,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
+        support,
         ...{ statusEffects, statusFx, playerStats, gear: gearHandles },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },

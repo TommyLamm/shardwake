@@ -444,6 +444,29 @@ export interface GameEvents {
   'gear:perk': { id: string };
   /** 模組欄的模組改變（裝備、卸下、讀檔）：uid 為 null 表示空欄。 */
   'gear:equip': { slot: string; uid: string | null; name: string };
+  // ── combat：手雷與超載（M5-02）。payload 物件重複使用。──
+  /**
+   * 手雷：throw（投出；extra = 詞綴多投出的一枚）、bounce（反彈）、stick（黏住）、field（奇點展開）、detonate（引爆）。
+   */
+  'player:grenade': {
+    phase: 'throw' | 'bounce' | 'stick' | 'field' | 'detonate';
+    type: string;
+    extra: boolean;
+    position: { x: number; y: number; z: number };
+    radius: number;
+  };
+  /** 手雷充能回滿一枚。 */
+  'player:grenadeReady': { charges: number; max: number };
+  /**
+   * 超載：ready（充能滿）、start、shell（軌道打擊的一發，position 為落點）、end（natural：時間到）、denied（按了但不能用）。
+   */
+  'player:overdrive': {
+    phase: 'ready' | 'start' | 'shell' | 'end' | 'denied';
+    type: string;
+    natural: boolean;
+    reason: 'charge' | 'target' | '';
+    position: { x: number; y: number; z: number };
+  };
   // ── tools：計時賽（M1-15；M5-05 排行榜接 course:finish）────
   /** 進入起點門、開始計時。 */
   'course:start': { courseId: string };

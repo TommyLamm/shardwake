@@ -259,6 +259,8 @@ export interface EnemyDef {
   frontShield?: FrontShieldDef | null;
   /** 固定式（M3-02，砲台）：不移動，只轉向。 */
   stationary?: boolean;
+  /** 奇點手雷的拉扯倍率（M5-02；預設 1，0 = 不受拉扯；精英另乘 ELITE_DRAG_MULT）。 */
+  dragMult?: number;
   /** 壽命（M3-02，s；省略或 0 = 無限）：時間到自己停機（不掉落）。 */
   lifetime?: number;
 }

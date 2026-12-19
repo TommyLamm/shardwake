@@ -30,6 +30,12 @@ export interface GearHost {
   speed?(): number;
   /** 回充 1 格 Dash、重置空中跳躍與抓鉤冷卻（M5-01 技能「永續動能」）。 */
   refreshMobility?(): void;
+  /** 回充 n 枚手雷（可小於 1；M5-02）。 */
+  grenadeCharge?(n: number): void;
+  /** 多投出一枚手雷（傷害 × damageMult；不消耗數量、不再觸發投擲 hook）。 */
+  extraGrenade?(damageMult: number): void;
+  /** 增加超載充能（0–1；生效中無效）。 */
+  overdriveCharge?(fraction: number): void;
 }
 
 export interface GearBuffs {
@@ -55,6 +61,11 @@ export interface GearPerkHooks {
   onGrappleFire?(ctx: GearPerkContext, origin: Readonly<Vec3Like>, dir: Readonly<Vec3Like>): void;
   onGrappleRelease?(ctx: GearPerkContext, reason: string): void;
   onKill?(ctx: GearPerkContext): void;
+  /** 投出手雷（M5-02；額外投出的不觸發）。 */
+  onGrenadeThrow?(ctx: GearPerkContext): void;
+  /** 超載啟動與結束（natural：時間到自然結束，不是死亡、換關卡）。 */
+  onOverdriveStart?(ctx: GearPerkContext): void;
+  onOverdriveEnd?(ctx: GearPerkContext, natural: boolean): void;
   /** 每個固定步。 */
   step?(ctx: GearPerkContext, dt: number): void;
   /** 卸下、死亡、換關卡：清掉自己的暫時效果。 */
@@ -159,6 +170,37 @@ export const GEAR_PERKS: Record<string, GearPerkFactory> = {
       const s = P(p.speed, 5);
       ctx.host.impulse({ x: d.x * s, y: Math.max(0, d.y) * s, z: d.z * s });
       ctx.notify('grapple.slingshot');
+    },
+  }),
+  // ── M5-02：手雷與超載核心 ──
+  'grenade.killCharge': (p) => {
+    const cd = cooldown(P(p.cooldown, 1));
+    return {
+      onKill: (ctx) => {
+        if (!cd.ready(ctx.time)) return;
+        cd.use(ctx.time);
+        ctx.host.grenadeCharge?.(P(p.pct) / 100);
+      },
+    };
+  },
+  'grenade.throwFury': (p) => ({
+    onGrenadeThrow: (ctx) => ctx.buff.set(`${ctx.key}:fury`, [{ stat: 'weaponDamage', mul: 1 + P(p.pct) / 100 }], P(p.duration, 4)),
+    reset: (ctx) => ctx.buff.clear(`${ctx.key}:fury`),
+  }),
+  'grenade.twin': (p) => ({
+    onGrenadeThrow: (ctx) => ctx.host.extraGrenade?.(P(p.pct, 50) / 100),
+  }),
+  'overdrive.barrier': (p) => ({
+    onOverdriveStart: (ctx) => void ctx.host.restoreShield((ctx.host.shield().maxShield * P(p.pct)) / 100),
+  }),
+  'overdrive.haste': (p) => ({
+    onOverdriveStart: (ctx) => ctx.buff.set(`${ctx.key}:rush`, [{ stat: 'moveSpeed', mul: 1 + P(p.pct) / 100 }], Infinity),
+    onOverdriveEnd: (ctx) => ctx.buff.clear(`${ctx.key}:rush`),
+    reset: (ctx) => ctx.buff.clear(`${ctx.key}:rush`),
+  }),
+  'overdrive.residual': (p) => ({
+    onOverdriveEnd: (ctx, natural) => {
+      if (natural) ctx.host.overdriveCharge?.(P(p.pct) / 100);
     },
   }),
 };

@@ -46,6 +46,8 @@
 //               相同種子在頁面內重新生成完全相同；寶箱數量與內容一致；導航網格沿入口 → Boss 大門的路徑每一段都走得到，每個連接都跨得過門洞；
 //               在戰鬥區開始房間的遭遇戰（生成預警）；場景切換到另一個種子再回來（載入畫面標題含種子、資源回到基準、著色器程式數不增加）；
 //               批次驗證 200 個種子；調參面板的俯瞰圖；#mission= 格式錯誤時改用錨點站、不出錯。有 --shots 時存下 M4-04-*.png。
+//   support     M5-02：按住 G 預覽 → 放開投擲（引爆位置與預覽一致）、切武器取消、5 種手雷、三種超載核心（X）、暫停／死亡／重設還原、
+//               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
@@ -2350,7 +2352,7 @@ try {
       };
       await key('KeyN', 'n');
       const opened = await page.evaluate(`({ menu: document.documentElement.dataset.swMenu, mode: window.__shardwake.game.mode, reason: window.__shardwake.game.pauseReason, nodes: document.querySelectorAll('.sw-skill').length })`);
-      if (opened.menu !== 'skills' || opened.mode !== 'paused' || opened.reason !== 'skills' || opened.nodes !== 36) throw new Error(`技能樹沒有開啟 ${JSON.stringify(opened)}`);
+      if (opened.menu !== 'skills' || opened.mode !== 'paused' || opened.reason !== 'skills' || opened.nodes !== 38) throw new Error(`技能樹沒有開啟 ${JSON.stringify(opened)}`);
       // 縮放與拖曳（真的滑鼠事件）。
       const view = () => page.evaluate(`(() => { const v = window.__shardwake.progression.screen.view; const r = document.querySelector('.sw-skills-view').getBoundingClientRect(); return { zoom: v.zoom, x: v.x, y: v.y, left: r.x, top: r.y, w: r.width, h: r.height }; })()`);
       const v0 = await view();
@@ -2427,6 +2429,211 @@ try {
       if (esc.menu !== 'pause' || esc.mode !== 'paused') throw new Error(`Esc 沒有回到暫停選單 ${JSON.stringify(esc)}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `任務主要目標 +150 經驗、放棄後保留 → +9000 經驗升到 ${up.level} 級（HUD 與訊息）→ N 開啟、滾輪縮放 ${v1.zoom.toFixed(2)}、拖曳 90×30、滑鼠與鍵盤習得（護盾 ${s0.shield} → ${s1.shield}、元素 ×${s2.power.toFixed(2)}）→ 4 種視窗尺寸版面正常 → 關閉（${closed.mode}${closed.reason ? '・' + closed.reason : ''}）→ 重新整理保留 → 重置 −${cost} 晶幣、數值完全回到原值 → Esc 回暫停選單`;
+    });
+    await scenario('support', async () => {
+      // M5-02：按住 G 預覽 → 放開投擲 → 引爆位置與預覽一致；切武器取消；5 種手雷；按 X 啟動三種核心（緩流下敵人變慢、玩家正常；
+      // 超頻不耗彈；軌道打擊預警後轟炸）；暫停時凍結、死亡與重新開始還原；擊殺只算一次；重新整理後裝備仍在；著色器程式數不增加。
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+      await boot();
+      const VK = { KeyG: 71, KeyX: 88, Digit2: 50 };
+      const press = (code) => page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key: code.slice(-1).toLowerCase(), windowsVirtualKeyCode: VK[code] });
+      const release = (code) => page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: code.slice(-1).toLowerCase(), windowsVirtualKeyCode: VK[code] });
+      const tap = async (code) => {
+        await press(code);
+        await sleep(60);
+        await release(code);
+      };
+      const HELP = `${MISSION_WAIT}
+        const sw = window.__shardwake, g = sw.support.grenades, o = sw.support.overdrive;
+        const equip = (slot, variant, affixes) => { const m = sw.gear.generateModule({ level: 10, seed: 77, rarity: 'rare', slot, variant, ...(affixes ? { affixes } : {}) }); sw.loot.backpack.setModule(slot, m); return m; };
+        const roster = (id) => sw.ai.ENEMY_ROSTER.find((d) => d.id === id);`;
+      await page.evaluate(`(async () => {
+        ${HELP}
+        sw.save.deleteSave();
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.ai.AI_CONFIG.enabled = false;
+        sw.player.teleport({ x: 50, y: 0, z: 3 }, 0, 0);
+        sw.input.view.set(0, -0.04);
+        await wait(700);
+        const ev = (window.__ev = { det: [], od: [], kills: 0, hits: {} });
+        sw.bus.on('player:grenade', (e) => { if (e.phase === 'detonate') ev.det.push({ type: e.type, x: e.position.x, y: e.position.y, z: e.position.z }); });
+        sw.bus.on('player:overdrive', (e) => ev.od.push(e.phase));
+        sw.bus.on('enemy:killed', () => ev.kills++);
+        ev.programs = sw.renderer.info.programs.length;
+      })()`);
+      // 1. 按住預覽 → 投擲。
+      await press('KeyG');
+      await sleep(350);
+      const aim = await page.evaluate(`(() => { ${HELP} const p = g.preview; return { aiming: g.aiming, count: p.count, end: { ...p.end }, label: document.querySelector('.sw-support-grenade').textContent }; })()`);
+      saveShot('M5-02-preview.png', await page.screenshot());
+      await release('KeyG');
+      await page.waitFor(`window.__ev.det.length === 1`, { timeout: 5000 });
+      const det = await page.evaluate(`window.__ev.det[0]`);
+      const off = Math.hypot(det.x - aim.end.x, det.y - aim.end.y, det.z - aim.end.z);
+      if (!aim.aiming || aim.count < 5 || off > 0.05) throw new Error(`預覽與實際不一致 ${JSON.stringify({ aim, det, off })}`);
+      await press('KeyG');
+      await sleep(120);
+      await tap('Digit2');
+      await release('KeyG');
+      await sleep(150);
+      const cancel = await page.evaluate(`(() => { ${HELP} return { thrown: g.stats.thrown, aiming: g.aiming, charges: g.charges }; })()`);
+      if (cancel.thrown !== 1 || cancel.aiming || cancel.charges < 1) throw new Error(`取消異常 ${JSON.stringify(cancel)}`);
+      // 2. 其餘 4 種：裝備、投向一群敵人。
+      const types = [];
+      for (const type of ['arc', 'cryo', 'sticky', 'singularity']) {
+        const t = await page.evaluate(`(async () => {
+          ${HELP}
+          sw.enemies.clear();
+          equip('grenade', '${type}');
+          g.refill();
+          const es = [-5, -2.5, 2.5, 5].map((x, i) => sw.enemies.spawn(roster(i === 3 ? 'bulwark' : 'sentinel'), { x: 50 + x, y: 0, z: -10 }));
+          sw.input.view.set(0, -0.06);
+          await wait(250);
+          window.__es = es.filter(Boolean);
+          const spread = () => window.__es.reduce((s, e) => s + Math.abs(e.position.x - 50), 0);
+          const before = { spread: spread(), hp: es.map((e) => (e.defense.shield + e.defense.armor + e.hull)) };
+          const n = window.__ev.det.length;
+          const hud = document.querySelector('.sw-support-grenade').textContent;
+          g.throwNow();
+          if ('${type}' === 'singularity') { await until(() => { let f = false; g.pool.forEachActive((x) => { f ||= x.state === 'field'; }); return f; }, 4000, '奇點展開'); await wait(1300); }
+          else await until(() => window.__ev.det.length > n, 5000, '引爆');
+          return { hud, before, spread: spread(), hurt: es.filter((e, i) => (e.defense.shield + e.defense.armor + e.hull) < before.hp[i]).length, frozen: es.filter((e) => sw.statusEffects.peek(e)?.frozen).length };
+        })()`);
+        if (type === 'singularity') {
+          saveShot('M5-02-singularity.png', await page.screenshot());
+          if (!(t.spread < t.before.spread - 3)) throw new Error(`奇點沒有拉動敵人 ${JSON.stringify(t)}`);
+          await page.waitFor(`window.__ev.det.some((d) => d.type === 'singularity')`, { timeout: 5000 });
+        } else if (t.hurt < 1 || (type === 'cryo' && t.frozen < 1)) throw new Error(`${type} 沒有效果 ${JSON.stringify(t)}`);
+        types.push(t.hud);
+      }
+      // 3. 時間緩流：真的按 X；敵人變慢、玩家速度正常；暫停時剩餘時間不動。
+      const slow = await page.evaluate(`(async () => {
+        ${HELP}
+        sw.enemies.clear();
+        sw.ai.AI_CONFIG.enabled = true;
+        for (const x of [-4, 0, 4]) sw.enemies.spawn(roster('sentinel'), { x: 50 + x, y: 0, z: -12 });
+        equip('overdrive', 'timeslow', []);
+        o.addCharge(1);
+        await wait(100);
+        return { ready: o.ready, text: document.querySelector('.sw-support-overdrive').textContent };
+      })()`);
+      await tap('KeyX');
+      const slowed = await page.evaluate(`(async () => {
+        ${HELP}
+        await until(() => o.active, 2000, '緩流啟動');
+        const e0 = sw.enemies.time, t0 = sw.weapons.time;
+        await wait(600);
+        const ratio = (sw.enemies.time - e0) / (sw.weapons.time - t0);
+        return { ratio, scale: o.timeScale, all: [sw.enemies.timeScale, sw.statusEffects.timeScale, sw.boss.system.timeScale, sw.encounters.encounters.timeScale, sw.targets.timeScale], frame: document.querySelector('.sw-overdrive-frame').offsetParent !== null, hz: sw.game.loop.config.hz };
+      })()`);
+      saveShot('M5-02-timeslow.png', await page.screenshot());
+      if (!slow.ready || Math.abs(slowed.ratio - slowed.scale) > 0.02 || slowed.scale > 0.31 || slowed.all.some((x) => x !== slowed.scale) || !slowed.frame || slowed.hz !== 120) throw new Error(`緩流異常 ${JSON.stringify({ slow, slowed })}`);
+      const paused = await page.evaluate(`(async () => {
+        ${HELP}
+        sw.game.pause('user');
+        await wait(150);
+        const a = o.remaining;
+        await wait(500);
+        const b = o.remaining;
+        const help = document.body.innerText.includes('手雷');
+        sw.menuActions.resume();
+        await until(() => sw.game.mode === 'playing', 3000, '恢復');
+        // 死亡：立刻還原。
+        sw.health.config.invulnerable = false;
+        sw.health.kill('test', 'test');
+        await wait(60);
+        const dead = { scale: sw.enemies.timeScale, active: o.active };
+        await until(() => sw.health.alive, 15000, '重生');
+        sw.health.config.invulnerable = true;
+        sw.enemies.clear();
+        // 緩流中重新開始訓練：還原、充能歸零。
+        o.addCharge(1);
+        await wait(50);
+        o.activate();
+        const mid = sw.enemies.timeScale;
+        sw.support.reset();
+        return { a, b, help, dead, mid, reset: [sw.enemies.timeScale, o.charge, g.charges] };
+      })()`);
+      if (paused.a !== paused.b || !(paused.a > 0) || paused.dead.scale !== 1 || paused.dead.active || !(paused.mid < 1) || paused.reset[0] !== 1 || paused.reset[1] !== 0) throw new Error(`暫停／死亡／重設異常 ${JSON.stringify(paused)}`);
+      // 4. 武器超頻：不耗彈；結束後彈匣不變。
+      const oc = await page.evaluate(`(async () => {
+        ${HELP}
+        equip('overdrive', 'overclock', []);
+        sw.player.teleport({ x: 50, y: 0, z: 3 }, 0, 0);
+        sw.input.view.set(0, 0);
+        await wait(900);
+        o.addCharge(1);
+        o.activate();
+        const w = sw.weapons.active;
+        const ammo = w.ammo;
+        let shots = 0;
+        const off = sw.bus.on('weapon:fire', () => shots++);
+        let n = 0;
+        sw.input.setFrameSource((f) => { const k = n++ % 24; if (k < 12) f.held |= sw.actionBit.fire; if (k === 0) f.pressed |= sw.actionBit.fire; if (k === 12) f.released |= sw.actionBit.fire; return true; });
+        await wait(1200);
+        sw.input.setFrameSource(null);
+        await wait(200);
+        off?.();
+        const during = w.ammo;
+        o.cancel();
+        await wait(100);
+        return { ammo, during, after: w.ammo, shots };
+      })()`);
+      if (oc.shots < 3 || oc.ammo !== oc.during || oc.after !== oc.ammo) throw new Error(`超頻異常 ${JSON.stringify(oc)}`);
+      // 5. 軌道打擊：預警 → 轟炸 → 擊殺各一次。
+      const strike = await page.evaluate(`(async () => {
+        ${HELP}
+        equip('overdrive', 'orbital', []);
+        sw.ai.AI_CONFIG.enabled = false;
+        for (const x of [-1.5, 0, 1.5]) sw.enemies.spawn(roster('hound'), { x: 50 + x, y: 0, z: -8 });
+        sw.input.view.set(0, -0.14);
+        await wait(200);
+        window.__ev.kills = 0;
+        window.__n = sw.enemies.aliveCount;
+        o.addCharge(1);
+        return o.activate();
+      })()`);
+      await sleep(1000);
+      saveShot('M5-02-orbital-warning.png', await page.screenshot());
+      await sleep(700);
+      saveShot('M5-02-orbital.png', await page.screenshot());
+      const struck = await page.evaluate(`(async () => {
+        ${HELP}
+        await until(() => !o.active, 6000, '轟炸結束');
+        await wait(300);
+        const vis = ['.sw-support', '.sw-support-track'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left >= 0 && r.bottom <= innerHeight && r.width > 10; });
+        const b = (s) => document.querySelector(s)?.getBoundingClientRect();
+        const abil = [...document.querySelectorAll('.sw-hud-bottomLeft > *, .sw-hud-bottom-left > *')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
+        const overlap = abil.some((x, i) => abil.some((y, j) => j > i && x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1));
+        const m = sw.loot.backpack.modules;
+        sw.save.flush('test');
+        return { kills: window.__ev.kills, spawned: window.__n, alive: sw.enemies.aliveCount, shells: o.stats.shells, charge: o.charge, vis, overlap, uids: [m.grenade.uid, m.overdrive.uid], programs: [window.__ev.programs, sw.renderer.info.programs.length] };
+      })()`);
+      if (!strike || struck.shells < 8 || struck.kills < 1 || struck.kills !== struck.spawned - struck.alive || struck.charge !== 0 || struck.vis.includes(false) || struck.overlap) throw new Error(`軌道打擊異常 ${JSON.stringify(struck)}`);
+      if (struck.programs[1] > struck.programs[0]) throw new Error(`著色器程式數增加 ${struck.programs.join(' → ')}`);
+      // 6. 背包的新欄位與重新整理。
+      await page.evaluate(`(async () => { ${HELP} sw.openInventory(); await wait(400); document.querySelector('.sw-inv-mslot[data-module="grenade"]')?.click(); await wait(250); })()`);
+      saveShot('M5-02-inventory.png', quantizePng(await page.screenshot(), 256));
+      const slots = await page.evaluate(`(() => { const p = document.querySelector('.sw-inv-mslot[data-module="overdrive"]').getBoundingClientRect(); const first = document.querySelector('.sw-inv-mslot').getBoundingClientRect(); return { n: document.querySelectorAll('.sw-inv-mslot').length, inside: p.bottom <= innerHeight && p.height > 10 && first.top >= 0 }; })()`);
+      if (slots.n !== 5 || !slots.inside) throw new Error(`背包模組欄異常 ${JSON.stringify(slots)}`);
+      await page.evaluate(`window.__swMark = 1; location.reload()`).catch(() => {});
+      await sleep(400);
+      await boot();
+      const after = await page.evaluate(`(() => { ${HELP} const m = sw.loot.backpack.modules; const out = { uids: [m.grenade?.uid, m.overdrive?.uid], types: [g.type.id, o.type.id], charge: o.charge }; sw.save.deleteSave(); return out; })()`);
+      const errs = realErrors(page);
+      await page.close();
+      if (JSON.stringify(after.uids) !== JSON.stringify(struck.uids) || after.types.join() !== 'singularity,orbital') throw new Error(`重新整理後 ${JSON.stringify({ after, struck })}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `預覽與引爆差 ${off.toFixed(3)} m、切武器取消；電弧／冷凍／黏性／奇點有效；緩流：敵人時間 ×${slowed.ratio.toFixed(3)}（武器計時正常、120 Hz），暫停凍結、死亡與重設還原；超頻 ${oc.shots} 發彈匣不變；軌道打擊 ${struck.shells} 發、擊殺 ${struck.kills} 次各算一次；程式數 ${struck.programs.join(' → ')}；重新整理後裝備仍在`;
     });
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。

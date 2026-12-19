@@ -505,7 +505,7 @@ describe('存檔（格式 1，相容新增）', () => {
     const r = parseSave(old);
     expect(r.kind).toBe('ok');
     if (r.kind !== 'ok') return;
-    expect(r.data.equipped.modules).toEqual({ shield: null, thruster: null, grapple: null });
+    expect(r.data.equipped.modules).toEqual({ shield: null, thruster: null, grapple: null, grenade: null, overdrive: null });
     expect(r.data.inventory.length).toBe(1);
     expect(r.data.currencies.credits).toBe(50);
     expect(r.data.stats.weaponsLooted).toBe(4);

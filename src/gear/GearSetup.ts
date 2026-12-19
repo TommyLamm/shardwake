@@ -43,6 +43,8 @@ export interface GearSetupOptions {
   mark: (target: Damageable, vulnerability: number, duration: number) => void;
   message: (text: string, opts?: MessageOptions) => void;
   level: () => number;
+  /** 手雷與超載（M5-02；在裝備之後建立，用到時才讀）。 */
+  support?: () => { readonly grenades: { addCharge(n: number): void; throwExtra(mult: number): boolean }; readonly overdrive: { addCharge(n: number): void } } | null;
 }
 
 /** 會顯示 HUD 訊息的模組效果（其他效果太頻繁，只有音效或數值變化）。 */
@@ -84,6 +86,9 @@ export function setupGear(o: GearSetupOptions) {
         return true;
       },
       grappleRange: () => o.player.abilities.stat('grappleRange'),
+      grenadeCharge: (n) => o.support?.()?.grenades.addCharge(n),
+      extraGrenade: (mult) => void o.support?.()?.grenades.throwExtra(mult),
+      overdriveCharge: (f) => o.support?.()?.overdrive.addCharge(f),
     },
   });
   o.game.addSystem(gear);

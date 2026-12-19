@@ -258,6 +258,8 @@ export class StatusEffects implements GameSystem {
   /** 統計（監看、測試）。 */
   readonly stats = { procs: 0, ticks: 0, arcs: 0, freezes: 0, dotDamage: 0 };
   time = 0;
+  /** 世界時間倍率（M5-02 時間緩流；1 = 正常）。只縮放這個系統，固定步長與玩家不變。 */
+  timeScale = 1;
   private readonly byTarget = new WeakMap<Damageable, TargetStatus>();
   private readonly rngStart: number;
   private readonly info: DamageInfo = createDamageInfo();
@@ -383,7 +385,7 @@ export class StatusEffects implements GameSystem {
   }
 
   fixedUpdate(dt: number): void {
-    this.step(dt);
+    this.step(dt * this.timeScale);
   }
 
   /** 推進一個固定步（無頭測試直接呼叫）：先處理電弧連鎖，再結算持續傷害與計時。 */

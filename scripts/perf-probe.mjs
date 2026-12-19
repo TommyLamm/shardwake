@@ -18,6 +18,7 @@
 //        [--mission 1A2B-3C4D --objective uplink|boss --difficulty 3]（M4-05：用任務流程重新出發（任務終端同一條路徑，指定目標與難度）：
 //          uplink = 在上傳信標啟動上傳防守，等到最後一波（強制精英）生成後才量測（上傳進度固定在一半，不會完成）；
 //          boss = 走進 Boss 大門後的競技場，Boss 由任務流程開始，之後同 --boss：第三階段 + 狂暴、不會死、場地攻擊與飛彈一結束就再施放）
+//        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -294,6 +295,27 @@ try {
       return { requested: ${enemyCount}, spawned: made, nav: sw.nav.report };
     })()`);
     console.log(`敵人：${report.enemies.spawned}／${enemyCount}（導航網格 ${report.enemies.nav?.ms?.toFixed?.(0) ?? '?'} ms）`);
+  }
+  if (flag('support')) {
+    // M5-02：每 0.4 s 投一枚手雷（5 種輪流；其中一半再多投一枚）、超載一結束就啟動下一種核心；每 5 s 把玩家放回敵人前方。
+    report.support = await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const { grenades: g, overdrive: o } = sw.support;
+      const mods = sw.loot.backpack;
+      const make = (slot, variant, i) => sw.gear.generateModule({ level: 10, seed: 900 + i, rarity: 'common', slot, variant });
+      const bombs = ['frag', 'arc', 'singularity', 'sticky', 'cryo'].map((x, i) => make('grenade', x, i));
+      const cores = ['timeslow', 'overclock', 'orbital'].map((x, i) => make('overdrive', x, i));
+      let step = 0, core = 0;
+      window.__perfSupport = { g: g.stats, o: o.stats };
+      sw.game.addSystem({ name: 'perfSupport', order: 250, fixedUpdate() {
+        step++;
+        if (step % 600 === 1 && ${enemyCount} > 0) sw.player.teleport({ x: 50, y: 0, z: 3 }, 0);
+        if (step % 48 === 0) { mods.setModule('grenade', bombs[(step / 48) % 5]); g.refill(); g.throwNow(); if (step % 96 === 0) g.throwExtra(0.5); }
+        if (!o.active && step % 60 === 0) { mods.setModule('overdrive', cores[core++ % 3]); o.addCharge(1); if (!o.activate()) core += 2; }
+      } });
+      return { grenadesPerSecond: 3.75 };
+    })()`);
+    console.log('手雷連發 + 超載（M5-02）');
   }
   const encounterId = opt('encounter', null);
   if (encounterId) {

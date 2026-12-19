@@ -465,7 +465,8 @@ export class WeaponManager implements GameSystem {
   refreshMods(): void {
     const m = this.mods;
     const mag = m.mag;
-    m.damage = m.crit = m.recoil = m.spread = m.adsTime = m.swapTime = m.reloadTime = m.mag = 1;
+    m.damage = m.crit = m.recoil = m.spread = m.adsTime = m.swapTime = m.reloadTime = m.mag = m.rate = 1;
+    m.freeAmmo = false;
     this.options.perkHost?.weaponMods?.(this.active?.def ?? null, m);
     if (m.mag !== mag) for (const w of this.slots) w?.clampAmmo();
   }
@@ -658,6 +659,7 @@ export class WeaponManager implements GameSystem {
     stats.recoilMult *= m.recoil;
     stats.spreadMult *= m.spread;
     stats.adsTimeMult *= m.adsTime;
+    stats.fireRateMult *= m.rate;
     if (w.perkHooks.length === 0) return;
     const ctx = w.perkContext(time);
     for (const h of w.perkHooks) h.modifyStats?.(ctx, stats);

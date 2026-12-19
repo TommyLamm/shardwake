@@ -77,6 +77,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly InputCode[]>> = 
   compare: ['KeyZ'],
   // M5-01：N 開關技能樹。舊的按鍵設定沒有這個動作：讀檔時補上預設值，N 已被玩家綁走時留空（不搶走）。
   skills: ['KeyN'],
+  // M5-02：G 手雷、X 超載（舊設定同樣補上預設值，已被綁走時留空）。
+  grenade: ['KeyG'],
+  overdrive: ['KeyX'],
 };
 
 const MOUSE_CODE = /^Mouse[0-4]$/;

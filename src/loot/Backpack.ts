@@ -3,10 +3,10 @@
 // 背包介面的操作（裝備、卸下、鎖定、垃圾、分解、排序與篩選）在 M2-05 的 inventory/Inventory.ts，這裡只是資料。
 // equipped[slot] 記錄欄位裡的武器是哪一件物品（M1 的原型武器沒有物品，為 null）；以 WeaponDef.id（= 物品 uid）核對，
 // 調參面板「生成器」直接裝備時不會留下過期的紀錄。
-// M2-06：背包裡的物品可以是武器或裝備模組（GearItem）；modules 是三個模組欄（護盾、推進器、抓鉤）裝備的模組
+// M2-06：背包裡的物品可以是武器或裝備模組（GearItem）；modules 是各模組欄（護盾、推進器、抓鉤；M5-02 加上手雷、超載核心）裝備的模組
 // （不在背包清單內、不佔容量），由 gear/GearSystem 套用到玩家數值。
 import type { GearItem, ModuleItem } from '@/gear/ModuleItem';
-import { MODULE_SLOT_IDS, type ModuleSlotId } from '@/gear/ModuleTables';
+import { MODULE_SLOT_IDS, moduleSlotRecord, type ModuleSlotId } from '@/gear/ModuleTables';
 import type { ItemInstance } from '@/loot/ItemInstance';
 
 export interface BackpackConfig {
@@ -22,7 +22,7 @@ export class Backpack {
   /** 各武器欄目前裝備的物品（M1 原型為 null）。 */
   readonly equipped: (ItemInstance | null)[];
   /** 模組欄（M2-06；空欄為 null）。 */
-  readonly modules: Record<ModuleSlotId, ModuleItem | null> = { shield: null, thruster: null, grapple: null };
+  readonly modules: Record<ModuleSlotId, ModuleItem | null> = moduleSlotRecord(() => null);
   credits = 0;
   /** 晶核碎片（M2-05：分解物品取得，M5-03 製作使用）。 */
   shards = 0;

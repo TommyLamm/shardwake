@@ -267,6 +267,9 @@ export class TargetManager implements GameSystem {
     return this.dps.snapshot(this.time, this.snapshotObj);
   }
 
+  /** 世界時間倍率（M5-02 時間緩流；1 = 正常）。只縮放靶標與敵方子彈。 */
+  timeScale = 1;
+
   fixedUpdate(dt: number): void {
     this.step(dt);
   }
@@ -274,7 +277,9 @@ export class TargetManager implements GameSystem {
   /** 推進一個固定步（無頭測試直接呼叫）。 */
   step(dt: number): void {
     if (!(dt > 0)) return;
+    // 計時（DPS、錄影）用實際時間；靶標的動作用緩流後的時間（M5-02）。
     this.time += dt;
+    dt *= this.timeScale;
     if (!this.built) return;
     for (const d of this.dummies) {
       if (d.step(dt) === 'reset') this.emitReset(d);

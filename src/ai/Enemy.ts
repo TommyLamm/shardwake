@@ -126,6 +126,9 @@ interface ColliderRec {
 
 export type EnemyLifeState = 'alive' | 'dying' | 'dead';
 
+/** 精英受奇點拉扯的倍率（M5-02）。 */
+export const ELITE_DRAG_MULT = 0.5;
+
 export class Enemy implements Damageable, BrainHost, AttackHost {
   readonly perception: Perception;
   readonly brain: Brain;
@@ -424,6 +427,32 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
       t.z = p.z + (dz / d) * step;
       this.loco.teleport(t);
     }
+  }
+
+  /** 奇點手雷的持續拉扯（M5-02）：地面敵人沿導航網格小步移動（不離開網格），飛行敵人改速度（移動邏輯自己掃掠世界碰撞）。 */
+  drag(toward: Readonly<Vec3Like>, speed: number, dt: number): boolean {
+    if (!this.alive || this.def.stationary) return false;
+    const s = speed * Math.max(0, this.def.dragMult ?? 1) * (this.elite ? ELITE_DRAG_MULT : 1);
+    if (!(s > 0) || !(dt > 0)) return false;
+    const p = this.loco.position;
+    const dx = toward.x - p.x;
+    const dz = toward.z - p.z;
+    if (this.loco instanceof FlyingLocomotion) {
+      const dy = toward.y + 0.6 - p.y;
+      const d = Math.hypot(dx, dy, dz);
+      const v = this.loco.velocity;
+      // 靠近中心時放慢，停在中心附近（速度在 0.15 s 內歸零）。
+      const k = d > 1e-6 ? Math.min(s, d / 0.15) / d : 0;
+      v.x = dx * k;
+      v.y = dy * k;
+      v.z = dz * k;
+      return true;
+    }
+    if (!(this.loco instanceof GroundLocomotion)) return false;
+    const d = Math.hypot(dx, dz);
+    if (d <= 0.4) return false;
+    const step = Math.min(d - 0.4, s * dt);
+    return this.loco.nudge((dx / d) * step, (dz / d) * step);
   }
 
   private die(info: Readonly<DamageInfo>): void {
