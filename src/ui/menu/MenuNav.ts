@@ -8,10 +8,10 @@
 //   所以「Esc 解除滑鼠鎖定 → 進入暫停」之後同一個 Esc 再送到遊戲也不會重複切換。
 import type { GameMode, PauseReason } from '@/core/events';
 
-export type MenuRoot = 'title' | 'pause' | 'inventory' | 'vendor' | 'stash' | 'terminal' | 'debrief';
+export type MenuRoot = 'title' | 'pause' | 'inventory' | 'vendor' | 'stash' | 'terminal' | 'debrief' | 'skills';
 
-/** 以自己的根畫面顯示的暫停原因（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02；任務結算 M4-05）。 */
-const SCREEN_REASONS: ReadonlySet<string> = new Set(['inventory', 'vendor', 'stash', 'terminal', 'debrief']);
+/** 以自己的根畫面顯示的暫停原因（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02；任務結算 M4-05；技能樹 M5-01）。 */
+const SCREEN_REASONS: ReadonlySet<string> = new Set(['inventory', 'vendor', 'stash', 'terminal', 'debrief', 'skills']);
 
 export type MenuNavListener = (nav: MenuNav, previous: string | null) => void;
 

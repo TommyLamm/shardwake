@@ -203,6 +203,10 @@ export interface MissionFlowOptions {
   config?: MissionFlowConfig;
   /** 結果確定（結算前）：發放獎勵、存檔。 */
   onResult?: (run: MissionRun, data: DebriefData) => void;
+  /** 完成一個階段（M5-01：階段目標的經驗）：primary 主要目標、boss 守門者。 */
+  onStage?: (run: MissionRun, stage: 'primary' | 'boss') => void;
+  /** 任務中由玩家擊毀一個敵人（M5-01：擊毀經驗）。 */
+  onKill?: (run: MissionRun, enemyId: string) => void;
   /** 進入結算（顯示畫面）。 */
   onDebrief?: (run: MissionRun, data: DebriefData) => void;
 }
@@ -391,6 +395,8 @@ export class MissionFlow {
   /** 下一個階段。 */
   private advance(run: MissionRun): void {
     const w = this.o.world;
+    const done = run.stageKind;
+    if (done === 'primary' || done === 'boss') this.o.onStage?.(run, done);
     run.stage++;
     if (run.stageKind === 'boss') {
       run.gateOpen = true;
@@ -496,7 +502,10 @@ export class MissionFlow {
   enemyKilled(id: string, byPlayer: boolean): void {
     const run = this.run;
     if (!run || !this.active) return;
-    if (byPlayer) run.stats.kills++;
+    if (byPlayer) {
+      run.stats.kills++;
+      if (this.inProgress) this.o.onKill?.(run, id);
+    }
     if (run.targetId === id) {
       run.targetId = null;
       run.targetKilled = true;

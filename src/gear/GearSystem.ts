@@ -4,6 +4,7 @@
 //   以 StatAggregator.setSource(`gear:<欄>`, 'gear', 修正) 整組換掉該欄的修正，重建該欄的 perk 實例（舊的先 reset）。
 //   能力（Abilities.stat）、護盾（PlayerHealth）、移動速度與武器傷害倍率都讀玩家數值的最終值，所以換模組後立即生效。
 // - 事件效果（GearPerks）：護盾被打破（player:damaged 的 shieldBroken）、Dash、抓鉤發射與脫鉤、擊毀目標、每步。
+// - 技能（M5-01）的事件效果沿用同一套 hook：setExtraPerks() 設定一組不屬於模組欄的 perk，與模組詞綴一起觸發、一起重設。
 // - 暫時效果寫入玩家數值的 buff 層（來源 `gearbuff:<id>`），到期移除；死亡、換關卡、卸下模組時清除。
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
@@ -35,6 +36,13 @@ interface Buff {
   until: number;
 }
 
+/** 不屬於模組欄的 perk（M5-01 技能）：key 為實例 id（暫時效果的來源 id 用）。 */
+export interface ExtraPerkRef {
+  key: string;
+  id: string;
+  params: Readonly<Record<string, number>>;
+}
+
 /** 某模組欄在玩家數值中的來源 id。 */
 export const gearSource = (slot: ModuleSlotId): string => `gear:${slot}`;
 
@@ -49,6 +57,7 @@ export class GearSystem implements GameSystem {
   /** 最近觸發的效果（測試、面板）。 */
   readonly triggered: string[] = [];
   private readonly slots: Record<ModuleSlotId, SlotState>;
+  private extra: { key: string; hooks: GearPerkHooks }[] = [];
   private readonly buffs = new Map<string, Buff>();
   private readonly offs: (() => void)[] = [];
   private readonly tables: ModuleTables;
@@ -129,6 +138,16 @@ export class GearSystem implements GameSystem {
     this.applied++;
   }
 
+  /** 取代不屬於模組欄的 perk（M5-01 技能）；舊的先重設（清掉它們的暫時效果）。不認得的 id 略過。 */
+  setExtraPerks(refs: readonly ExtraPerkRef[]): void {
+    for (const h of this.extra) this.callReset(h.key, h.hooks);
+    this.extra = [];
+    for (const r of refs) {
+      const factory = GEAR_PERKS[r.id];
+      if (factory) this.extra.push({ key: r.key, hooks: factory(r.params) });
+    }
+  }
+
   private context(key: string): GearPerkContext {
     this.ctx.time = this.time;
     this.ctx.key = key;
@@ -141,14 +160,17 @@ export class GearSystem implements GameSystem {
 
   private fire(hook: 'onShieldBreak' | 'onDash' | 'onKill'): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks[hook]?.(this.context(h.key));
+    for (const h of this.extra) h.hooks[hook]?.(this.context(h.key));
   }
 
   private fireGrapple(origin: Readonly<Vec3Like>, dir: Readonly<Vec3Like>): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks.onGrappleFire?.(this.context(h.key), origin, dir);
+    for (const h of this.extra) h.hooks.onGrappleFire?.(this.context(h.key), origin, dir);
   }
 
   private fireRelease(reason: string): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks.onGrappleRelease?.(this.context(h.key), reason);
+    for (const h of this.extra) h.hooks.onGrappleRelease?.(this.context(h.key), reason);
   }
 
   private notify(perk: string): void {
@@ -179,6 +201,7 @@ export class GearSystem implements GameSystem {
   /** 清掉所有暫時效果並重設 perk（死亡、換關卡）。 */
   resetEffects(): void {
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) this.callReset(h.key, h.hooks);
+    for (const h of this.extra) this.callReset(h.key, h.hooks);
     for (const id of [...this.buffs.keys()]) this.clearBuff(id);
   }
 
@@ -193,6 +216,7 @@ export class GearSystem implements GameSystem {
     this.time += dt;
     this.sync();
     for (const slot of MODULE_SLOT_IDS) for (const h of this.slots[slot].hooks) h.hooks.step?.(this.context(h.key), dt);
+    for (const h of this.extra) h.hooks.step?.(this.context(h.key), dt);
     // 迭代中刪除 Map 的項目是安全的（不配置暫存陣列，熱迴圈不產生垃圾）。
     if (this.buffs.size > 0) for (const [id, b] of this.buffs) if (this.time >= b.until) this.clearBuff(id);
   }

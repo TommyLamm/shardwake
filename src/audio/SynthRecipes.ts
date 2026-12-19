@@ -1532,6 +1532,13 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     gainDb: -12,
     minInterval: 0.05,
   }),
+  // 升級（M5-01）：兩個上行音、很短，控制預先算圖的時間。
+  'ui.levelUp': sound('ui', recipe(0.42, [tone('sine', 880, { gain: 0.5, env: { decay: 0.14 } }), tone('sine', 1320, { gain: 0.55, delay: 0.12, env: { decay: 0.28 } })]), {
+    variants: 3,
+    bus: 'ui',
+    gainDb: -8,
+    minInterval: 0.5,
+  }),
   'ui.back': sound('ui', recipe(0.26, [tone('sine', 1320, { gain: 0.5, env: { decay: 0.08 } }), tone('sine', 880, { gain: 0.6, delay: 0.06, env: { decay: 0.12 } })]), {
     variants: 3,
     bus: 'ui',

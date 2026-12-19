@@ -10,8 +10,8 @@ import type { TimeTrialResult } from '@/tools/TimeTrial';
 export type GameMode = 'boot' | 'title' | 'playing' | 'paused';
 
 /** 進入暫停的原因；UI 依此決定顯示內容（例如「點擊繼續」）。 */
-/** 暫停原因。inventory（M2-05）、vendor／stash／terminal（M4-02 錨點站的介面）與 debrief（M4-05 任務結算）以自己的根畫面顯示。 */
-export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory' | 'vendor' | 'stash' | 'terminal' | 'debrief';
+/** 暫停原因。inventory（M2-05）、vendor／stash／terminal（M4-02 錨點站的介面）、debrief（M4-05 任務結算）與 skills（M5-01 技能樹）以自己的根畫面顯示。 */
+export type PauseReason = 'user' | 'hidden' | 'blur' | 'pointerlock' | 'debug' | 'inventory' | 'vendor' | 'stash' | 'terminal' | 'debrief' | 'skills';
 
 /** 地面掉落物的種類（M2-03）。 */
 export type LootKind = 'weapon' | 'module' | 'ammo' | 'credits' | 'orb';
@@ -406,6 +406,14 @@ export interface GameEvents {
   'boss:end': { id: string; result: 'victory' | 'failed' | 'stopped'; time: number; difficulty: number; phase: number; best: boolean };
   /** 入口能量屏障關閉（戰鬥中）或打開。 */
   'boss:barrier': { closed: boolean };
+
+  // ── progression：等級與技能（M5-01；payload 物件重複使用）──
+  /** 獲得經驗：amount 為這次獲得量，source 為來源（擊殺、階段目標、任務結算、其他）。 */
+  'progress:xp': { amount: number; source: 'kill' | 'objective' | 'mission' | 'other' };
+  /** 升級（一次升多級只發一次）：from → to，points 為目前可用的技能點。 */
+  'progress:levelUp': { from: number; to: number; points: number };
+  /** 技能配置改變：buy（配點）、respec（重置）、load（讀檔）；id 為節點（重置、讀檔為空字串）。 */
+  'progress:skills': { reason: 'buy' | 'respec' | 'load'; id: string; points: number };
 
   // ── combat：狀態效果（M2-02；StatusEffects 發出，特效與音效使用）。payload 物件重複使用。──
   /**

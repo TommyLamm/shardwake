@@ -1,6 +1,8 @@
 // 任務獎勵（M4-05）：任務終端的預估獎勵與結算的經驗、晶幣。純函式。
 // - 完成：經驗 = (基礎 + Boss + 擊毀 × 每擊毀) × 目標倍率 × 難度倍率 × (1 + 修飾詞加成) × 重生扣減；晶幣 = (基礎 + Boss) × 同樣的倍率。
 // - 失敗與放棄：沒有完成獎勵（經驗與晶幣都是 0）；任務中拾取的物品與晶幣照常保留（已經在背包裡）。
+// - M5-01：擊毀與階段目標的經驗在任務中就先發放，完成時只補「這裡算出的經驗 − 已發放」，所以這裡的數字就是整場的總經驗；
+//   失敗與放棄時已發放的保留（progression/MissionXp.ts）。
 import { MISSION_FLOW_CONFIG, modifierBonus, type MissionFlowConfig, type MissionSelection } from '@/missions/flow/config';
 
 export type MissionResult = 'success' | 'failed' | 'abandoned';

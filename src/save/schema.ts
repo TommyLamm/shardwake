@@ -16,7 +16,7 @@
 //   currencies: { credits },                          // 晶幣；之後的貨幣（晶核碎片…）加在同一個物件
 //   ammo: { normal, special, heavy },                 // 備彈池（單位）
 //   unlocks: [],                                      // 預留（M4、M5）
-//   progression: {},                                  // 預留（M5-01 等級、經驗、技能）
+//   progression: { level, xp, missionXp, skills: { id: 級數 } }, // 等級、經驗、技能（M5-01；{} = 還沒有，讀檔時由 missions.xp 換算；progression/save.ts）
 //   stats: { weaponsLooted, creditsEarned, chestsOpened, targetsKilled },
 //   loot: { pity },                                   // 掉落保底的連續未中次數
 //   bosses: { [bossId]: { attempts, kills, bestTime, highestTier, firstClearAt } }   // M3-04 Boss 戰紀錄（可省略）

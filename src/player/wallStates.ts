@@ -80,8 +80,10 @@ export const WallRunState: MoveState<PlayerController> = {
       v.x += n.x * (target - vn);
       v.z += n.z * (target - vn);
     }
-    ctx.applyGravity(dt, wallRunGravityAt(tMid, cfg.wallRunGravity, cfg.wallRunGravityRampTime, cfg.wallRunGravityCurve));
-    applyOverspeedDrag(v, cfg.airSpeedSoftCap, cfg.airOverspeedDrag, dt);
+    // 技能延長跑牆時間時，重力曲線等比拉長（否則重力已經全開，多出來的時間只會往下滑）；沒有技能時倍率為 1。
+    const stretch = cfg.wallRunMaxTime > 0 ? ctx.abilities.stat('wallRunMaxTime') / cfg.wallRunMaxTime : 1;
+    ctx.applyGravity(dt, wallRunGravityAt(tMid, cfg.wallRunGravity, cfg.wallRunGravityRampTime * stretch, cfg.wallRunGravityCurve));
+    applyOverspeedDrag(v, ctx.abilities.stat('airSpeedSoftCap'), cfg.airOverspeedDrag, dt);
   },
   exit(ctx, next) {
     let reason: WallRunEndReason;

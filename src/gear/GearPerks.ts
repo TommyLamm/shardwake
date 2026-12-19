@@ -2,6 +2,7 @@
 // 百分比是 % 數值（25 = 25%），換算在這裡做。每個裝備中的模組各自一份 hook 實例（冷卻、計時放在閉包），時間用 ctx.time（模擬時間）。
 // 對世界與玩家的效果透過 ctx.host（GearSystem 的宿主：WeaponManager 的震波、PlayerHealth、玩家速度、抓鉤的目標查詢），
 // 暫時的數值效果透過 ctx.buff（寫入 StatAggregator 的 buff 層，到期自動移除）。
+import type { ElementId } from '@/combat/Damage';
 import type { Vec3Like } from '@/physics/Physics';
 import type { PlayerStatId } from '@/stats/PlayerStats';
 import type { StatMod } from '@/stats/StatAggregator';
@@ -12,8 +13,8 @@ export interface GearHost {
   shield(): { alive: boolean; shield: number; maxShield: number };
   /** 回復護盾；回傳實際回復量。 */
   restoreShield(amount: number): number;
-  /** 玩家周圍的震波；回傳是否觸發。 */
-  shockwave(radius: number, damage: number): boolean;
+  /** 玩家周圍的震波（可帶元素）；回傳是否觸發。 */
+  shockwave(radius: number, damage: number, element?: ElementId | null): boolean;
   /** 給玩家一個速度衝量（m/s）。 */
   impulse(dv: Readonly<Vec3Like>): void;
   /** 玩家視線方向（單位向量）；沒有玩家時 null。 */
@@ -25,6 +26,10 @@ export interface GearHost {
   yank(origin: Readonly<Vec3Like>, dir: Readonly<Vec3Like>, range: number, pull: number, vulnerability: number, duration: number): boolean;
   /** 目前的抓鉤射程（最終值）。 */
   grappleRange(): number;
+  /** 玩家速度（m/s；M5-01 技能「動能護盾」）。 */
+  speed?(): number;
+  /** 回充 1 格 Dash、重置空中跳躍與抓鉤冷卻（M5-01 技能「永續動能」）。 */
+  refreshMobility?(): void;
 }
 
 export interface GearBuffs {

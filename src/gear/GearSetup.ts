@@ -4,7 +4,7 @@ import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import type { Game } from '@/core/Game';
 import { SystemOrder } from '@/core/Game';
-import { hitboxOf, type Damageable } from '@/combat/Damage';
+import { hitboxOf, type Damageable, type ElementId } from '@/combat/Damage';
 import type { DebugPanel } from '@/debug/DebugPanel';
 import { GearSystem, previewModuleSwap, type ModuleSlots } from '@/gear/GearSystem';
 import { generateModule } from '@/gear/ModuleGenerator';
@@ -30,11 +30,12 @@ export interface GearSetupOptions {
     readonly state: { readonly shield: number; readonly maxShield: number };
     restoreShield(amount: number): number;
   };
-  weapons: { shockwave(radius: number, damage: number): boolean };
+  weapons: { shockwave(radius: number, damage: number, element?: ElementId | null): boolean };
   player: {
     readonly enabled: boolean;
     addImpulse(dv: Readonly<Vec3Like>): void;
-    readonly abilities: { stat(key: 'grappleRange'): number };
+    readonly state: { readonly speed: number };
+    readonly abilities: { stat(key: 'grappleRange'): number; refreshMobility(): void };
   };
   /** 目前視角（yaw／pitch 弧度）。 */
   getView: () => { readonly yaw: number; readonly pitch: number };
@@ -57,7 +58,11 @@ export function setupGear(o: GearSetupOptions) {
     host: {
       shield: () => ({ alive: o.health.alive, shield: o.health.state.shield, maxShield: o.health.state.maxShield }),
       restoreShield: (amount) => o.health.restoreShield(amount),
-      shockwave: (radius, damage) => o.weapons.shockwave(radius, damage),
+      shockwave: (radius, damage, element) => o.weapons.shockwave(radius, damage, element ?? null),
+      speed: () => (o.player.enabled ? o.player.state.speed : 0),
+      refreshMobility: () => {
+        if (o.player.enabled) o.player.abilities.refreshMobility();
+      },
       impulse: (dv) => {
         if (o.player.enabled) o.player.addImpulse(dv);
       },

@@ -16,7 +16,7 @@
 // - hook：onFire、onReload、onMagEmpty（打空彈匣或過熱）；hook 的環境（玩家狀態、動作、亂數）由 WeaponManager 寫入 env。
 // - 武器操作（PerkWeaponOps）：refill（補回彈匣比例；過熱式降熱量）、refund（退回發數）。
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { magSize, reserveOf, type HeatAmmoDef, type WeaponDef } from '@/weapons/WeaponDef';
+import { magSize, reserveOf, type HeatAmmoDef, type WeaponDef, type WeaponPerkRef } from '@/weapons/WeaponDef';
 import {
   NO_PERK_ACTIONS,
   createLiveStats,
@@ -99,6 +99,27 @@ export interface PerkEnv {
   player: PerkPlayerState;
   actions: PerkActions;
   random: () => number;
+  /** 全域的武器修正（M5-01；所有武器共用同一個物件，WeaponManager 每步更新）；省略 = 沒有修正。 */
+  mods?: Readonly<WeaponMods>;
+}
+
+/** 玩家數值對武器的修正（M5-01；倍率，1 = 沒有修正）。時間類已換成時間倍率（越小越快）。 */
+export interface WeaponMods {
+  /** 武器傷害、爆頭傷害、後座、散布（併入 LiveStats）。 */
+  damage: number;
+  crit: number;
+  recoil: number;
+  spread: number;
+  /** 開鏡、切槍、換彈（逐發裝填、散熱）的時間。 */
+  adsTime: number;
+  swapTime: number;
+  reloadTime: number;
+  /** 彈匣容量（過熱式為到過熱的發數）。 */
+  mag: number;
+}
+
+export function createWeaponMods(): WeaponMods {
+  return { damage: 1, crit: 1, recoil: 1, spread: 1, adsTime: 1, swapTime: 1, reloadTime: 1, mag: 1 };
 }
 
 export function defaultPerkEnv(): PerkEnv {
@@ -155,7 +176,10 @@ export class Weapon {
   overheatAt = 0;
   /** 射速爬升：上一發後的 spin（0..1）。 */
   spin = 0;
+  /** 生效中的 hook：武器自己的詞綴，接著是全域的（M5-01 技能）。 */
   perkHooks: WeaponPerkHooks[];
+  private ownHooks: WeaponPerkHooks[];
+  private globalHooks: WeaponPerkHooks[] = [];
   /** 詞綴的持續修正（WeaponManager 每步重算；沒有詞綴時保持「沒有修正」）。 */
   readonly liveStats: LiveStats = createLiveStats();
   /** hook 的環境（WeaponManager 寫入）。 */
@@ -173,7 +197,8 @@ export class Weapon {
     this._def = def;
     this.ammo = magSize(def);
     this._reserve = reserveOf(def);
-    this.perkHooks = resolvePerks(def.perks);
+    this.ownHooks = resolvePerks(def.perks);
+    this.perkHooks = this.ownHooks;
     // hook 的 ctx：唯讀檢視（每次呼叫前更新 time）。
     const w = this;
     let ctxTime = 0;
@@ -189,7 +214,7 @@ export class Weapon {
         return w.ammo;
       },
       get mag() {
-        return magSize(w._def);
+        return w.mag;
       },
       get time() {
         return ctxTime;
@@ -218,6 +243,29 @@ export class Weapon {
     return this._def;
   }
 
+  /** 實際的彈匣容量（過熱式為到過熱的發數）：WeaponDef × 玩家數值的彈匣倍率，加成時至少 +1 發。 */
+  get mag(): number {
+    const base = magSize(this._def);
+    const m = this.env.mods?.mag ?? 1;
+    return m === 1 ? base : Math.max(1, Math.ceil(base * m - 1e-6));
+  }
+
+  /** 換彈與散熱的時間倍率。 */
+  private get reloadMult(): number {
+    return this.env.mods?.reloadTime ?? 1;
+  }
+
+  /** 過熱式：每發的熱量（彈匣倍率讓到過熱的發數變多）。 */
+  private heatPerShotOf(h: Readonly<HeatAmmoDef>): number {
+    return h.heatPerShot / (this.env.mods?.mag ?? 1);
+  }
+
+  /** 全域 hook（M5-01 技能；接在武器自己的詞綴之後）。每把武器各自一份實例，重新設定時計數歸零。 */
+  setGlobalPerks(refs: readonly WeaponPerkRef[]): void {
+    this.globalHooks = resolvePerks(refs);
+    this.perkHooks = this.globalHooks.length > 0 ? [...this.ownHooks, ...this.globalHooks] : this.ownHooks;
+  }
+
   /** 備彈（無限為 Infinity）：掛了共用備彈時讀池子（彈匣式），否則是自己的。 */
   get reserve(): number {
     const src = this.reserveSource;
@@ -241,7 +289,8 @@ export class Weapon {
   /** 換成新的 WeaponDef（調參面板「重設」、M2 換裝）；彈藥夾在新彈匣內。 */
   set def(def: WeaponDef) {
     this._def = def;
-    this.perkHooks = resolvePerks(def.perks);
+    this.ownHooks = resolvePerks(def.perks);
+    this.perkHooks = this.globalHooks.length > 0 ? [...this.ownHooks, ...this.globalHooks] : this.ownHooks;
     this.clampAmmo();
   }
 
@@ -310,7 +359,7 @@ export class Weapon {
     const h = this.heatDef;
     if (!h) return this.ammo;
     if (this.overheated) return 0;
-    return Math.max(0, Math.ceil((1 - heat) / Math.max(1e-6, h.heatPerShot) - 1e-6));
+    return Math.max(0, Math.ceil((1 - heat) / Math.max(1e-6, this.heatPerShotOf(h)) - 1e-6));
   }
 
   /** 過熱式：把熱量結算到 time（散熱中不結算）並更新 ammo。 */
@@ -360,7 +409,7 @@ export class Weapon {
     if (this.reload.active && this.reload.kind === 'vent') this.reload.active = false;
     this.overheated = false;
     this.heat = 0;
-    const mag = Math.max(1, Math.floor(a.mag));
+    const mag = Math.max(1, Math.floor(this.mag));
     if (this.ammo > mag) this.ammo = mag;
     const reserve = a.reserve;
     if (reserve === 'infinite') this._reserve = Number.POSITIVE_INFINITY;
@@ -374,13 +423,13 @@ export class Weapon {
       this.heat = 0;
       this.overheated = false;
     }
-    this.ammo = magSize(this._def);
+    this.ammo = this.mag;
   }
 
   canStartReload(time = this.lastStepEnd): boolean {
     if (this.reload.active) return false;
     if (this.heatDef) return this.heatAt(time) > 1e-6;
-    return this.ammo < magSize(this._def) && this.reserve > 0;
+    return this.ammo < this.mag && this.reserve > 0;
   }
 
   /** 在 time 開始換彈（已經在換彈、彈匣已滿或沒有備彈時回傳 false）；過熱式武器為散熱。 */
@@ -398,19 +447,21 @@ export class Weapon {
     r.shellsLoaded = 0;
     r.forced = false;
     this.burstLeft = 0;
+    const k = this.reloadMult;
     if (a.reloadPerShell !== undefined) {
       r.kind = 'shell';
-      const prep = empty ? a.reloadEmpty : a.reloadTactical;
+      const prep = (empty ? a.reloadEmpty : a.reloadTactical) * k;
+      const per = a.reloadPerShell * k;
       r.cycleStart = time + prep;
-      r.cycleEnd = r.cycleStart + a.reloadPerShell;
-      r.shellInsertTime = r.cycleStart + a.reloadPerShell * a.reloadAmmoPoint;
+      r.cycleEnd = r.cycleStart + per;
+      r.shellInsertTime = r.cycleStart + per * a.reloadAmmoPoint;
       r.shellInserted = false;
-      const need = Math.min(a.mag - this.ammo, this.reserve);
-      r.end = r.cycleStart + a.reloadPerShell * need;
+      const need = Math.min(this.mag - this.ammo, this.reserve);
+      r.end = r.cycleStart + per * need;
       r.ammoPointTime = r.shellInsertTime;
     } else {
       r.kind = empty ? 'empty' : 'tactical';
-      const duration = empty ? a.reloadEmpty : a.reloadTactical;
+      const duration = (empty ? a.reloadEmpty : a.reloadTactical) * k;
       r.end = time + duration;
       r.ammoPointTime = time + duration * a.reloadAmmoPoint;
     }
@@ -426,7 +477,7 @@ export class Weapon {
     r.active = true;
     r.kind = 'vent';
     r.start = time;
-    r.end = time + (forced ? h.overheatTime : h.ventTime) * heat;
+    r.end = time + (forced ? h.overheatTime : h.ventTime) * heat * this.reloadMult;
     r.ammoPointTime = r.end;
     r.refilled = false;
     r.shellsLoaded = 0;
@@ -472,7 +523,7 @@ export class Weapon {
         this.heat = 0;
         this.heatTime = r.end;
         this.overheated = false;
-        this.ammo = magSize(this._def);
+        this.ammo = this.mag;
         this.firePerk('onReload', r.end);
         this.listener.reloadEnd?.(this, true, true, 'done', r.end);
         return r.end;
@@ -493,10 +544,10 @@ export class Weapon {
       }
       return Number.POSITIVE_INFINITY;
     }
-    const per = a.reloadPerShell ?? 0.5;
+    const per = (a.reloadPerShell ?? 0.5) * this.reloadMult;
     for (let guard = 0; guard < 1000; guard++) {
       if (!r.shellInserted && r.shellInsertTime <= t1) {
-        if (this.ammo < a.mag && this.reserve > 0) {
+        if (this.ammo < this.mag && this.reserve > 0) {
           this.ammo++;
           if (Number.isFinite(this.reserve)) this.reserve--;
           r.shellsLoaded++;
@@ -507,7 +558,7 @@ export class Weapon {
       }
       if (r.cycleEnd > t1) return Number.POSITIVE_INFINITY;
       // 這一發的週期結束：滿了就結束，否則開始下一發。
-      if (this.ammo >= a.mag || this.reserve <= 0) {
+      if (this.ammo >= this.mag || this.reserve <= 0) {
         r.active = false;
         this.firePerk('onReload', r.cycleEnd);
         this.listener.reloadEnd?.(this, true, r.refilled, 'done', r.cycleEnd);
@@ -522,7 +573,7 @@ export class Weapon {
   }
 
   private refillFromReserve(time: number): void {
-    const take = Math.min(magSize(this._def) - this.ammo, this.reserve);
+    const take = Math.min(this.mag - this.ammo, this.reserve);
     if (take > 0) {
       this.ammo += take;
       if (Number.isFinite(this.reserve)) this.reserve -= take;
@@ -641,7 +692,7 @@ export class Weapon {
     if (heat) {
       // 過熱式：加熱；滿了就過熱（下一輪迴圈開始強制散熱）。
       this.settleHeat(ts);
-      this.heat = Math.min(1, this.heat + heat.heatPerShot);
+      this.heat = Math.min(1, this.heat + this.heatPerShotOf(heat));
       this.heatTime = ts;
       this.coolStart = ts + heat.coolDelay;
       if (this.heat >= 1 - 1e-9) {
@@ -698,7 +749,7 @@ export class Weapon {
       this.ammo = this.shotsLeft(this.heat);
       return this.ammo - before;
     }
-    const mag = magSize(this._def);
+    const mag = this.mag;
     const want = Math.max(1, Math.ceil(mag * f - 1e-9));
     const take = Math.max(0, Math.min(want, mag - this.ammo, this.reserve));
     if (take <= 0) return 0;
@@ -716,11 +767,11 @@ export class Weapon {
     if (h) {
       if (this.overheated || (this.reload.active && this.reload.kind === 'vent')) return;
       this.settleHeat(time);
-      this.heat = Math.max(0, this.heat - h.heatPerShot * n);
+      this.heat = Math.max(0, this.heat - this.heatPerShotOf(h) * n);
       this.ammo = this.shotsLeft(this.heat);
       return;
     }
-    this.ammo = Math.min(magSize(this._def), this.ammo + Math.floor(n));
+    this.ammo = Math.min(this.mag, this.ammo + Math.floor(n));
   }
 
   /** 重設到滿彈、沒有進行中的動作（重生、除錯）。 */

@@ -25,7 +25,7 @@ export interface RewardConfig {
   /** 完成任務的基礎經驗與晶幣（乘目標倍率、難度倍率、修飾詞倍率）。 */
   baseXp: number;
   baseCredits: number;
-  /** 每擊毀一個敵人的經驗（完成時才發）。 */
+  /** 每擊毀一個敵人的經驗（M5-01：任務中即時發放；完成時乘上倍率算進獎勵，已發放的部分扣除）。 */
   xpPerKill: number;
   /** 擊敗 Boss 的額外經驗與晶幣（乘難度與修飾詞倍率）。 */
   bossXp: number;

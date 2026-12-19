@@ -69,6 +69,8 @@ export interface InventoryScreenOptions {
   close(): void;
   /** 改成一般暫停選單（Esc）。 */
   toPause(): void;
+  /** 開啟技能樹（M5-01；省略時不顯示按鈕）。 */
+  toSkills?(): void;
   now?: () => number;
   win?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   /** 模組換到 slot 後的最終數值預覽（M2-06；省略時不顯示預覽）。 */
@@ -242,6 +244,7 @@ export class InventoryScreen implements MenuScreen {
         h('span', { class: 'sw-inv-credits' }, [t('inv.credits'), ' ', this.creditsText.el as HTMLElement]),
         h('span', { class: 'sw-inv-shards' }, [t('inv.shards'), ' ', this.shardsText.el as HTMLElement]),
       ]),
+      this.options.toSkills ? button(t('skills.open', { key: this.keyLabel('skills') }), () => this.options.toSkills?.(), { variant: 'ghost', class: 'sw-inv-skills' }) : null,
       this.closeBtn,
     ]);
 

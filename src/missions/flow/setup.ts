@@ -81,6 +81,12 @@ export interface MissionSetupOptions {
   completeMission(): void;
   /** 場景切換（force = 已經在同一個任務也重新載入）。 */
   travel(target: string, opts?: { force?: boolean }): void;
+  /** 經驗（M5-01）：任務中的擊毀與階段目標即時發放，結算補差額（progression/MissionXp.ts）。 */
+  xp?: {
+    kill(run: object, enemyId: string): void;
+    stage(run: object, stage: 'primary' | 'boss'): void;
+    settle(run: object, data: Readonly<DebriefData>): void;
+  };
   /** 顯示結算（暫停原因 'debrief'）。 */
   showDebrief(): void;
 }
@@ -237,12 +243,15 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   const flow = new MissionFlow({
     world,
     config: cfg,
+    onKill: (run, id) => o.xp?.kill(run, id),
+    onStage: (run, stage) => o.xp?.stage(run, stage),
     onResult: (run, data) => {
       lastDebrief.data = data;
       if (data.result === 'success') {
         if (data.reward.credits > 0) o.addCredits(data.reward.credits);
       }
       progress.record(data);
+      o.xp?.settle(run, data);
       if (data.result !== 'abandoned') o.completeMission();
       void o.save.flush('mission');
       console.info(`[shardwake] 任務 ${run.mission.seedText} ${data.result}：${data.stats.time.toFixed(1)} s、擊毀 ${data.stats.kills}、經驗 ${data.reward.xp}、晶幣 ${data.reward.credits}`);

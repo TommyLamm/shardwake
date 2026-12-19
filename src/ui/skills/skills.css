@@ -1,0 +1,398 @@
+/* 技能樹（M5-01）與 HUD 的等級列、結算的等級列。面板沿用背包（.sw-inv）的變數與標頭、頁尾。 */
+
+.sw-menu[data-root='skills'] .sw-menu-stage {
+  padding: calc(14px * var(--u));
+}
+
+.sw-menu[data-root='skills'] .sw-menu-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
+    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+}
+
+.sw-inv-skills {
+  margin-left: auto;
+}
+
+.sw-inv-skills + .sw-inv-close {
+  margin-left: 0;
+}
+
+.sw-skills {
+  width: min(calc(1480px * var(--u)), 100%);
+  height: min(calc(860px * var(--u)), 100%);
+}
+
+.sw-skills-level {
+  color: var(--inv-text);
+}
+
+.sw-skills-free {
+  color: var(--inv-dim);
+}
+
+.sw-skills-points {
+  color: var(--sw-cyan);
+  font-size: calc(18px * var(--u));
+}
+
+.sw-skills .sw-inv-wallet {
+  margin-left: auto;
+}
+
+.sw-skills .sw-inv-close {
+  margin-left: calc(12px * var(--u));
+}
+
+.sw-skills-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(300px * var(--u));
+  gap: calc(14px * var(--u));
+  min-height: 0;
+}
+
+.sw-skills-view {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background:
+    linear-gradient(rgb(57 230 255 / 4%) 1px, transparent 1px) 0 0 / 100% 48px,
+    linear-gradient(90deg, rgb(57 230 255 / 4%) 1px, transparent 1px) 0 0 / 48px 100%,
+    rgb(5 11 19 / 55%);
+  border: 1px solid var(--sw-line);
+}
+
+.sw-skills-view.is-dragging,
+.sw-skills-view.is-dragging .sw-skill {
+  cursor: grabbing;
+}
+
+.sw-skills-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.sw-skills-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sw-skills-line {
+  fill: none;
+  stroke: rgb(169 195 202 / 35%);
+  stroke-width: 2;
+}
+
+.sw-skills-line.is-on {
+  stroke: var(--tree);
+  stroke-width: 3;
+}
+
+.sw-skills-world [data-tree='swift'],
+.sw-skills-detail [data-tree='swift'] {
+  --tree: #39e6ff;
+}
+
+.sw-skills-world [data-tree='guns'],
+.sw-skills-detail [data-tree='guns'] {
+  --tree: #ffb14a;
+}
+
+.sw-skills-world [data-tree='tech'],
+.sw-skills-detail [data-tree='tech'] {
+  --tree: #c79bff;
+}
+
+.sw-skills-tree {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  color: var(--tree);
+  pointer-events: none;
+}
+
+.sw-skills-treename {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+.sw-skills-treecount {
+  color: var(--inv-dim);
+  font-size: 15px;
+}
+
+.sw-skill {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px;
+  font: inherit;
+  color: var(--inv-text);
+  background: #0c1722;
+  border: 2px solid rgb(169 195 202 / 45%);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.sw-skill-name {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.sw-skill-rank {
+  color: var(--inv-dim);
+  font-size: 17px;
+  line-height: 1.1;
+}
+
+.sw-skill[data-state='locked'] {
+  color: #93a9b0;
+  background: #0a121b;
+  border-style: dashed;
+}
+
+.sw-skill[data-state='owned'] {
+  border-color: var(--tree);
+}
+
+.sw-skill[data-state='max'] {
+  color: #05080d;
+  background: var(--tree);
+  border-color: var(--tree);
+}
+
+.sw-skill[data-state='max'] .sw-skill-rank {
+  color: #05080d;
+}
+
+.sw-skill.is-buyable {
+  border-color: var(--tree);
+  box-shadow: 0 0 10px -2px var(--tree);
+}
+
+.sw-skill.is-capstone {
+  border-radius: 18px;
+  border-width: 3px;
+}
+
+.sw-skill:hover {
+  filter: brightness(1.2);
+}
+
+.sw-skill.is-selected,
+.sw-skill:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.sw-skills-zoom {
+  position: absolute;
+  right: calc(8px * var(--u));
+  bottom: calc(8px * var(--u));
+  display: flex;
+  gap: calc(4px * var(--u));
+}
+
+.sw-skills-zoom .sw-btn {
+  min-width: calc(32px * var(--u));
+  padding: calc(4px * var(--u)) calc(10px * var(--u));
+  font-size: calc(13px * var(--u));
+  background: rgb(5 11 19 / 88%);
+}
+
+.sw-skills-detail {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: calc(10px * var(--u));
+  min-height: 0;
+}
+
+.sw-skills-d-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--u));
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(4px * var(--u)) calc(4px * var(--u)) calc(4px * var(--u)) calc(2px * var(--u));
+}
+
+.sw-skills-detail p,
+.sw-skills-detail h3,
+.sw-skills-detail dl,
+.sw-skills-detail ul {
+  margin: 0;
+}
+
+.sw-skills-d-tree {
+  color: var(--tree);
+  font-size: calc(13px * var(--u));
+  letter-spacing: 0.08em;
+}
+
+.sw-skills-d-name {
+  color: var(--inv-text);
+  font-size: calc(22px * var(--u));
+}
+
+.sw-skills-d-rank,
+.sw-skills-d-label {
+  color: var(--inv-dim);
+  font-size: calc(13px * var(--u));
+}
+
+.sw-skills-d-label.is-next {
+  color: var(--inv-good);
+}
+
+.sw-skills-d-desc {
+  font-size: calc(15px * var(--u));
+  line-height: 1.6;
+}
+
+.sw-skills-d-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: calc(5px * var(--u)) calc(12px * var(--u));
+  padding: calc(8px * var(--u)) 0;
+  font-size: calc(14px * var(--u));
+  border-top: 1px solid var(--sw-line);
+  border-bottom: 1px solid var(--sw-line);
+}
+
+.sw-skills-d-stats dt {
+  color: var(--inv-dim);
+}
+
+.sw-skills-d-stats dd {
+  margin: 0;
+  text-align: right;
+}
+
+.sw-skills-d-arrow {
+  margin: 0 calc(6px * var(--u));
+  color: var(--inv-dim);
+}
+
+.sw-skills-d-next {
+  color: var(--inv-good);
+}
+
+.sw-skills-d-req {
+  padding: 0;
+  list-style: none;
+  font-size: calc(14px * var(--u));
+}
+
+.sw-skills-d-req .is-met {
+  color: var(--inv-good);
+}
+
+.sw-skills-d-req .is-met::before {
+  content: '✓ ';
+}
+
+.sw-skills-d-req .is-unmet {
+  color: var(--inv-bad);
+}
+
+.sw-skills-d-req .is-unmet::before {
+  content: '✕ ';
+}
+
+
+.sw-skills .sw-btn:disabled {
+  color: var(--inv-dim);
+  background: rgb(169 195 202 / 12%);
+  border-color: rgb(169 195 202 / 35%);
+  cursor: default;
+}
+
+.sw-skills-respec {
+  margin-left: auto;
+}
+
+.sw-skills-respec.is-confirm {
+  color: #fff;
+  background: #a3293a;
+}
+
+/* ── HUD：等級列（護盾與生命條上方）── */
+.sw-level {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: calc(3px * var(--s)) calc(10px * var(--s));
+  width: calc(300px * var(--s));
+  margin-bottom: calc(6px * var(--s));
+  padding-top: calc(5px * var(--s));
+  padding-bottom: calc(5px * var(--s));
+  font-size: calc(12px * var(--s));
+}
+
+.sw-level-track {
+  height: calc(5px * var(--s));
+  overflow: hidden;
+  background: rgb(255 255 255 / 14%);
+}
+
+.sw-level-track i {
+  display: block;
+  height: 100%;
+  background: #ffd36b;
+  transform-origin: 0 50%;
+}
+
+.sw-level-points {
+  grid-column: 1 / -1;
+  color: #ffd36b;
+}
+
+.sw-level.is-up {
+  animation: sw-level-up 1.6s ease-out 1;
+}
+
+@keyframes sw-level-up {
+  0% {
+    box-shadow: inset 0 0 0 100px rgb(255 211 107 / 75%);
+  }
+
+  100% {
+    box-shadow: inset 0 0 0 100px rgb(255 211 107 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-level.is-up {
+    animation: none;
+  }
+}
+
+/* ── 結算的等級列 ── */
+.sw-debrief-kept,
+.sw-debrief-level {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--inv-text);
+}
+
+.sw-debrief-level.is-up {
+  color: #ffd36b;
+}

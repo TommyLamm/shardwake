@@ -32,9 +32,9 @@ import type { Vec3Like } from '@/physics/Physics';
 import { defaultLoadout } from '@/weapons/archetypes';
 import type { Ballistics, ShotContext } from '@/weapons/Ballistics';
 import { createPerkPlayerState, resetLiveStats, type PerkActions, type PerkPlayerState } from '@/weapons/perks';
-import { Weapon, type PerkEnv, type ReloadEndReason, type ReloadKind, type ReserveSource, type WeaponListener } from '@/weapons/Weapon';
+import { Weapon, createWeaponMods, type PerkEnv, type ReloadEndReason, type ReloadKind, type ReserveSource, type WeaponListener, type WeaponMods } from '@/weapons/Weapon';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { adsSensitivityRatio, magSize, zoomedFov, type WeaponDef, type WeaponElementDef } from '@/weapons/WeaponDef';
+import { adsSensitivityRatio, zoomedFov, type WeaponDef, type WeaponElementDef, type WeaponPerkRef } from '@/weapons/WeaponDef';
 import { RecoilState, adsEase, aimDirection, baseSpread, sampleSpreadOffset } from '@/weapons/weaponMath';
 
 export const WEAPON_SLOTS = 5;
@@ -109,6 +109,8 @@ export interface PerkHost {
   feet?(out: Vec3Like): Vec3Like | null;
   /** 全域的武器傷害倍率（M2-06：玩家數值 weaponDamage，例如護盾模組「護盾全滿時傷害加成」）；省略時為 1。 */
   damageMult?(): number;
+  /** 玩家數值對武器的修正（M5-01 技能與裝備、增益）：把目前的倍率寫進 out（out 已重設為 1）；武器類型專精依 def。 */
+  weaponMods?(def: Readonly<WeaponDef> | null, out: WeaponMods): void;
 }
 
 type QueuedAction = {
@@ -266,6 +268,9 @@ export class WeaponManager implements GameSystem {
   /** 詞綴 hook 的環境（M2-02；所有武器共用）。 */
   readonly perkPlayer: PerkPlayerState = createPerkPlayerState();
   readonly perkEnv: PerkEnv;
+  /** 玩家數值對武器的修正（每步由 perkHost.weaponMods 更新；所有武器共用）。 */
+  readonly mods: WeaponMods = createWeaponMods();
+  private globalPerks: readonly WeaponPerkRef[] = [];
   private readonly actionQueue: QueuedAction[] = [];
   private actionCount = 0;
   private flushing = false;
@@ -355,7 +360,7 @@ export class WeaponManager implements GameSystem {
     for (let i = 0; i < ACTION_QUEUE; i++) {
       this.actionQueue.push({ kind: 'explode', weapon: null, point: { x: 0, y: 0, z: 0 }, radius: 0, damage: 0, element: null, exclude: null });
     }
-    this.perkEnv = { player: this.perkPlayer, actions: this.createActions(), random: () => this.rng.float() };
+    this.perkEnv = { player: this.perkPlayer, actions: this.createActions(), random: () => this.rng.float(), mods: this.mods };
     for (const w of this.slots) {
       if (!w) continue;
       w.env = this.perkEnv;
@@ -438,6 +443,8 @@ export class WeaponManager implements GameSystem {
     if (w) {
       w.env = this.perkEnv;
       w.reserveSource = this.options.ammo ?? null;
+      if (this.globalPerks.length > 0) w.setGlobalPerks(this.globalPerks);
+      if (this.mods.mag !== 1) w.refill();
     }
     this.slots[slot] = w;
     if (slot === this.activeSlot && !w) {
@@ -446,6 +453,21 @@ export class WeaponManager implements GameSystem {
     }
     this.publish(this.options.getPlayer());
     return w;
+  }
+
+  /** 所有武器共用的 hook（M5-01 技能）；之後裝備的武器也會套用。 */
+  setGlobalPerks(refs: readonly WeaponPerkRef[]): void {
+    this.globalPerks = refs.map((r) => ({ ...r }));
+    for (const w of this.slots) w?.setGlobalPerks(this.globalPerks);
+  }
+
+  /** 重新讀取玩家數值對武器的修正（每步呼叫；配點、重置後立即呼叫讓 HUD 馬上反映）。彈匣倍率改變時夾住彈藥。 */
+  refreshMods(): void {
+    const m = this.mods;
+    const mag = m.mag;
+    m.damage = m.crit = m.recoil = m.spread = m.adsTime = m.swapTime = m.reloadTime = m.mag = 1;
+    this.options.perkHost?.weaponMods?.(this.active?.def ?? null, m);
+    if (m.mag !== mag) for (const w of this.slots) w?.clampAmmo();
   }
 
   /** 要求切到欄位（0..4）；和按 1–5 相同。 */
@@ -501,6 +523,7 @@ export class WeaponManager implements GameSystem {
     this.lowered = moveState === 'mantle';
     // 詞綴：更新 hook 看到的玩家狀態，重算目前武器的持續修正。
     this.updatePerkPlayer(player, dt);
+    this.refreshMods();
     this.updateLiveStats(t0);
 
     // 2. 衝刺轉射擊、手動衝刺鍵。
@@ -629,6 +652,12 @@ export class WeaponManager implements GameSystem {
     const stats = resetLiveStats(w.liveStats);
     const mult = this.options.perkHost?.damageMult?.() ?? 1;
     if (Number.isFinite(mult) && mult !== 1) stats.damageMult *= Math.max(0, mult);
+    const m = this.mods;
+    stats.damageMult *= m.damage;
+    stats.critBonus += m.crit - 1;
+    stats.recoilMult *= m.recoil;
+    stats.spreadMult *= m.spread;
+    stats.adsTimeMult *= m.adsTime;
     if (w.perkHooks.length === 0) return;
     const ctx = w.perkContext(time);
     for (const h of w.perkHooks) h.modifyStats?.(ctx, stats);
@@ -804,7 +833,7 @@ export class WeaponManager implements GameSystem {
     e.dir.z = _center.z;
     e.pellets = pellets;
     e.ammo = weapon.ammo;
-    e.mag = magSize(def);
+    e.mag = weapon.mag;
     e.spread = spread;
     e.ads = this.ads;
     e.mode = def.fire.mode;
@@ -864,15 +893,16 @@ export class WeaponManager implements GameSystem {
     if (sw.active && sw.phase === 'out') {
       // 收槍中改變目標：收槍時間不變，掏槍換成新目標。
       sw.to = slot;
-      sw.inEnd = sw.outEnd + toDef.handling.swapIn;
+      sw.inEnd = sw.outEnd + toDef.handling.swapIn * this.mods.swapTime;
       this.emitSwap('out', sw.inEnd - t);
       return true;
     }
     const cur = this.active;
-    let outTime = cur?.def.handling.swapOut ?? 0;
+    const swapTime = this.mods.swapTime;
+    let outTime = (cur?.def.handling.swapOut ?? 0) * swapTime;
     if (sw.active && sw.phase === 'in') {
       // 掏槍中再切：只需要收回已經掏出的比例。
-      const len = cur?.def.handling.swapIn ?? 0;
+      const len = (cur?.def.handling.swapIn ?? 0) * swapTime;
       const progress = len > 0 ? clamp01((t - sw.outEnd) / len) : 1;
       outTime *= progress;
     }
@@ -884,7 +914,7 @@ export class WeaponManager implements GameSystem {
     sw.to = slot;
     sw.start = t;
     sw.outEnd = t + outTime;
-    sw.inEnd = sw.outEnd + toDef.handling.swapIn;
+    sw.inEnd = sw.outEnd + toDef.handling.swapIn * swapTime;
     this.emitSwap('out', sw.inEnd - t);
     return true;
   }
@@ -1047,7 +1077,7 @@ export class WeaponManager implements GameSystem {
       if (!w) return;
       const ammo = s.ammo[i];
       const reserve = s.reserve[i];
-      w.resetForReplay(t, typeof ammo === 'number' ? ammo : magSize(w.def), typeof reserve === 'number' ? reserve : Number.POSITIVE_INFINITY);
+      w.resetForReplay(t, typeof ammo === 'number' ? ammo : w.mag, typeof reserve === 'number' ? reserve : Number.POSITIVE_INFINITY);
     });
     const valid = (slot: number): boolean => slot >= 0 && slot < this.slots.length && this.slots[slot] != null;
     if (valid(s.activeSlot)) this.activeSlot = s.activeSlot;
@@ -1108,7 +1138,7 @@ export class WeaponManager implements GameSystem {
     s.weaponId = w?.id ?? '';
     s.name = w?.def.name ?? '';
     s.ammo = w?.ammo ?? 0;
-    s.mag = w ? magSize(w.def) : 0;
+    s.mag = w ? w.mag : 0;
     s.heat = w ? w.heatAt(t) : 0;
     s.usesHeat = Boolean(w?.heatDef);
     s.overheated = Boolean(w?.overheated);

@@ -58,6 +58,7 @@ export const HELP_CONTROLS: readonly { labelKey: StringKey; actions: readonly Ac
   { labelKey: 'help.reloadMelee', actions: ['reload', 'melee', 'interact'] },
   { labelKey: 'help.weapons', actions: ['weapon1', 'weapon5', 'weaponNext', 'weaponLast'] },
   { labelKey: 'help.inventory', actions: ['inventory', 'compare'] },
+  { labelKey: 'help.skills', actions: ['skills'] },
   { labelKey: 'help.pause', actions: ['pause'] },
   { labelKey: 'help.timeTrial', actions: ['restartCourse'] },
 ];

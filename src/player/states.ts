@@ -94,10 +94,10 @@ export const AirState: MoveState<PlayerController> = {
     ctx.tryDoubleJump();
     const wish = ctx.wish;
     if (wish.len > 0) {
-      accelerate(v, wish.x, wish.z, cfg.runSpeed * wish.len, cfg.airAccel, dt, cfg.airWishSpeedCap);
-      rotateHorizontalTowards(v, wish.x, wish.z, cfg.airControlDegPerSec * DEG2RAD * dt);
+      accelerate(v, wish.x, wish.z, cfg.runSpeed * wish.len, ctx.abilities.stat('airAccel'), dt, cfg.airWishSpeedCap);
+      rotateHorizontalTowards(v, wish.x, wish.z, ctx.abilities.stat('airControlDegPerSec') * DEG2RAD * dt);
     }
-    applyOverspeedDrag(v, cfg.airSpeedSoftCap, cfg.airOverspeedDrag, dt);
+    applyOverspeedDrag(v, ctx.abilities.stat('airSpeedSoftCap'), cfg.airOverspeedDrag, dt);
     ctx.applyGravity(dt);
     // 噴射推進（M1-07）：在重力之後，推力只把垂直速度推到上限為止。
     ctx.applyJet(dt);
@@ -112,8 +112,9 @@ export const SlideState: MoveState<PlayerController> = {
     const cfg = ctx.config;
     const speed = horizontalSpeed(v);
     let boosted = false;
-    if (ctx.slideBoostTimer >= cfg.slideBoostCooldown - 1e-9 && speed > 1e-3 && speed < cfg.slideBoostMaxSpeed) {
-      const add = Math.min(cfg.slideBoost, cfg.slideBoostMaxSpeed - speed);
+    const maxSpeed = ctx.abilities.stat('slideBoostMaxSpeed');
+    if (ctx.slideBoostTimer >= cfg.slideBoostCooldown - 1e-9 && speed > 1e-3 && speed < maxSpeed) {
+      const add = Math.min(ctx.abilities.stat('slideBoost'), maxSpeed - speed);
       const k = (speed + add) / speed;
       v.x *= k;
       v.z *= k;
@@ -137,7 +138,7 @@ export const SlideState: MoveState<PlayerController> = {
     v.x += _slope.x * dt;
     v.z += _slope.z * dt;
     // 摩擦（與速度成正比，指數形式與步長無關）；順著坡往下滑時摩擦減小。
-    let friction = cfg.slideFriction;
+    let friction = ctx.abilities.stat('slideFriction');
     const slopeDeg = Math.acos(Math.min(1, Math.max(-1, n.y))) / DEG2RAD;
     if (slopeDeg > 0.1 && v.x * _slope.x + v.z * _slope.z > 0) {
       const t = Math.min(1, slopeDeg / Math.max(1e-3, cfg.slideDownhillFullDeg));
@@ -148,7 +149,7 @@ export const SlideState: MoveState<PlayerController> = {
     v.z *= k;
     const wish = ctx.wish;
     if (wish.len > 0) rotateHorizontalTowards(v, wish.x, wish.z, cfg.slideSteerDegPerSec * DEG2RAD * dt);
-    applyOverspeedDrag(v, cfg.airSpeedSoftCap, cfg.airOverspeedDrag, dt);
+    applyOverspeedDrag(v, ctx.abilities.stat('airSpeedSoftCap'), cfg.airOverspeedDrag, dt);
     v.y = 0;
   },
   exit(ctx) {

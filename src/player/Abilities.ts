@@ -402,6 +402,17 @@ export class Abilities {
     this.doubleJumpsLeft = this.stat('doubleJumpCount');
   }
 
+  /** 回充 1 格 Dash、重置空中跳躍與抓鉤冷卻（M5-01 技能「永續動能」）；進行中的抓鉤不受影響。 */
+  refreshMobility(): void {
+    this.dash.grant(1);
+    this.resetDoubleJumps();
+    if (this.canResetGrappleCooldown()) this.grappleCooldown.reset();
+  }
+
+  private canResetGrappleCooldown(): boolean {
+    return !this.grappleCooldown.ready && (this.hook.phase === 'idle' || this.hook.phase === 'retracting');
+  }
+
   /** 重生：全部補滿、冷卻清除、鉤爪收回。 */
   refillAll(): void {
     this.resetDoubleJumps();

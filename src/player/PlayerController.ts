@@ -850,7 +850,7 @@ export class PlayerController implements GameSystem {
       tz = this.forward.z - n.z * fn;
     }
     const tl = Math.max(1e-6, Math.hypot(tx, tz));
-    const speed = Math.max(along, cfg.wallRunEntrySpeed);
+    const speed = Math.max(along, this.abilities.stat('wallRunEntrySpeed'));
     v.x = (tx / tl) * speed;
     v.z = (tz / tl) * speed;
     v.y = Math.min(cfg.wallRunMaxRiseSpeed, Math.max(-cfg.wallRunMaxEntryFallSpeed, v.y));
@@ -877,7 +877,7 @@ export class PlayerController implements GameSystem {
     else if (inp.moveY <= 0) r = 'released';
     else if (!this.wallTracked) r = 'wallEnded';
     else if (horizontalSpeed(this.velocity) < cfg.wallRunEndSpeed) r = 'slow';
-    else if (this.wallRunTime >= cfg.wallRunMaxTime - 1e-9) r = 'timeout';
+    else if (this.wallRunTime >= this.abilities.stat('wallRunMaxTime') - 1e-9) r = 'timeout';
     this.wallRunEndReason = r;
     return r;
   }
@@ -909,8 +909,8 @@ export class PlayerController implements GameSystem {
     const nx = normal.x;
     const nz = normal.z;
     const vn = v.x * nx + v.z * nz;
-    let hx = (v.x - nx * vn) * cfg.wallJumpAlongScale + nx * cfg.wallJumpNormalSpeed;
-    let hz = (v.z - nz * vn) * cfg.wallJumpAlongScale + nz * cfg.wallJumpNormalSpeed;
+    let hx = (v.x - nx * vn) * cfg.wallJumpAlongScale + nx * this.abilities.stat('wallJumpNormalSpeed');
+    let hz = (v.z - nz * vn) * cfg.wallJumpAlongScale + nz * this.abilities.stat('wallJumpNormalSpeed');
     const hl = Math.hypot(hx, hz);
     const look = this.forward.x * nx + this.forward.z * nz;
     const w = Math.min(1, Math.max(0, cfg.wallJumpLookInfluence)) * Math.max(0, look);
@@ -923,7 +923,7 @@ export class PlayerController implements GameSystem {
         hz = (dz / dl) * hl;
       }
     }
-    v.set(hx, cfg.wallJumpUpSpeed, hz);
+    v.set(hx, this.abilities.stat('wallJumpUpSpeed'), hz);
     this.jumpedThisStep = true;
     this.wallJumpedThisStep = true;
     this.grounded = false;

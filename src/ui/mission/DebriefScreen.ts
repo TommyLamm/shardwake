@@ -7,7 +7,24 @@ import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { button, screenHeader } from '@/ui/menu/parts';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 
+/** 結算時的等級資訊（M5-01）。 */
+export interface DebriefProgress {
+  level: number;
+  /** 這場任務開始時的等級。 */
+  from: number;
+  xp: number;
+  need: number;
+  atMax: boolean;
+  points: number;
+  /** 這場實際得到的經驗。 */
+  gained: number;
+  /** 技能樹的按鍵。 */
+  key: string;
+}
+
 export interface DebriefScreenOptions {
+  /** 等級與經驗（省略時不顯示）。 */
+  progress?(): DebriefProgress | null;
   data(): DebriefData | null;
   difficultyName(i: number): string;
   toHub(): void;
@@ -107,6 +124,13 @@ export class DebriefScreen implements MenuScreen {
         h('p', { class: 'sw-hub-term-note', text: t('debrief.mult', { objective: r.objectiveMult.toFixed(2), difficulty: r.difficultyMult.toFixed(2), modifier: r.modifierMult.toFixed(2), life: r.lifeFactor.toFixed(2) }) }),
       );
     } else this.reward.replaceChildren(h('p', { class: 'sw-debrief-none', text: t('debrief.noReward') }));
+    const p = this.o.progress?.() ?? null;
+    if (!p) return;
+    if (d.result !== 'success' && p.gained > 0) this.reward.append(h('p', { class: 'sw-debrief-kept', text: t('debrief.keptXp', { xp: p.gained }) }));
+    const parts = [p.atMax ? t('debrief.levelMax', { level: p.level }) : t('debrief.level', { level: p.level, xp: p.xp, need: p.need })];
+    if (p.level > p.from) parts.unshift(t('debrief.levelUp', { from: p.from, level: p.level }));
+    if (p.points > 0) parts.push(t('debrief.skillPoints', { n: p.points, key: p.key }));
+    this.reward.append(h('p', { class: `sw-debrief-level${p.level > p.from ? ' is-up' : ''}`, text: parts.join('・') }));
   }
 
   handleKey(e: KeyboardEvent): boolean {

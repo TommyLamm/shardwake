@@ -144,6 +144,9 @@ async function missionLoop(ev, shot) {
     // Boss 的掉落裡有晶幣（站在撤離點附近會自動拾取）：另外記下，核對任務獎勵時扣掉。
     window.__loopPicked = 0;
     sw.bus.on('loot:pickup', (e) => { if (e.kind === 'credits') window.__loopPicked += e.amount; });
+    // M5-01：這個循環實際得到的經驗（即時 + 結算差額）。
+    window.__loopXp = 0;
+    sw.bus.on('progress:xp', (e) => { window.__loopXp += e.amount; });
     const m = sw.missionFlow.progress;
     return { level: sw.levels.current.id, credits: sw.loot.backpack.credits, completed: m.completed, xp: m.xp, returns: sw.hub.missionReturns() };
   })()`);
@@ -238,12 +241,13 @@ async function missionLoop(ev, shot) {
     const saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
     return { result: d.result, xp: d.reward.xp, credits: d.reward.credits, kills: d.stats.kills, time: Math.round(d.stats.time), title: document.querySelector('.sw-debrief-title').textContent, stillDebrief,
       saved: saved ? { completed: saved.missions?.completed ?? null, xp: saved.missions?.xp ?? null, credits: saved.currencies?.credits ?? null, returns: saved.stats?.missionReturns ?? null } : null,
-      backpack: sw.loot.backpack.credits, picked: window.__loopPicked };
+      backpack: sw.loot.backpack.credits, picked: window.__loopPicked, gained: window.__loopXp, level: sw.progression.view.level, savedLevel: saved?.progression?.level ?? null };
   })()`);
   await shot('M4-05-debrief.png');
   const s0 = out.start;
   const d = out.debrief;
   if (d.result !== 'success' || d.xp <= 0 || d.credits <= 0 || !d.stillDebrief) throw new Error(`結算異常 ${JSON.stringify(d)}`);
+  if (d.gained !== d.xp || d.level < 2 || (d.saved && d.savedLevel !== d.level)) throw new Error(`經驗與等級異常（應等於任務獎勵，只算一次） ${JSON.stringify(d)}`);
   if (d.backpack !== s0.credits + d.credits + d.picked) throw new Error(`晶幣沒有發放 ${JSON.stringify({ s0, d })}`);
   if (d.saved && (d.saved.completed !== s0.completed + 1 || d.saved.xp !== s0.xp + d.xp || d.saved.credits !== d.backpack || d.saved.returns !== s0.returns + 1))
     throw new Error(`結算沒有存檔 ${JSON.stringify({ s0, d })}`);
@@ -308,7 +312,7 @@ async function missionLoop(ev, shot) {
 
 
 function loopSummary(o) {
-  return `錨點站 → 任務 ${o.deploy.seed}（困難・殲滅・護盾強化，${o.deploy.combat} 個戰鬥區）→ 閘門開啟 → Boss（難度 ${o.boss.difficulty}）→ 撤離 → 結算（${o.debrief.title}，${o.debrief.time} s、經驗 +${o.debrief.xp}、晶幣 +${o.debrief.credits}，已存檔）→ 錨點站（任務返回 ${o.home.returns}）；` +
+  return `錨點站 → 任務 ${o.deploy.seed}（困難・殲滅・護盾強化，${o.deploy.combat} 個戰鬥區）→ 閘門開啟 → Boss（難度 ${o.boss.difficulty}）→ 撤離 → 結算（${o.debrief.title}，${o.debrief.time} s、經驗 +${o.debrief.xp}（等級 ${o.debrief.level}）、晶幣 +${o.debrief.credits}，已存檔）→ 錨點站（任務返回 ${o.home.returns}）；` +
     `再出發（Boss 戰・低重力）→ 放棄任務 → 結算（${o.abandon.title}，沒有獎勵）→ 再挑戰（同一個種子 ${o.retry.seed}）→ 返回標題（${o.retry.title.level}）`;
 }
 
@@ -2276,6 +2280,154 @@ try {
       );
     });
 
+    await scenario('skills', async () => {
+      // M5-01：任務中即時經驗 → 放棄後保留 → 升級提示與 HUD → 按 N 開技能樹 → 真的滑鼠縮放、拖曳、點選與習得（數值立即改變）→
+      // 重新整理後保留 → 重置（確認、扣晶幣、數值回到原值）→ 小視窗仍可操作 → Esc 回暫停選單。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+      await boot();
+      const mission = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.save.deleteSave();
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.health.config.invulnerable = true;
+        const p = sw.progression.view;
+        const start = { level: p.level, xp: p.xp, points: p.pointsFree };
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        document.querySelector('.sw-term-chip[data-kind="exterminate"]').click();
+        document.querySelector('[data-action="depart"]').click();
+        await until(() => !sw.hub.flow.busy && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+        sw.missionFlow.debugCompletePrimary();
+        await until(() => sw.missionFlow.flow.run.gateOpen, 3000, '閘門打開');
+        const live = p.xp;
+        sw.game.pause('user');
+        await until(() => document.documentElement.dataset.swMenu === 'pause', 3000, '暫停選單');
+        await wait(100);
+        document.querySelector('.sw-btn-abandon').click();
+        await until(() => document.querySelector('.sw-abandon-confirm')?.offsetParent, 3000, '放棄確認');
+        document.querySelector('.sw-abandon-confirm').click();
+        await until(() => sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief', 5000, '放棄後的結算');
+        await wait(200);
+        const text = document.querySelector('.sw-debrief-reward').textContent;
+        document.querySelector('.sw-debrief-hub').click();
+        await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+        return { start, live, kept: p.xp, text };
+      })()`);
+      if (mission.start.level !== 1 || mission.start.xp !== 0 || mission.live !== 150 || mission.kept !== 150 || !mission.text.includes('150')) throw new Error(`任務經驗異常 ${JSON.stringify(mission)}`);
+      const up = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        window.__ups = 0;
+        sw.bus.on('progress:levelUp', () => window.__ups++);
+        sw.progression.gain(9000, 'other');
+        await wait(350);
+        const w = document.querySelector('.sw-level');
+        return { level: sw.progression.view.level, points: sw.progression.view.pointsFree, ups: window.__ups, hud: w.textContent, visible: w.offsetParent !== null, flash: w.classList.contains('is-up'), msg: document.body.innerText.includes('升級！') };
+      })()`);
+      if (up.level < 9 || up.points !== up.level - 1 || up.ups !== 1 || !up.visible || !up.flash || !up.msg || !up.hud.includes('Lv ' + up.level)) throw new Error(`升級提示異常 ${JSON.stringify(up)}`);
+      saveShot('M5-01-level-up.png', quantizePng(await page.screenshot(), 256));
+      const key = async (code, k) => {
+        const vk = { KeyN: 78, Escape: 27, ArrowDown: 40, ArrowRight: 39, Enter: 13 }[code];
+        await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key: k, windowsVirtualKeyCode: vk });
+        await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: k, windowsVirtualKeyCode: vk });
+        await sleep(250);
+      };
+      const mouse = (type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
+      const click = async (sel) => {
+        const p = await page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, ok: !!hit && !!hit.closest(${JSON.stringify(sel)}) }; })()`);
+        if (!p.ok) throw new Error(`${sel} 被遮住或在畫面外（${Math.round(p.x)}, ${Math.round(p.y)}）`);
+        await mouse('mousePressed', p.x, p.y, { button: 'left', buttons: 1, clickCount: 1 });
+        await mouse('mouseReleased', p.x, p.y, { button: 'left', clickCount: 1 });
+        await sleep(200);
+      };
+      await key('KeyN', 'n');
+      const opened = await page.evaluate(`({ menu: document.documentElement.dataset.swMenu, mode: window.__shardwake.game.mode, reason: window.__shardwake.game.pauseReason, nodes: document.querySelectorAll('.sw-skill').length })`);
+      if (opened.menu !== 'skills' || opened.mode !== 'paused' || opened.reason !== 'skills' || opened.nodes !== 36) throw new Error(`技能樹沒有開啟 ${JSON.stringify(opened)}`);
+      // 縮放與拖曳（真的滑鼠事件）。
+      const view = () => page.evaluate(`(() => { const v = window.__shardwake.progression.screen.view; const r = document.querySelector('.sw-skills-view').getBoundingClientRect(); return { zoom: v.zoom, x: v.x, y: v.y, left: r.x, top: r.y, w: r.width, h: r.height }; })()`);
+      const v0 = await view();
+      const cx = v0.left + v0.w / 2;
+      const cy = v0.top + v0.h / 2;
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -240 });
+      await sleep(150);
+      const v1 = await view();
+      await mouse('mousePressed', cx, cy, { button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 1; i <= 6; i++) await mouse('mouseMoved', cx + i * 15, cy + i * 5, { button: 'left', buttons: 1 });
+      await mouse('mouseReleased', cx + 90, cy + 30, { button: 'left', clickCount: 1 });
+      await sleep(150);
+      const v2 = await view();
+      if (!(v1.zoom > v0.zoom * 1.1) || Math.abs(v2.x - v1.x - 90) > 2 || Math.abs(v2.y - v1.y - 30) > 2) throw new Error(`縮放或拖曳異常 ${JSON.stringify({ v0, v1, v2 })}`);
+      await click('.sw-skills-fit');
+      if (Math.abs((await view()).zoom - 1) > 1e-6) throw new Error('「全部顯示」沒有還原');
+      // 點選與習得：數值立即改變；鍵盤（方向鍵、Enter）也能習得。
+      const stats = `(() => { const s = window.__shardwake.playerStats; return { shield: s.get('maxShield'), speed: s.get('moveSpeed'), dash: s.get('dashCharges'), power: s.get('elementPower') }; })()`;
+      const s0 = await page.evaluate(stats);
+      await click('[data-skill="tech.capacity"]');
+      const detail = await page.evaluate(`document.querySelector('.sw-skills-detail').textContent`);
+      if (!detail.includes('護盾擴容') || !detail.includes(String(s0.shield)) || !detail.includes(String(s0.shield + 10))) throw new Error(`說明欄異常：${detail}`);
+      await click('.sw-skills-buy');
+      await click('.sw-skills-buy');
+      const s1 = await page.evaluate(stats);
+      await key('ArrowDown', 'ArrowDown');
+      const moved = await page.evaluate(`({ sel: window.__shardwake.progression.screen.selection, focus: document.activeElement?.dataset.skill })`);
+      await key('Enter', 'Enter');
+      const s2 = await page.evaluate(stats);
+      if (s1.shield !== s0.shield + 20 || moved.sel !== 'tech.element' || moved.focus !== 'tech.element' || Math.abs(s2.power - 1.12) > 1e-9) throw new Error(`習得後數值異常 ${JSON.stringify({ s0, s1, s2, moved })}`);
+      await page.evaluate(`(() => { const p = window.__shardwake.progression; for (const id of ['swift.stride', 'swift.wall', 'guns.reload']) p.buy(id); })()`);
+      await click('[data-skill="tech.delay"]');
+      await sleep(200);
+      saveShot('M5-01-skill-tree.png', quantizePng(await page.screenshot(), 256));
+      // 溢出與重疊：所有節點名稱放得進節點、面板內容沒有超出視窗。
+      const layout = `(() => {
+        const over = [...document.querySelectorAll('.sw-skill')].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.dataset.skill);
+        const p = document.querySelector('.sw-skills').getBoundingClientRect();
+        const vis = ['.sw-skills .sw-inv-close', '.sw-skills-respec', '.sw-skills-view', '.sw-skills-buy'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 10]; });
+        return { over, panel: p.right <= innerWidth + 1 && p.bottom <= innerHeight + 1 && p.left >= -1 && p.top >= -1, bad: vis.filter((v) => !v[1]).map((v) => v[0]) };
+      })()`;
+      for (const [w, hh] of [[1920, 1080], [960, 540], [800, 600], [1280, 720]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: hh, deviceScaleFactor: 1, mobile: false });
+        await sleep(500);
+        const l = await page.evaluate(layout);
+        if (l.over.length || !l.panel || l.bad.length) throw new Error(`${w}×${hh} 版面異常 ${JSON.stringify(l)}`);
+        if (w === 960) saveShot('M5-01-skill-tree-small.png', quantizePng(await page.screenshot(), 256));
+      }
+      await key('KeyN', 'n');
+      const closed = await page.evaluate(`({ mode: window.__shardwake.game.mode, reason: window.__shardwake.game.pauseReason })`);
+      const before = await page.evaluate(`(() => { const sw = window.__shardwake; sw.loot.backpack.addCredits(5000); sw.save.flush('test'); const p = sw.progression.progression; return { snap: JSON.stringify(p.snapshot()), stats: ${stats}, credits: sw.loot.backpack.credits }; })()`);
+      // 重新整理後保留。
+      await page.evaluate(`window.__swMark = 1; location.reload()`).catch(() => {});
+      await sleep(500);
+      await boot();
+      const after = await page.evaluate(`(() => { const sw = window.__shardwake; const p = sw.progression.progression; return { snap: JSON.stringify(p.snapshot()), stats: ${stats}, credits: sw.loot.backpack.credits }; })()`);
+      const norm = (o) => JSON.stringify([Object.entries(JSON.parse(o.snap).ranks).sort(), JSON.parse(o.snap).level, JSON.parse(o.snap).xp, o.stats, o.credits]);
+      if (norm(before) !== norm(after)) throw new Error(`重新整理後不一致 ${JSON.stringify({ before, after })}`);
+      // 從背包切到技能樹 → 重置（第一次點擊只要求確認）→ Esc 回暫停選單。
+      await page.evaluate(`(async () => { ${MISSION_WAIT} const sw = window.__shardwake; sw.panel.close(); sw.menuActions.start(); await until(() => sw.game.mode === 'playing', 5000, '開始遊玩'); sw.game.pause('inventory'); await wait(400); })()`);
+      await click('.sw-inv-skills');
+      await sleep(300);
+      const cost = await page.evaluate(`window.__shardwake.progression.progression.respecCost`);
+      await click('.sw-skills-respec');
+      const mid = await page.evaluate(`({ spent: window.__shardwake.progression.view.pointsSpent, text: document.querySelector('.sw-skills-respec').textContent })`);
+      await click('.sw-skills-respec');
+      const done = await page.evaluate(`(() => { const sw = window.__shardwake; return { spent: sw.progression.view.pointsSpent, free: sw.progression.view.pointsFree, credits: sw.loot.backpack.credits, stats: ${stats} }; })()`);
+      if (mid.spent !== 6 || !mid.text.includes('確認') || done.spent !== 0 || done.credits !== after.credits - cost || JSON.stringify(done.stats) !== JSON.stringify(s0)) throw new Error(`重置異常 ${JSON.stringify({ mid, done, s0, cost })}`);
+      await key('Escape', 'Escape');
+      const esc = await page.evaluate(`({ menu: document.documentElement.dataset.swMenu, mode: window.__shardwake.game.mode })`);
+      const errs = realErrors(page);
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      await page.close();
+      if (esc.menu !== 'pause' || esc.mode !== 'paused') throw new Error(`Esc 沒有回到暫停選單 ${JSON.stringify(esc)}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `任務主要目標 +150 經驗、放棄後保留 → +9000 經驗升到 ${up.level} 級（HUD 與訊息）→ N 開啟、滾輪縮放 ${v1.zoom.toFixed(2)}、拖曳 90×30、滑鼠與鍵盤習得（護盾 ${s0.shield} → ${s1.shield}、元素 ×${s2.power.toFixed(2)}）→ 4 種視窗尺寸版面正常 → 關閉（${closed.mode}${closed.reason ? '・' + closed.reason : ''}）→ 重新整理保留 → 重置 −${cost} 晶幣、數值完全回到原值 → Esc 回暫停選單`;
+    });
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。
       const page = await browser.newPage(`${server.url}#debug&nolock`);

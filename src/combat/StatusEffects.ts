@@ -228,6 +228,8 @@ export function stepDotStacks(list: DotStack[], count: number, dt: number): [num
 }
 
 export interface StatusEffectsOptions {
+  /** 玩家造成的元素狀態的強度與觸發機率倍率（M5-01：玩家數值 elementPower、elementChance）；省略為 1。 */
+  playerElement?: { power(): number; chance(): number };
   bus?: EventBus<GameEvents> | undefined;
   config?: StatusConfig;
   /** 找 center 周圍 radius 內存活的目標（電弧連鎖）；寫入 out，回傳數量。 */
@@ -298,7 +300,8 @@ export class StatusEffects implements GameSystem {
    */
   onWeaponDamage(info: Readonly<DamageInfo>, raw: number, element: Readonly<ElementSpec> | null): boolean {
     if (!element || info.kind === 'status' || !info.target || !(raw > 0)) return false;
-    if (!(this.rng.float() < element.chance)) return false;
+    const chance = info.source === 'player' ? element.chance * (this.options.playerElement?.chance() ?? 1) : element.chance;
+    if (!(this.rng.float() < chance)) return false;
     return this.apply(info.target, element.type, raw, element.potency, info.source, info.weaponId, info.point, info.isKill);
   }
 
@@ -314,7 +317,7 @@ export class StatusEffects implements GameSystem {
     killed = false,
   ): boolean {
     const c = this.config;
-    const p = Math.max(0, potency);
+    const p = Math.max(0, potency) * (source === 'player' ? (this.options.playerElement?.power() ?? 1) : 1);
     if (type === 'arc') {
       if (this.arcCount >= MAX_ARC_JOBS) return false;
       const job = this.arcJobs[this.arcCount++]!;

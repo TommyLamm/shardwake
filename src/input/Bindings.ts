@@ -75,6 +75,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly InputCode[]>> = 
   // M2-05：Tab 開關背包（I 為次要）；按住 Z 在物品卡顯示詳細數值（DPS、各防禦層的擊殺時間）。
   inventory: ['Tab', 'KeyI'],
   compare: ['KeyZ'],
+  // M5-01：N 開關技能樹。舊的按鍵設定沒有這個動作：讀檔時補上預設值，N 已被玩家綁走時留空（不搶走）。
+  skills: ['KeyN'],
 };
 
 const MOUSE_CODE = /^Mouse[0-4]$/;

@@ -159,10 +159,14 @@ import { setupMissionFlow, type MissionHandles } from '@/missions/flow/setup';
 import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { StashScreen } from '@/ui/stash/StashScreen';
 import { VendorScreen } from '@/ui/vendor/VendorScreen';
+import { setupProgression } from '@/progression/setup';
+import { weaponModsFrom } from '@/progression/SkillSystem';
+import { SkillScreen } from '@/ui/skills/SkillScreen';
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
 import './ui/inventory/inventory.css';
+import './ui/skills/skills.css';
 import './ui/hub/hub.css';
 
 interface BootUi {
@@ -460,6 +464,7 @@ async function boot(ui: BootUi): Promise<void> {
   const statusEffects = new StatusEffects({
     bus,
     findNearby: (center, radius, out) => ballistics.findTargetsNear(center, radius, out, true),
+    playerElement: { power: () => playerStats.get('elementPower'), chance: () => playerStats.get('elementChance') },
   });
   game.addSystem(statusEffects);
   bus.on('level:unloaded', () => statusEffects.clear());
@@ -508,6 +513,7 @@ async function boot(ui: BootUi): Promise<void> {
       mark: (target, vulnerability, duration) => statusEffects.applyMark(target, vulnerability, duration),
       // 裝備模組（M2-06）與之後的技能、增益：武器傷害倍率。
       damageMult: () => playerStats.get('weaponDamage'),
+      weaponMods: (def, out) => weaponModsFrom(playerStats, def?.archetype ?? null, out),
       feet: (out) => {
         if (!player.enabled) return null;
         out.x = player.position.x;
@@ -1547,7 +1553,7 @@ async function boot(ui: BootUi): Promise<void> {
   // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 直接回到暫停選單（Esc 不算可以鎖定滑鼠的操作）。
   const openInventory = (): boolean => (game.mode === 'playing' ? game.pause('inventory') : false);
   // 關閉以自己的根畫面顯示的介面（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02）：同一套重新鎖定流程。
-  const closeScreenFor = (reason: 'inventory' | HubScreen | 'debrief', relock: boolean): void => {
+  const closeScreenFor = (reason: 'inventory' | HubScreen | 'debrief' | 'skills', relock: boolean): void => {
     if (game.mode !== 'paused' || game.pauseReason !== reason) return;
     if (!relock) {
       game.setPauseReason('user');
@@ -1571,9 +1577,49 @@ async function boot(ui: BootUi): Promise<void> {
       storage: coverMode ? null : storage,
       close: () => closeInventory(true),
       toPause: () => closeInventory(false),
+      toSkills: () => openSkills(),
     }),
   ) as InventoryScreen;
   input.onAction('inventory', () => void openInventory());
+  // ── 等級與技能樹（M5-01）────────────────────────────────
+  // 經驗來自任務（擊毀、階段目標、結算差額）；技能寫入玩家數值的 skill 層與既有的 perk hook。技能樹以暫停原因 'skills' 顯示，
+  // 開啟與關閉流程和背包相同（N 開關；從背包也能切過來）。
+  const progressionHandles = setupProgression({
+    game,
+    bus,
+    panel,
+    hud,
+    save: saveSystem,
+    stats: playerStats,
+    gear: gearHandles.gear,
+    weapons,
+    missionsXp: () => missionHandles?.progress.xp ?? saveSystem.data.missions?.xp ?? 0,
+    credits: loot.backpack,
+    message: (text, opts) => hudMessages.push(text, opts),
+    keyLabel: () => bindings.labelFor('skills'),
+  });
+  const openSkills = (): boolean => {
+    if (game.mode === 'playing') return game.pause('skills');
+    if (game.mode === 'paused' && game.pauseReason === 'inventory') {
+      game.setPauseReason('skills');
+      return true;
+    }
+    return false;
+  };
+  const closeSkills = (relock: boolean): void => closeScreenFor('skills', relock);
+  const skillScreen = menu.register(
+    new SkillScreen({
+      progression: progressionHandles.progression,
+      stats: playerStats,
+      bindings,
+      credits: () => loot.backpack.credits,
+      buy: (id) => progressionHandles.buy(id),
+      respec: () => progressionHandles.respec(),
+      close: () => closeSkills(true),
+      toPause: () => closeSkills(false),
+    }),
+  ) as SkillScreen;
+  input.onAction('skills', () => void openSkills());
   // ── 錨點站（M4-02）────────────────────────────────────
   // 倉庫與軍需官（存檔參與者）、站內終端與裝飾；軍需官、倉庫、任務終端以暫停原因 'vendor'／'stash'／'terminal' 暫停並顯示各自的畫面，
   // 關閉流程與背包相同。場景切換（錨點站 ↔ 訓練室）由 SceneFlow 負責：載入畫面、存檔、卸載與重建、出生點、預熱。
@@ -1768,6 +1814,7 @@ async function boot(ui: BootUi): Promise<void> {
     },
     addCredits: (n) => void loot.backpack.addCredits(n),
     completeMission: () => void hubHandles.completeMission(),
+    xp: progressionHandles.xp,
     travel: (target, opts) => travelTo(target as TravelTarget, undefined, opts),
     showDebrief,
   });
@@ -1776,6 +1823,7 @@ async function boot(ui: BootUi): Promise<void> {
     new DebriefScreen({
       data: () => missionHandles?.debrief() ?? null,
       difficultyName: (i) => missionHandles?.difficultyName(i) ?? String(i),
+      progress: () => progressionHandles.debrief(),
       toHub: () => leaveDebrief(() => missionHandles?.toHub()),
       retry: () => leaveDebrief(() => missionHandles?.restart()),
     }),
@@ -1866,6 +1914,7 @@ async function boot(ui: BootUi): Promise<void> {
       // M4-02：錨點站的軍需官與倉庫畫面（同樣的格子與詳細樣式）。
       menu.prewarm('vendor');
       menu.prewarm('stash');
+      menu.prewarm('skills');
     };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) ric(run, { timeout: 3000 });
@@ -2043,6 +2092,7 @@ async function boot(ui: BootUi): Promise<void> {
           },
         },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
+        ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };

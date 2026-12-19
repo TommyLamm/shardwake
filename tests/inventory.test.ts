@@ -407,7 +407,8 @@ describe('介面與輸入', () => {
   });
 
   it('新動作接在尾端、預設 Tab／I 與 Z，不是瀏覽器保留鍵，可以重新綁定', () => {
-    expect(ACTIONS.slice(-2)).toEqual(['inventory', 'compare']);
+    // M5-01 之後在尾端加入 skills（順序決定 InputFrame 的位元，只能往後加）。
+    expect(ACTIONS.slice(-3)).toEqual(['inventory', 'compare', 'skills']);
     expect(ACTION_INFO.inventory.immediate).toBe(true);
     expect(DEFAULT_BINDINGS.inventory).toEqual(['Tab', 'KeyI']);
     expect(DEFAULT_BINDINGS.compare).toEqual(['KeyZ']);

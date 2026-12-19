@@ -35,6 +35,17 @@ export const ABILITY_STATS = [
   'grappleJumpBoost',
   'grappleMaxTime',
   'grappleCooldown',
+  // M5-01：滑鏟、跑牆、蹬牆跳與空中操控（疾行技能樹）。
+  'airAccel',
+  'airControlDegPerSec',
+  'airSpeedSoftCap',
+  'slideBoost',
+  'slideBoostMaxSpeed',
+  'slideFriction',
+  'wallRunMaxTime',
+  'wallRunEntrySpeed',
+  'wallJumpUpSpeed',
+  'wallJumpNormalSpeed',
 ] as const satisfies readonly (keyof MovementConfig)[];
 
 export type AbilityStat = (typeof ABILITY_STATS)[number];
@@ -43,8 +54,27 @@ export type AbilityStat = (typeof ABILITY_STATS)[number];
 export const SHIELD_STATS = ['maxShield', 'shieldRegenDelay', 'shieldRegenRate'] as const satisfies readonly (keyof PlayerHealthConfig)[];
 export type ShieldStat = (typeof SHIELD_STATS)[number];
 
-/** 倍率類（基礎值 1）。 */
-export const MULT_STATS = ['moveSpeed', 'weaponDamage', 'dashRechargeRate'] as const;
+/**
+ * 倍率類（基礎值 1）。weapon*（M5-01）由 WeaponManager 每步讀取（PerkHost.weaponMods）：換彈／切槍／開鏡為速度倍率（時間 ÷ 倍率），
+ * 彈匣、爆頭傷害、後座、散布為倍率；damage* 為武器類型專精（weaponClassOf）；element* 為玩家武器的元素狀態強度與觸發機率（StatusEffects）。
+ */
+export const MULT_STATS = [
+  'moveSpeed',
+  'weaponDamage',
+  'dashRechargeRate',
+  'weaponReloadSpeed',
+  'weaponMagazine',
+  'weaponSwapSpeed',
+  'weaponAdsSpeed',
+  'weaponCrit',
+  'weaponRecoil',
+  'weaponSpread',
+  'damageAutomatic',
+  'damagePrecision',
+  'damageHeavy',
+  'elementPower',
+  'elementChance',
+] as const;
 export type MultStat = (typeof MULT_STATS)[number];
 
 export const PLAYER_STAT_IDS = [...ABILITY_STATS, ...SHIELD_STATS, ...MULT_STATS] as const;
@@ -70,7 +100,31 @@ export const PLAYER_STAT_RULES: Partial<Record<PlayerStatId, StatRule>> = {
   moveSpeed: { min: 0.1, max: 3 },
   weaponDamage: { min: 0 },
   dashRechargeRate: { min: 0, max: 10 },
+  weaponReloadSpeed: { min: 0.1, max: 5 },
+  weaponMagazine: { min: 0.1, max: 5 },
+  weaponSwapSpeed: { min: 0.1, max: 5 },
+  weaponAdsSpeed: { min: 0.1, max: 5 },
+  elementChance: { min: 0, max: 5 },
 };
+
+/** 武器類型專精的分類（M5-01）：自動、精準、重型；不認得的原型不屬於任何一類。 */
+export type WeaponClass = 'automatic' | 'precision' | 'heavy';
+const WEAPON_CLASSES: Readonly<Record<string, WeaponClass>> = {
+  assaultRifle: 'automatic',
+  smg: 'automatic',
+  machineGun: 'automatic',
+  beamGun: 'automatic',
+  handCannon: 'precision',
+  burstRifle: 'precision',
+  railSniper: 'precision',
+  shotgun: 'heavy',
+  plasmaLauncher: 'heavy',
+};
+export const WEAPON_CLASS_STAT = { automatic: 'damageAutomatic', precision: 'damagePrecision', heavy: 'damageHeavy' } as const satisfies Record<WeaponClass, PlayerStatId>;
+
+export function weaponClassOf(archetype: string): WeaponClass | null {
+  return Object.hasOwn(WEAPON_CLASSES, archetype) ? WEAPON_CLASSES[archetype]! : null;
+}
 
 /** 護盾的預設基礎值（沒有 PlayerHealthConfig 時；與 PLAYER_HEALTH_CONFIG 相同）。 */
 const SHIELD_DEFAULTS: Record<ShieldStat, number> = { maxShield: 100, shieldRegenDelay: 3, shieldRegenRate: 40 };
@@ -135,4 +189,26 @@ export const PLAYER_STAT_INFO: Record<PlayerStatId, PlayerStatInfo> = {
   moveSpeed: { label: '移動速度', unit: '×' },
   weaponDamage: { label: '武器傷害', unit: '×' },
   dashRechargeRate: { label: 'Dash 回充速度', unit: '×' },
+  airAccel: { label: '空中加速', unit: '' },
+  airControlDegPerSec: { label: '空中轉向', unit: '°/s' },
+  airSpeedSoftCap: { label: '空中速度上限', unit: 'm/s' },
+  slideBoost: { label: '滑鏟推進', unit: 'm/s' },
+  slideBoostMaxSpeed: { label: '滑鏟推進上限', unit: 'm/s' },
+  slideFriction: { label: '滑鏟摩擦', unit: '', lowerBetter: true },
+  wallRunMaxTime: { label: '跑牆時間', unit: 's' },
+  wallRunEntrySpeed: { label: '跑牆起始速度', unit: 'm/s' },
+  wallJumpUpSpeed: { label: '蹬牆跳高度', unit: 'm/s' },
+  wallJumpNormalSpeed: { label: '蹬牆跳推力', unit: 'm/s' },
+  weaponReloadSpeed: { label: '換彈速度', unit: '×' },
+  weaponMagazine: { label: '彈匣容量', unit: '×' },
+  weaponSwapSpeed: { label: '切槍速度', unit: '×' },
+  weaponAdsSpeed: { label: '開鏡速度', unit: '×' },
+  weaponCrit: { label: '爆頭傷害', unit: '×' },
+  weaponRecoil: { label: '後座', unit: '×', lowerBetter: true },
+  weaponSpread: { label: '散布', unit: '×', lowerBetter: true },
+  damageAutomatic: { label: '自動武器傷害', unit: '×' },
+  damagePrecision: { label: '精準武器傷害', unit: '×' },
+  damageHeavy: { label: '重型武器傷害', unit: '×' },
+  elementPower: { label: '元素效果強度', unit: '×' },
+  elementChance: { label: '元素觸發機率', unit: '×' },
 };

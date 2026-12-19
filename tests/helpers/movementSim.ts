@@ -7,6 +7,7 @@ import type { GameEvents } from '@/core/events';
 import { ACTION_BIT, type Action } from '@/input/Actions';
 import { createInputFrame, moveVector, type InputFrame } from '@/input/InputFrame';
 import { Physics } from '@/physics/Physics';
+import type { PlayerStats } from '@/stats/PlayerStats';
 import { defaultMovementConfig, type MovementConfig } from '@/player/MovementConfig';
 import { PlayerController, type PlayerSettings } from '@/player/PlayerController';
 import { DataLevel } from '@/world/Level';
@@ -113,6 +114,8 @@ export interface MovementSimOptions {
   spawn?: { pos: [number, number, number]; yaw?: number };
   checkpoints?: readonly Checkpoint[];
   killVolumes?: readonly KillVolume[];
+  /** 玩家數值（裝備、技能；M5-01），依這個模擬的移動參數建立；省略時只有基礎值。 */
+  stats?: (config: MovementConfig) => PlayerStats;
 }
 
 const PLAYER_EVENTS: readonly (keyof GameEvents)[] = [
@@ -184,6 +187,7 @@ export class MovementSim {
       getSettings: () => this.settings,
       checkRespawn: (feet) => this.level.checkRespawn(feet),
       setView: (yaw) => this.input.setYaw(yaw),
+      ...(options.stats ? { stats: options.stats(this.config) } : {}),
     });
     for (const name of PLAYER_EVENTS) {
       this.bus.on(name, (payload) => {

@@ -384,6 +384,8 @@ export class AudioEventBinder implements GameSystem {
       else this.play('pickup.orb');
     });
     on('loot:denied', () => this.play('interact.deny'));
+    // ── 等級（M5-01）──
+    on('progress:levelUp', () => this.play('ui.levelUp'));
     on('chest:open', (e) => this.play('chest.open', 0, e.position));
   }
 
