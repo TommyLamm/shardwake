@@ -257,6 +257,30 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
   });
 });
 
+describe('減少閃光涵蓋爐心爆燃', () => {
+  it('擴散光球填滿畫面時的不透明度降低', () => {
+    const overrides = new ConfigOverrides();
+    const r = bossRig(CAST_COLOSSUS);
+    const vis = new BossVisuals(r.boss, { glowScale: 1 });
+    r.boss.start();
+    r.run(r.boss.def.intro.duration + 0.1);
+    const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'heatBurst')!;
+    r.boss.startAttack(a);
+    r.run(a.warn + 0.05);
+    const mat = (vis as unknown as { cast: { burstMat: THREE.MeshBasicMaterial } }).cast.burstMat;
+    vis.render(1, 10, 0);
+    const full = mat.opacity;
+    expect(r.boss.burst.stage).toBe('active');
+    expect(full).toBeGreaterThan(0.3);
+    overrides.apply(flashOverrides());
+    vis.render(1, 10, 0);
+    overrides.restore();
+    expect(mat.opacity).toBeLessThan(full * 0.5);
+    expect(mat.opacity).toBeGreaterThan(0.05);
+    vis.dispose();
+  });
+});
+
 describe('Boss 死亡演出', () => {
   it('Boss 已被擊倒、演出還沒播完時玩家死亡（飛行中的能量彈）：仍算擊敗，不用重打', () => {
     const r = bossRig();

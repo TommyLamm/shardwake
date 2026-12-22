@@ -162,7 +162,8 @@ export class CastVisuals {
     this.burst.position.set(b.origin.x, b.origin.y, b.origin.z);
     this.burst.scale.setScalar(3 + 42 * k);
     this.burstMat.color.setHex(a.color).multiplyScalar(calibratedGlow(a.color, 1.6) * gs);
-    this.burstMat.opacity = 0.55 * (1 - k);
+    // 光球會掃過整個畫面：減少閃光時調淡（傷害與躲避的提示不靠它）。
+    this.burstMat.opacity = 0.55 * (1 - k) * (0.4 + 0.6 * FX_LOOK_UNIFORMS.uFlicker.value);
   }
 
   /** 圓形標記、落下的錘光與鎖定線（掛在 BossVisuals.telegraph）。 */
