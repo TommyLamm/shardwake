@@ -13,6 +13,8 @@ export interface SavePageOptions {
   summary: () => { count: number; capacity: number; credits: number };
   /** 二次確認的有效時間（秒）。 */
   confirmWindow?: number;
+  /** 雲端存檔的區塊（M5-05；省略時不顯示）。 */
+  cloud?: { readonly root: HTMLElement; onShow(): void; update(realDt: number): void };
 }
 
 /** 二次確認按鈕：第一次點擊進入確認狀態（文字改為確認提示），時間內再點一次才執行。 */
@@ -111,6 +113,7 @@ export class SavePage {
       this.statusEl,
       summaryEl,
       detailsEl,
+      options.cloud?.root ?? null,
       h('div', { class: 'sw-save-actions' }, [
         button(t('save.saveNow'), () => this.doSave(), { variant: 'primary' }),
         button(t('save.export'), () => void this.doExport()),
@@ -130,11 +133,13 @@ export class SavePage {
     this.acc = Number.POSITIVE_INFINITY;
     this.importBtn.reset();
     this.deleteBtn.reset();
+    this.options.cloud?.onShow();
   }
 
   update(realDt: number): void {
     this.importBtn.update(realDt);
     this.deleteBtn.update(realDt);
+    this.options.cloud?.update(realDt);
     if (this.flashTimer > 0) {
       this.flashTimer -= realDt;
       if (this.flashTimer <= 0) this.flashText.set('');

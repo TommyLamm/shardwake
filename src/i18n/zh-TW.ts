@@ -4,7 +4,10 @@
 // - 設定項目（setting.<SettingsKey>）、設定說明（settingHint.<SettingsKey>）與動作（action.<Action>）的完整性由單元測試檢查。
 // - 調參面板（開發用）與主控台訊息不在此表。
 
+import { ZH_TW_PLATFORM } from '@/i18n/zh-TW.platform';
+
 export const ZH_TW = {
+  ...ZH_TW_PLATFORM,
   // ── 遊戲 ───────────────────────────────────────────────
   'game.title': '碎晶航跡',
   'game.titleLatin': 'SHARDWAKE',

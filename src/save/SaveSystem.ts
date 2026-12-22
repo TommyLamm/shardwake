@@ -533,6 +533,11 @@ export class SaveSystem {
 
   /** 目前進度的匯出字串（先收集最新狀態）。 */
   exportString(): string {
+    return encodeSaveString(this.snapshotJson());
+  }
+
+  /** 目前進度的存檔 JSON（先收集最新狀態；不寫入）。雲端存檔（M5-05）上傳與比較用。 */
+  snapshotJson(): string {
     for (const p of this.participants) {
       try {
         p.write(this._data);
@@ -540,7 +545,7 @@ export class SaveSystem {
         console.warn(`[shardwake] 存檔參與者「${p.id}」寫入失敗`, err);
       }
     }
-    return encodeSaveString(JSON.stringify(serializeSave(this._data, { savedAt: this.now(), gameVersion: this.gameVersion }, this.parseOptions.format ?? SAVE_FORMAT)));
+    return JSON.stringify(serializeSave(this._data, { savedAt: this.now(), gameVersion: this.gameVersion }, this.parseOptions.format ?? SAVE_FORMAT));
   }
 
   /**

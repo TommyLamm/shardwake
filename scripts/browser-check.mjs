@@ -74,6 +74,8 @@
 //               → 撤離點 → 結算（暫停原因 debrief、Esc 不關閉）→ 返回錨點站：經驗、晶幣、任務紀錄、任務返回次數寫入存檔；
 //               再出發一次 → 暫停選單「放棄任務」（確認）→ 結算（沒有獎勵）→ 再挑戰（同一個種子重新載入）→ 返回標題（回到錨點站）。
 //               有 --shots 時存下 M4-05-terminal.png、M4-05-hud.png、M4-05-boss.png、M4-05-extract.png、M4-05-debrief.png、M4-05-abandon.png。
+//   platform    M5-05：平台模擬頁的 iframe 內以真正的 SDK 測試雲端存檔（上傳、衝突選擇、備份）、除錯成績不列入排行榜，以及訪客、失敗、
+//               平台不回應時都能遊玩。有 --shots 時存下 M5-05-choice.png。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -89,6 +91,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { endgameScenario } from './lib/endgame-check.mjs';
+import { platformScenario } from './lib/platform-check.mjs';
 import { quantizePng } from './lib/png.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -3841,6 +3844,18 @@ try {
       sim.kill();
     }
   });
+
+  await scenario('platform', () =>
+    platformScenario({
+      simPath: resolve(root, 'scripts/platform-sim.mjs'),
+      withBrowser: (fn) => withBrowser(FLAGS, fn),
+      ignored: IGNORED,
+      sleep,
+      shot: async (name, page) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      },
+    }),
+  );
 
   await scenario('nowebgl', () =>
     withBrowser([...FLAGS, '--disable-3d-apis', '--disable-webgl'], async (browser) => {

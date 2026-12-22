@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "shardwake",
   "name": "碎晶航跡 SHARDWAKE",
   "version": "0.1.0",
@@ -9,5 +9,16 @@
   "cover": "cover.png",
   "tags": ["射擊", "第一人稱", "科幻", "刷寶", "跑酷", "動作", "單人"],
   "instructions": "點擊「開始」鎖定滑鼠並啟用音效（需要鍵盤與滑鼠）。\n\n移動：WASD（往前移動自動衝刺）\n跳躍：Space（空中再按二段跳、長按噴射；貼牆時蹬牆跳）\nDash：Shift\n蹲下／滑鏟：C（衝刺中按下滑鏟）\n抓鉤：F（準星對準發光的抓鉤點）\n射擊／開鏡：滑鼠左鍵／右鍵\n換彈／近戰：R／V\n切換武器：1–5、滾輪、Q（切回前一把）\n重來跑酷計時賽：T\n暫停選單：Esc（設定、按鍵配置、操作說明、重置位置）\n\n所有按鍵都可以在暫停選單的「按鍵配置」重新綁定；靈敏度、視野、畫質與音量在「設定」調整。",
-  "devices": ["desktop"]
+  "devices": ["desktop"],
+  "leaderboard": {
+    "id": "delve-depth",
+    "order": "desc",
+    "unit": "層",
+    "minScore": 1,
+    "maxScore": 999
+  },
+  "cloudSave": {
+    "readableFormats": [1],
+    "writeFormat": 1
+  }
 }

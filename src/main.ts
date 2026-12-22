@@ -179,6 +179,7 @@ import { setupProgression } from '@/progression/setup';
 import { delveLayer } from '@/endgame/Delve';
 import { setupEndgame, type Endgame } from '@/endgame/setup';
 import { setupWorkshop } from '@/crafting/setup';
+import { setupPlatform } from '@/platform/setup';
 import { WorkshopScreen } from '@/ui/workshop/WorkshopScreen';
 import { weaponModsFrom } from '@/progression/SkillSystem';
 import { SkillScreen } from '@/ui/skills/SkillScreen';
@@ -193,6 +194,7 @@ import './ui/skills/skills.css';
 import './ui/hub/hub.css';
 import './ui/a11y/a11y.css';
 import './ui/workshop/workshop.css';
+import './ui/platform/platform.css';
 
 interface BootUi {
   app: HTMLElement;
@@ -1669,8 +1671,20 @@ async function boot(ui: BootUi): Promise<void> {
   });
   menu.register(new TitleScreen({ actions: menuActions, fullscreen, version: GAME_VERSION }));
   menu.register(new PauseScreen({ actions: menuActions, fullscreen, version: GAME_VERSION }));
+  // ── 平台（M5-05）：選填的 Playroom SDK，排行榜（深潛最深層數）與雲端存檔。標題出現後才在背景連線（下方 platform.start()）。
+  const platform = setupPlatform({
+    bus,
+    save: saveSystem,
+    storage,
+    panelOpen: panel.isOpen,
+    canApply: () => !(levels.current instanceof MissionLevel) && !sceneFlow.busy,
+    message: (text, opts) => hudMessages.push(text, opts),
+  });
+  platform.attachMenu(menu);
+  game.addSystem(platform.system);
   const savePage = new SavePage({
     save: saveSystem,
+    cloud: platform.section,
     summary: () => ({ count: loot.backpack.count, capacity: loot.backpack.config.capacity, credits: loot.backpack.credits }),
   });
   // ── 手把與無障礙（M5-07）────────────────────────────────
@@ -1797,6 +1811,7 @@ async function boot(ui: BootUi): Promise<void> {
     baseLevel: () => TRAINING_LOOT_CONFIG.level,
     message: (text, opts) => hudMessages.push(text, opts),
   });
+  platform.attachEndgame(endgame);
   const workshop = setupWorkshop({
     inventory: loot.inventory,
     weapons,
@@ -1878,6 +1893,7 @@ async function boot(ui: BootUi): Promise<void> {
         delveTiers: () => endgame.config.delve.unlockTiers,
         delveRecord: () => endgame.progress.delve,
         delveFirst: (seed, difficulty) => delveLayer(seed, difficulty, 1, endgame.config.delve).selection,
+        rankNote: platform.rankNote,
         departDelve: (seed, difficulty) => {
           if (!endgame.delveOpen()) return;
           closeHubScreen('terminal', true);
@@ -2334,7 +2350,7 @@ async function boot(ui: BootUi): Promise<void> {
             startEncounter: startMissionEncounter,
           },
         },
-        ...{ endgame, workshop: { ...workshop, screen: workshopScreen } },
+        ...{ endgame, workshop: { ...workshop, screen: workshopScreen }, platform },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
         ...{ hazards: { ...hazardHandles, forge: forgeHazards, ...gardenHazards, allRoomIds: ALL_ROOM_IDS } },
@@ -2416,6 +2432,7 @@ async function boot(ui: BootUi): Promise<void> {
 
   bootScreen.done();
   document.documentElement.dataset.swBoot = 'ready';
+  platform.start();
 
   // #demo：載入後直接進入遊玩，用標準參數重播內建錄影（不需要滑鼠鎖定；自動化驗證與截圖用）。
   if (tools.demo) {

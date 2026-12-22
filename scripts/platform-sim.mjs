@@ -3,6 +3,8 @@
 //   遊戲：  http://127.0.0.1:4174/games/shardwake/<version>/（另有 /preview/shardwake/<version>-sim/）
 // 平台頁用與 Playroom 相同權限的 sandbox iframe 載入 dist/，並可切換
 // 「一般／填滿視窗（沉浸）／原生全螢幕」與調整 iframe 尺寸。不提供 SPA fallback。
+// M5-05：平台頁可模擬 SDK 的登入、訪客、預覽、失敗與衝突（「SDK 情境」或網址 ?sdk=<情境>，見 scripts/lib/platform-host.mjs；預設 off = 平台不回應）。
+//   換情境後重新載入 iframe 生效；帳號的成績與雲端存檔只存在這個頁面的記憶體。window.__simPlatform 供自動化測試使用。
 // 環境變數：SIM_PLATFORM_PORT、SIM_GAME_PORT、SIM_DIST（預設 dist）。
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs';
@@ -87,7 +89,7 @@ const gameServer = createServer((req, res) => {
 });
 
 function platformPage() {
-  const config = JSON.stringify({ origin: GAME_ORIGIN, mounts: MOUNTS, name: manifest.name, version: VERSION });
+  const config = JSON.stringify({ origin: GAME_ORIGIN, mounts: MOUNTS, name: manifest.name, version: VERSION, manifest });
   return `<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -106,6 +108,7 @@ function platformPage() {
   button[aria-pressed="true"] { background: #1f6f8b; border-color: #39e6ff; }
   input[type="number"] { width: 72px; }
   main { padding: 16px; }
+  #sdklog { font: 12px/1.5 ui-monospace, Consolas, monospace; color: #7fb7c9; margin: 8px 0 0; white-space: pre-wrap; max-height: 12em; overflow: auto; }
   #status { font: 12px/1.5 ui-monospace, Consolas, monospace; color: #8a96a8; margin: 8px 0 0; white-space: pre-wrap; }
   #stage { position: relative; background: #000; border: 1px solid #2a3342; width: 960px; height: 540px; max-width: 100%; }
   #stage.fit { width: 100%; height: calc(100vh - 170px); }
@@ -143,6 +146,11 @@ function platformPage() {
     <select id="mount"><option value="games">/games/…</option><option value="preview">/preview/…</option></select>
     <button id="reload">重新載入 iframe</button>
   </fieldset>
+  <fieldset><legend>SDK 情境</legend>
+    <select id="sdk"></select>
+    <button id="elsewhere" title="雲端存檔的 revision 加 1">另一台裝置保存</button>
+    <button id="wipe">清空帳號資料</button>
+  </fieldset>
 </header>
 <main>
   <div id="stage">
@@ -152,6 +160,7 @@ function platformPage() {
       allow="fullscreen; autoplay; gamepad"></iframe>
   </div>
   <p id="status"></p>
+  <p id="sdklog"></p>
 </main>
 <script>
 const CFG = ${config};
@@ -216,6 +225,27 @@ document.getElementById('apply').addEventListener('click', () => {
 document.getElementById('reload').addEventListener('click', load);
 mountSel.addEventListener('change', load);
 new ResizeObserver(update).observe(stage);
+</script>
+<script type="module">
+// 先接好 SDK 的訊息再載入遊戲，不會漏掉 hello。
+import { SCENARIOS, createPlatformHost } from './platform-host.mjs';
+const lines = [];
+const logEl = document.getElementById('sdklog');
+const log = (e) => { lines.unshift(new Date().toLocaleTimeString() + '　' + e.type + '　' + e.detail); lines.length = Math.min(lines.length, 80); logEl.textContent = lines.join('\\n'); };
+const wanted = new URLSearchParams(location.search).get('sdk');
+const create = (scenario) => createPlatformHost({ manifest: CFG.manifest, scenario, log });
+let host = create(SCENARIOS.includes(wanted) ? wanted : 'off');
+window.__simPlatform = { get host() { return host; }, load };
+const sel = document.getElementById('sdk');
+for (const s of SCENARIOS) sel.add(new Option(s, s, false, s === host.scenario));
+sel.addEventListener('change', () => { host.scenario = sel.value; load(); });
+document.getElementById('elsewhere').addEventListener('click', () => { const s = host.saveElsewhere(); log({ type: '其他裝置', detail: 'revision ' + s.revision }); });
+document.getElementById('wipe').addEventListener('click', () => { host = create(sel.value); load(); });
+window.addEventListener('message', (event) => {
+  if (event.source !== frame.contentWindow || event.origin !== CFG.origin) return;
+  const reply = host.handle(event.data);
+  if (reply) event.source.postMessage(reply, event.origin);
+});
 load();
 </script>
 </body>
@@ -225,6 +255,7 @@ load();
 const platformServer = createServer((req, res) => {
   const { pathname } = new URL(req.url ?? '/', `http://localhost:${PLATFORM_PORT}`);
   if (pathname === '/' || pathname === '/index.html') return send(res, 200, platformPage(), 'text/html; charset=utf-8');
+  if (pathname === '/platform-host.mjs') return send(res, 200, readFileSync(join(root, 'scripts/lib/platform-host.mjs'), 'utf8'), MIME['.mjs']);
   return send(res, 404, 'Not Found');
 });
 
