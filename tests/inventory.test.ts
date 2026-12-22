@@ -33,6 +33,7 @@ import { MenuNav, rootForMode } from '@/ui/menu/MenuNav';
 import { AMMO_CONFIG, AmmoPools } from '@/weapons/AmmoPools';
 import { cloneWeaponDef, type WeaponDef } from '@/weapons/WeaponDef';
 import { ASSAULT_RIFLE, defaultLoadout } from '@/weapons/archetypes';
+import { WeaponSim } from './helpers/weaponSim';
 
 class FakeWeapons implements InventoryWeapons {
   slots: ({ def: WeaponDef } | null)[] = defaultLoadout().map((def) => ({ def }));
@@ -262,6 +263,29 @@ function simpleDef(mag: number, extra: (d: WeaponDef) => void = () => {}): Weapo
 describe('DPS 與擊殺時間估算', () => {
   const target = (shield: number, armor: number, hull: number) => ({ id: 't', name: 't', shield, armor, hull });
 
+  it('過熱式武器：射擊間隔夠長時自然冷卻，持續 DPS 與實際射擊相符（M5-08）', () => {
+    for (const archetype of ['railSniper', 'shotgun', 'plasmaLauncher', 'handCannon', 'assaultRifle', 'smg'] as const) {
+      const item = generate({ level: 10, seed: 7, rarity: 'common', archetype, manufacturer: 'pulse' });
+      const def = toWeaponDef(item);
+      expect(def.ammo.type, archetype).toBe('heat');
+      const e = estimateWeapon(def);
+      const sim = new WeaponSim({ loadout: [def] });
+      sim.run(1);
+      const before = sim.count('weapon:fire');
+      for (let i = 0; i < 120 * 60; i++) {
+        if (def.fire.mode === 'auto') sim.input.down('fire');
+        else if (i % 4 === 0) sim.input.up('fire').down('fire');
+        sim.step();
+      }
+      const real = ((sim.count('weapon:fire') - before) / 60) * e.perShot;
+      expect(e.sustainedDps / real, archetype).toBeGreaterThan(0.94);
+      expect(e.sustainedDps / real, archetype).toBeLessThan(1.06);
+    }
+    // 自動武器（沒有冷卻的間隔）維持原本的算法：1 / heatPerShot 發後散熱。
+    const smg = toWeaponDef(generate({ level: 10, seed: 7, rarity: 'common', archetype: 'smg', manufacturer: 'pulse' }));
+    if (smg.ammo.type !== 'heat') throw new Error('smg');
+    expect(magCycle(smg)).toEqual({ shots: Math.round(1 / smg.ammo.heatPerShot), reload: smg.ammo.overheatTime });
+  });
   it('每發傷害、彈匣循環與爆發／持續 DPS', () => {
     const d = simpleDef(30);
     expect(perShotDamage(d)).toBe(100);

@@ -6,10 +6,11 @@
 // 射擊時間軸：
 //   - 第一發在 t = 0；之後每發間隔 60 / rpm（連發：一輪 burstCount 發，輪內間隔 60 / burstRpm，每輪開始間隔 60 / rpm）。
 //   - 射速爬升（機槍）：從 startMult 線性爬到全速（time 秒）。
-//   - 彈匣打空後換彈（空匣換彈；逐發裝填為 reloadEmpty + 彈匣 × 每發時間）；過熱式在 1 / heatPerShot 發後強制散熱 overheatTime。
+//   - 彈匣打空後換彈（空匣換彈；逐發裝填為 reloadEmpty + 彈匣 × 每發時間）；過熱式在熱量滿時強制散熱 overheatTime。
+//   - 過熱式在兩發之間停火超過 coolDelay 的部分會自然冷卻（M5-08）：射速慢的武器（PULSE 的狙擊槍、霰彈槍、發射器）冷卻比加熱快，永遠不會過熱。
 import { DefensePools, LAYER_MULTIPLIERS, applyLayers, createLayerResult, layerMultiplier, type DamageType, type DefenseLayer, type LayerMultipliers } from '@/combat/DamagePipeline';
 import { INVENTORY_CONFIG, type TtkTarget } from '@/inventory/InventoryConfig';
-import type { WeaponDef } from '@/weapons/WeaponDef';
+import type { HeatAmmoDef, WeaponDef } from '@/weapons/WeaponDef';
 
 export interface WeaponEstimate {
   /** 每發（含所有彈丸與範圍傷害）的原始傷害。 */
@@ -40,10 +41,29 @@ export function perShotDamage(def: Readonly<WeaponDef>): number {
   return def.damage.base * pellets + (def.projectile?.splashDamage ?? 0);
 }
 
+/** 過熱式：打到過熱的發數與散熱時間。兩發之間的冷卻與 Weapon.heatAt 相同（停火 coolDelay 後以 coolRate 冷卻）。 */
+function heatCycle(def: Readonly<WeaponDef>, a: Readonly<HeatAmmoDef>): { shots: number; reload: number } {
+  const h = Math.max(1e-6, a.heatPerShot);
+  const nominal = Math.max(1, Math.round(1 / h));
+  // 沒有任何間隔長到會冷卻（大多數自動武器）。
+  if (60 / Math.max(1e-3, def.fire.rpm) <= a.coolDelay) return { shots: nominal, reload: Math.max(0, a.overheatTime) };
+  let heat = 0;
+  let spin = 0;
+  for (let i = 0; i < nominal * 10; i++) {
+    heat += h;
+    if (heat >= 1 - 1e-6) return { shots: i + 1, reload: Math.max(0, a.overheatTime) };
+    const dt = nextInterval(def, i, spin);
+    spin += dt;
+    heat = Math.max(0, heat - Math.max(0, a.coolRate) * Math.max(0, dt - a.coolDelay));
+  }
+  // 冷卻跟得上：不會過熱。一個循環仍以 nominal 發計，換彈換成一次正常的射擊間隔。
+  return { shots: nominal, reload: nextInterval(def, nominal - 1, spin) };
+}
+
 /** 一個彈匣的發數與換彈時間。 */
 export function magCycle(def: Readonly<WeaponDef>): { shots: number; reload: number } {
   const a = def.ammo;
-  if (a.type === 'heat') return { shots: Math.max(1, Math.round(1 / Math.max(1e-6, a.heatPerShot))), reload: Math.max(0, a.overheatTime) };
+  if (a.type === 'heat') return heatCycle(def, a);
   const shots = Math.max(1, Math.round(a.mag));
   const reload = a.reloadPerShell !== undefined ? a.reloadEmpty + shots * a.reloadPerShell : Math.max(a.reloadEmpty, a.reloadTactical);
   return { shots, reload: Math.max(0, reload) };
