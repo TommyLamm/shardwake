@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { EnemyDef, PartAnim, PartMaterial, VisualPart } from '@/ai/EnemyDef';
 import type { Enemy } from '@/ai/Enemy';
 import { FlyingLocomotion } from '@/ai/locomotion';
+import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
 import { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { ConfigSchema } from '@/debug/DebugPanel';
@@ -546,7 +547,8 @@ export class EnemyVisuals {
       let glowK = 1 + windup * st.windupGlow + flash * 0.6;
       if (r.phase === 'windup' && r.current?.selfDestruct) {
         const hz = 4 + 14 * windup;
-        glowK = Math.sin(time * Math.PI * 2 * hz) > 0 ? 1.8 + windup : 0.35;
+        // 減少閃光：不閃，改成越接近引爆越亮。
+        glowK = FX_LOOK_UNIFORMS.uFlicker.value < 1 || Math.sin(time * Math.PI * 2 * hz) > 0 ? 1.8 + windup : 0.35;
       }
       const shieldUp = e.shieldUp;
       const shieldK = 1 + e.shieldFlash * st.shieldFlash;

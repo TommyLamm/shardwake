@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import type { Enemy } from '@/ai/Enemy';
 import type { ConfigSchema } from '@/debug/DebugPanel';
-import { InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
 import { calibratedGlow } from '@/world/LookProfile';
 import { ELITE_AFFIXES } from '@/elites/EliteAffixes';
 import type { Vec3Like } from '@/physics/Physics';
@@ -228,7 +228,7 @@ export class EliteVisuals {
       const cc = ids[2] ? ELITE_AFFIXES[ids[2]].color : b;
       let pulse = 1;
       if (el.berserk) pulse = 1.15 + 0.35 * Math.sin(time * Math.PI * 2 * 3);
-      const flash = el.reflect === 'warn' ? (Math.sin(time * Math.PI * 2 * 10) > 0 ? 1 : 0) : 0;
+      const flash = el.reflect === 'warn' ? (FX_LOOK_UNIFORMS.uFlicker.value < 1 || Math.sin(time * Math.PI * 2 * 10) > 0 ? 1 : 0) : 0;
       this.writeRing(c, radius, ids.length, pulse, flash, a, b, cc);
       this.drawn.rings++;
       if (el.reflect === 'on' || el.reflect === 'warn') {

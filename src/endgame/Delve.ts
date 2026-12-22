@@ -120,6 +120,14 @@ export class Delve {
     return this.state === 'choice' && this.current ? this.enter(this.current.layer + 1) : null;
   }
 
+  /** 下一層沒有載入成功：退回剛完成的那一層的選擇（獎金池不變）。第 1 層沒有可退的。 */
+  revert(): boolean {
+    if (this.state !== 'layer' || this.cleared < 1) return false;
+    this.enter(this.cleared);
+    this.state = 'choice';
+    return true;
+  }
+
   /** 預覽下一層（介面顯示）。 */
   peekNext(): DelveLayer | null {
     return this.current ? delveLayer(this.rootSeed, this.difficulty, this.current.layer + 1, this.cfg) : null;

@@ -317,6 +317,8 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   // ── 關卡載入與卸載 ──
   const onLevelLoaded = (): void => {
     const lvl = o.level();
+    // 深潛的下一層載入失敗、SceneFlow 退回原本的關卡：這一層沒有開始，已完成的層照撤離發放。
+    if (flow.state === 'deploy' && flow.pending && flow.pending.seed !== lvl?.mission.seed && o.endgame.delve.isLayer(flow.pending.seed) && o.endgame.delve.revert()) extractDelve();
     o.endgame.levelLoaded(lvl?.mission.seed ?? null);
     if (!lvl) {
       if (flow.state === 'deploy') flow.cancelDeploy();
@@ -458,6 +460,8 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       return true;
     },
     restart: () => {
+      // 已經出發、正在載入：再按一次（連點、載入畫面底下的選單）不得改掉這一趟的種子與選擇。
+      if (flow.state === 'deploy') return false;
       const run = flow.run;
       const lvl = o.level();
       if (!lvl) return false;
@@ -479,12 +483,14 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       return true;
     },
     toHub: () => {
+      if (flow.state === 'deploy') return;
       extractDelve();
       flow.end();
       o.travel('hub');
     },
     abandon: () => flow.abandon(),
     abandonQuietly: () => {
+      if (flow.state === 'deploy') return false;
       if (!flow.inProgress) {
         extractDelve();
         flow.end();

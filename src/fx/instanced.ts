@@ -92,7 +92,14 @@ vec3 billboardSide(vec3 axis, vec3 p) {
 export const FX_LOOK_UNIFORMS = {
   uRim: { value: 0 },
   uRimColor: { value: new THREE.Color(0x0d131b) },
+  /** 高頻閃爍的幅度（1 = 原樣，0 = 不閃、維持最亮；「減少閃光」設定，見 ui/a11y/AccessibilityVisuals.ts）。 */
+  uFlicker: { value: 1 },
 };
+
+/** 閃爍倍率套用「減少閃光」（JS 端；著色器用 fxFlicker）。 */
+export function flicker(v: number): number {
+  return 1 + (v - 1) * FX_LOOK_UNIFORMS.uFlicker.value;
+}
 
 /** 設定特效的深色外緣（0..1）與顏色（sRGB hex）。 */
 export function setFxRim(rim: number, color: number): void {
@@ -107,6 +114,8 @@ export function setFxRim(rim: number, color: number): void {
 export const GLSL_FX_RIM = /* glsl */ `
 uniform float uRim;
 uniform vec3 uRimColor;
+uniform float uFlicker;
+float fxFlicker(float v) { return mix(1.0, v, uFlicker); }
 vec4 fxRim(vec3 hot, float core, float rim) {
   float a = max(core, rim * uRim);
   float k = a > 1e-4 ? clamp(core / a, 0.0, 1.0) : 0.0;

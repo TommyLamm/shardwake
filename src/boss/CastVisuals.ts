@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { BossSystem } from '@/boss/BossSystem';
 import type { LaneView } from '@/boss/castHazards';
+import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import type { Vec3Like } from '@/physics/Physics';
 import { calibratedGlow } from '@/world/LookProfile';
 
@@ -100,7 +101,7 @@ export class CastVisuals {
       } else {
         // 預警：半透明的底色，越接近越實，最後 25% 閃爍。
         const q = this.view.progress;
-        const blink = q > 0.75 && Math.sin(this.sys.now * 40) > 0 ? 0.18 : 0;
+        const blink = q > 0.75 && Math.sin(this.sys.now * 40) > 0 ? 0.18 * FX_LOOK_UNIFORMS.uFlicker.value : 0;
         m.color.setHex(color);
         m.opacity = 0.16 + 0.3 * q + blink;
       }
@@ -147,7 +148,7 @@ export class CastVisuals {
     this.ring.position.set(h.pos.x, h.pos.y + 0.05, h.pos.z);
     // 中心還沒砸下之前外圈很淡（還不是現在要躲的），之後變亮並閃爍。
     const second = h.progress('core') < 0;
-    const blink = second && q > 0.8 && Math.sin(this.sys.now * 40) > 0 ? 0.2 : 0;
+    const blink = second && q > 0.8 && Math.sin(this.sys.now * 40) > 0 ? 0.2 * FX_LOOK_UNIFORMS.uFlicker.value : 0;
     this.ringMat.color.setHex(a.color).multiplyScalar(second ? 1 + gs * 0.8 : 1);
     this.ringMat.opacity = (second ? 0.38 : 0.1) + blink;
   }
@@ -161,7 +162,8 @@ export class CastVisuals {
     this.burst.position.set(b.origin.x, b.origin.y, b.origin.z);
     this.burst.scale.setScalar(3 + 42 * k);
     this.burstMat.color.setHex(a.color).multiplyScalar(calibratedGlow(a.color, 1.6) * gs);
-    this.burstMat.opacity = 0.55 * (1 - k);
+    // 光球會掃過整個畫面：減少閃光時調淡（傷害與躲避的提示不靠它）。
+    this.burstMat.opacity = 0.55 * (1 - k) * (0.4 + 0.6 * FX_LOOK_UNIFORMS.uFlicker.value);
   }
 
   /** 圓形標記、落下的錘光與鎖定線（掛在 BossVisuals.telegraph）。 */
