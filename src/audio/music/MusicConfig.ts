@@ -127,6 +127,7 @@ export function defaultMusicConfig(): MusicConfig {
         'boss.laserWarn': 3,
         'boss.missileLock': 3,
         'boss.arcWarn': 3,
+        'boss.frostWarn': 3,
         'boss.coreOpen': 3,
         'overdrive.start': 4,
         'ui.levelUp': 4,

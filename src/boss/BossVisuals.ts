@@ -380,7 +380,7 @@ function petalGeometry(): THREE.BufferGeometry {
 
 export class BossVisuals {
   readonly root = new THREE.Group();
-  /** 目前的外觀（守門者 = 調參面板的物件；其他 Boss = 覆寫後的副本，換 Boss 時更新）。 */
+  /** 目前的外觀（守門者 = 調參面板的物件；其他 Boss = 疊在同一個物件上的覆寫，換 Boss 時更新）。 */
   style: BossVisualStyle;
   private readonly baseStyle: BossVisualStyle;
   private skinId = '';
@@ -722,7 +722,8 @@ export class BossVisuals {
   private syncSkin(): void {
     this.skinId = this.sys.def.id;
     const skin = BOSS_SKINS[this.skinId];
-    this.style = skin ? { ...this.baseStyle, ...skin.style } : this.baseStyle;
+    // 沒有覆寫的欄位即時讀取 baseStyle：調參面板與「減少閃光」（M5-07）在換色的 Boss 也立即生效。
+    this.style = skin ? (Object.assign(Object.create(this.baseStyle), skin.style) as BossVisualStyle) : this.baseStyle;
     this.matBody.color.setHex(skin?.body ?? BODY_GRAPHITE);
     this.matTrim.color.setHex(skin?.trim ?? TRIM_STEEL);
     this.matArmor.color.setHex(skin?.armor ?? TRIM_GREY);

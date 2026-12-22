@@ -164,6 +164,7 @@ export class BossSystem implements GameSystem {
   private contactCooldown = 0;
   private outsideTime = 0;
   private dyingTime = 0;
+  private enrageSeen = false;
   private readonly offs: (() => void)[] = [];
   private readonly info: DamageInfo = createDamageInfo();
   private readonly hazardPlayer: { feet: Vec3Like; prevFeet: Vec3Like; radius: number; height: number; grounded: boolean } = {
@@ -389,9 +390,12 @@ export class BossSystem implements GameSystem {
         return;
       }
     } else this.outsideTime = 0;
-    const wasEnraged = boss.enraged;
     boss.step(dt);
-    if (boss.enraged && !wasEnraged) this.emitEnrage();
+    // 狂暴在受擊時（applyDamage，兩步之間）開始：和上一步比較，才不會漏發事件（音樂變奏、音效、訊息）。
+    if (boss.enraged !== this.enrageSeen) {
+      this.enrageSeen = boss.enraged;
+      if (boss.enraged && boss.alive) this.emitEnrage();
+    }
     switch (boss.state) {
       case 'intro':
         if (boss.stateTime >= this.def.intro.duration) this.beginPhase(0);
