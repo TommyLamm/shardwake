@@ -11,6 +11,7 @@ import { rollBossLoot } from '@/boss/balance';
 import { BossRecords } from '@/boss/records';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { bindFrostVeinPanel } from '@/boss/frostPanel';
+import { bindSproutPanel } from '@/boss/sproutPanel';
 import type { Damageable } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
@@ -456,6 +457,7 @@ export function setupBoss(o: BossSetupOptions) {
   panel.bindConfig('Boss/外觀', visuals.style, BOSS_VISUAL_PANEL);
 
   bindFrostVeinPanel(panel, (id) => castAttack(id));
+  bindSproutPanel(panel, (id) => castAttack(id));
 
   // 監看。
   const m = { state: '', phase: '', core: '', hp: '', attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contact: 0, falls: 0, guards: 0, record: '' };

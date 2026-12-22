@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { BossVisualStyle } from '@/boss/BossVisuals';
 import { FROST_VEIN_ID } from '@/boss/frostVein';
+import { SPROUT_MIND_ID } from '@/boss/sproutMind';
 
 export interface BossSkin {
   /** 覆寫的外觀數值（其他沿用調參面板「Boss/外觀」）。 */
@@ -12,6 +13,8 @@ export interface BossSkin {
   armor: number;
   /** 顯示冰刺。 */
   spikes: boolean;
+  /** 顯示根與葉（M5-04c）。 */
+  growth?: boolean;
 }
 
 export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
@@ -21,6 +24,14 @@ export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
     trim: 0x6d8596,
     armor: 0x7f9cad,
     spikes: true,
+  },
+  [SPROUT_MIND_ID]: {
+    style: { glowColor: 0xb884ff, enrageColor: 0xff5a80, armorColor: 0xd8c2ff, shieldColor: 0xb884ff, barrierColor: 0xc9a6ff },
+    body: 0x35402f,
+    trim: 0x748a58,
+    armor: 0x8f9a7c,
+    spikes: false,
+    growth: true,
   },
 };
 

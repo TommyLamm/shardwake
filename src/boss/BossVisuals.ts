@@ -11,6 +11,7 @@ import { BOSS_SHAPE, petalTransform } from '@/boss/Boss';
 import type { BossSystem } from '@/boss/BossSystem';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { BOSS_SKINS, iceSpikes } from '@/boss/skins';
+import { SproutVisuals, sproutGrowth } from '@/boss/SproutVisuals';
 import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL, WEAK_ORANGE } from '@/ai/enemies/common';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import { FX_LOOK_UNIFORMS, GLSL_FX_RIM } from '@/fx/instanced';
@@ -385,6 +386,9 @@ export class BossVisuals {
   private readonly baseStyle: BossVisualStyle;
   private skinId = '';
   private readonly spikes: THREE.Mesh;
+  /** 萌芽主機（M5-04c）：機體上的根與葉、根列與花區。 */
+  private readonly growth: THREE.Mesh;
+  private readonly sprout: SproutVisuals;
   /** 霜環（M5-04a）：直立的光環，與雷射牆同一個著色器。 */
   private readonly rings: THREE.Mesh[] = [];
   private readonly ringMat: THREE.ShaderMaterial;
@@ -503,6 +507,12 @@ export class BossVisuals {
     this.spikes.name = 'boss:spikes';
     this.spikes.visible = false;
     this.body.add(this.spikes);
+    this.growth = new THREE.Mesh(merge(sproutGrowth().map((g) => tagged(g))), this.matTrim);
+    this.growth.name = 'boss:growth';
+    this.growth.visible = false;
+    this.body.add(this.growth);
+    this.sprout = new SproutVisuals(sys, this.matTrim);
+    this.root.add(this.sprout.root);
 
     // ── 雷射發射器（左右兩臂）──
     const armGeo = merge([
@@ -727,6 +737,7 @@ export class BossVisuals {
     this.matTrim.color.setHex(skin?.trim ?? TRIM_STEEL);
     this.matArmor.color.setHex(skin?.armor ?? TRIM_GREY);
     this.spikes.visible = skin?.spikes ?? false;
+    this.growth.visible = skin?.growth ?? false;
   }
 
   private renderRings(alpha: number, time: number, gs: number): void {
@@ -874,6 +885,7 @@ export class BossVisuals {
     const sys = this.sys;
     const st = this.style;
     this.renderRings(alpha, time, gs);
+    this.sprout.render(time, gs, this.warming);
     // ── 雷射牆 ──
     const f = sys.lasers;
     const wg = this.walls.geometry;
@@ -1085,6 +1097,8 @@ export class BossVisuals {
         tg.laser(this.p, this.r, 1, true, ia.color, time, 4);
       }
     }
+    // 根列與花區（M5-04c）。
+    this.sprout.telegraph(tg, time, base);
     // 投射物：飛彈的鎖定線（Boss → 玩家）與發射口的蓄力光；能量彈的蓄力光。
     const pr = sys.projectile;
     if (pr && !pr.firing) {
@@ -1145,6 +1159,7 @@ export class BossVisuals {
   }
 
   dispose(): void {
+    this.sprout.dispose();
     this.root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();

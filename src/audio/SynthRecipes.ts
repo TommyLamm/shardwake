@@ -1578,6 +1578,80 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -4, variants: 3, spatial: true, priority: 75, minInterval: 0.05 },
   ),
 
+  // 穹頂花園（M5-04c）：林間風（循環）、接駁車（空間循環音）、鳥鳴、遠處灑水；藤蔓彈射、孢子累積；Boss「萌芽主機」。
+  'amb.garden.breeze': sound(
+    'ambient',
+    recipe(
+      3.0,
+      [
+        noise('pink', { gain: 0.6, filter: { type: 'bandpass', freq: 620, q: 0.6, lfoFreq: 1 / 3, lfoDepth: 0.45 } }),
+        noise('white', { gain: 0.12, filter: { type: 'highpass', freq: 4200, lfoFreq: 2 / 3, lfoDepth: 0.3 }, amFreq: 2 / 3, amDepth: 0.5 }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -18 },
+  ),
+  'amb.garden.tram': sound(
+    'ambient',
+    recipe(
+      2.0,
+      [
+        tone('sine', 220, { gain: 0.35, partials: [1.5, 2], amFreq: 2, amDepth: 0.2 }),
+        noise('pink', { gain: 0.5, filter: { type: 'bandpass', freq: 900, q: 0.8, lfoFreq: 1, lfoDepth: 0.2 } }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -8, spatial: true },
+  ),
+  'amb.garden.bird': sound(
+    'ambient',
+    recipe(
+      0.9,
+      [
+        tone('sine', 2600, { freqEnd: 3400, glide: 0.07, gain: 0.4, env: { attack: 0.01, decay: 0.09 } }),
+        tone('sine', 3200, { freqEnd: 2700, glide: 0.06, gain: 0.35, delay: 0.16, env: { attack: 0.01, decay: 0.08 } }),
+        tone('sine', 2900, { freqEnd: 3700, glide: 0.09, gain: 0.35, delay: 0.3, env: { attack: 0.01, decay: 0.14 } }),
+      ],
+      { reverb: { mix: 0.35, decay: 1.2, size: 0.8, damp: 0.4 }, vary: { pitch: 0.2, time: 0.2 } },
+    ),
+    { gainDb: -14, variants: 3, spatial: true, minInterval: 1.5 },
+  ),
+  'amb.garden.sprinkler': sound(
+    'ambient',
+    recipe(1.8, [noise('white', { gain: 0.5, env: { attack: 0.05, hold: 1.2, decay: 0.4 }, filter: { type: 'bandpass', freq: 3000, q: 0.9 }, amFreq: 7, amDepth: 0.8 })], { vary: { pitch: 0.1 } }),
+    { gainDb: -18, variants: 3, spatial: true, minInterval: 3 },
+  ),
+  'hazard.vineLaunch': sound(
+    'ambient',
+    recipe(0.6, [tone('triangle', 160, { freqEnd: 620, glide: 0.18, gain: 0.7, env: { attack: 0.005, decay: 0.3 } }), noise('pink', { gain: 0.5, env: { attack: 0.02, decay: 0.4 }, filter: { type: 'bandpass', freq: 700, freqEnd: 2400, sweep: 0.3, q: 0.9 } }), thud(110, 0.12, 0.8)]),
+    { gainDb: -4, variants: 3, spatial: true, minInterval: 0.1 },
+  ),
+  'hazard.sporeEnter': sound(
+    'ambient',
+    recipe(0.7, [noise('pink', { gain: 0.5, env: { attack: 0.2, decay: 0.4 }, filter: { type: 'bandpass', freq: 1400, freqEnd: 700, sweep: 0.4, q: 1.5 } }), tone('sine', 520, { freqEnd: 440, glide: 0.3, gain: 0.3, env: { attack: 0.1, decay: 0.4 } })]),
+    { gainDb: -9, variants: 3, spatial: true, minInterval: 0.8 },
+  ),
+  'hazard.sporeFull': sound(
+    'ambient',
+    recipe(0.5, [tone('square', 330, { gain: 0.3, env: { attack: 0.005, decay: 0.12 } }), tone('square', 330, { gain: 0.3, delay: 0.18, env: { attack: 0.005, decay: 0.16 } }), noise('white', { gain: 0.3, env: { decay: 0.2 }, filter: { type: 'bandpass', freq: 1800, q: 1 } })]),
+    { gainDb: -8, variants: 3, spatial: true, minInterval: 0.4 },
+  ),
+  'boss.sproutWarn': sound(
+    'enemy',
+    recipe(1.1, [tone('triangle', 140, { freqEnd: 420, glide: 0.7, gain: 0.6, env: { attack: 0.5, decay: 0.45 } }), noise('brown', { gain: 0.5, env: { attack: 0.6, decay: 0.4 }, filter: { type: 'bandpass', freq: 420, q: 1.2, lfoFreq: 9, lfoDepth: 0.4 } })]),
+    { gainDb: -4, variants: 3, spatial: true, priority: 80, minInterval: 0.2 },
+  ),
+  'boss.rootBurst': sound(
+    'enemy',
+    recipe(0.7, [thud(75, 0.25, 1), noise('brown', { gain: 0.8, env: { attack: 0.005, decay: 0.3 }, filter: { type: 'lowpass', freq: 900 } }), click(1700, 0.02, 0.6)], { vary: { pitch: 0.12 } }),
+    { gainDb: -3, variants: 3, spatial: true, priority: 80, minInterval: 0.1 },
+  ),
+  'boss.bloomBurst': sound(
+    'enemy',
+    recipe(0.8, [thud(120, 0.2, 0.8), noise('pink', { gain: 0.6, env: { attack: 0.01, decay: 0.5 }, filter: { type: 'bandpass', freq: 1900, freqEnd: 600, sweep: 0.3, q: 0.8 } }), ring(880, 0.4, 0.3, [1.5, 2.25], 0.2)], { vary: { pitch: 0.12 } }),
+    { gainDb: -3, variants: 3, spatial: true, priority: 80, minInterval: 0.1 },
+  ),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

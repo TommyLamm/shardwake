@@ -6,8 +6,8 @@
 import type { DamageInfo, DefenseLayer } from '@/combat/Damage';
 
 /** 攻擊種類：旋轉雷射牆、追蹤飛彈、地面電弧區域、能量彈齊射、召喚護衛；霜環、落冰（M5-04a）。一個 Boss 每種最多一個。 */
-export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon' | 'ringWave' | 'icefall';
-export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon', 'ringWave', 'icefall'];
+export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon' | 'ringWave' | 'icefall' | 'rootLanes' | 'bloomField';
+export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon', 'ringWave', 'icefall', 'rootLanes', 'bloomField'];
 
 /**
  * 攻擊頻道：同一個頻道同時只有一個攻擊（預警 → 作用 → 收招）。
@@ -155,7 +155,35 @@ export interface IcefallAttack extends BossAttackBase {
   edgeMult: number;
 }
 
-export type BossAttackDef = LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack | RingWaveAttack | IcefallAttack;
+/** 根列（M5-04c）：場地切成等寬的列，奇數列與偶數列輪流竄出根刺。每一拍橫移到旁邊的列；高處安全。 */
+export interface RootLanesAttack extends BossAttackBase {
+  kind: 'rootLanes';
+  laneWidth: number;
+  /** 拍數與每拍的間隔（s；第一拍在 warn 之後）。 */
+  beats: number;
+  interval: number;
+  /** 根刺停在地面上的時間（s）與高度（m）。 */
+  linger: number;
+  height: number;
+  damage: number;
+}
+
+/** 花區（M5-04c）：一批一批的花，長滿（grow）後同時綻放。花與花之間保證留出 gap 公尺的空隙。 */
+export interface BloomFieldAttack extends BossAttackBase {
+  kind: 'bloomField';
+  waves: number;
+  count: number;
+  /** 每批的間隔（s，≥ grow：同時只有一批）與生長預警（s，≥ BOSS_MIN_WARN）。 */
+  interval: number;
+  grow: number;
+  radius: number;
+  gap: number;
+  height: number;
+  damage: number;
+  edgeMult: number;
+}
+
+export type BossAttackDef = LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack | RingWaveAttack | IcefallAttack | RootLanesAttack | BloomFieldAttack;
 
 /** 核心暴露循環（第三階段）：關閉 → 開啟預警 → 暴露 → 關閉中 → 關閉…（s）。 */
 export interface CoreCycleDef {
@@ -307,6 +335,15 @@ export function validateBossDef(def: Readonly<BossDef>, knownEnemies: readonly s
       case 'icefall':
         if (!(a.count >= 1) || !pos(a.interval) || !pos(a.radius) || !pos(a.height)) errors.push(`${a.id}：數量、間隔、半徑、高度必須 > 0`);
         if (!(a.fallTime >= BOSS_MIN_WARN)) errors.push(`${a.id}：落下預警 ${a.fallTime} s 少於 ${BOSS_MIN_WARN} s`);
+        break;
+      case 'rootLanes':
+        if (!(a.beats >= 1) || !(a.laneWidth >= 2) || !pos(a.linger) || !pos(a.height)) errors.push(`${a.id}：拍數、列寬（≥ 2 m）、停留、高度不合法`);
+        if (!(a.interval - a.linger >= BOSS_MIN_WARN)) errors.push(`${a.id}：兩拍之間的移動時間少於 ${BOSS_MIN_WARN} s`);
+        break;
+      case 'bloomField':
+        if (!(a.waves >= 1) || !(a.count >= 1) || !pos(a.radius) || !pos(a.height)) errors.push(`${a.id}：批數、朵數、半徑、高度必須 > 0`);
+        if (!(a.grow >= BOSS_MIN_WARN) || !(a.interval >= a.grow)) errors.push(`${a.id}：生長預警必須 ≥ ${BOSS_MIN_WARN} s，間隔不能短於生長時間`);
+        if (!(a.gap >= 1)) errors.push(`${a.id}：花與花之間的空隙必須 ≥ 1 m`);
         break;
       case 'summon':
         if (!(a.count >= 1) || !(a.maxAlive >= 1)) errors.push(`${a.id}：召喚數不合法`);

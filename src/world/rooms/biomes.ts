@@ -4,6 +4,8 @@ import type { LevelLabel, LevelPrimitive } from '@/world/LevelData';
 import type { TrainLine } from '@/world/rooms/RoomFormat';
 import { COOLANT_AMBIENCE, COOLANT_TRAINS } from '@/world/rooms/coolantCore/ambience';
 import { COOLANT_BACKDROP, coolantBackdrop } from '@/world/rooms/coolantCore/backdrop';
+import { GARDEN_AMBIENCE, GARDEN_TRAINS } from '@/world/rooms/domeGarden/ambience';
+import { GARDEN_BACKDROP, gardenBackdrop } from '@/world/rooms/domeGarden/backdrop';
 import { SKY_CITY_BACKDROP, skyCityBackdrop } from '@/world/rooms/skyCity/backdrop';
 
 export interface BiomeAmbienceConfig {
@@ -103,9 +105,21 @@ export const COOLANT_BIOME: BiomeDef = {
   backdrop: (area) => coolantBackdrop(area, COOLANT_BACKDROP),
 };
 
+export const GARDEN_BIOME: BiomeDef = {
+  id: 'domeGarden',
+  label: '穹頂花園',
+  look: 'domeGarden',
+  ambience: GARDEN_AMBIENCE,
+  trains: GARDEN_TRAINS,
+  sounds: { wind: 'amb.garden.breeze', train: 'amb.garden.tram', chime: 'amb.garden.bird', announce: 'amb.garden.sprinkler' },
+  trainMaterials: { body: 'gardenDeck', band: 'glowCyan' },
+  backdrop: (area) => gardenBackdrop(area, GARDEN_BACKDROP),
+};
+
 export const BIOMES: Readonly<Record<string, BiomeDef>> = {
   skyCity: SKY_CITY_BIOME,
   coolantCore: COOLANT_BIOME,
+  domeGarden: GARDEN_BIOME,
 };
 
 /** 已登記、可以選擇的生態區（任務終端的順序）。 */

@@ -13,7 +13,7 @@ export function domeSpiral(cfg?: RoomKitConfig): RoomModule {
   k.shell();
   k.dome(28, 6);
   // 與冷卻核心的螺旋井方向相反（順時針 ↔ 逆時針）。
-  k.ramp('ramp-1', 'cityTerrace', -9.5, 0.5, 3, 4.5, 9, 'N', 0);
+  k.ramp('ramp-1', 'cityTerrace', -9.5, 0.1, 3, 4.5, 8.2, 'N', 0);
   k.terrace('land-nw', -11, -11, -8, -4, 4.5, { edges: ['E'] });
   k.terrace('land-nw2', -8, -11, -5, -8, 4.5, { edges: ['S'] });
   k.ramp('ramp-2', 'cityTerrace', -0.5, -9.5, 3, 4.5, 9, 'E', 4.5);

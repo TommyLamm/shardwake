@@ -32,7 +32,7 @@ export function domeEntry(cfg?: RoomKitConfig): RoomModule {
   k.bed('bed-1', -8.5, -11.5, -4.5, -9.5, 0.8, 'S');
   k.bed('bed-2', -9, 3, -7.5, 6.5, 0.8, 'E');
   k.tree('tree-nw', -12.8, -16.5, { h: 7, r: 2.1 });
-  k.tree('tree-sw', -9.6, 16.4, { h: 5.5, r: 1.5, material: 'gardenBloom' });
+  k.tree('tree-sw', -9.6, 16.4, { h: 7.2, r: 1.5, material: 'gardenBloom' });
   k.tree('tree-se', 12.2, 15.8, { h: 5, r: 1.9, material: 'gardenLeafLight' });
   k.fern(13.5, -17, 1.2, 0.9).fern(-13.5, -10, 1, 0.8).fern(11, 14, 1.1, 0.8);
   k.hang(0, 18.4, 11, 17, 12, 0.3, 12);

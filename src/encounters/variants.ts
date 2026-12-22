@@ -14,6 +14,7 @@ export const VARIANT_PANEL: Partial<Record<keyof VariantConfig, ParamSpec>> = { 
 /** 生態區 → 原型 id → 變體 id。 */
 export const BIOME_VARIANTS: Readonly<Partial<Record<string, Readonly<Partial<Record<string, string>>>>>> = {
   coolantCore: { mite: 'frostMite', sentinel: 'frostSentinel' },
+  domeGarden: { stinger: 'pollenStinger', hound: 'thornHound' },
 };
 
 export function applyEnemyVariants(def: EncounterDef, biome: string, cfg: Readonly<VariantConfig> = VARIANT_CONFIG): EncounterDef {

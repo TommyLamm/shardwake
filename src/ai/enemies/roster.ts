@@ -5,6 +5,7 @@ import type { EnemyManager } from '@/ai/EnemyManager';
 import type { AiSpawnArea } from '@/ai/AiPanel';
 import { BULWARK } from '@/ai/enemies/bulwark';
 import { ENEMY_VARIANTS } from '@/ai/enemies/frost';
+import { GARDEN_VARIANTS } from '@/ai/enemies/garden';
 import { HOUND } from '@/ai/enemies/hound';
 import { LONGSIGHT } from '@/ai/enemies/longsight';
 import { MITE } from '@/ai/enemies/mite';
@@ -19,7 +20,7 @@ import type { Vec3Like } from '@/physics/Physics';
 export const ENEMY_ROSTER: readonly EnemyDef[] = [STINGER, SENTINEL, HOUND, BULWARK, LONGSIGHT, WEAVER, MITE];
 
 /** 全部會出現在場上的 EnemyDef（含部署的砲台與生態區變體；外觀登記與預熱用）。 */
-export const ALL_ENEMY_DEFS: readonly EnemyDef[] = [...ENEMY_ROSTER, WEAVER_TURRET, ...ENEMY_VARIANTS];
+export const ALL_ENEMY_DEFS: readonly EnemyDef[] = [...ENEMY_ROSTER, WEAVER_TURRET, ...ENEMY_VARIANTS, ...GARDEN_VARIANTS];
 
 export function enemyDefById(id: string): EnemyDef | null {
   return ALL_ENEMY_DEFS.find((d) => d.id === id) ?? null;

@@ -100,7 +100,7 @@ export function domeCanopy(cfg?: RoomKitConfig): RoomModule {
   k.dome(16, 7);
   k.terrace('deck', 2, -9, 17, 1, 6, { thickness: 0.8, edges: ['S', 'W'] });
   k.ramp('ramp', 'cityPaving', -5, -4, 8, 6, 14, 'E');
-  for (const x of [5, 10, 15]) for (const z of [-8, 0]) k.cyl(`col-${x}-${z}`, 'gardenBark', x, z, 1, 0, 5.2, undefined, 14);
+  for (const x of [5, 10, 15]) for (const z of [-8, 0]) k.cyl(`col-${x}-${z}`, 'gardenBark', x, z, 1, 0, 5.2, undefined, 16);
   k.box('deck-beam-s', 'cityTrim', [2, 4.6, 0.6], [17, 5.2, 1]);
   k.railing('deck-rail-a', 'x', 5, 9, 0.95, 6);
   k.railing('deck-rail-b', 'x', 13, 17, 0.95, 6);

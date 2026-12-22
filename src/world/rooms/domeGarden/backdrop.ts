@@ -121,7 +121,7 @@ export function gardenBackdrop(area: { min: [number, number]; max: [number, numb
       const a = (e * Math.PI) / 2;
       cyl('rib', 'gardenTrimFar', d.x, d.z, Math.cos(a) * d.r * 2 + 0.8, d.deck + Math.sin(a) * d.r * 0.8 - 0.35, d.deck + Math.sin(a) * d.r * 0.8 + 0.35, 24);
     }
-    cyl('finial', 'gardenTrimFar', d.x, d.z, 1.6, d.deck + d.r * 0.8 - 0.5, d.deck + d.r * 0.8 + 5, 10);
+    cyl('finial', 'gardenTrimFar', d.x, d.z, 1.6, d.deck + d.r * 0.8 - 0.5, d.deck + d.r * 0.8 + 5, 12);
     if (rng.float() < cfg.grovesChance) mesh('grove', rng.float() < 0.6 ? 'gardenLeaf' : 'gardenLeafLight', crown(d.x, d.deck + d.r * 0.12, d.z, d.r * 0.82, d.r * 0.7, rng, 6));
   }
 

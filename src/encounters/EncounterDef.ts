@@ -68,6 +68,9 @@ export const ENEMY_THREAT: Record<string, number> = {
   // M5-04a 冷卻核心的變體：與原型相同。
   frostMite: 0.7,
   frostSentinel: 2,
+  // M5-04c 穹頂花園的變體：與原型相同。
+  pollenStinger: 1,
+  thornHound: 2.2,
 };
 
 /** 威脅值（沒有登記的 = 2）。 */
