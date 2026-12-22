@@ -188,8 +188,10 @@ export class DamageOverlay implements GameSystem {
     this.layoutArcs(width, height);
     this.model.slots.forEach((slot, i) => {
       const arc = this.arcs[i]!;
-      const o = p ? this.model.opacity(ic, slot, t) : 0;
-      if (Math.abs(o - arc.o) > 0.004) {
+      // 淡出尾端低於 1/255 時畫不出東西，直接當成 0（M5-08：這段的合成方式不同，會讓瀏覽器多編譯一個管線而停住）。
+      const raw = p ? this.model.opacity(ic, slot, t) : 0;
+      const o = raw < 1 / 255 ? 0 : raw;
+      if (Math.abs(o - arc.o) > 0.004 || (o === 0 && arc.o !== 0)) {
         arc.el.style.opacity = o.toFixed(3);
         arc.o = o;
       }

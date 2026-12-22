@@ -31,6 +31,9 @@ const PREFS = {
   // 與 Chrome 的旗標對應：允許自動播放、使用實體 GPU、背景計時器不節流。
   'media.autoplay.default': 0,
   'media.autoplay.blocking_policy': 0,
+  // 沒有音訊輸出裝置時 Firefox 的 AudioContext 會一直停在 suspended；headless 改用模擬輸出（Chrome 的 headless 本來就是）。
+  'media.cubeb.sandbox': false,
+  'media.cubeb.force_mock_context': true,
   'webgl.force-enabled': true,
   'dom.timeout.enable_budget_timer_throttling': false,
   'dom.min_background_timeout_value': 4,
@@ -135,7 +138,7 @@ export async function launchFirefox({ exe, width = 1920, height = 1080, flags = 
       ws.send(JSON.stringify({ id, method, params }));
     });
   const { capabilities } = await bidi('session.new', { capabilities: {} });
-  await bidi('session.subscribe', { events: ['log.entryAdded', 'browsingContext.contextCreated', 'browsingContext.contextDestroyed'] });
+  await bidi('session.subscribe', { events: ['log.entryAdded', 'browsingContext.navigationStarted', 'browsingContext.contextCreated', 'browsingContext.contextDestroyed'] });
 
   /** 在 context（頁面或 iframe）執行；例外以 CDP 的 exceptionDetails 形式回傳。 */
   const evaluateIn = async (context, expression, awaitPromise = true) => {
@@ -145,16 +148,24 @@ export async function launchFirefox({ exe, width = 1920, height = 1080, flags = 
   };
   // iframe 的 context id → 最上層頁面的 context id。
   const topOf = new Map();
+  const navigatedAt = new Map();
+  /** 頁面載入中途被換掉時，Firefox 會讓還沒完成的 import() 失敗並留下錯誤（Chrome 直接丟棄）；只略過前後 1 秒內有導覽的這一種。 */
+  const abortedImport = async (text, context) => {
+    if (!text.includes('error loading dynamically imported module')) return false;
+    await sleep(1000);
+    return Date.now() - (navigatedAt.get(context) ?? 0) < 2000;
+  };
   handlers.add((msg) => {
     if (msg.method === 'browsingContext.contextCreated' && msg.params.parent) topOf.set(msg.params.context, topOf.get(msg.params.parent) ?? msg.params.parent);
     else if (msg.method === 'browsingContext.contextDestroyed') topOf.delete(msg.params.context);
+    else if (msg.method === 'browsingContext.navigationStarted') navigatedAt.set(msg.params.context, Date.now());
     else if (msg.method === 'log.entryAdded') {
       const p = msg.params;
       const context = p.source?.context;
       const event = p.type === 'javascript'
         ? p.level === 'error' && { method: 'Runtime.exceptionThrown', params: { exceptionDetails: { text: p.text, exception: { description: p.text } } } }
         : { method: 'Runtime.consoleAPICalled', params: { type: p.method === 'warn' ? 'warning' : p.method, args: [{ value: p.text }] } };
-      if (context && event) for (const l of listeners) l({ ...event, sessionId: context });
+      if (context && event) void abortedImport(p.text ?? '', context).then((skip) => !skip && emit({ ...event, sessionId: context }));
     }
   });
   const emit = (event) => listeners.forEach((l) => l(event));
