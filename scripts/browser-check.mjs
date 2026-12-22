@@ -54,6 +54,8 @@
 //               暫停、隱藏、音樂音量 0 停止排程與恢復；排程沒有略過或丟棄、節點數有上限；離線渲染每首樂曲：音訊 CPU < 3%、沒有斷音與破音。
 //   gamepad     M5-07：假的 navigator.getGamepads，只用手把走完標題、設定（舒適預設、色盲模式）、背包裝備、技能樹、軍需官、倉庫、
 //               按鍵配置、操作說明、任務終端 → 任務 → 結算 → 錨點站；拔除手把後暫停並切回鍵鼠。有 --shots 時存下 M5-07-*.png。
+//   endgame     M5-03：新存檔只有難度 1 → 完成任務解鎖難度 2 → 深潛兩層後撤離（獎金池只發放一次）→ 工坊重鑄、注入、強化
+//               （兩段確認、裝備中的武器彈匣不補滿）→ 960×540 版面 → 深潛途中重新整理後保留。有 --shots 時存下 M5-03-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
@@ -81,6 +83,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
+import { endgameScenario } from './lib/endgame-check.mjs';
 import { quantizePng } from './lib/png.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -163,6 +166,7 @@ async function missionLoop(ev, shot) {
   out.terminal = await ev(`(async () => {
     ${MISSION_WAIT}
     const sw = window.__shardwake;
+    sw.endgame.progress.unlock(2); // M5-03：新存檔只有難度 1
     sw.hub.openScreen('terminal');
     await until(() => document.querySelector('.sw-term-mission') && document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
     const reward0 = document.querySelector('.sw-term-reward').textContent;
@@ -3063,6 +3067,15 @@ try {
       if (unplug.menu !== 'pause' || unplug.device !== 'kbm' || unplug.focus || unplug.label === 'A' || unplug.cvd !== null) throw new Error(`拔除手把後異常 ${JSON.stringify(unplug)}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `只用手把：移動 ${play.moved.toFixed(1)} m、射擊 ${play.shots} 發；設定、背包裝備、技能樹、${screens.visited.join('、')} 都走得到；任務出發 → 結算 → 錨點站；拔除後暫停並切回鍵鼠`;
+    });
+    await scenario('endgame', async () => {
+      // M5-03：難度解鎖 → 深潛兩層撤離 → 工坊三種操作 → 重新整理後保留（內容在 lib/endgame-check.mjs）。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      try {
+        return await endgameScenario({ page, bootState, realErrors, sleep, shot: async (name) => saveShot(name, quantizePng(await page.screenshot(), 256)) });
+      } finally {
+        await page.close();
+      }
     });
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。

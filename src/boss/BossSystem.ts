@@ -294,18 +294,20 @@ export class BossSystem implements GameSystem {
   // ── 流程 ─────────────────────────────────────────────
 
   /** 開始挑戰（終端長按）：目前難度、開場演出、關閉入口。已在戰鬥中時不動作。 */
-  start(difficulty = this.config.difficulty): boolean {
+  /** scale：額外的血量與傷害倍率（M5-03 深潛的層數）。 */
+  start(difficulty = this.config.difficulty, scale?: Readonly<{ health: number; damage: number }>): boolean {
     if (this.state === 'active' || !this.config.enabled) return false;
     this.clearAttacks();
     this.killGuards();
     this.difficulty = clampTierIndex(difficulty);
     const tier = difficultyTier(this.difficulty);
-    this.boss.resetStats(tier?.health ?? 1, tier?.damage ?? 1);
+    this.boss.resetStats((tier?.health ?? 1) * (scale?.health ?? 1), (tier?.damage ?? 1) * (scale?.damage ?? 1));
     this.boss.startIntro();
     this.scheduler.reset();
     this.state = 'active';
     this.time = 0;
     this.dyingTime = 0;
+    this.enrageSeen = false;
     this.outsideTime = 0;
     this.respawnTarget = null;
     this.lastResult = null;

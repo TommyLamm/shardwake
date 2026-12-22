@@ -164,6 +164,8 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
   });
   panel.bindConfig('掉落/難度與等級', cfg, {
     difficultyRarityBoost: { label: '難度稀有度加成', min: 0, max: 1, step: 0.01 },
+    difficultySoftFrom: { label: '稀有度加成減緩起點', min: 0, max: 20, step: 1, description: '超過這一階後，每階只算「減緩倍率」' },
+    difficultySoftScale: { label: '減緩倍率', min: 0, max: 1, step: 0.05 },
     levelVariance: { label: '等級浮動 ±', min: 0, max: 5, step: 1 },
     creditGrowth: { label: '晶幣等級成長', min: 0, max: 1, step: 0.01 },
     unusedPoolWeight: { label: '未使用彈種權重', min: 0, max: 1, step: 0.01 },

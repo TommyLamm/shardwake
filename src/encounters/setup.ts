@@ -1,7 +1,7 @@
 // 遭遇戰與精英的組裝（M3-03）：EncounterSystem、精英效果（電磁脈衝）、精英外觀（色環、反射護盾、名牌）、HUD、
 // 訓練場的「遭遇戰測試」終端、調參面板「遭遇戰」與訊息。main.ts 只呼叫 setupEncounters。
 import * as THREE from 'three';
-import { ENEMY_DIFFICULTY, difficultyTier, clampTierIndex } from '@/ai/difficulty';
+import { ENEMY_DIFFICULTY, difficultyLabel, clampTierIndex } from '@/ai/difficulty';
 import { enemyDefById } from '@/ai/enemies/roster';
 import type { EnemyManager } from '@/ai/EnemyManager';
 import type { EventBus } from '@/core/EventBus';
@@ -107,7 +107,7 @@ export function setupEncounters(o: EncounterSetupOptions) {
   // ── 選擇（終端與調參面板共用）──
   const sel = { encounter: ENCOUNTERS[1]?.id ?? ENCOUNTERS[0]!.id, difficulty: 0, seed: 0 };
   const selected = (): EncounterDef => ENCOUNTERS.find((e) => e.id === sel.encounter) ?? ENCOUNTERS[0]!;
-  const tierName = (i: number): string => difficultyTier(i)?.name ?? String(i);
+  const tierName = (i: number): string => difficultyLabel(i);
   const start = (def: EncounterDef = selected(), difficulty = sel.difficulty, seed?: number): boolean => {
     const s = seed ?? (sel.seed > 0 ? sel.seed : undefined);
     const plan = encounters.start(def, difficulty, s);

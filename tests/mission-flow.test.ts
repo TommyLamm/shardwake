@@ -498,7 +498,7 @@ describe('種子序列與任務紀錄（存檔 missions 欄位）', () => {
     missionsParticipant(m).read(p.data, 'load');
     expect(m.completed).toBe(3);
     expect(m.failed).toBe(0);
-    expect(m.selection).toEqual({ biome: 'skyCity', difficulty: 3, objective: 'exterminate', modifiers: ['lowGravity'] });
+    expect(m.selection).toEqual({ biome: 'skyCity', difficulty: 9, objective: 'exterminate', modifiers: ['lowGravity'] });
     missionsParticipant(m).write(p.data);
     const back = serializeSave(p.data, { savedAt: 2, gameVersion: '0.4.0' }) as Record<string, any>;
     expect(back.missions.future).toEqual({ a: 1 });

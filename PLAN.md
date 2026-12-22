@@ -54,7 +54,7 @@
 | [M4-05](docs/plans/M4-05-mission-flow.md) | 任務流程、目標、結算與 v0.4.0 ★ | M4-04、M3-04 | 完成（v0.4.0 發布尚未取得授權，未執行） |
 | [M5-01](docs/plans/M5-01-progression-skills.md) | 等級與技能樹 | M4 | 完成 |
 | [M5-02](docs/plans/M5-02-grenades-overdrive.md) | 手雷與超載技能 | M5-01 | 完成 |
-| [M5-03](docs/plans/M5-03-difficulty-endgame.md) | 難度階級、終局深潛與製作 | M5-01 | 未開始 |
+| [M5-03](docs/plans/M5-03-difficulty-endgame.md) | 難度階級、終局深潛與製作 | M5-01 | 完成（難度 10 的真人試玩未驗證） |
 | [M5-04a](docs/plans/M5-04a-coolant-core.md) | 內容擴充（[總覽](docs/plans/M5-04-content-expansion.md)）：冷卻核心與 Boss「霜脈」 | M4 | 完成 |
 | [M5-04b](docs/plans/M5-04b-forge-works.md) | 內容擴充：熔爐工區與 Boss「鑄核巨像」 | M5-04a | 未開始 |
 | [M5-04c](docs/plans/M5-04c-dome-garden.md) | 內容擴充：穹頂花園與 Boss「萌芽主機」 | M5-04a | 未開始 |

@@ -455,6 +455,24 @@ export class WeaponManager implements GameSystem {
     return w;
   }
 
+  /** 換掉欄位武器的定義（M5-03 工坊改造後）：彈匣與熱量保留（夾到新的容量），不會補滿。 */
+  replaceDef(slot: number, def: WeaponDef): Weapon | null {
+    const old = this.slots[slot];
+    if (!old) return null;
+    const { ammo, overheated, overheatAt } = old;
+    const heat = old.heatAt(this.time);
+    const w = this.equip(slot, def);
+    if (!w) return null;
+    w.ammo = ammo;
+    w.heat = heat;
+    w.heatTime = this.time;
+    w.overheated = overheated;
+    w.overheatAt = overheatAt;
+    w.clampAmmo();
+    this.publish(this.options.getPlayer());
+    return w;
+  }
+
   /** 所有武器共用的 hook（M5-01 技能）；之後裝備的武器也會套用。 */
   setGlobalPerks(refs: readonly WeaponPerkRef[]): void {
     this.globalPerks = refs.map((r) => ({ ...r }));

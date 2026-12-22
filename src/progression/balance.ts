@@ -7,7 +7,7 @@
 // - 有觸發條件的技能以使用率計入（例如 Dash 後的傷害、護盾全滿）。
 // - 存活：受到固定 DPS，暴露／掩護交替，護盾照回復延遲與速度回復，直到生命歸零；擊殺與破盾的技能照觸發時間與冷卻計入。
 import type { EnemyDef } from '@/ai/EnemyDef';
-import { difficultyScale, unitScale } from '@/ai/difficulty';
+import { difficultyScale, difficultyTier, unitScale } from '@/ai/difficulty';
 import { SENTINEL } from '@/ai/enemies/sentinel';
 import { PLAYER_HEALTH_CONFIG } from '@/combat/PlayerHealth';
 import { timeToKill } from '@/inventory/weaponStats';
@@ -213,6 +213,6 @@ export function balanceMarkdown(rows: readonly BalanceRow[] = balanceTable()): s
   return [
     '| 難度 | 等級 | 技能點 | 不配點 | 疾行 | 槍械 | 科技 |',
     '| --- | --- | --- | --- | --- | --- | --- |',
-    ...rows.map((r) => `| ${['標準', '困難', '專家', '大師'][r.difficulty]} | ${r.level} | ${(r.level - 1) * PROGRESSION_CONFIG.pointsPerLevel} | ${cell(r.none)} | ${cell(r.swift)} | ${cell(r.guns)} | ${cell(r.tech)} |`),
+    ...rows.map((r) => `| ${difficultyTier(r.difficulty)?.name} | ${r.level} | ${(r.level - 1) * PROGRESSION_CONFIG.pointsPerLevel} | ${cell(r.none)} | ${cell(r.swift)} | ${cell(r.guns)} | ${cell(r.tech)} |`),
   ].join('\n');
 }

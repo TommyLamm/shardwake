@@ -61,6 +61,9 @@ export interface DropConfig {
   pity: PityConfig;
   /** 難度每一階，稀有度階級 t 的權重乘 (1 + boost × 難度)^t。 */
   difficultyRarityBoost: number;
+  /** M5-03：超過 difficultySoftFrom 的階數只算 difficultySoftScale（難度 1–4 的掉落完全不變，難度 10 的傳說與原型不會氾濫）。 */
+  difficultySoftFrom: number;
+  difficultySoftScale: number;
   /** 物品等級的隨機偏移 ±levelVariance。 */
   levelVariance: number;
   /** 晶幣的等級成長：面額 × (1 + creditGrowth × (等級 − 1))。 */
@@ -136,6 +139,8 @@ export const DROP_CONFIG: DropConfig = {
   },
   pity: { minTier: 3, softStart: 12, softStep: 0.35, hardCap: 40 },
   difficultyRarityBoost: 0.12,
+  difficultySoftFrom: 3,
+  difficultySoftScale: 0.5,
   levelVariance: 1,
   creditGrowth: 0.12,
   unusedPoolWeight: 0.25,
@@ -196,6 +201,12 @@ export function pityForced(misses: number, p: Readonly<PityConfig>): boolean {
   return p.hardCap > 0 && misses + 1 >= p.hardCap;
 }
 
+/** 稀有度加成用的有效階數（超過 difficultySoftFrom 的部分打折）。 */
+export function softDifficulty(diff: number, cfg: Readonly<Pick<DropConfig, 'difficultySoftFrom' | 'difficultySoftScale'>> = DROP_CONFIG): number {
+  const from = cfg.difficultySoftFrom ?? Infinity;
+  return diff <= from ? diff : from + (diff - from) * Math.max(0, cfg.difficultySoftScale ?? 1);
+}
+
 /** 某來源在某難度、保底狀態下的稀有度權重。 */
 export function dropRarityWeights(
   source: Readonly<DropSourceDef>,
@@ -207,7 +218,7 @@ export function dropRarityWeights(
 ): Record<RarityId, number> {
   const out = {} as Record<RarityId, number>;
   const diff = Math.max(0, Number.isFinite(difficulty) ? difficulty : 0);
-  const dBase = 1 + Math.max(0, cfg.difficultyRarityBoost) * diff;
+  const dBase = 1 + Math.max(0, cfg.difficultyRarityBoost) * softDifficulty(diff, cfg);
   const forced = pityForced(misses, cfg.pity);
   const pm = pityMultiplier(misses, cfg.pity);
   for (const id of RARITY_IDS) {

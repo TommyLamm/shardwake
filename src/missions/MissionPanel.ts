@@ -1,6 +1,7 @@
 // 調參面板「任務生成器」（M4-04）：輸入種子產生並前往任務、下一個種子、重新產生目前的任務、批次驗證種子、
 // 開始目前房間的遭遇戰；監看（種子、房間數、戰鬥區、支線、隱藏區、估計長度、生成時間、驗證、目前房間）；
 // 生成設定（主線、支線、高度、長度、內容、隱藏區）與每種房間的時間估計；除錯俯瞰圖（MissionMap）。
+import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { DebugPanel } from '@/debug/DebugPanel';
 import type { LevelManager } from '@/world/Level';
@@ -59,7 +60,7 @@ export class MissionPanel implements GameSystem {
     panel.bindConfig('任務生成器/產生', MISSION_DEBUG, {
       seed: { label: '種子（十六進位）', description: '1–8 位十六進位，例如 1A2B-3C4D；網址 #mission=<種子> 開機直接進入' },
       biome: { label: '生態區', options: Object.fromEntries(Object.values(BIOMES).map((b) => [b.label, b.id])) },
-      difficulty: { label: '難度階級', min: 0, max: 3, step: 1 },
+      difficulty: { label: '難度階級', options: Object.fromEntries(ENEMY_DIFFICULTY.tiers.map((x, i) => [x.name, i])) },
       map: { label: '俯瞰圖', description: '房間編號、路徑、支線、封牆、隱藏區與寶箱（調參面板開著時顯示）' },
     }, { expanded: true });
     panel.bindButtons('任務生成器/產生', [

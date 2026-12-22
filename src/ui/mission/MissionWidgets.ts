@@ -10,6 +10,8 @@ import { formatClock } from '@/ui/mission/DebriefScreen';
 export interface MissionHudOptions {
   flow: MissionFlow;
   difficultyName(i: number): string;
+  /** 深潛層數或每週挑戰（M5-03；一般任務為空字串）。 */
+  runLabel?(): string;
   /** 玩家位置與視角 yaw（rad；0 = 看向 -Z）。 */
   view(): { x: number; y: number; z: number; yaw: number } | null;
 }
@@ -47,7 +49,9 @@ export class MissionObjectiveWidget implements HudWidget {
     const show = Boolean(run) && f.state !== 'idle' && f.state !== 'deploy' && f.state !== 'debrief';
     this.visible.set(show);
     if (!show || !run) return;
-    this.title.set(t('mission.hud.title', { kind: t(`mission.kind.${run.objective}` as StringKey), difficulty: this.o.difficultyName(run.selection.difficulty) }));
+    const label = this.o.runLabel?.() ?? '';
+    const title = t('mission.hud.title', { kind: t(`mission.kind.${run.objective}` as StringKey), difficulty: this.o.difficultyName(run.selection.difficulty) });
+    this.title.set(label ? `${label}・${title}` : title);
     const lines = f.objectiveLines();
     const key = lines.map((l) => `${l.key}|${l.done}|${l.active}|${Object.values(l.params).join(',')}`).join(';');
     if (key !== this.key) {

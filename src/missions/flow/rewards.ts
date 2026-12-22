@@ -15,6 +15,8 @@ export interface RewardBreakdown {
   difficultyMult: number;
   modifierMult: number;
   lifeFactor: number;
+  /** 深潛的層數倍率（只有深潛才有）。 */
+  depthMult?: number;
 }
 
 function difficultyMult(cfg: MissionFlowConfig, difficulty: number): number {
@@ -38,6 +40,8 @@ export interface RewardInput {
   kills: number;
   respawnsUsed: number;
   bossDefeated: boolean;
+  /** 深潛的層數倍率（M5-03；省略 = 1）。 */
+  depthMult?: number;
 }
 
 export function computeReward(sel: Readonly<MissionSelection>, input: Readonly<RewardInput>, cfg: MissionFlowConfig = MISSION_FLOW_CONFIG): RewardBreakdown {
@@ -45,8 +49,10 @@ export function computeReward(sel: Readonly<MissionSelection>, input: Readonly<R
   const m = rewardMultipliers(sel, cfg);
   const lifeFactor = Math.max(r.minLifeFactor, 1 - r.perRespawnPenalty * Math.max(0, input.respawnsUsed));
   const out: RewardBreakdown = { xp: 0, credits: 0, objectiveMult: m.objective, difficultyMult: m.difficulty, modifierMult: m.modifier, lifeFactor };
+  const depth = input.depthMult ?? 1;
+  if (depth !== 1) out.depthMult = depth;
   if (input.result !== 'success') return out;
-  const mult = m.objective * m.difficulty * m.modifier * lifeFactor;
+  const mult = m.objective * m.difficulty * m.modifier * lifeFactor * depth;
   const boss = input.bossDefeated ? 1 : 0;
   out.xp = Math.round((r.baseXp + boss * r.bossXp + Math.max(0, input.kills) * r.xpPerKill) * mult);
   // 晶幣取整到 5（與軍需官的價格一致）。

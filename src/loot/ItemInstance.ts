@@ -44,6 +44,8 @@ export interface ItemInstance {
   junk: boolean;
   /** 取得時間（ms，Date.now；生成器預設 0，由拾取端寫入）。 */
   acquiredAt: number;
+  /** 改造次數（M5-03 工坊的重鑄與注入；0 時省略）：決定下一次重鑄的亂數與費用。 */
+  crafts?: number;
 }
 
 /** 序列化後的物品（JSON 相容）。 */
@@ -67,11 +69,17 @@ export function serializeItem(item: Readonly<ItemInstance>): SerializedItem {
     acquiredAt: item.acquiredAt,
   };
   if (item.uniqueId !== undefined) out.uniqueId = item.uniqueId;
+  if (isCraftCount(item.crafts)) out.crafts = item.crafts;
   return out;
 }
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isRoll = (x: unknown): x is number => isNum(x) && x >= 0 && x <= 1;
+
+/** 合法的改造次數（不合法時當成沒有，不判定物品損毀）。 */
+export function isCraftCount(x: unknown): x is number {
+  return isNum(x) && Number.isInteger(x) && x > 0 && x <= 1e6;
+}
 
 /** 檢查序列化的物品；回傳錯誤清單（空 = 合法）。不認得的 format 視為錯誤（交給 M2-04 的遷移）。 */
 export function validateSerializedItem(raw: unknown): string[] {

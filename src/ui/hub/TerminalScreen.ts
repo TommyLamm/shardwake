@@ -5,6 +5,7 @@ import { t, type StringKey } from '@/i18n';
 import type { Bindings } from '@/input/Bindings';
 import { TextSlot, h } from '@/ui/dom';
 import { closeButton } from '@/ui/hub/gearView';
+import { formatClock } from '@/ui/mission/DebriefScreen';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { button } from '@/ui/menu/parts';
 import { MODIFIER_IDS, OBJECTIVE_KINDS, type MissionFlowConfig, type MissionSelection, type ModifierId } from '@/missions/flow/config';
@@ -17,6 +18,20 @@ export interface TerminalRecord {
   failed: number;
   abandoned: number;
   xp: number;
+}
+
+/** 終局區塊需要的資料與動作（endgame/setup.ts）。 */
+export interface TerminalEndgame {
+  /** 已解鎖的難度數。 */
+  unlocked(): number;
+  delveOpen(): boolean;
+  /** 深潛開放需要的難度數。 */
+  delveTiers(): number;
+  delveRecord(): { deepest: number; deepestTier: number; dives: number; extracted: number };
+  departDelve(seed: number, difficulty: number): void;
+  weekly(): { week: number; seed: number; selection: MissionSelection };
+  weeklyRecord(): { week: number; bestTime: number; clears: number } | null;
+  departWeekly(): void;
 }
 
 export interface TerminalScreenOptions {
@@ -32,6 +47,8 @@ export interface TerminalScreenOptions {
   nextSeed(): number;
   setSeed(seed: number): void;
   estimate(sel: MissionSelection): RewardBreakdown;
+  /** 難度解鎖、深潛與每週挑戰（M5-03）。 */
+  endgame: TerminalEndgame;
   record(): TerminalRecord;
   /** 出發（關閉畫面並開始切換關卡；在點擊事件中呼叫）。 */
   depart(seed: number, sel: MissionSelection): void;
@@ -65,6 +82,11 @@ export class TerminalScreen implements MenuScreen {
   private rewardValue!: TextSlot;
   private rewardMult!: TextSlot;
   private departBtn!: HTMLButtonElement;
+  private unlockNote!: TextSlot;
+  private delveNote!: TextSlot;
+  private delveBtn!: HTMLButtonElement;
+  private weeklyNote!: TextSlot;
+  private weeklyBtn!: HTMLButtonElement;
 
   constructor(private readonly o: TerminalScreenOptions) {}
 
@@ -102,6 +124,11 @@ export class TerminalScreen implements MenuScreen {
     this.rewardMult = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num' }));
     this.departBtn = button(t('terminal.mission.depart'), () => this.depart(), { variant: 'primary', sound: 'none', class: 'sw-hub-term-go', autofocus: true });
     this.departBtn.dataset.action = 'depart';
+    this.unlockNote = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num' }));
+    this.delveNote = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num sw-term-delve-note' }));
+    this.delveBtn = button('', () => this.departDelve(), { variant: 'ghost', sound: 'none', class: 'sw-term-delve' });
+    this.weeklyNote = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num sw-term-weekly-note' }));
+    this.weeklyBtn = button(t('terminal.weekly.depart'), () => this.o.endgame.departWeekly(), { variant: 'ghost', sound: 'none', class: 'sw-term-weekly' });
     const biomeRow = h('div', { class: 'sw-term-row' });
     for (const id of BIOME_IDS) {
       const b = chip(t(`terminal.mission.biome.${id}` as StringKey), () => this.patch({ biome: id }));
@@ -115,7 +142,7 @@ export class TerminalScreen implements MenuScreen {
       h('header', { class: 'sw-inv-head' }, [h('h2', { class: 'sw-screen-title', text: t('terminal.mission.title') }), this.closeBtn]),
       h('div', { class: 'sw-hub-term-body' }, [
         field('terminal.mission.biome', biomeRow),
-        field('terminal.mission.difficulty', this.diffRow),
+        field('terminal.mission.difficulty', this.diffRow, this.unlockNote.el as HTMLElement),
         field('terminal.mission.objective', kindRow, this.kindDesc.el as HTMLElement),
         field('terminal.mission.modifiers', modRow),
         field(
@@ -130,6 +157,8 @@ export class TerminalScreen implements MenuScreen {
         field('terminal.mission.reward', this.rewardValue.el as HTMLElement, this.rewardMult.el as HTMLElement),
         this.flow.el as HTMLElement,
         h('div', { class: 'sw-term-actions' }, [this.departBtn, button(t('terminal.mission.toTraining'), () => this.o.toTraining(), { variant: 'ghost', sound: 'none', class: 'sw-term-training' })]),
+        field('terminal.delve', h('p', { class: 'sw-hub-term-note', text: t('terminal.delve.desc') }), this.delveNote.el as HTMLElement, h('div', { class: 'sw-term-row' }, [this.delveBtn])),
+        field('terminal.weekly', this.weeklyNote.el as HTMLElement, h('div', { class: 'sw-term-row' }, [this.weeklyBtn])),
         this.record.el as HTMLElement,
         this.returns.el as HTMLElement,
       ]),
@@ -145,13 +174,23 @@ export class TerminalScreen implements MenuScreen {
     this.record.set(t('terminal.mission.record', { completed: r.completed, failed: r.failed, abandoned: r.abandoned, xp: r.xp }));
     // 難度階級（調參面板可能改了名稱）。
     const names = this.o.difficulties();
+    const unlocked = this.o.endgame.unlocked();
     this.diffBtns = names.map((n, i) => {
-      const b = chip(n, () => this.patch({ difficulty: i }));
+      const b = chip(`${i + 1} ${n}`, () => this.patch({ difficulty: i }));
       b.dataset.difficulty = String(i);
+      if (i >= unlocked) {
+        b.disabled = true;
+        b.classList.add('is-locked');
+        b.title = t('terminal.mission.locked', { n: i });
+      }
       return b;
     });
+    this.unlockNote.set(t('terminal.mission.unlockNote', { unlocked, total: names.length }));
     this.diffRow.replaceChildren(...this.diffBtns);
     this.sel = { ...this.o.selection(), modifiers: [...this.o.selection().modifiers] };
+    // 存檔裡的選擇可能還沒解鎖（例如刪除存檔、換裝置）：退回最高的已解鎖難度。
+    if (this.sel.difficulty >= unlocked) this.sel.difficulty = unlocked - 1;
+    this.showEndgame(names.length);
     this.seedInput.value = formatSeed(this.o.seed());
     this.seedNote.set('');
     this.refresh();
@@ -191,6 +230,37 @@ export class TerminalScreen implements MenuScreen {
     this.o.depart(this.o.seed(), { ...this.sel, modifiers: [...this.sel.modifiers] });
   }
 
+  /** 深潛與每週挑戰的說明（打開畫面時更新）。 */
+  private showEndgame(total: number): void {
+    const e = this.o.endgame;
+    const need = e.delveTiers();
+    const r = e.delveRecord();
+    const rec = r.deepest > 0 ? t('terminal.delve.record', { deepest: r.deepest, tier: r.deepestTier + 1, dives: r.dives, extracted: r.extracted }) : t('terminal.delve.recordNone');
+    this.delveNote.set(e.delveOpen() ? rec : t('terminal.delve.locked', { n: Math.min(need, total), prev: Math.max(1, need - 1) }));
+    this.delveBtn.disabled = !e.delveOpen();
+    const w = e.weekly();
+    const best = e.weeklyRecord();
+    const open = w.selection.difficulty < e.unlocked();
+    const info = t('terminal.weekly.info', {
+      n: w.selection.difficulty + 1,
+      objective: t(`mission.kind.${w.selection.objective}` as StringKey),
+      modifiers: w.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、'),
+      seed: formatSeed(w.seed),
+    });
+    const state = !open
+      ? t('terminal.weekly.locked', { n: w.selection.difficulty + 1 })
+      : best && best.week === w.week && best.clears > 0
+        ? t('terminal.weekly.best', { time: formatClock(best.bestTime), n: best.clears })
+        : t('terminal.weekly.none');
+    this.weeklyNote.set(`${info}\n${state}`);
+    this.weeklyBtn.disabled = !open;
+  }
+
+  private departDelve(): void {
+    if (this.seedInput.value.trim() !== formatSeed(this.o.seed()) && !this.applySeed()) return;
+    this.o.endgame.departDelve(this.o.seed(), this.sel.difficulty);
+  }
+
   private refresh(): void {
     const cfg = this.o.config();
     const s = this.sel;
@@ -202,12 +272,13 @@ export class TerminalScreen implements MenuScreen {
       b.classList.toggle('is-active', id === s.biome);
       b.setAttribute('aria-pressed', String(id === s.biome));
     }
+    this.delveBtn.textContent = t('terminal.delve.depart', { n: s.difficulty + 1 });
     for (const [k, b] of this.kindBtns) {
       b.classList.toggle('is-active', k === s.objective);
       b.setAttribute('aria-pressed', String(k === s.objective));
     }
     const mc = cfg.modifiers;
-    const vals: Record<ModifierId, string | number> = {
+    const vals: Partial<Record<ModifierId, string | number>> = {
       lowGravity: mc.lowGravity.gravityScale,
       eliteSurge: mc.eliteSurge.otherWaveElites,
       shieldBoost: mc.shieldBoost.shieldMult,
@@ -216,7 +287,7 @@ export class TerminalScreen implements MenuScreen {
     for (const [m, b] of this.modBtns) {
       const on = s.modifiers.includes(m);
       b.textContent = `${t(`mission.mod.${m}` as StringKey)} ${t('mission.modBonus', { pct: Math.round(mc[m].rewardBonus * 100) })}`;
-      b.title = t(`mission.modDesc.${m}` as StringKey, { v: vals[m] });
+      b.title = t(`mission.modDesc.${m}` as StringKey, { v: vals[m] ?? '' });
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', String(on));
     }

@@ -7,6 +7,8 @@ import { TextSlot, h } from '@/ui/dom';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { rarityMark } from '@/ui/inventory/itemView';
 import { button, screenHeader } from '@/ui/menu/parts';
+import { difficultyTier } from '@/ai/difficulty';
+import type { EndgameOutcome } from '@/endgame/setup';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 
 /** 結算時的等級資訊（M5-01）。 */
@@ -29,6 +31,10 @@ export interface DebriefScreenOptions {
   progress?(): DebriefProgress | null;
   data(): DebriefData | null;
   difficultyName(i: number): string;
+  /** 解鎖、深潛與每週挑戰（M5-03；省略時不顯示）。 */
+  endgame?(): EndgameOutcome | null;
+  /** 深潛：繼續下一層。 */
+  continueDelve?(): void;
   toHub(): void;
   retry(): void;
 }
@@ -50,6 +56,10 @@ export class DebriefScreen implements MenuScreen {
   private stats!: HTMLElement;
   private loot!: HTMLElement;
   private reward!: HTMLElement;
+  private endgame!: HTMLElement;
+  private hubBtn!: HTMLButtonElement;
+  private retryBtn!: HTMLButtonElement;
+  private continueBtn!: HTMLButtonElement;
   private stamp = '';
 
   constructor(private readonly o: DebriefScreenOptions) {}
@@ -61,15 +71,17 @@ export class DebriefScreen implements MenuScreen {
     this.stats = h('dl', { class: 'sw-debrief-stats sw-num' });
     this.loot = h('div', { class: 'sw-debrief-loot' });
     this.reward = h('div', { class: 'sw-debrief-reward sw-num' });
+    this.endgame = h('div', { class: 'sw-debrief-endgame sw-num' });
+    this.continueBtn = button('', () => this.o.continueDelve?.(), { variant: 'ghost', sound: 'none', class: 'sw-debrief-continue' });
+    this.hubBtn = button(t('debrief.toHub'), () => this.o.toHub(), { variant: 'primary', sound: 'none', autofocus: true, class: 'sw-debrief-hub' });
+    this.retryBtn = button(t('debrief.retry'), () => this.o.retry(), { variant: 'ghost', sound: 'none', class: 'sw-debrief-retry' });
     this.root = h('section', { class: 'sw-panel sw-hub-term sw-debrief' }, [
       h('header', { class: 'sw-debrief-head' }, [this.title.el as HTMLElement, this.sub.el as HTMLElement, this.reason.el as HTMLElement]),
       this.stats,
       this.loot,
       this.reward,
-      h('div', { class: 'sw-term-actions' }, [
-        button(t('debrief.toHub'), () => this.o.toHub(), { variant: 'primary', sound: 'none', autofocus: true, class: 'sw-debrief-hub' }),
-        button(t('debrief.retry'), () => this.o.retry(), { variant: 'ghost', sound: 'none', class: 'sw-debrief-retry' }),
-      ]),
+      this.endgame,
+      h('div', { class: 'sw-term-actions' }, [this.hubBtn, this.continueBtn, this.retryBtn]),
       h('p', { class: 'sw-hub-term-note', text: t('debrief.saved') }),
     ]);
     return this.root;
@@ -94,6 +106,7 @@ export class DebriefScreen implements MenuScreen {
       return;
     }
     this.root.dataset.result = d.result;
+    this.renderEndgame();
     this.title.set(t(`debrief.title.${d.result}` as StringKey));
     this.sub.set(
       t('debrief.sub', {
@@ -122,8 +135,8 @@ export class DebriefScreen implements MenuScreen {
       const r = d.reward;
       this.reward.replaceChildren(
         h('div', { class: 'sw-debrief-big' }, [h('span', { text: t('debrief.xp') }), h('strong', { class: 'sw-debrief-xp', text: `+${r.xp}` })]),
-        h('div', { class: 'sw-debrief-big' }, [h('span', { text: t('debrief.credits') }), h('strong', { class: 'sw-debrief-credits', text: `+${r.credits}` })]),
-        h('p', { class: 'sw-hub-term-note', text: t('debrief.mult', { objective: r.objectiveMult.toFixed(2), difficulty: r.difficultyMult.toFixed(2), modifier: r.modifierMult.toFixed(2), life: r.lifeFactor.toFixed(2) }) }),
+        h('div', { class: 'sw-debrief-big' }, [h('span', { text: t(this.o.endgame?.()?.delve ? 'debrief.banked' : 'debrief.credits') }), h('strong', { class: 'sw-debrief-credits', text: `+${r.credits}` })]),
+        h('p', { class: 'sw-hub-term-note', text: t('debrief.mult', { objective: r.objectiveMult.toFixed(2), difficulty: r.difficultyMult.toFixed(2), modifier: r.modifierMult.toFixed(2), life: r.lifeFactor.toFixed(2) }) + (r.depthMult !== undefined && r.depthMult !== 1 ? t('debrief.multDepth', { v: r.depthMult.toFixed(2) }) : '') }),
       );
     } else this.reward.replaceChildren(h('p', { class: 'sw-debrief-none', text: t('debrief.noReward') }));
     const p = this.o.progress?.() ?? null;
@@ -133,6 +146,35 @@ export class DebriefScreen implements MenuScreen {
     if (p.level > p.from) parts.unshift(t('debrief.levelUp', { from: p.from, level: p.level }));
     if (p.points > 0) parts.push(t('debrief.skillPoints', { n: p.points, key: p.key }));
     this.reward.append(h('p', { class: `sw-debrief-level${p.level > p.from ? ' is-up' : ''}`, text: parts.join('・') }));
+  }
+
+  /** 解鎖、每週挑戰與深潛（獎金池、下一層的條件、繼續或撤離）。 */
+  private renderEndgame(): void {
+    const e = this.o.endgame?.() ?? null;
+    const lines: HTMLElement[] = [];
+    const line = (text: string, cls = ''): void => void lines.push(h('p', { class: `sw-debrief-eg ${cls}`.trim(), text }));
+    if (e?.unlocked != null) line(t('debrief.unlocked', { n: e.unlocked + 1, name: difficultyTier(e.unlocked)?.name ?? '' }), 'is-good');
+    if (e?.weekly) line(t(e.weekly.best ? 'debrief.weeklyBest' : 'debrief.weekly', { time: formatClock(e.weekly.bestTime) }), 'is-good');
+    const d = e?.delve ?? null;
+    if (d) {
+      line(t('debrief.delve.title', { layer: d.layer }), 'is-head');
+      if (d.next) {
+        if (d.best) line(t('debrief.delve.best', { n: d.deepest }), 'is-good');
+        line(t('debrief.delve.bank', d.bank as unknown as Record<string, number>), 'is-bank');
+        const n = d.next;
+        const mods = n.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、') || t('debrief.delve.none');
+        line(t('debrief.delve.next', { objective: t(`mission.kind.${n.selection.objective}` as StringKey), health: n.health.toFixed(2), boss: n.bossHealth.toFixed(2), damage: n.damage.toFixed(2), reward: n.reward.toFixed(2), modifiers: mods }));
+        line(t('debrief.delve.risk'), 'is-warn');
+      } else line(t('debrief.delve.lost', d.lost as unknown as Record<string, number>), 'is-warn');
+    }
+    this.endgame.replaceChildren(...lines);
+    this.endgame.hidden = lines.length === 0;
+    const choice = Boolean(d?.next);
+    this.hubBtn.textContent = t(choice ? 'debrief.delve.extract' : 'debrief.toHub');
+    this.continueBtn.hidden = !choice;
+    this.continueBtn.textContent = t('debrief.delve.continue', { n: (d?.layer ?? 0) + 1 });
+    this.retryBtn.hidden = choice;
+    this.retryBtn.textContent = t(d ? 'debrief.delve.retry' : 'debrief.retry');
   }
 
   handleKey(e: KeyboardEvent): boolean {

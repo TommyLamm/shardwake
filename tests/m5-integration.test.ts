@@ -21,6 +21,7 @@ import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
 import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
+import { weeklyChallenge } from '@/endgame/weekly';
 import { VENT_CONFIG, VentSystem } from '@/hazards/VentSystem';
 import { AimAssist, type AssistTarget } from '@/input/AimAssist';
 import { Bindings } from '@/input/Bindings';
@@ -377,6 +378,16 @@ describe('介面 × 冷卻核心', () => {
       setSeed: () => {},
       estimate: (s) => estimateReward(s, 30),
       record: () => ({ completed: 0, failed: 0, abandoned: 0, xp: 0 }),
+      endgame: {
+        unlocked: () => 4,
+        delveOpen: () => true,
+        delveTiers: () => 4,
+        delveRecord: () => ({ deepest: 0, deepestTier: 0, dives: 0, extracted: 0 }),
+        departDelve: () => {},
+        weekly: () => weeklyChallenge(Date.UTC(2026, 11, 22)),
+        weeklyRecord: () => null,
+        departWeekly: () => {},
+      },
       depart: () => {},
       toTraining: () => {},
       close: () => {},

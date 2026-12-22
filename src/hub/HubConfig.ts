@@ -11,6 +11,8 @@ export interface VendorConfig {
   level: number;
   levelOffsetMin: number;
   levelOffsetMax: number;
+  /** 庫存等級跟著最高已解鎖難度：level + 該難度的等級加成 × 這個比例（M5-03；下一次補貨生效）。 */
+  levelFollow: number;
   /** 庫存的稀有度權重（商人不賣普通，原型只來自 Boss 與特殊來源）。 */
   rarityWeights: Record<RarityId, number>;
   /** 各稀有度的基礎買價（等級 1 時，晶幣）。 */
@@ -37,6 +39,7 @@ export const VENDOR_CONFIG: VendorConfig = {
   level: 10,
   levelOffsetMin: -1,
   levelOffsetMax: 2,
+  levelFollow: 0.8,
   rarityWeights: { common: 0, uncommon: 48, rare: 34, epic: 14, legendary: 4, prototype: 0 },
   basePrice: { common: 40, uncommon: 110, rare: 280, epic: 700, legendary: 1800, prototype: 4000 },
   perLevel: 0.08,

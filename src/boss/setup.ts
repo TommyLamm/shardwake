@@ -1,7 +1,7 @@
 // Boss 戰的組裝（M3-04）：BossSystem、外觀（模型、特效、預警掛鉤）、HUD 血條、競技場入口的 Boss 終端、
 // 勝利掉落（M2-03 的 boss 來源 + 傳說機率 + 專屬原型）、戰鬥紀錄存檔、訊息與調參面板「Boss」。main.ts 只呼叫 setupBoss。
 import type * as THREE from 'three';
-import { ENEMY_DIFFICULTY, clampTierIndex, difficultyTier } from '@/ai/difficulty';
+import { ENEMY_DIFFICULTY, clampTierIndex, difficultyLabel } from '@/ai/difficulty';
 import { enemyDefById } from '@/ai/enemies/roster';
 import type { EnemyManager } from '@/ai/EnemyManager';
 import type { BossDef } from '@/boss/BossDef';
@@ -224,15 +224,15 @@ export function setupBoss(o: BossSetupOptions) {
 
   // ── 選擇與流程 ──
   const sel = { difficulty: 0 };
-  const tierName = (i: number): string => difficultyTier(i)?.name ?? String(i);
+  const tierName = (i: number): string => difficultyLabel(i);
   const syncDef = (): void => system.setDef(o.getDef?.() ?? def);
-  const start = (difficulty = sel.difficulty): boolean => {
+  const start = (difficulty = sel.difficulty, scale?: Readonly<{ health: number; damage: number }>): boolean => {
     const arena = o.getArena();
     if (!arena) return false;
     system.setArena(arena);
     syncDef();
     BOSS_SYSTEM_CONFIG.difficulty = difficulty;
-    return system.start(difficulty);
+    return system.start(difficulty, scale);
   };
   const stop = (): void => {
     if (system.active) system.stop('stopped');

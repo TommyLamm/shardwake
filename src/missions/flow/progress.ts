@@ -83,6 +83,17 @@ export class MissionProgress {
     this.version++;
   }
 
+  /** 這個種子用完了：任務終端換下一個（一般任務在 record 裡處理；深潛的種子不是任務地圖的種子）。 */
+  finishSeed(seed: number): void {
+    if (this.hasSeed && this.seed === seed >>> 0) this.nextSeed();
+  }
+
+  /** 深潛撤離發放的晶幣（M5-03；各層的 record 記 0）。 */
+  addCredits(n: number): void {
+    this.credits += Math.max(0, Math.round(n));
+    this.version++;
+  }
+
   snapshot(): SavedMissions {
     return {
       completed: this.completed,

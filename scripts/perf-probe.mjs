@@ -18,6 +18,7 @@
 //        [--mission 1A2B-3C4D --objective uplink|boss --difficulty 3]（M4-05：用任務流程重新出發（任務終端同一條路徑，指定目標與難度）：
 //          uplink = 在上傳信標啟動上傳防守，等到最後一波（強制精英）生成後才量測（上傳進度固定在一半，不會完成）；
 //          boss = 走進 Boss 大門後的競技場，Boss 由任務流程開始，之後同 --boss：第三階段 + 狂暴、不會死、場地攻擊與飛彈一結束就再施放）
+//        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
@@ -204,11 +205,24 @@ try {
       sw.settings.set('trainingDrones', false);
       const mf = sw.missionFlow;
       const seed = sw.missions.current().seed;
-      mf.depart(seed, { biome: 'skyCity', difficulty: ${difficulty}, objective: ${JSON.stringify(objective)}, modifiers: [] });
+        const delveLayer = ${Number(opt('delve', 0))};
+        if (delveLayer > 1) {
+          // 直接跳到第 N 層：找一個該層目標相同的下潛種子，從「完成第 N − 1 層」的選擇狀態繼續。
+          const e = sw.endgame;
+          e.progress.unlock(99);
+          for (let s = 1; s < 500; s++) {
+            const l = e.delve.start(s, ${difficulty});
+            e.delve.current = { ...l, layer: delveLayer - 1 };
+            e.delve.state = 'choice';
+            if (e.delve.peekNext().selection.objective === ${JSON.stringify(objective)}) break;
+          }
+          mf.continueDelve();
+        } else mf.depart(seed, { biome: 'skyCity', difficulty: ${difficulty}, objective: ${JSON.stringify(objective)}, modifiers: [] });
       if (!(await until(() => !sw.hub.flow.busy && mf.flow.state === 'active', 60000))) return { error: '任務沒有開始' };
       sw.health.config.invulnerable = true;
       if (sw.game.mode !== 'playing') sw.game.resume();
       const run = mf.flow.run;
+        window.__perfDelve = sw.endgame.delve.current ? { layer: sw.endgame.delve.current.layer, modifiers: run.selection.modifiers } : null;
       if (${JSON.stringify(objective)} === 'uplink') {
         const up = run.plan.uplink;
         const b = run.mission.layout.rooms[up.room].bounds;
@@ -226,7 +240,7 @@ try {
         await until(() => waves >= total, 120000);
         await wait(2000);
         const own = sw.enemies.enemies.filter((e) => e.alive);
-        return { objective: 'uplink', difficulty: run.selection.difficulty, room: up.room, waves, alive: own.length, elites: own.filter((e) => e.isElite).length, budget: sw.encounters.encounters.plan?.budget ?? null };
+        return { objective: 'uplink', delve: window.__perfDelve, difficulty: run.selection.difficulty, room: up.room, waves, alive: own.length, elites: own.filter((e) => e.isElite).length, budget: sw.encounters.encounters.plan?.budget ?? null };
       }
       // Boss：走進競技場，任務流程讓 Boss 甦醒。
       const g = run.plan.arena.geometry;

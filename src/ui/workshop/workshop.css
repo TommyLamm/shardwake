@@ -1,0 +1,133 @@
+/* 工坊、難度解鎖、深潛與每週挑戰的樣式（M5-03）。版面沿用錨點站（ui/hub/hub.css）與背包（ui/inventory/inventory.css）。 */
+
+.sw-menu[data-root='workshop'] .sw-menu-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
+    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+}
+
+.sw-menu[data-root='workshop'] .sw-menu-stage {
+  padding: calc(14px * var(--u));
+}
+
+.sw-workshop .sw-hub-body {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) calc(300px * var(--u));
+}
+
+.sw-ws-panel .sw-tabs {
+  margin: 0;
+}
+
+.sw-ws-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: calc(8px * var(--u));
+  min-height: 0;
+  overflow-y: auto;
+  font-size: calc(13px * var(--u));
+}
+
+.sw-ws-scroll p,
+.sw-ws-foot p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.sw-ws-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--u));
+}
+
+.sw-ws-choices.is-list {
+  flex-direction: column;
+}
+
+.sw-ws-choices.is-list .sw-ws-choice {
+  text-align: left;
+  white-space: normal;
+  line-height: 1.5;
+}
+
+.sw-ws-info {
+  color: var(--inv-text);
+  white-space: pre-line;
+}
+
+.sw-ws-foot {
+  display: grid;
+  gap: calc(4px * var(--u));
+  padding-top: calc(6px * var(--u));
+  border-top: 1px solid var(--sw-line);
+  font-size: calc(13px * var(--u));
+}
+
+.sw-ws-cost {
+  font-weight: 600;
+  color: var(--inv-text);
+}
+
+.sw-ws-foot p:empty {
+  display: none;
+}
+
+.sw-ws-reason {
+  color: var(--sw-warn);
+}
+
+.sw-ws-go {
+  margin-top: calc(2px * var(--u));
+}
+
+/* 任務終端：未解鎖的難度、深潛與每週挑戰 */
+.sw-term-chip.is-locked {
+  border-style: dashed;
+}
+
+.sw-term-weekly-note {
+  white-space: pre-line;
+}
+
+.sw-term-delve,
+.sw-term-weekly {
+  padding: calc(6px * var(--u)) calc(14px * var(--u));
+  font-size: calc(13px * var(--u));
+}
+
+/* 結算：解鎖、深潛的獎金池與選擇 */
+.sw-debrief {
+  max-height: calc(100vh - 40px * var(--u));
+  overflow-y: auto;
+}
+
+.sw-debrief-endgame {
+  display: grid;
+  gap: calc(4px * var(--u));
+  padding-top: calc(8px * var(--u));
+  border-top: 1px solid var(--sw-line);
+}
+
+.sw-debrief-endgame[hidden],
+.sw-debrief .sw-btn[hidden] {
+  display: none;
+}
+
+.sw-debrief-eg {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sw-debrief-eg.is-head,
+.sw-debrief-eg.is-bank {
+  font-weight: 600;
+  color: var(--sw-cyan);
+}
+
+.sw-debrief-eg.is-good {
+  color: #6dffb0;
+}
+
+.sw-debrief-eg.is-warn {
+  color: #ffb14a;
+}
