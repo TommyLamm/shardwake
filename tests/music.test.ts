@@ -48,7 +48,7 @@ const GRID: TrackDef = {
 const PADS: TrackDef = { ...GRID, id: 'pads', layers: { explore: [{ instrument: 'padWarm', mode: 'chord', bars: ['x---------------'] }] } };
 const PHASES: TrackDef = {
   ...GRID, id: 'phases', variants: [{ name: 'A' }, { name: 'B', bpm: 150, transpose: 3 }, { name: 'C' }],
-  layers: { boss: [{ instrument: 'hat', mode: 'hit', bars: ['xxxxxxxxxxxxxxxx'] }, { instrument: 'padDark', mode: 'chord', bars: ['x---------------'] }] },
+  layers: { boss: [{ instrument: 'hat', mode: 'hit', bars: ['xxxxxxxxxxxxxxxx'] }, { instrument: 'padDark', mode: 'chord', bars: ['x---------------', '----------------'] }] },
 };
 const LOCAL: Record<string, ReturnType<typeof compileTrack>> = { grid: compileTrack(GRID), pads: compileTrack(PADS), phases: compileTrack(PHASES) };
 
@@ -348,8 +348,9 @@ describe('換曲與變奏', () => {
     const { ctx, player, run, starts } = makePlayer();
     player.setTrack('phases');
     player.setLevels(0, 0, 1);
-    run(3);
+    run(1);
     const origin = starts('hat')[0]!;
+    // 持續音橫跨兩小節，變奏在中間的小節線切換
     player.setVariant(1);
     run(6);
     expect(player.variantName).toBe('B');
@@ -360,7 +361,7 @@ describe('換曲與變奏', () => {
     for (const x of g.slice(k)) expect(x).toBeCloseTo(0.1, 9);
     const at = starts('hat')[k]!;
     expect(Math.abs((at - origin) / 2 - Math.round((at - origin) / 2))).toBeLessThan(1e-6);
-    for (const s of ctx.started) if (s.loop && s.startedAt < at - 0.01) expect(s.stoppedAt).toBeLessThanOrEqual(at + 1.3);
+    for (const s of ctx.started) if (s.loop && s.startedAt < at - 0.01) expect(s.stoppedAt).toBeLessThanOrEqual(at + 0.31);
     player.setVariant(99);
     run(4);
     expect(player.variantName).toBe('C');
@@ -386,8 +387,12 @@ describe('側鏈', () => {
     expect(p.at(t + 2)).toBeGreaterThan(0.98);
     player.duck(2);
     expect(p.at(t + 0.1)).toBeLessThan(0.55);
+    // 保持時間剛過、正在恢復時，較弱的避讓也不能讓音樂更快變大聲
+    run(0.16);
+    player.duck(2);
+    expect(p.at(ctx.currentTime + 0.05)).toBeLessThan(0.7);
     player.duck(100);
-    expect(dbOf(p.at(t + 0.14))).toBeGreaterThan(-config.duck.maxDb - 0.1);
+    expect(dbOf(p.at(ctx.currentTime + 0.14))).toBeGreaterThan(-config.duck.maxDb - 0.1);
     for (let i = 0; i < 600; i++) {
       player.duck(6);
       run(1 / 60);
