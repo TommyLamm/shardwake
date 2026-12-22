@@ -2,7 +2,7 @@
 
 - 里程碑：M5 成長、終局與上架
 - 前置：M5 其餘計畫
-- 狀態：未開始
+- 狀態：進行中（2026-12-23 起做不涉及發布的準備工作；升版、tag、Release 與上架待授權）
 
 ## 目標
 
@@ -176,3 +176,11 @@ Safari 的風險（沒有實機，**全部未實測**）：
 6. WebGL2 在 Safari 走 Metal，效能與著色器編譯時間未知；WASM（Rapier、Recast）不需要 SharedArrayBuffer。
 
 「相容性」任務沒有勾選：Safari 沒有實測，Firefox 與 Edge 也只有 headless。
+
+### 前四份合併後的複驗（2026-12-23）
+
+- 範圍：錯誤審查、存檔相容與記憶體測試工具、平衡總表、長畫面與瀏覽器相容性，合併於 b6df598。
+- typecheck、測試（65 檔、1575 通過、2 略過）、build、check:dist（13 個檔案、8.39 MiB、版本 0.1.0）通過；package.json 與 package-lock.json 沒有變動。
+- `check:browser` 35 個情境（含新的 `upgrade`）在 Chrome 全部通過，分五段依序執行。
+- `tests/audio.test.ts` 的「Web Audio 不可用或建立失敗」在機器忙碌時會超過預設 5 秒而誤報，時限改為 30 秒，內容不變。
+- 長畫面的觸發點是 HUD 的 CSS 效果；M5-04 總覽「合併到 main 後的複驗」中的推測由此確認。
