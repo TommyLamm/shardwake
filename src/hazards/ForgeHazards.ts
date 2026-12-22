@@ -369,12 +369,9 @@ export class ForgeHazards implements GameSystem {
   private place(r: PressRuntime): void {
     const ph = this.o.physics;
     if (!ph || !r.collider || this.generation !== ph.generation || r.bottom === r.prevBottom) return;
-    const m = r.marker;
-    this.p.x = m.pos[0];
-    this.p.y = r.bottom + this.plateHeight(m) / 2;
-    this.p.z = m.pos[2];
-    r.collider.setTranslation(this.p);
-    ph.markDirty();
+    // 移除再建立，不用 setTranslation：Rapier 0.21 在碰撞體很少的世界裡，移動沒有剛體的碰撞體後，場景查詢會漏掉其他碰撞體（地板）幾步。
+    ph.removeCollider(r.collider, this.generation);
+    this.attach(r);
   }
 
   private dropColliders(): void {

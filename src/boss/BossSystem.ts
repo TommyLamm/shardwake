@@ -552,7 +552,7 @@ export class BossSystem implements GameSystem {
     const pick = this.scheduler.update(this.now, {
       enraged: boss.enraged,
       channelOpen: (ch) => !exposed || core.openChannels.includes(ch),
-      canUse: (a) => (a.kind === 'summon' ? this.guardsAlive < a.maxAlive && this.summon === null : a.kind !== 'heatBurst' || !exposed),
+      canUse: (a) => (a.kind === 'summon' ? this.guardsAlive < a.maxAlive && this.summon === null : (a.kind !== 'heatBurst' && a.kind !== 'hammerfall') || !exposed),
     });
     if (pick) this.startAttack(pick);
   }
@@ -823,7 +823,7 @@ export class BossSystem implements GameSystem {
         this.stats.hammerHits++;
         this.damagePlayer(h.damage, h.point, h.from, 'hammer', 'splash');
       }
-      if (!this.hammer.busy && this.scheduler.channels.projectile.current?.kind === 'hammerfall') this.finishChannel('projectile');
+      if (!this.hammer.busy && this.scheduler.channels.field.current?.kind === 'hammerfall') this.finishChannel('field');
     }
     if (this.burst.busy) {
       const h = this.burst.step(dt, hp, this.boss.getCenter(this.tmp), this.ray);
