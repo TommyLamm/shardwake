@@ -53,6 +53,10 @@ export class MissionVisuals {
   private readonly coreMat = glowMat(MAGENTA);
   private readonly cyanMat = glowMat(CYAN);
   private readonly greenMat = glowMat(GREEN);
+  private readonly orangeMat = glowMat(ORANGE);
+  /** 上傳信標的燈與範圍環（顏色每畫面依狀態改寫；每個任務最多一座）。 */
+  private readonly headMat = glowMat(CYAN);
+  private readonly uplinkRingMat = glowMat(CYAN, 0.35);
   private readonly greenFade = glowMat(GREEN, 0.28);
   private readonly greenBeam = glowMat(GREEN, 0.1);
   private readonly cyanFade = glowMat(CYAN, 0.35);
@@ -64,7 +68,7 @@ export class MissionVisuals {
   constructor(private readonly o: MissionVisualsOptions) {
     this.root.name = 'mission:objectives';
     o.scene.add(this.root);
-    for (const m of [this.bodyMat, this.coreMat, this.cyanMat, this.greenMat, this.greenFade, this.greenBeam, this.cyanFade]) registerWarmup(m);
+    for (const m of [this.bodyMat, this.coreMat, this.cyanMat, this.greenMat, this.greenFade, this.greenBeam, this.cyanFade, this.orangeMat, this.headMat, this.uplinkRingMat]) registerWarmup(m);
   }
 
   /** 建立這個任務的物件（先 clear）。 */
@@ -113,11 +117,10 @@ export class MissionVisuals {
     mesh.position.set(door.pos[0], baseY, door.pos[2]);
     this.root.add(mesh);
     // 門楣的橘色發光條。
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(along ? door.width : 0.1, 0.14, along ? 0.1 : door.width), glowMat(ORANGE));
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(along ? door.width : 0.1, 0.14, along ? 0.1 : door.width), this.orangeMat);
     glow.userData.ownGeo = true;
     glow.position.set(0, door.height / 2 - 0.3, 0);
     mesh.add(glow);
-    registerWarmup(glow.material as THREE.Material);
     this.gate = { mesh, collider: null, gen: this.o.physics.generation, baseY, height: door.height, t: open ? GATE_OPEN_TIME : 0, open };
     if (open) mesh.visible = false;
     else {
@@ -144,12 +147,9 @@ export class MissionVisuals {
     const body = new THREE.Mesh(this.pillarGeo, this.bodyMat);
     body.position.y = 0.8;
     body.castShadow = true;
-    const headMat = glowMat(CYAN);
-    registerWarmup(headMat);
+    const { headMat, uplinkRingMat: ringMat } = this;
     const head = new THREE.Mesh(this.coreGeo, headMat);
     head.position.y = 2.1;
-    const ringMat = glowMat(CYAN, 0.35);
-    registerWarmup(ringMat);
     const ring = new THREE.Mesh(this.ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.06;

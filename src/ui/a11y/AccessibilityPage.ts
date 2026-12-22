@@ -66,6 +66,7 @@ export class AccessibilityPage {
   onShow(): void {
     this.status.set('');
     this.armed = 0;
+    this.keysBtn.textContent = t('a11y.oneHand.apply');
     this.refresh();
   }
 

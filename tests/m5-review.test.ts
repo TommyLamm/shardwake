@@ -6,6 +6,7 @@ import { CAST_COLOSSUS } from '@/boss/castColossus';
 import { BossSystem } from '@/boss/BossSystem';
 import { BossVisuals } from '@/boss/BossVisuals';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
+import { shaderWarmup } from '@/fx/Warmup';
 import { createDamageInfo } from '@/combat/Damage';
 import { ConfigOverrides, flashOverrides } from '@/ui/a11y/AccessibilityVisuals';
 import { BOSS_ARENA } from '@/world/levels/BossArena';
@@ -89,8 +90,7 @@ async function missionWorld() {
     showDebrief: () => undefined,
   });
   /** 載入完成（卸載舊關卡 → 生成 → level:loaded）。 */
-  const arrive = (): void => {
-    const target = trips[trips.length - 1]!;
+  const arrive = (target = trips[trips.length - 1]!): void => {
     bus.emit('level:unloaded', { id: level?.data.id ?? 'hub' });
     if (target === 'hub') level = null;
     else {
@@ -144,6 +144,41 @@ describe('出發後到載入完成之間的重複操作', () => {
     expect(run.mission.difficulty).toBe(want.selection.difficulty);
     expect(w.endgame.delve.bank).toEqual(bank);
     expect(w.endgame.layerOf(run)?.layer).toBe(2);
+  });
+});
+
+describe('下一層載入失敗', () => {
+  it('SceneFlow 退回上一層：已完成的層的獎金池照撤離發放，不會消失', async () => {
+    const w = await missionWorld();
+    w.handles.departDelve(77, 4);
+    const first = w.trips[0]!;
+    w.arrive();
+    w.handles.debugExtract();
+    w.handles.flow.step(10);
+    const bank = { ...w.endgame.delve.bank };
+    expect(bank.shards).toBeGreaterThan(0);
+    const before = { ...w.wallet };
+    w.handles.continueDelve();
+    w.arrive(first);
+    expect(w.wallet.credits - before.credits).toBe(bank.credits);
+    expect(w.wallet.shards - before.shards).toBe(bank.shards);
+    expect(w.endgame.delve.state).toBe('none');
+    // 只發一次。
+    w.handles.toHub();
+    w.arrive();
+    expect(w.wallet.credits - before.credits).toBe(bank.credits);
+  });
+
+  it('任務物件的材質不會每場任務多登記一份預熱', async () => {
+    const w = await missionWorld();
+    w.handles.depart(77, w.handles.progress.selection);
+    w.arrive();
+    const n = shaderWarmup.size;
+    w.handles.restart();
+    w.arrive();
+    w.handles.restart();
+    w.arrive();
+    expect(shaderWarmup.size).toBe(n);
   });
 });
 

@@ -317,6 +317,8 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   // ── 關卡載入與卸載 ──
   const onLevelLoaded = (): void => {
     const lvl = o.level();
+    // 深潛的下一層載入失敗、SceneFlow 退回原本的關卡：這一層沒有開始，已完成的層照撤離發放。
+    if (flow.state === 'deploy' && flow.pending && flow.pending.seed !== lvl?.mission.seed && o.endgame.delve.isLayer(flow.pending.seed) && o.endgame.delve.revert()) extractDelve();
     o.endgame.levelLoaded(lvl?.mission.seed ?? null);
     if (!lvl) {
       if (flow.state === 'deploy') flow.cancelDeploy();
