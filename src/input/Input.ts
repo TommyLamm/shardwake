@@ -195,12 +195,13 @@ export class InputSystem implements GameSystem {
     if (!this.frameSource) this.source?.beginFrame(this.playing);
   }
 
-  /** 直接按下／放開一個動作（InputSource 使用）；即時動作在按下當下派送。 */
+  /** 直接按下／放開一個動作（InputSource 使用）；即時動作在這個畫面結束後派送。 */
   pressAction(action: Action): void {
     const code = ACTION_CODE + action;
     if (this.builder.isCodeDown(code)) return;
     this.builder.down(code);
-    this.dispatchAction(action);
+    // 即時動作（暫停、開背包）會改變遊戲模式：等這個畫面的更新結束再執行，和鍵盤事件一樣不在迴圈中途發生。
+    if (ACTION_INFO[action].immediate) queueMicrotask(() => this.dispatchAction(action));
   }
 
   releaseAction(action: Action): void {

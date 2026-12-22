@@ -197,6 +197,8 @@ export class PadMapper {
     private readonly bindings: Pick<GamepadBindings, 'entries' | 'revision'>,
     private readonly sink: PadSink,
     private readonly config: Pick<GamepadConfig, 'holdTime'> = GAMEPAD_CONFIG,
+    /** 情境：長按的動作現在可以立即生效（準星指著可互動的物件時，互動鍵不必先等長按時間）。 */
+    private readonly eager: ((action: Action) => boolean) | null = null,
   ) {}
 
   update(down: readonly boolean[], dt: number): void {
@@ -243,6 +245,13 @@ export class PadMapper {
       if (press) {
         s.active.push(press);
         this.sink.press(press);
+        continue;
+      }
+      const hold = this.find(i, 'hold');
+      if (hold && this.eager?.(hold)) {
+        s.consumed = true;
+        s.active.push(hold);
+        this.sink.press(hold);
       }
     }
   }
@@ -420,6 +429,8 @@ export interface GamepadInputOptions {
   assist?: AimAssist | null;
   ui?: PadUiSink | null;
   now?: () => number;
+  /** 見 PadMapper.eager。 */
+  eager?: (action: Action) => boolean;
   /** 使用中的手把被拔掉。 */
   onDisconnect?: () => void;
 }
@@ -444,7 +455,7 @@ export class GamepadInput implements InputSource {
   constructor(private readonly o: GamepadInputOptions) {
     this.config = o.config ?? GAMEPAD_CONFIG;
     this.reader = o.reader ?? new GamepadReader(undefined, this.config);
-    this.mapper = new PadMapper(o.bindings, o.sink, this.config);
+    this.mapper = new PadMapper(o.bindings, o.sink, this.config, o.eager ?? null);
     this.now = o.now ?? (() => performance.now() / 1000);
   }
 

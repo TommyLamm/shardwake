@@ -38,6 +38,8 @@ export const PAD_NAV_CONFIG = {
   scrollSpeed: 1100,
   /** 滑桿：左右一次移動範圍的比例（不小於 step）。 */
   rangeFraction: 0.05,
+  /** 設定按鍵時等待輸入的時間（s），逾時取消（任何按鍵都可能是要設定的，沒有取消鍵）。 */
+  captureTime: 5,
 };
 
 const gap = (a0: number, a1: number, b0: number, b1: number): number => Math.max(0, b0 - a1, a0 - b1);
@@ -156,7 +158,7 @@ export class PadNavigator implements PadUiSink {
   private key = '';
   private rect: NavRect = { left: 0, top: 0, right: 0, bottom: 0 };
   private comparing = false;
-  private capturing: { done: (c: PadCapture | null) => void; first: number; second: number } | null = null;
+  private capturing: { done: (c: PadCapture | null) => void; first: number; second: number; wait: number } | null = null;
 
   constructor(
     private readonly bindings: Pick<GamepadBindings, 'layout'>,
@@ -173,7 +175,7 @@ export class PadNavigator implements PadUiSink {
   /** 等待玩家按下新的按鍵（放開後回報；兩顆一起按 = 組合鍵）。再次呼叫或 cancelCapture 會以 null 結束上一次。 */
   capture(done: (c: PadCapture | null) => void): void {
     this.cancelCapture();
-    this.capturing = { done, first: -1, second: -1 };
+    this.capturing = { done, first: -1, second: -1, wait: PAD_NAV_CONFIG.captureTime };
   }
 
   cancelCapture(): void {
@@ -193,6 +195,7 @@ export class PadNavigator implements PadUiSink {
     this.el = null;
     this.screenEl = null;
     this.setCompare(false);
+    this.cancelCapture();
   }
 
   update(pad: Readonly<PadSnapshot>, dt: number): void {
@@ -208,7 +211,7 @@ export class PadNavigator implements PadUiSink {
     }
     this.sync(screen);
     if (this.capturing) {
-      this.updateCapture(pad.down);
+      this.updateCapture(pad.down, dt);
       this.block(pad.down);
       return;
     }
@@ -385,8 +388,13 @@ export class PadNavigator implements PadUiSink {
     this.host.compare(on);
   }
 
-  private updateCapture(down: readonly boolean[]): void {
+  private updateCapture(down: readonly boolean[], dt: number): void {
     const c = this.capturing!;
+    c.wait -= dt;
+    if (c.wait <= 0 && c.first < 0) {
+      this.cancelCapture();
+      return;
+    }
     let any = false;
     for (let i = 0; i < PAD_BUTTON_COUNT; i++) {
       if (!down[i]) continue;

@@ -41,6 +41,8 @@ export interface AccessibilityDeps {
   findTargets: (eye: Readonly<Vec3Like>, range: number, out: AssistTarget[]) => number;
   isVisible: (eye: Readonly<Vec3Like>, point: Readonly<Vec3Like>, distance: number) => boolean;
   toggles: ToggleContext;
+  /** 準星是否指著可互動的物件（手把的互動鍵與換彈共用一顆按鍵）。 */
+  canInteract: () => boolean;
   /** 音效是否還在等瀏覽器的使用者操作（手把按鍵不算）。 */
   audioLocked: () => boolean;
   message: (text: string, opts?: { key?: string; duration?: number; tone?: 'warn' }) => void;
@@ -106,6 +108,7 @@ export function setupAccessibility(d: AccessibilityDeps) {
     getLookScale: () => input.mouse.scale,
     assist,
     ui: navigator,
+    eager: (a) => a === 'interact' && d.canInteract(),
     onDisconnect: () => {
       if (game.mode === 'playing') game.pause('user');
       d.message(t('pad.disconnected'), { key: 'pad', tone: 'warn', duration: 5 });
@@ -117,7 +120,13 @@ export function setupAccessibility(d: AccessibilityDeps) {
     return g === 'auto' ? pad.glyphs : g;
   };
   // 提示文字（互動、手雷、選單說明…）跟著目前的裝置。
-  input.bindings.labelOverride = (action) => (isPad() ? bindings.labelFor(action, glyphs()) : null);
+  // 移動是搖桿：說明表的四個方向只顯示一次搖桿名稱。
+  input.bindings.labelOverride = (action) => {
+    if (!isPad()) return null;
+    if (action === 'moveForward') return t(`pad.stick.${bindings.layout.sticks}`);
+    if (action === 'moveLeft' || action === 'moveRight' || action === 'moveBack') return '';
+    return bindings.labelFor(action, glyphs());
+  };
   const hints = new PadHintBar(menu.root, bindings, glyphs);
   tracker.attach(window);
   tracker.onChange((device) => {
@@ -178,7 +187,7 @@ export function setupAccessibility(d: AccessibilityDeps) {
     name: 'accessibility',
     order: SystemOrder.ui + 1,
     fixedUpdate: () => toggles.step(input.frame),
-    update: () => hints.update(isPad() && menu.isOpen),
+    update: () => hints.update(isPad() && menu.isOpen, menu.current === 'inventory'),
   });
   d.panel.bindConfig('手把/手感', GAMEPAD_CONFIG, GAMEPAD_PANEL);
   d.panel.bindConfig('手把/瞄準輔助', assist.config, AIM_ASSIST_PANEL);

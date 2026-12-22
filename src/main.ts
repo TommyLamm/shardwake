@@ -1611,6 +1611,7 @@ async function boot(ui: BootUi): Promise<void> {
       aimingGrenade: () => support?.grenades.aiming ?? false,
       holdingInteract: () => loot.interaction.state.holding,
     },
+    canInteract: () => loot.interaction.state.focused !== null && loot.interaction.state.inRange,
     audioLocked: () => audio.status === 'locked',
     message: (text, opts) => hudMessages.push(text, opts),
   });

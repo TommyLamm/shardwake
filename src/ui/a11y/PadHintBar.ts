@@ -16,17 +16,18 @@ export class PadHintBar {
     container.append(this.root);
   }
 
-  update(visible: boolean): void {
+  /** items：背包畫面，額外顯示標記垃圾與詳細數值。 */
+  update(visible: boolean, items = false): void {
     if (this.root.hidden === visible) this.root.hidden = !visible;
     if (!visible) return;
     const ui = this.bindings.layout.ui;
     const g = this.glyphs();
     const name = (list: readonly number[]): string => padButtonName(list[0]!, g);
     const parts = [t('pad.hint.confirm', { key: name(ui.confirm) }), t('pad.hint.back', { key: name(ui.back) })];
-    if (ui.secondary.length) parts.push(t('pad.hint.secondary', { key: name(ui.secondary) }));
+    if (items && ui.secondary.length) parts.push(t('pad.hint.secondary', { key: name(ui.secondary) }));
     const tabs = [...ui.prevTab, ...ui.nextTab].map((b) => padButtonName(b, g));
     if (tabs.length) parts.push(t('pad.hint.tabs', { key: tabs.join('／') }));
-    if (ui.compare.length) parts.push(t('pad.hint.compare', { key: name(ui.compare) }));
+    if (items && ui.compare.length) parts.push(t('pad.hint.compare', { key: name(ui.compare) }));
     this.text.set(parts.join('　'));
   }
 }

@@ -20,17 +20,17 @@ export interface CvdPalette {
 export const CVD_PALETTES: Readonly<Record<CvdKind, CvdPalette>> = {
   deutan: {
     rarity: { common: '#eef2f6', uncommon: '#8fd0ff', rare: '#2f7dff', epic: '#7a4fd0', legendary: '#ffd21f', prototype: '#d9730a' },
-    state: { warn: '#ffd84a', danger: '#ff9a5c', good: '#a9daff', shield: '#5aa6ff' },
+    state: { warn: '#ffd84a', danger: '#ff9a5c', good: '#cdeaff', shield: '#76b6ff' },
     hit: { hit: '#ffffff', crit: '#ffd23a', kill: '#ff7a2a' },
   },
   protan: {
     rarity: { common: '#eef2f6', uncommon: '#8fd0ff', rare: '#3f8cff', epic: '#6b45b5', legendary: '#ffd21f', prototype: '#e88a2a' },
-    state: { warn: '#ffd84a', danger: '#ff9a5c', good: '#a9daff', shield: '#5aa6ff' },
+    state: { warn: '#ffd84a', danger: '#ff9a5c', good: '#cdeaff', shield: '#76b6ff' },
     hit: { hit: '#ffffff', crit: '#ffd23a', kill: '#ff7a2a' },
   },
   tritan: {
     rarity: { common: '#eef2f6', uncommon: '#3fd6c0', rare: '#1f8fa8', epic: '#9a6a86', legendary: '#ff9aa8', prototype: '#ff3b4a' },
-    state: { warn: '#ffc4ca', danger: '#ff8488', good: '#5ff0dc', shield: '#3fb2d2' },
+    state: { warn: '#ffdadd', danger: '#ff9698', good: '#5ff0dc', shield: '#52bfdf' },
     hit: { hit: '#ffffff', crit: '#ff9aa8', kill: '#ff3b3b' },
   },
 };

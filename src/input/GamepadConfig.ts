@@ -105,7 +105,7 @@ export function padButtonName(button: number, glyphs: PadGlyphs = 'xbox'): strin
 
 /** 依手把的 id 猜按鍵圖示（DualShock／DualSense／Sony 的廠商代碼 054c）。 */
 export function glyphsForPadId(id: string): PadGlyphs {
-  return /054c|dualshock|dualsense|playstation|wireless controller/i.test(id) ? 'playstation' : 'xbox';
+  return /054c|dualshock|dualsense|playstation|^wireless controller/i.test(id) ? 'playstation' : 'xbox';
 }
 
 // ── 配置 ─────────────────────────────────────────────────
