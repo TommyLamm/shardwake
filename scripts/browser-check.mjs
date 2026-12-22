@@ -84,7 +84,8 @@
 //   nowasm      WebAssembly.instantiate／compile 被封鎖：顯示「物理引擎載入失敗」。
 //   loadfail    遊戲檔案（rapier chunk）下載失敗：index.html 的看門狗顯示提示與重試。
 // --shots <資料夾> 存下錯誤畫面與恢復後的截圖。
-// 用法：npm run build && npm run check:browser -- [--browser chrome|edge] [--only boot,demo,...]
+// 用法：npm run build && npm run check:browser -- [--browser chrome|edge|firefox] [--only boot,demo,...]
+// firefox（M5-08）以 WebDriver BiDi 執行（lib/firefox.mjs）；用到 CDP 專屬功能的情境標記為「不支援」。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -92,6 +93,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { endgameScenario } from './lib/endgame-check.mjs';
+import { UnsupportedError } from './lib/firefox.mjs';
 import { INSTALL_PAD, PAD_HELP } from './lib/pad-help.mjs';
 import { platformScenario } from './lib/platform-check.mjs';
 import { quantizePng } from './lib/png.mjs';
@@ -133,6 +135,11 @@ async function scenario(name, fn) {
     results.push({ name, ok: true, detail });
     console.log(`✔ ${name}（${((Date.now() - t0) / 1000).toFixed(1)} s）${detail ? `：${detail}` : ''}`);
   } catch (err) {
+    if (err instanceof UnsupportedError) {
+      // M5-08：Firefox（BiDi）沒有對應的 CDP 指令，不算通過也不算失敗。
+      console.log(`－ ${name}：不支援（${err.message}）`);
+      return;
+    }
     results.push({ name, ok: false, detail: String(err?.message ?? err) });
     console.log(`✘ ${name}：${err?.message ?? err}`);
   }
@@ -3203,10 +3210,12 @@ try {
       const st = r.stats;
       if (st.peakNodes > 280 || st.dropped > st.notes * 0.01 || st.cpuPercent > 3) throw new Error(`排程異常 ${JSON.stringify(st)}`);
       const bad = r.renders.filter((x) => x.audioCpuPercent >= 3 || x.quietestDb < -50 || x.peakDb > 6);
-      if (r.renders.length !== 7 || bad.length) throw new Error(`離線渲染異常 ${JSON.stringify(bad.length ? bad : r.renders)}`);
+      // M5-08：Firefox 沒有 OfflineAudioContext.suspend，離線量測回傳 null（其他檢查照常）。
+      const renders = browserName === 'firefox' ? 0 : 7;
+      if (r.renders.length !== renders || bad.length) throw new Error(`離線渲染異常 ${JSON.stringify(bad.length ? bad : r.renders)}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `選單 → 晴空市區 → 交戰層 → Boss（${r.variants.join(' → ')}）→ 恢復；避讓 ${r.duck.db.toFixed(1)} dB；音量 0 與隱藏時停止；音符最多 ${st.peakVoices}、節點最多 ${st.peakNodes}、丟棄 ${st.dropped}、略過 ${st.skipped}；` +
-        `排程 ${st.cpuPercent.toFixed(3)}%（單次最長 ${st.tickMaxMs.toFixed(1)} ms）；音訊 CPU ${r.renders.map((x) => `${x.track} ${x.audioCpuPercent.toFixed(2)}%`).join('、')}`;
+        `排程 ${st.cpuPercent.toFixed(3)}%（單次最長 ${st.tickMaxMs.toFixed(1)} ms）；音訊 CPU ${r.renders.map((x) => `${x.track} ${x.audioCpuPercent.toFixed(2)}%`).join('、') || '（這個瀏覽器不支援離線量測）'}`;
     });
     await scenario('gamepad', async () => {
       // M5-07：假的 navigator.getGamepads。只用手把：標題開始 → 移動、轉視角、射擊 → 暫停 → 設定（頁籤、舒適預設、色盲模式）→ 背包裝備 →
