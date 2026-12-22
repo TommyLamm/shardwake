@@ -18,6 +18,9 @@ export interface SupportFxOptions {
   getQuality: () => string;
 }
 
+/** 軌道打擊落下瞬間光柱的亮度倍率（減少閃光時改成 1，見 ui/a11y/AccessibilityVisuals.ts）。 */
+export const SUPPORT_FX_STYLE = { beamFlash: 2.2 };
+
 const BODIES = 16;
 const FIELDS = 4;
 const RINGS_PER_FIELD = 3;
@@ -225,7 +228,7 @@ export class SupportFx implements GameSystem {
         const w = t < 0 ? 0.08 + (0.18 + t) * 1.2 : 0.75 * (1 - t / BEAM_LIFE);
         _m.compose(_p.set(shell.position.x, shell.position.y, shell.position.z), _q.identity(), _s.set(Math.max(0.02, w), BEAM_HEIGHT, Math.max(0.02, w)));
         this.beams.setMatrixAt(n, _m);
-        this.beams.setColorAt(n++, _n2.copy(color).multiplyScalar(t < 0 ? 1 : 2.2));
+        this.beams.setColorAt(n++, _n2.copy(color).multiplyScalar(t < 0 ? 1 : SUPPORT_FX_STYLE.beamFlash));
       }
     }
     this.finish(this.beams, n);

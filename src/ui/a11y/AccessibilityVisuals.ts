@@ -7,13 +7,16 @@ import { BOSS_VISUAL_STYLE } from '@/boss/BossVisuals';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import { TELEGRAPH_STYLE } from '@/ai/Telegraphs';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
+import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { LOOT_BEAM_CONFIG } from '@/fx/LootBeam';
+import { SUPPORT_FX_STYLE } from '@/fx/SupportFx';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
 import { CVD_PALETTES } from '@/ui/a11y/colorBlind';
 import { applyFontScale } from '@/ui/a11y/fontScale';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { HUD_CONFIG } from '@/ui/HudConfig';
 import { HUD_PALETTE, hudCssVariables, type HudPalette } from '@/ui/readability';
+import { VIEWMODEL_CONFIG } from '@/weapons/ViewmodelConfig';
 
 export type Override = { [K in string]: readonly [obj: Record<K, unknown>, key: K, value: unknown] }[string];
 
@@ -58,6 +61,10 @@ export function flashOverrides(k = REDUCED_FLASH): Override[] {
     ov(TELEGRAPH_STYLE, 'flashFraction', 0),
     ov(BOSS_VISUAL_STYLE, 'flashIntensity', BOSS_VISUAL_STYLE.flashIntensity * k.hit),
     ov(ENEMY_VISUAL_STYLE, 'shieldFlash', ENEMY_VISUAL_STYLE.shieldFlash * k.hit),
+    // Boss 場地預警與通電地板、換階段與死亡時的機體、自爆與反射預警：高頻閃爍改成持續亮。
+    ov(FX_LOOK_UNIFORMS.uFlicker, 'value', 0),
+    ov(SUPPORT_FX_STYLE, 'beamFlash', 1),
+    ov(VIEWMODEL_CONFIG, 'flashLightIntensity', VIEWMODEL_CONFIG.flashLightIntensity * k.muzzle),
   ];
   for (const s of Object.values(WEAPON_FX_STYLES)) out.push(ov(s, 'flashIntensity', s.flashIntensity * k.muzzle), ov(s, 'flashLight', s.flashLight * k.muzzle));
   return out;

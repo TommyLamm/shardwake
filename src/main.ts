@@ -1586,15 +1586,24 @@ async function boot(ui: BootUi): Promise<void> {
     resetPlayerTo(cp && lvl ? lvl.checkpointSpawn(cp) : (levels.current?.getSpawn() ?? spawn));
   };
   // 選單按鈕：開始與繼續都在點擊事件中同步請求滑鼠鎖定（瀏覽器要求使用者手勢）。
+  // 場景切換中暫停選單可能開在載入畫面底下（Esc、失焦、手把 Start），鍵盤與手把仍操作得到：會換關卡或移動玩家的按鈕不動作，
+  // 否則切換請求會被丟掉，已經出發的任務（深潛、每週挑戰）卻被清成預設的選擇。
+  const travelling = (): boolean => {
+    if (!sceneFlow.busy) return false;
+    hudMessages.push(t('travel.busy'), { key: 'travel', duration: 1.5 });
+    return true;
+  };
   const menuActions: MenuActions = {
     start: () => void lockFlow.click(),
     resume: () => void lockFlow.click(),
     resetPosition: () => {
+      if (travelling()) return;
       resetPosition();
       hudMessages.push(t('hud.msg.positionReset'), { key: 'reset' });
       void lockFlow.click();
     },
     restartTraining: () => {
+      if (travelling()) return;
       // M4-05：任務地圖 = 同一個種子與選擇重新載入（這一次算放棄）。
       if (levels.current instanceof MissionLevel && missionHandles) {
         void lockFlow.click();
@@ -1608,6 +1617,7 @@ async function boot(ui: BootUi): Promise<void> {
       void lockFlow.click();
     },
     toTitle: () => {
+      if (travelling()) return;
       // M4-05：任務中返回標題 = 放棄（不顯示結算），回到錨點站。
       const inMission = levels.current instanceof MissionLevel;
       if (inMission) missionHandles?.abandonQuietly();
@@ -1618,11 +1628,13 @@ async function boot(ui: BootUi): Promise<void> {
       menu.open('abandon');
     },
     startTimeTrial: () => {
+      if (travelling()) return;
       tools.restartCourse();
       void lockFlow.click();
     },
     // M4-02：錨點站 ↔ 訓練室（暫停選單的按鈕；文字與計時賽按鈕依目前關卡）。
     travel: () => {
+      if (travelling()) return;
       const here = sceneFlow.here;
       const to: TravelTarget = here === 'hub' ? 'training' : 'hub';
       // M4-05：任務中回到錨點站 = 放棄（不顯示結算）。
@@ -2022,6 +2034,7 @@ async function boot(ui: BootUi): Promise<void> {
     else if (game.mode === 'paused') game.setPauseReason('debrief');
   };
   const leaveDebrief = (go: () => void): void => {
+    if (sceneFlow.busy) return;
     if (game.mode === 'paused' && game.pauseReason === 'debrief') closeScreenFor('debrief', true);
     go();
   };

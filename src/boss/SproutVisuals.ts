@@ -41,7 +41,7 @@ void main() {
     float d = abs(f / uLane - 0.5) * 2.0;
     float fill = step(1.0 - uProgress, d);
     float chev = step(0.62, fract(l * 0.4 + d * 0.5 - uTime * 1.1));
-    float blink = uProgress > 0.8 ? 0.6 + 0.4 * sin(uTime * 36.0) : 1.0;
+    float blink = uProgress > 0.8 ? fxFlicker(0.6 + 0.4 * sin(uTime * 36.0)) : 1.0;
     core = clamp(edge * 0.95 + (fill * 0.2 + chev * 0.14 * uProgress) * blink, 0.0, 1.0);
   }
   if (abs(par - uUp) < 0.5) core = max(core, uUpAlpha * (0.45 + edge * 0.5));

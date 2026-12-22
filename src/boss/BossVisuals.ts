@@ -15,7 +15,7 @@ import { CastVisuals, castIngots } from '@/boss/CastVisuals';
 import { SproutVisuals, sproutGrowth } from '@/boss/SproutVisuals';
 import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL, WEAK_ORANGE } from '@/ai/enemies/common';
 import type { ConfigSchema } from '@/debug/DebugPanel';
-import { FX_LOOK_UNIFORMS, GLSL_FX_RIM } from '@/fx/instanced';
+import { FX_LOOK_UNIFORMS, GLSL_FX_RIM, flicker } from '@/fx/instanced';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
 import type { Vec3Like } from '@/physics/Physics';
 import { calibratedGlow } from '@/world/LookProfile';
@@ -207,7 +207,7 @@ void main() {
     float x = abs(vUv.y * 2.0 - 1.0);
     float line = exp(-x * x * 6.0);
     float fill = step(vUv.x, uWarn);
-    float blink = uWarn > 0.8 ? 0.55 + 0.45 * sin(uTime * 40.0) : 1.0;
+    float blink = uWarn > 0.8 ? fxFlicker(0.55 + 0.45 * sin(uTime * 40.0)) : 1.0;
     float core = clamp(line * (0.35 + 0.65 * fill) * blink * uAlpha, 0.0, 1.0);
     gl_FragColor = fxRim(uColor, core, min(1.0, line * 0.9 * uAlpha));
   }
@@ -268,7 +268,7 @@ void main() {
   if (uStage < 0.5) {
     // 預警：外框 + 斜紋往內移動 + 底色隨進度變濃；最後 20% 閃爍。
     float stripes = step(0.5, fract((d.x + d.y) * 0.35 + uTime * 1.2));
-    float blink = uProgress > 0.8 ? 0.5 + 0.5 * sin(uTime * 36.0) : 1.0;
+    float blink = uProgress > 0.8 ? fxFlicker(0.5 + 0.5 * sin(uTime * 36.0)) : 1.0;
     core = clamp(edge * 0.95 + (uWarnAlpha * (0.4 + uProgress) + stripes * 0.12 * uProgress) * blink, 0.0, 1.0);
   } else {
     // 通電：流動的電弧紋（兩層雜訊的等值線）。
@@ -276,7 +276,7 @@ void main() {
     float n1 = vnoise(p + vec2(uTime * 1.7, -uTime * 1.1));
     float n2 = vnoise(p * 2.1 - vec2(uTime * 2.3, uTime * 0.9));
     float bolt = 1.0 - smoothstep(0.0, 0.07, abs(n1 - n2));
-    float flick = 0.75 + 0.25 * sin(uTime * 53.0 + r);
+    float flick = fxFlicker(0.75 + 0.25 * sin(uTime * 53.0 + r));
     float fade = uStage > 1.5 ? 1.0 - uProgress : 1.0;
     core = clamp((edge * 0.9 + uActiveAlpha * 0.45 + bolt * uActiveAlpha) * flick * fade, 0.0, 1.0);
     boost = 1.0 + bolt * 1.4;
@@ -806,8 +806,8 @@ export class BossVisuals {
     const enr = b.enraged ? 0.5 + 0.5 * Math.sin(time * 9) : 0;
     this.color.setHex(st.glowColor).lerp(this.color2.setHex(st.enrageColor), b.enraged ? 0.75 : 0);
     let gi = calibratedGlow(st.glowColor, st.glowIntensity) * (1 + enr * 0.6);
-    if (b.state === 'transition') gi *= 0.7 + 0.6 * Math.abs(Math.sin(time * 14));
-    if (b.state === 'dying') gi *= Math.random() < 0.3 ? 0.2 : 1;
+    if (b.state === 'transition') gi *= flicker(0.7 + 0.6 * Math.abs(Math.sin(time * 14)));
+    if (b.state === 'dying') gi *= flicker(Math.random() < 0.3 ? 0.2 : 1);
     if (b.phaseIndex >= 2 && b.state !== 'transition') gi *= 1.25;
     this.matGlow.color.copy(this.color).multiplyScalar(gi * gs);
     this.matArmorGlow.color.setHex(st.armorColor).multiplyScalar(calibratedGlow(st.armorColor, st.glowIntensity) * gs);

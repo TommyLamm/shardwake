@@ -515,6 +515,11 @@ export class BossSystem implements GameSystem {
 
   private onPlayerDied(): void {
     if (this.state !== 'active') return;
+    // Boss 已經擊倒、只剩死亡演出（玩家被飛行中的能量彈打死）：直接結算勝利，不要回滿血重打。
+    if (this.boss.state === 'dying') {
+      this.victory();
+      return;
+    }
     // 失敗：玩家在入口重生（main.ts 的重生流程讀 respawnTarget）。
     this.respawnTarget = { pos: this.options.arena.spawn.pos, yaw: this.options.arena.spawn.yaw };
     this.stop('failed');
