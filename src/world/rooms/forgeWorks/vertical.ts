@@ -22,8 +22,8 @@ export function forgeStack(cfg?: RoomKitConfig): RoomModule {
   k.terrace('land-se2', 5, 8, 8, 11, 13.5, { edges: ['N'] });
   k.ramp('ramp-4', 'cityTerrace', 0.5, 9.5, 3, 4.5, 9, 'W', 13.5);
   k.terrace('land-sw', -11, 8, -4, 11, 18, { edges: ['N', 'E'] });
-  k.terrace('land-sw2', -11, 2, -8, 8, 18, { edges: ['E'] });
-  k.railing('rail-top', 'z', 2, 8, -7.95, 18);
+  k.terrace('land-sw2', -11, 2, -7, 8, 18, { edges: ['E'] });
+  k.railing('rail-top', 'z', 2, 8, -6.95, 18);
   k.crucible('core', 0, 0, 5, 12);
   k.cyl(null, 'glowMolten', 0, 0, 0.5, 12, 30, { noCollide: true }, 12);
   k.grapple('high', 0, 26, 0, k.H - 0.2);
