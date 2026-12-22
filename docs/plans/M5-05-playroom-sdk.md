@@ -80,7 +80,6 @@
 
 - `check:browser` 的 `platform` 情境只檢查過語法，尚未執行；選擇畫面、設定頁區塊與任務終端說明的實際外觀也沒有看過。`sim` 頁改過，既有的 `iframe`、`loop` 情境需要重跑。
 - 管理預覽的 SDK 診斷、真實帳號的成績與雲端存檔、兩台真實裝置之間的同步。
-- 平台上的 `cloudSave` 宣告是否需要後台另外核可。
 
 [版本與升級指引]: https://raw.githubusercontent.com/TommyLamm/playroom-platform/main/docs/game-dev/sdk-versioning.md
 [存檔相容規格]: https://raw.githubusercontent.com/TommyLamm/playroom-platform/main/docs/game-dev/save-compatibility.md
