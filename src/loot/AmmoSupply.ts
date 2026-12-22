@@ -13,7 +13,7 @@ export interface AmmoSupplyConfig {
   minBoxes: number;
 }
 
-export const AMMO_SUPPLY_CONFIG: AmmoSupplyConfig = { delay: 1.5, cooldown: 12, minBoxes: 2 };
+export const AMMO_SUPPLY_CONFIG: AmmoSupplyConfig = { delay: 1.5, cooldown: 8, minBoxes: 2 };
 
 /** 判斷用的武器（Weapon 符合）。 */
 export interface SupplyWeapon {

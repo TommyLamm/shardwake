@@ -764,7 +764,7 @@ export function installPlaythroughBot(opts) {
     let best = null;
     let bs = Infinity;
     const cand = [];
-    if (onTop) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cand.push({ x: platform.x + i * 2.1, y: platform.y, z: platform.z + j * 2.1 });
+    if (onTop) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) cand.push({ x: platform.x + i * 1.2, y: platform.y, z: platform.z + j * 1.2 });
     else {
       cand.push(V(f));
       for (const r of [2, 4, 7, 10]) for (let k = 0; k < 12; k++) cand.push({ x: f.x + Math.cos((k * Math.PI) / 6) * r, y: A.g.floorY, z: f.z + Math.sin((k * Math.PI) / 6) * r });
@@ -789,6 +789,11 @@ export function installPlaythroughBot(opts) {
         s += wrap(rel) * (S.orbit ?? 1) > 0 ? 0 : 0.35;
       } else {
         s += (r - h2(platform, b)) * 0.15; // 靠內側看得到晶核
+        // 柱頂的抓鉤柱會擋住往場中央的射擊線：站到看得到晶核的位置。
+        const core = sys.boss.coreCenter({ x: 0, y: 0, z: 0 });
+        const e = { x: p.x, y: p.y + 1.65, z: p.z };
+        const side = dir2(e, core) ?? { x: 0, z: 0 };
+        for (const o of [-0.5, 0, 0.5]) if (!los(e, { x: core.x - side.z * o, y: core.y + 0.72, z: core.z + side.x * o })) s += 2;
       }
       if (s < bs) {
         bs = s;
@@ -1286,6 +1291,11 @@ export function installPlaythroughBot(opts) {
   function checkStuck() {
     if (S.t - S.progressAt < cfg.stuckSeconds || S.done || sw.game.mode !== 'playing' || !sw.health.state.alive) return;
     const f = feet();
+    if (S.dry) {
+      // 沒有子彈、等補給：不是卡住，另外計時（emptyTime）。
+      progress();
+      return;
+    }
     const key = S.goalKey.replace(/:.*(\d{2,}).*/, '');
     const n = (S.stuckAt[key] = (S.stuckAt[key] ?? 0) + 1);
     const r = run();
