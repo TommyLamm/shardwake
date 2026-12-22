@@ -58,7 +58,7 @@
 
 工具：`scripts/lib/firefox.mjs`（WebDriver BiDi，介面與 CDP 版相同，每次用全新的暫時設定檔）、`scripts/compat-probe.mjs`（功能與滑鼠鎖定、sandbox iframe 的差異）、`browser-check.mjs`／`perf-probe.mjs --browser chrome|edge|firefox`。
 
-瀏覽器情境（headless、在修正過程中的不同 build 上執行，沒有用最後的 build 全部重跑）：
+瀏覽器情境（headless、最後的程式碼重跑通過；例外：Edge 與 Firefox 的 platform、Firefox 的 iframe 只在較早的 build 上通過）：
 
 | 情境 | Edge 159 | Firefox 159 |
 | --- | --- | --- |
