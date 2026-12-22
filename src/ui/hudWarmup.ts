@@ -7,11 +7,15 @@ import { h } from '@/ui/dom';
 
 /** 約 1/255：肉眼看不見；再小的話 Skia 會把 8 位元 alpha 捨入成 0 而整個略過，管線就不會編譯。 */
 const INVISIBLE = '0.004';
-/** 方向弧的角度組合：正放、直角與任意角在合成器各是不同的繪製方式；每組畫幾個畫面。 */
+/**
+ * 方向弧與準星的狀態組合，每組畫幾個畫面。合成器對同一個效果有不同的繪製方式：
+ * 正放、直角、任意角的邊緣處理不同；scale 大到蓋滿整個圖塊時又是另一種（遊戲中依角度與圖塊的交界偶爾出現）；
+ * 準星半透明（換彈、切槍時淡出）會多一層合成。
+ */
 const POSES = [
-  [0, 90, 37, 200],
-  [20, 130, 250, 310],
-  [5, 5, 5, 5],
+  { angles: [0, 90, 37, 200], scale: 1, crosshair: '1' },
+  { angles: [20, 130, 250, 310], scale: 1, crosshair: '0.5' },
+  { angles: [20, 0, 20, 0], scale: 12, crosshair: '0.5' },
 ];
 const FRAMES_PER_POSE = 3;
 const TIMEOUT_MS = 1000;
@@ -56,8 +60,12 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
   for (const e of hud.querySelectorAll<HTMLElement>('[hidden]')) e.hidden = false;
   reveal(hud, '1');
   hud.style.opacity = INVISIBLE;
-  const crosshair = hud.querySelector<HTMLElement>('.sw-crosshair');
-  crosshair?.classList.add('sw-ch-outline');
+  // 準星與命中標記還沒更新過（樣式表預設不顯示）：直接打開，讓描邊的小半徑模糊也先編譯。
+  const centre = hud.querySelectorAll<HTMLElement>('.sw-crosshair, .sw-hitmarker');
+  for (const e of centre) {
+    e.classList.add('sw-ch-outline');
+    for (const i of e.querySelectorAll<HTMLElement>('i')) i.style.display = 'block';
+  }
   const number = h('div', { class: 'sw-dmgnum', text: '0' });
   number.style.opacity = INVISIBLE;
   // z-index 高於載入畫面（90）：被完全遮住的內容合成器不會畫。
@@ -67,8 +75,9 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
   try {
     for (const pose of POSES) {
       arcs.forEach((el, i) => {
-        el.style.transform = `translate(-50%, -50%) rotate(${pose[i % pose.length]}deg)`;
+        el.style.transform = `translate(-50%, -50%) rotate(${pose.angles[i % pose.angles.length]}deg) scale(${pose.scale})`;
       });
+      for (const e of centre) e.style.opacity = pose.crosshair;
       await frames(FRAMES_PER_POSE);
     }
   } finally {

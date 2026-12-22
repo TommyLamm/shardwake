@@ -76,6 +76,8 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
+    // Edge 會以這個旗標重新啟動自己（原本的程序立刻結束）；直接帶上就不會換程序。
+    ...(browser === 'edge' ? ['--edge-skip-compat-layer-relaunch'] : []),
     ...flags,
     'about:blank',
   ];

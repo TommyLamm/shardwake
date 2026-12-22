@@ -174,21 +174,22 @@ export async function launchFirefox({ exe, width = 1920, height = 1080, flags = 
     const navigate = (to) => bidi('browsingContext.navigate', { context, url: to, wait: 'none' });
     await navigate(url);
     let attach = null;
-    const perform = (id, type, actions, parameters) => bidi('input.performActions', { context, actions: [{ id, type, actions, ...(parameters ? { parameters } : {}) }] });
+    // target：輸入送到哪個文件（預設頁面本身）。Firefox 送到上層頁面的滑鼠事件不會轉給跨來源 iframe，要直接指定 iframe 的 context。
+    const perform = (target, id, type, actions, parameters) => bidi('input.performActions', { context: target ?? context, actions: [{ id, type, actions, ...(parameters ? { parameters } : {}) }] });
     const send = async (method, params = {}) => {
       switch (method) {
         case 'Page.navigate': return navigate(params.url);
         case 'Page.addScriptToEvaluateOnNewDocument': return bidi('script.addPreloadScript', { functionDeclaration: `() => { ${params.source} }`, contexts: [context] });
         case 'Emulation.setDeviceMetricsOverride': return setViewport(params.width, params.height);
-        case 'Input.dispatchKeyEvent': return perform('kbd', 'key', [{ type: params.type === 'keyUp' ? 'keyUp' : 'keyDown', value: keyValue(params) }]);
+        case 'Input.dispatchKeyEvent': return perform(params.target, 'kbd', 'key', [{ type: params.type === 'keyUp' ? 'keyUp' : 'keyDown', value: keyValue(params) }]);
         case 'Input.dispatchMouseEvent': {
           const x = Math.round(params.x);
           const y = Math.round(params.y);
-          if (params.type === 'mouseWheel') return perform('wheel', 'wheel', [{ type: 'scroll', x, y, deltaX: Math.round(params.deltaX ?? 0), deltaY: Math.round(params.deltaY ?? 0) }]);
+          if (params.type === 'mouseWheel') return perform(params.target, 'wheel', 'wheel', [{ type: 'scroll', x, y, deltaX: Math.round(params.deltaX ?? 0), deltaY: Math.round(params.deltaY ?? 0) }]);
           const list = [{ type: 'pointerMove', x, y }];
           if (params.type === 'mousePressed') list.push({ type: 'pointerDown', button: BUTTON[params.button] });
           if (params.type === 'mouseReleased') list.push({ type: 'pointerUp', button: BUTTON[params.button] });
-          return perform('mouse', 'pointer', list, { pointerType: 'mouse' });
+          return perform(params.target, 'mouse', 'pointer', list, { pointerType: 'mouse' });
         }
         case 'Target.setAutoAttach': {
           // 已存在與之後建立的 iframe 都以 Target.attachedToTarget 通知，sessionId 就是 iframe 的 context id。
