@@ -47,6 +47,11 @@ export interface DamageStatusView {
 export interface DamageInfo {
   /** 實際傷害量（已套用距離衰減、弱點倍率、部位倍率、perk 修正）。 */
   amount: number;
+  /**
+   * 防禦層、元素倍率與目標易傷之前的傷害（Ballistics.deal 寫入；M5-08）。命中後再引發爆炸或狀態的效果用這個值換算，
+   * 否則防禦層倍率與易傷會乘兩次。省略時等於 amount（見 rawDamage）。
+   */
+  raw?: number;
   /** 是否命中弱點（爆頭）。 */
   isCrit: boolean;
   /** 命中點（世界座標）；範圍傷害為目標中心。 */
@@ -162,9 +167,15 @@ export function createDamageInfo(): DamageInfo {
   };
 }
 
+/** 命中後的連帶效果（爆裂彈、連鎖反應、點燃…）的換算基準：防禦層與易傷之前的傷害。 */
+export function rawDamage(info: Readonly<DamageInfo>): number {
+  return info.raw ?? info.amount;
+}
+
 /** 複製一筆傷害（保存用；target 保留參考）。 */
 export function copyDamageInfo(src: Readonly<DamageInfo>, dst: DamageInfo = createDamageInfo()): DamageInfo {
   dst.amount = src.amount;
+  if (src.raw !== undefined || dst.raw !== undefined) dst.raw = src.raw;
   dst.isCrit = src.isCrit;
   Object.assign(dst.point, src.point);
   Object.assign(dst.normal, src.normal);

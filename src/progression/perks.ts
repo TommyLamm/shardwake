@@ -1,5 +1,6 @@
 // 技能的事件效果（M5-01）：沿用裝備模組（GEAR_PERKS）與武器詞綴（registerPerk）的 hook，不另做一套。
 // 參數與說明文字用同一個數字（百分比是 % 數值）；時間用 ctx.time（模擬時間）。其他技能節點直接重用既有的詞綴效果。
+import { rawDamage } from '@/combat/Damage';
 import { registerGearPerk, type GearPerkFactory } from '@/gear/GearPerks';
 import '@/loot/affixes/perks';
 import type { PlayerStatId } from '@/stats/PlayerStats';
@@ -111,7 +112,7 @@ export const SKILL_WEAPON_PERKS: Readonly<Record<string, PerkFactory>> = {
       onKill: (ctx, info) => {
         if (ctx.time < readyAt) return;
         readyAt = ctx.time + P(p.cooldown, 0.4);
-        ctx.actions.explode(info.point, P(p.radius, 3), Math.max(info.amount, ctx.def.damage.base) * (P(p.pct) / 100), ctx.def.element?.type ?? 'arc');
+        ctx.actions.explode(info.point, P(p.radius, 3), Math.max(rawDamage(info), ctx.def.damage.base) * (P(p.pct) / 100), ctx.def.element?.type ?? 'arc');
       },
     };
   },

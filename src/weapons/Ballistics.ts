@@ -893,7 +893,9 @@ export class Ballistics {
     info.layer = null;
     const ctx = shot.perkCtx;
     if (ctx) for (const h of shot.perks) if (h.modifyDamage) info.amount = Math.max(0, h.modifyDamage(ctx, info));
-    const raw = info.amount;
+    // 連帶效果（詞綴爆炸、點燃、元素狀態）的換算基準：防禦層與易傷之前。它們造成傷害時會再乘一次，這裡先除掉易傷（近戰沒有乘過）。
+    const raw = info.amount / (kind === 'melee' ? 1 : Math.max(1, hitbox.target.status?.vulnerability ?? 1));
+    info.raw = raw;
     const outcome = hitbox.target.applyDamage(info);
     info.isKill = outcome.killed;
     if (outcome.amount !== undefined) info.amount = outcome.amount;
