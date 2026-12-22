@@ -1,6 +1,7 @@
 // 開發中的成品快速自檢（npm run check:dist）。
 // 規則依平台「開發與發布標準」的「最小成品」與 Manifest Schema；
 // 正式驗證在 M1-17 以平台 CLI（game:pack / game:validate）完成，這裡不取代它。
+import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,6 +30,12 @@ export const MANIFEST_REQUIRED = Object.freeze([
 ]);
 export const MANIFEST_OPTIONAL = Object.freeze(['leaderboard', 'cloudSave']);
 export const EXPECTED_GAME_ID = 'shardwake';
+/** 固定的平台 SDK（M5-05）：成品根目錄的檔案必須與平台發布的 1.1.0 完全相同。升級 SDK 時一起更新。 */
+export const SDK = Object.freeze({
+  file: 'playroom-sdk.js',
+  version: '1.1.0',
+  sha256: 'cadcf84cdb5322226567984bcf31b17a8f1eb47904b836effa0c1e7cb4827258',
+});
 
 const ID_RE = /^[a-z][a-z0-9-]{1,47}$/;
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?$/;
@@ -91,6 +98,33 @@ function checkString(m, key, { min = 1, max }, errors) {
   if (len > max) errors.push(`${key} 長度 ${len} 超過上限 ${max}`);
 }
 
+const isPlainObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+/** 檢查 leaderboard（單一物件；預設值由平台套用）。 */
+function checkLeaderboard(lb, errors) {
+  if (!isPlainObject(lb)) return void errors.push('leaderboard 必須是物件');
+  for (const key of Object.keys(lb))
+    if (!['id', 'order', 'unit', 'minScore', 'maxScore'].includes(key)) errors.push(leaderboard 未知欄位：${key});
+  if (typeof lb.id !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(lb.id)) errors.push('leaderboard.id 必須以小寫英文字母開頭，最多 48 字元');
+  if (lb.order !== undefined && lb.order !== 'desc' && lb.order !== 'asc') errors.push('leaderboard.order 必須是 desc 或 asc');
+  if (lb.unit !== undefined && (typeof lb.unit !== 'string' || charLength(lb.unit) < 1 || charLength(lb.unit) > 16)) errors.push('leaderboard.unit 必須是 1–16 字元');
+  for (const key of ['minScore', 'maxScore'])
+    if (lb[key] !== undefined && (!Number.isSafeInteger(lb[key]) || lb[key] < 0)) errors.push(leaderboard.${key} 必須是非負安全整數);
+  if ((lb.minScore ?? 0) > (lb.maxScore ?? Number.MAX_SAFE_INTEGER)) errors.push('leaderboard.minScore 不可大於 maxScore');
+}
+
+/** 檢查 cloudSave（schema 2）：可讀格式唯一，而且包含寫入格式。 */
+function checkCloudSave(cs, errors) {
+  if (!isPlainObject(cs)) return void errors.push('cloudSave 必須是物件');
+  for (const key of Object.keys(cs)) if (key !== 'readableFormats' && key !== 'writeFormat') errors.push(cloudSave 未知欄位：${key});
+  const isFormat = (n) => Number.isSafeInteger(n) && n >= 1;
+  const r = cs.readableFormats;
+  if (!isFormat(cs.writeFormat)) errors.push('cloudSave.writeFormat 必須是正安全整數');
+  if (!Array.isArray(r) || r.length < 1 || r.length > 32 || !r.every(isFormat)) return void errors.push('cloudSave.readableFormats 必須是 1–32 個正安全整數');
+  if (new Set(r).size !== r.length) errors.push('cloudSave.readableFormats 不可重複');
+  if (!r.includes(cs.writeFormat)) errors.push('cloudSave.readableFormats 必須包含 writeFormat');
+}
+
 /**
  * 依 Manifest Schema 檢查 game.json 內容（不含檔案存在性）。
  * @param {unknown} m
@@ -145,6 +179,8 @@ export function validateManifest(m) {
       if (new Set(m.devices).size !== m.devices.length) errors.push('devices 不可重複');
     }
   }
+  if ('leaderboard' in m) checkLeaderboard(m.leaderboard, errors);
+  if ('cloudSave' in m) checkCloudSave(m.cloudSave, errors);
   return errors;
 }
 
@@ -265,6 +301,15 @@ export function checkDist(distDir, options = {}) {
         errors.push(`game.json：${key} 指向的檔案不存在：${manifest[key]}`);
     if (options.expectedVersion && manifest.version !== options.expectedVersion)
       errors.push(`game.json 的 version（${manifest.version}）與 package.json（${options.expectedVersion}）不一致`);
+  }
+
+  // 平台 SDK：宣告了排行榜或雲端存檔時必須附上，而且內容不可改動。
+  if (manifest && (manifest.leaderboard || manifest.cloudSave)) {
+    if (!pathSet.has(SDK.file)) errors.push(成品根目錄缺少平台 SDK：${SDK.file});
+    else {
+      const hash = createHash('sha256').update(readFileSync(join(distDir, SDK.file))).digest('hex');
+      if (hash !== SDK.sha256) errors.push(平台 SDK 的 SHA-256 不符（應為固定的 ${SDK.version}）：${hash});
+    }
   }
 
   // 封面。

@@ -1,0 +1,56 @@
+/* 雲端存檔與排行榜（M5-05）。 */
+.sw-cloud {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--u));
+  padding: calc(8px * var(--u)) 0;
+  border-top: 1px solid var(--sw-line);
+  border-bottom: 1px solid var(--sw-line);
+}
+
+.sw-cloud-status {
+  font-size: calc(13px * var(--u));
+  color: var(--sw-text);
+}
+
+.sw-cloud-status[data-state='synced'] {
+  color: var(--sw-good);
+}
+
+.sw-cloud-status.is-warn {
+  color: var(--sw-warn);
+}
+
+.sw-cloud .sw-save-flash:empty,
+.sw-cloud .sw-save-actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.sw-cloud-body {
+  margin: 0 0 calc(12px * var(--u));
+  font-size: calc(14px * var(--u));
+  line-height: 1.6;
+}
+
+.sw-cloud-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.4fr;
+  gap: calc(12px * var(--u));
+  padding: calc(6px * var(--u)) calc(8px * var(--u));
+  font-size: calc(14px * var(--u));
+  border-bottom: 1px solid var(--sw-line);
+}
+
+.sw-cloud-row .is-head {
+  font-weight: 600;
+  color: var(--sw-cyan);
+}
+
+.sw-cloud-row .is-label {
+  color: var(--sw-dim);
+}
+
+.sw-cloud-error {
+  margin: calc(8px * var(--u)) 0 0;
+  color: var(--sw-warn);
+}

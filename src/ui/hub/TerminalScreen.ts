@@ -28,6 +28,8 @@ export interface TerminalEndgame {
   delveTiers(): number;
   delveRecord(): { deepest: number; deepestTier: number; dives: number; extracted: number };
   departDelve(seed: number, difficulty: number): void;
+  /** 排行榜的說明（M5-05；內容由 platform/setup.ts 更新）。 */
+  rankNote?: HTMLElement;
   weekly(): { week: number; seed: number; selection: MissionSelection };
   weeklyRecord(): { week: number; bestTime: number; clears: number } | null;
   departWeekly(): void;
@@ -150,7 +152,7 @@ export class TerminalScreen implements MenuScreen {
         field('terminal.mission.reward', this.rewardValue.el as HTMLElement, this.rewardMult.el as HTMLElement),
         this.flow.el as HTMLElement,
         h('div', { class: 'sw-term-actions' }, [this.departBtn, button(t('terminal.mission.toTraining'), () => this.o.toTraining(), { variant: 'ghost', sound: 'none', class: 'sw-term-training' })]),
-        field('terminal.delve', h('p', { class: 'sw-hub-term-note', text: t('terminal.delve.desc') }), this.delveNote.el as HTMLElement, h('div', { class: 'sw-term-row' }, [this.delveBtn])),
+        field('terminal.delve', h('p', { class: 'sw-hub-term-note', text: t('terminal.delve.desc') }), this.delveNote.el as HTMLElement, this.o.endgame.rankNote ?? null, h('div', { class: 'sw-term-row' }, [this.delveBtn])),
         field('terminal.weekly', this.weeklyNote.el as HTMLElement, h('div', { class: 'sw-term-row' }, [this.weeklyBtn])),
         this.record.el as HTMLElement,
         this.returns.el as HTMLElement,
