@@ -32,7 +32,8 @@ import { createSaveData, parseSave, serializeSave } from '@/save';
 import { buildLevel } from '@/world/LevelBuilder';
 import { estimateLitLuminance, GLOW_MIN, glowLuminance, LIT_LIMIT, LOOK_PROFILES, validateLookProfile } from '@/world/LookProfile';
 import { MaterialLibrary } from '@/world/Materials';
-import { syncGenerator, TextureCache } from '@/world/Textures';
+import { checkTextureBudget, estimateTextureMemory, syncGenerator, TextureCache } from '@/world/Textures';
+import { resolveQualityPreset } from '@/core/quality';
 import { BOSS_ARENA, pylonYaw } from '@/world/levels/BossArena';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { BIOME_IDS, biomeOf } from '@/world/rooms/biomes';
@@ -371,6 +372,18 @@ describe('色調檔與貼圖', () => {
       const lit = estimateLitLuminance(p, { ...def, color: pat?.kind === 'hazard' ? pat.colorA! : def.color, metalness: 0 }, albedo);
       expect(lit, id).toBeLessThan(p.post.bloomThreshold * LIT_LIMIT);
     }
+  });
+
+  it('整張地圖（含遠景）用到的圖樣在高畫質預算內；冰、玻璃與冷卻液粗糙度 ≥ 0.4', () => {
+    const q = resolveQualityPreset('high');
+    const mats = LEVEL_MATERIALS as unknown as Record<string, { pattern?: string; roughness?: number }>;
+    for (const seed of SEEDS) {
+      const patterns = new Set(generateMission(seed, { biome: 'coolantCore' }).data.primitives.flatMap((p) => mats[p.material]?.pattern ?? []));
+      const bytes = estimateTextureMemory({ env: patterns.size * 2, detail: 1, object: 8 }, { env: q.textureSize, detail: q.detailSize, object: q.objectTextureSize });
+      const b = checkTextureBudget(bytes, q.textureBudgetMiB);
+      expect(b.ok, `${patterns.size} 種圖樣：${b.mib.toFixed(1)} MiB`).toBe(true);
+    }
+    for (const id of ['coolIce', 'coolGlass', 'coolLiquid']) expect(mats[id]!.roughness!, id).toBeGreaterThanOrEqual(0.4);
   });
 
   it('切換生態區：卸載上一區後貼圖與材質回到基準（兩個方向、重複切換）', { timeout: 60_000 }, () => {
