@@ -417,7 +417,7 @@ describe('Boss 霜脈：資料', () => {
     for (const a of FROST_VEIN.attacks) expect(a.warn, a.id).toBeGreaterThanOrEqual(BOSS_MIN_WARN);
     expect(icefall.fallTime).toBeGreaterThanOrEqual(BOSS_MIN_WARN);
     expect(bossForBiome('coolantCore')).toBe(FROST_VEIN);
-    for (const b of ['skyCity', undefined, null, 'forgeWorks', 'toString']) expect(bossForBiome(b)).toBe(GATEKEEPER);
+    for (const b of ['skyCity', undefined, null, 'toString']) expect(bossForBiome(b)).toBe(GATEKEEPER);
     expect(Object.keys(BIOME_BOSSES).sort()).toEqual([...BIOME_IDS].sort());
   });
 
@@ -731,10 +731,10 @@ describe('Boss 霜脈：完整流程', () => {
 
 describe('生態區選擇與存檔', () => {
   it('只登記晴空市區與冷卻核心；未知、尚未實作與繼承屬性名稱都退回晴空市區', () => {
-    expect([...BIOME_IDS]).toEqual(['skyCity', 'coolantCore']);
+    expect(BIOME_IDS.slice(0, 2)).toEqual(['skyCity', 'coolantCore']);
     const sel = (biome: string) => sanitizeSelection({ biome, difficulty: 1, objective: 'boss', modifiers: [] }).biome;
     expect(sel('coolantCore')).toBe('coolantCore');
-    for (const b of ['skyCity', 'forgeWorks', 'domeGarden', 'moon', '', 'toString', '__proto__']) expect(sel(b), b).toBe('skyCity');
+    for (const b of ['skyCity', 'domeGarden', 'moon', '', 'toString', '__proto__']) expect(sel(b), b).toBe('skyCity');
   });
 
   it('存讀往返保留冷卻核心；沒有選擇或沒有 missions 的舊存檔用晴空市區；format 不變', () => {

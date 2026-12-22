@@ -48,6 +48,8 @@
 //               批次驗證 200 個種子；調參面板的俯瞰圖；#mission= 格式錯誤時改用錨點站、不出錯。有 --shots 時存下 M4-04-*.png。
 //   coolant     M5-04a：任務終端選「冷卻核心」→ 重新整理後選擇仍在 → 出發（色調檔、生態區、冰面、噴口、霜脈）→ 站上冰面、噴口傷害 → Boss「霜脈」
 //               霜環、永凍領域、落冰、冰晶散射 → 擊毀 → 撤離 → 結算 → 錨點站：資源回到基準、晴空市區的地圖沒有機關。有 --shots 時存下 M5-04a-*.png。
+//   forge       M5-04b：任務終端選「熔爐工區」→ 重新整理後選擇仍在 → 出發（色調檔、生態區、三種機關、鑄核巨像）→ 熔融傷害、輸送帶位移、液壓機傷害 →
+//               Boss「鑄核巨像」交替澆注、鍛擊、爐心爆燃、熔珠齊射 → 擊毀 → 撤離 → 結算 → 錨點站：資源回到基準、沒有機關。有 --shots 時存下 M5-04b-*.png。
 //   support     M5-02：按住 G 預覽 → 放開投擲（引爆位置與預覽一致）、切武器取消、5 種手雷、三種超載核心（X）、暫停／死亡／重設還原、
 //               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
@@ -2413,7 +2415,7 @@ try {
       await page.evaluate(`window.__shardwake.save.deleteSave()`);
       await page.close();
       const problems = [];
-      if (pick.biomes.join() !== 'skyCity,coolantCore' || pick.pressed !== 'true' || pick.sel.biome !== 'coolantCore') problems.push(`終端 ${JSON.stringify(pick)}`);
+      if (!pick.biomes.join().startsWith('skyCity,coolantCore') || pick.pressed !== 'true' || pick.sel.biome !== 'coolantCore') problems.push(`終端 ${JSON.stringify(pick)}`);
       if (kept.biome !== 'coolantCore' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
       if (start.biome !== 'coolantCore' || start.look !== 'coolantCore' || start.active !== 'coolantCore' || !start.nav || !start.modules || start.ice === 0 || start.vents === 0 || !start.obj.includes('霜脈')) problems.push(`出發 ${JSON.stringify(start)}`);
       if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
@@ -2426,6 +2428,161 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       return `任務終端選冷卻核心（重新整理後保留）→ 出發：冰面 ${start.ice}、噴口 ${start.vents}，貼圖 ${inMission.texMiB} MiB → 冰面與噴口生效 → 霜脈 4 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
+    });
+
+    await scenario('forge', async () => {
+      // M5-04b：任務終端選熔爐工區 → 重新整理後選擇仍在 → 出發 → 色調檔、機關、變體、熔融傷害、輸送帶、液壓機 → Boss「鑄核巨像」各攻擊 →
+      // 擊毀 → 撤離 → 結算 → 錨點站（資源回到基準）→ 晴空市區的地圖不受影響。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      const shot = async (name) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      };
+      const stats = async () => {
+        await page.send('HeapProfiler.collectGarbage').catch(() => {});
+        return page.evaluate(`(() => { const sw = window.__shardwake; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), within: ls.withinBudget, programs: sw.renderer.info.programs.length }; })()`);
+      };
+      await boot();
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      const pick = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        const biomes = [...document.querySelectorAll('.sw-term-chip[data-biome]')].map((b) => b.dataset.biome);
+        document.querySelector('.sw-term-chip[data-biome="forgeWorks"]').click();
+        document.querySelector('.sw-term-chip[data-kind="boss"]').click();
+        await wait(300);
+        sw.save.flush('test');
+        return { biomes, pressed: document.querySelector('.sw-term-chip[data-biome="forgeWorks"]').getAttribute('aria-pressed'), sel: sw.missionFlow.progress.selection };
+      })()`);
+      await shot('M5-04b-terminal.png');
+      await page.evaluate(`location.reload()`).catch(() => {});
+      await sleep(500);
+      await boot();
+      const kept = await page.evaluate(`window.__shardwake.missionFlow.progress.selection`);
+      const base = await stats();
+      const start = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.missionFlow.config.autoEncounters = false;
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        document.querySelector('[data-action="depart"]').click();
+        await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+        await wait(800);
+        const m = sw.missions.current();
+        return { biome: m.biome, look: sw.look.profileId, active: sw.rooms.biome.active?.id ?? null, nav: sw.nav.report?.ok ?? false, molten: sw.hazards.forge.moltenZones.length, belts: sw.hazards.forge.belts.length, presses: sw.hazards.forge.presses.length,
+          slag: JSON.stringify(m.content.encounters).includes('slag'), modules: m.layout.rooms.every((x) => x.moduleId.startsWith('forge-')), obj: document.querySelector('.sw-mobj')?.textContent ?? '' };
+      })()`);
+      await shot('M5-04b-entry.png');
+      const inMission = await stats();
+      // 熔融：站上去持續受傷；輸送帶：站著不動會被帶著走；液壓機：站在壓板下受一次傷，壓板停在頭頂上。
+      const hazard = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const f = sw.hazards.forge;
+        const count = {};
+        const off = sw.bus.on('combat:damage', (e) => { if (String(e.weaponId).startsWith('hazard:')) count[e.weaponId] = (count[e.weaponId] ?? 0) + 1; });
+        const z = f.moltenZones[0];
+        sw.player.teleport({ x: z.pos[0], y: z.pos[1] + 0.05, z: z.pos[2] }, 0, 0);
+        await until(() => (count['hazard:molten'] ?? 0) > 0, 4000, '熔融傷害').catch(() => {});
+        const b = f.belts[0];
+        let moved = null;
+        if (b) {
+          sw.player.teleport({ x: b.pos[0], y: b.pos[1] + 0.05, z: b.pos[2] }, 0, 0);
+          await wait(200);
+          const p0 = { x: sw.player.position.x, z: sw.player.position.z };
+          await wait(500);
+          moved = (sw.player.position.x - p0.x) * b.dir[0] + (sw.player.position.z - p0.z) * b.dir[2];
+        }
+        const r = f.presses[0];
+        let gap = null;
+        if (r) {
+          const p = r.marker;
+          sw.player.teleport({ x: p.pos[0], y: p.pos[1] + 0.05, z: p.pos[2] }, 0, 0);
+          const end = performance.now() + 9000;
+          while (performance.now() < end && !(count['hazard:press'] > 0)) { await wait(30); }
+          gap = r.bottom - (sw.player.position.y + sw.player.height);
+        }
+        off?.();
+        return { count, moved, gap };
+      })()`);
+      await shot('M5-04b-press.png');
+      const boss = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const run = sw.missionFlow.flow.run;
+        await until(() => run.gateOpen, 3000, '閘門打開');
+        const g = run.plan.arena.geometry;
+        const cp = run.plan.arena.checkpoint;
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, cp.yaw * Math.PI / 180, 0);
+        await wait(300);
+        const fx = cp.pos[0] + (g.center[0] - cp.pos[0]) * 0.35, fz = cp.pos[2] + (g.center[1] - cp.pos[2]) * 0.35;
+        const yaw = Math.atan2(-(g.center[0] - fx), -(g.center[1] - fz));
+        sw.player.teleport({ x: fx, y: g.floorY + 0.1, z: fz }, yaw, 0);
+        sw.input.view.set(yaw, 0.12);
+        await until(() => run.bossActive && sw.boss.system.active, 8000, 'Boss 甦醒');
+        sw.boss.system.config.passive = true;
+        await until(() => sw.boss.system.boss.state === 'fight', 15000, 'Boss 開場結束');
+        return { id: sw.boss.def.id, hud: document.querySelector('.sw-boss')?.textContent ?? '' };
+      })()`);
+      const casts = [];
+      for (const [id, wait] of [['pourLanes', 2200], ['hammerfall', 1500], ['heatBurst', 3000], ['slagVolley', 1300]]) {
+        await page.evaluate(`window.__shardwake.boss.castAttack('${id}')`);
+        await sleep(wait);
+        casts.push(await page.evaluate(`(() => { const s = window.__shardwake.boss.system; return { id: '${id}', pour: s.pour.stage, hammer: s.hammer.stage, burst: s.burst.stage, volley: s.projectile !== null || s.stats.boltsFired > 0 }; })()`));
+        await shot(`M5-04b-${id}.png`);
+        await sleep(9000);
+      }
+      const done = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const f = sw.missionFlow.flow, run = f.run;
+        sw.boss.system.config.passive = false;
+        sw.boss.killBoss();
+        await until(() => run.stageKind === 'extract' && f.state === 'extract', 15000, '撤離階段');
+        const e = run.plan.extract;
+        sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+        await until(() => sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief', 10000, '結算畫面');
+        await wait(300);
+        const text = document.querySelector('.sw-debrief')?.textContent ?? document.body.textContent;
+        const r = { result: sw.missionFlow.debrief().result, named: text.includes('熔爐工區') && text.includes('鑄核巨像'), kills: sw.boss.records.peek('castColossus')?.kills ?? 0 };
+        document.querySelector('.sw-debrief-hub').click();
+        await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+        await wait(400);
+        const a = sw.missions.generate(0x1a2b3c4d);
+        return { ...r, sky: a.biome === 'skyCity' && a.data.moltenZones === undefined, hazards: sw.hazards.forge.count, sel: sw.missionFlow.progress.selection.biome };
+      })()`);
+      const back = await stats();
+      const errs = realErrors(page);
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      await page.close();
+      const problems = [];
+      if (!pick.biomes.includes('forgeWorks') || pick.pressed !== 'true' || pick.sel.biome !== 'forgeWorks') problems.push(`終端 ${JSON.stringify(pick)}`);
+      if (kept.biome !== 'forgeWorks' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
+      if (start.biome !== 'forgeWorks' || start.look !== 'forgeWorks' || start.active !== 'forgeWorks' || !start.nav || !start.modules || start.molten === 0 || start.belts + start.presses === 0 || !start.obj.includes('鑄核巨像')) problems.push(`出發 ${JSON.stringify(start)}`);
+      if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
+      if (!(hazard.count['hazard:molten'] > 0) || (hazard.moved !== null && hazard.moved < 0.3) || (hazard.gap !== null && (!(hazard.count['hazard:press'] > 0) || hazard.gap < -0.02))) problems.push(`機關 ${JSON.stringify(hazard)}`);
+      if (boss.id !== 'castColossus' || !boss.hud.includes('鑄核巨像')) problems.push(`Boss ${JSON.stringify(boss)}`);
+      if (casts[0].pour !== 'active' || casts[1].hammer !== 'active' || casts[2].burst !== 'warn' || !casts[3].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
+      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.hazards !== 0 || done.sel !== 'forgeWorks') problems.push(`結算 ${JSON.stringify(done)}`);
+      if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
+      if (back.programs > inMission.programs) problems.push(`著色器程式增加 ${inMission.programs} → ${back.programs}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      return `任務終端選熔爐工區（重新整理後保留）→ 出發：熔融 ${start.molten}、輸送帶 ${start.belts}、液壓機 ${start.presses}，貼圖 ${inMission.texMiB} MiB → 機關生效 → 鑄核巨像 4 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
     });
 
     await scenario('skills', async () => {

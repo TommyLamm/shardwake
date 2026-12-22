@@ -1616,7 +1616,7 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     recipe(1.4, [tone('square', 415, { gain: 0.25, env: { attack: 0.02, hold: 0.4, decay: 0.1 }, filter: { type: 'lowpass', freq: 1400 } }), tone('square', 330, { gain: 0.25, delay: 0.6, env: { attack: 0.02, hold: 0.45, decay: 0.15 }, filter: { type: 'lowpass', freq: 1300 } })], {
       reverb: { mix: 0.45, decay: 1.4, size: 1 },
     }),
-    { gainDb: -16, variants: 1, spatial: true, minInterval: 4 },
+    { gainDb: -16, variants: 3, spatial: true, minInterval: 4 },
   ),
   'hazard.pressWarn': sound(
     'ambient',
@@ -1654,7 +1654,7 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
   'boss.burstWarn': sound(
     'enemy',
     recipe(3.0, [tone('saw', 70, { freqEnd: 280, glide: 2.6, gain: 0.5, env: { attack: 2.4, decay: 0.5 }, filter: { type: 'lowpass', freq: 1200 }, amFreq: 7, amDepth: 0.4 }), noise('pink', { gain: 0.5, env: { attack: 2.5, decay: 0.4 }, filter: { type: 'bandpass', freq: 600, q: 0.8 } })]),
-    { gainDb: -3, variants: 1, spatial: true, priority: 85, minInterval: 0.5 },
+    { gainDb: -3, variants: 3, spatial: true, priority: 85, minInterval: 0.5 },
   ),
   'boss.burst': sound('enemy', recipe(1.4, [thud(44, 0.5, 1), noise('pink', { gain: 0.9, env: { attack: 0.01, hold: 0.2, decay: 1.0 }, filter: { type: 'lowpass', freq: 1800 } })]), {
     gainDb: -1,

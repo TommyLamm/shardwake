@@ -595,7 +595,7 @@ describe('受擊範圍、掉落與難度', () => {
     for (const def of ALL_ENEMY_DEFS) {
       const e = m.spawn(def, def.locomotion === 'flying' ? v(x, 5, -2) : v(x, 0, -2))!;
       expect(e, def.id).not.toBeNull();
-      x += 5;
+      x += 3.5;
     }
     run(m, 0.05);
     for (const e of m.enemies) {
