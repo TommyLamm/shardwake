@@ -7,7 +7,7 @@
 //        --runs 每項：生態區:種子（十六進位）:難度（1 起算）:目標（exterminate／uplink／cores／assassinate／boss）
 //        [--json out.json]（預設 artifacts/playthrough/result.json）[--budget 280]（整批的真實時間上限，秒；到了就不再開始下一輪）
 //        [--shots 資料夾]（卡住與結束時截圖）[--verbose]（每 10 秒模擬時間印一次狀態）[--bot-seed 1][--aim-noise 0.7]
-//        [--dev-boss]（開發用：直接從 Boss 大門前開始；這種結果標成 dev，不算完整通關）
+//        [--dev-boss [--dev-p3]]（開發用：直接從 Boss 大門前開始；--dev-p3 再跳到第三階段；這種結果標成 dev，不算完整通關）
 // 結束碼：全部完成 0；有任務失敗、卡住或逾時 1。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -157,12 +157,14 @@ async function driveUntil(page, r, out, shot, cond, simLimit) {
 
 // 開發用：主要目標直接完成並站到 Boss 大門前（只用來快速除錯 Boss 戰的行為）。
 const DEV_BOSS = `(() => {
+  const DEV_P3 = ${flag('dev-p3')};
   const sw = window.__shardwake;
   const run = sw.missionFlow.flow.run;
   for (const e of run.mission.content.encounters) run.cleared.add(e.room);
   if (run.stageKind === 'primary') { run.uplinkState = 'done'; run.targetKilled = true; for (const c of run.cores) c.state = 'deposited'; }
   const d = run.mission.layout.bossDoor.world.pos, c = run.plan.arena.checkpoint.pos;
   const l = Math.hypot(d[0] - c[0], d[2] - c[2]);
+  if (DEV_P3) sw.bus.on('boss:phase', (e) => { if (e.stage === 'start' && e.phase < 2) setTimeout(() => sw.boss.system.boss.forcePhaseClear(), 0); });
   sw.player.teleport({ x: d[0] + ((d[0] - c[0]) / l) * 3, y: d[1] + 0.1, z: d[2] + ((d[2] - c[2]) / l) * 3 }, 0);
 })()`;
 

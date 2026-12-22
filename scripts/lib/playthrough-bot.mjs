@@ -866,42 +866,54 @@ export function installPlaythroughBot(opts) {
       return;
     }
   }
-  /** 用抓鉤上高台：站在高台內側下方 → 勾台緣 → 放開後往台面中央修正。 */
+  /**
+   * 用抓鉤上高台：站在跑牆柱靠場中央的一側（約 9 m），勾柱頂的抓鉤柱，升到柱頂附近按跳脫鉤，靠剩下的速度、二段跳與噴射甩到柱子後面的高台
+   * （tests/playthrough-fixes.test.ts 用同一套輸入驗證四座高台都上得去）。直接勾高台會撞到台底。
+   */
   function climb() {
     const A = arenaInfo();
     const f = feet();
-    const b = sys.boss.position;
     if (!S.climb) {
       let best = null;
       let bd = Infinity;
       for (const p of A.platforms) {
-        const d = h2(p, f) - Math.min(20, h2(p, b)) * 0.3 + (S.climbFail?.get(p) ?? 0) * 12;
-        if (d < bd) {
-          bd = d;
-          best = p;
+        const ix = Math.sign(A.center.x - p.x);
+        const iz = Math.sign(A.center.z - p.z);
+        const py = A.pylons.reduce((m, q) => (h2(q, p) < h2(m, p) ? q : m));
+        const post = { x: py.x, y: A.g.floorY + 11.6, z: py.z };
+        for (const ang of [20, 70]) {
+          const s = { x: py.x + ix * Math.cos(ang * DEG) * 9, y: A.g.floorY, z: py.z + iz * Math.sin(ang * DEG) * 9 };
+          const key = `${fmt(p)}${ang}`;
+          const d = h2(s, f) + (S.climbFail?.get(key) ?? 0) * 12 + bossDanger(s, false) * 2;
+          if (d < bd) {
+            bd = d;
+            best = { p, s, post, key };
+          }
         }
       }
-      S.climb = { p: best, st: 'move', t: S.t };
+      S.climb = { ...best, st: 'move', t: S.t };
     }
     const C = S.climb;
-    const inward = dir2(C.p, A.center);
-    goalKey(`climb:${C.t.toFixed(0)}`);
-    const stand = { x: C.p.x + inward.x * 9.5, y: A.g.floorY, z: C.p.z + inward.z * 9.5 };
-    const edge = { x: C.p.x + Math.sign(inward.x) * 2.95, y: C.p.y - 0.25, z: C.p.z + Math.sign(inward.z) * 1.2 };
     const gr = player.state.abilities.grapple;
+    const top = C.p.y;
+    const v = player.velocity;
+    if (R.climbs.tries <= 3 && C.st !== 'move' && S.t - (C.log ?? 0) > 0.2) {
+      C.log = S.t;
+      (R.climbLog ??= []).push([C.st, gr.phase, ...fmt(f), r1(v.y), player.state.state]);
+    }
+    goalKey(`climb:${C.t.toFixed(0)}`);
     if (C.st === 'move') {
-      arenaSteer(stand);
-      if (S.t - C.t > 10) S.climb = null;
-      if (h2(f, stand) < 1.6 && player.state.grounded && gr.ready) {
+      arenaSteer(C.s);
+      if (S.t - C.t > 12) S.climb = null;
+      if (h2(f, C.s) < 1.2 && player.state.grounded && gr.ready) {
         C.st = 'aim';
         C.t = S.t;
       }
       return;
     }
+    look(C.post, 'grapple');
     if (C.st === 'aim') {
-      look(edge, 'grapple');
-      S.wish = h2(f, stand) > 1 ? dir2(f, stand) : null;
-      if (S.aimError < 0.6 * DEG && gr.ready) {
+      if (S.t - C.t > 0.2 && S.aimError < 0.4 * DEG && gr.ready) {
         C.st = 'pull';
         C.t = S.t;
         R.climbs.tries++;
@@ -909,38 +921,38 @@ export function installPlaythroughBot(opts) {
       } else if (S.t - C.t > 3) S.climb = null;
       return;
     }
-    // pull / over
-    const top = C.p.y;
     if (C.st === 'pull') {
-      look(edge, 'grapple');
-      if (f.y > top - 1.2 || (S.t - C.t > 0.5 && gr.phase !== 'attached' && gr.phase !== 'flying')) {
-        S.hook = false;
+      if (f.y > A.g.floorY + 8 || (S.t - C.t > 0.4 && gr.phase !== 'attached' && gr.phase !== 'flying')) {
+        // 抓鉤中按跳：脫鉤並上拋。
+        if (gr.phase === 'attached') press('jump', 2);
         C.st = 'over';
         C.t = S.t;
       }
       return;
     }
-    S.hook = false;
-    const d = h2(f, C.p);
-    // 台面上方：速度會衝過頭時反向修正。
-    const stop = { x: C.p.x - player.velocity.x * 0.35, y: top, z: C.p.z - player.velocity.z * 0.35 };
-    S.wish = dir2(f, stop);
-    if (!player.state.grounded) {
-      if (f.y < top + 0.4 && player.velocity.y < 3) {
-        if (player.state.abilities.doubleJump.remaining > 0) press('jump', 3);
-        else S.jet = true;
-      } else if (d > 2.4 && player.velocity.y < 1) S.jet = true;
+    S.hook = S.keys.has('jump') && gr.phase === 'attached';
+    // 落在柱頂：從柱頂跳過去。
+    if (player.state.grounded && f.y > A.g.floorY + 9.5 && f.y < top - 0.5) {
+      S.wish = dir2(f, C.p);
+      if (S.steps % 30 === 0) press('jump', 3);
+      if (S.t - C.t > 9) S.climb = null;
+      return;
+    }
+    const inside = Math.abs(f.x - C.p.x) < 3.4 && Math.abs(f.z - C.p.z) < 3.4;
+    S.wish = f.y < top - 0.1 && inside ? null : dir2({ x: f.x + v.x * 0.3, z: f.z + v.z * 0.3 }, C.p);
+    if (!player.state.grounded && v.y < 0 && (f.y < top + 0.3 || h2(f, C.p) > 3)) {
+      if (player.state.abilities.doubleJump.remaining > 0) press('jump', 3);
+      else S.jet = true;
     }
     if (player.state.grounded && f.y > top - 0.5) {
       R.climbs.ok++;
       S.climb = null;
       progress();
-    } else if (S.t - C.t > 4 || (player.state.grounded && S.t - C.t > 0.5)) {
-      (S.climbFail ??= new Map()).set(C.p, (S.climbFail.get(C.p) ?? 0) + 1);
+    } else if (S.t - C.t > 6 || (player.state.grounded && S.t - C.t > 0.4)) {
+      (S.climbFail ??= new Map()).set(C.key, (S.climbFail.get(C.key) ?? 0) + 1);
       S.climb = null;
     }
-  }
-  function bossFight() {
+  }  function bossFight() {
     const A = arenaInfo();
     const f = feet();
     const boss = sys.boss;
@@ -959,7 +971,7 @@ export function installPlaythroughBot(opts) {
     if (canHit) {
       if (p3) {
         const c = boss.coreCenter({ x: 0, y: 0, z: 0 });
-        if (boss.weakExposed) bossAim = { p: { x: c.x, y: c.y + 0.62, z: c.z }, r: 0.4 };
+        if (boss.weakExposed) bossAim = { p: { x: c.x, y: c.y + 0.72, z: c.z }, r: 0.4 };
       } else {
         const a = boss.emitterCenter(0, { x: 0, y: 0, z: 0 });
         const c = boss.emitterCenter(1, { x: 0, y: 0, z: 0 });
@@ -995,8 +1007,8 @@ export function installPlaythroughBot(opts) {
     S.climb = null;
     S.hook = false;
     if (onTop) {
-      if (!p3 || !reserveOk) {
-        // 下去撿彈藥：往場中央走下台。
+      if (!p3) {
+        // 還沒到第三階段：往場中央走下台。
         S.wish = dir2(f, A.center);
         return;
       }

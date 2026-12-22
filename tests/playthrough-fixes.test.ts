@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AMMO_SUPPLY_CONFIG, AmmoSupply, outOfAmmo, type SupplyWeapon } from '@/loot/AmmoSupply';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { AMMO_CONFIG, ammoCostOf, weaponPoolOf, type AmmoPoolId } from '@/weapons/AmmoPools';
 import { defaultLoadout } from '@/weapons/archetypes';
+import { Physics } from '@/physics/Physics';
+import { BOSS_ARENA, bossArenaPrimitives } from '@/world/levels/BossArena';
+import { MovementSim } from './helpers/movementSim';
 
 const DT = 1 / 120;
 const gun = (ammo: number, reserve: number, heatDef: unknown = null): SupplyWeapon => ({ ammo, reserve, heatDef });
@@ -64,5 +67,56 @@ describe('M5-08 緊急補給（自動試玩：Boss 戰彈藥耗盡無法繼續�
     expect(t.spawned).toEqual([]);
     t.run(1);
     expect(t.spawned.length).toBe(2);
+  });
+});
+
+describe('M5-08 自動試玩：Boss 第三階段的高台', () => {
+  beforeAll(() => Physics.init());
+
+  it('起始移動能力從地面上得了四座高台：勾跑牆柱頂的抓鉤柱，柱頂附近按跳脫鉤後甩過去', () => {
+    const prim = bossArenaPrimitives();
+    BOSS_ARENA.platforms.forEach(([px, pz], i) => {
+      const [cx, cz] = BOSS_ARENA.pylons[i]!;
+      const a = (20 * Math.PI) / 180;
+      const x0 = cx + Math.sign(BOSS_ARENA.center[0] - px) * Math.cos(a) * 9;
+      const z0 = cz + Math.sign(BOSS_ARENA.center[1] - pz) * Math.sin(a) * 9;
+      const yaw = Math.atan2(-(cx - x0), -(cz - z0));
+      const sim = new MovementSim({ primitives: prim, spawn: { pos: [x0, 0, z0], yaw } });
+      sim.step(20);
+      const p = sim.player.position;
+      const v = sim.player.velocity;
+      sim.input.setYaw(yaw).setPitch(Math.atan2(11.6 - p.y - 1.65, Math.hypot(cx - p.x, cz - p.z)));
+      sim.step(2);
+      sim.input.down('grapple');
+      expect(sim.runUntil(() => p.y > 8, 2), `高台 ${i}：抓鉤沒有拉上去`).not.toBeNull();
+      sim.input.tap('jump').up('grapple');
+      let doubled = false;
+      const landed = sim.runUntil((s) => {
+        const dx = px - (p.x + v.x * 0.3);
+        const dz = pz - (p.z + v.z * 0.3);
+        const l = Math.hypot(dx, dz) || 1;
+        const under = p.y < BOSS_ARENA.platformTop - 0.1 && Math.abs(p.x - px) < 3.4 && Math.abs(p.z - pz) < 3.4;
+        const wx = under ? 0 : dx / l;
+        const wz = under ? 0 : dz / l;
+        s.input.setMove(wx * Math.cos(yaw) - wz * Math.sin(yaw), -wx * Math.sin(yaw) - wz * Math.cos(yaw));
+        if (!s.player.grounded && v.y < 0 && (p.y < BOSS_ARENA.platformTop + 0.3 || Math.hypot(p.x - px, p.z - pz) > 3)) {
+          if (!doubled) s.input.tap('jump');
+          else s.input.down('jump');
+          doubled = true;
+        } else s.input.up('jump');
+        // 落在柱頂（10 m）：再跳一次過去。
+        if (s.player.grounded && p.y > 9.5 && p.y < BOSS_ARENA.platformTop - 0.5) {
+          doubled = false;
+          s.input.tap('jump');
+          return false;
+        }
+        return s.player.grounded;
+      }, 6);
+      expect(landed, `高台 ${i}`).not.toBeNull();
+      expect(p.y, `高台 ${i} 落在 ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`).toBeGreaterThan(BOSS_ARENA.platformTop - 0.5);
+      // 台面半寬 3 m，加上玩家半徑（可以站在邊緣）。
+      expect(Math.max(Math.abs(p.x - px), Math.abs(p.z - pz))).toBeLessThan(3.5);
+      sim.dispose();
+    });
   });
 });
