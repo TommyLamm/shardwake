@@ -1,6 +1,6 @@
 // 音樂的離線量測（M5-06）：用 OfflineAudioContext 以遊戲的播放器與音色渲染一段樂曲。
 // 回報渲染時間佔音訊長度的比例（音訊執行緒 CPU 佔用的估計：單一執行緒、不含其他音效）、響度與峰值、每半秒的響度（找斷音）。
-// 只在瀏覽器使用（調參面板、check:browser 的 music 情境）；不支援 OfflineAudioContext 時回傳 null。
+// 只在瀏覽器使用（調參面板、check:browser 的 music 情境）；不支援 OfflineAudioContext 或它的 suspend（Firefox）時回傳 null。
 import type { InstrumentBank } from '@/audio/music/InstrumentBank';
 import type { MusicConfig } from '@/audio/music/MusicConfig';
 import { MusicPlayer } from '@/audio/music/MusicPlayer';
@@ -30,7 +30,7 @@ const toDb = (x: number): number => (x > 0 ? 20 * Math.log10(x) : Number.NEGATIV
 
 export async function renderMusic(bank: InstrumentBank, config: MusicConfig, opts: MusicRenderOptions): Promise<MusicRenderReport | null> {
   const g = globalThis as unknown as { OfflineAudioContext?: typeof OfflineAudioContext };
-  if (!g.OfflineAudioContext) return null;
+  if (!g.OfflineAudioContext || typeof g.OfflineAudioContext.prototype.suspend !== 'function') return null;
   const sr = 48000;
   const ctx = new g.OfflineAudioContext(2, Math.ceil(opts.seconds * sr), sr);
   const player = new MusicPlayer({

@@ -1,6 +1,7 @@
-// 無頭瀏覽器工具（M1-16）：只用 Node 內建模組與本機已安裝的 Chrome／Edge，不下載任何瀏覽器。
-//   - findBrowser(name)：找 chrome／edge 的執行檔（環境變數 SW_CHROME／SW_EDGE 可覆寫）。
+// 無頭瀏覽器工具（M1-16）：只用 Node 內建模組與本機已安裝的 Chrome／Edge／Firefox，不下載任何瀏覽器。
+//   - findBrowser(name)：找 chrome／edge／firefox 的執行檔（環境變數 SW_CHROME／SW_EDGE／SW_FIREFOX 可覆寫）。
 //   - launchBrowser({ browser, width, height, flags })：以獨立的暫存使用者資料夾啟動 headless，回傳 CDP 連線；
+//     Firefox（M5-08）改用 WebDriver BiDi，介面相同（lib/firefox.mjs）。
 //     close() 只結束自己啟動的程序並刪除暫存資料夾，不影響使用者開著的瀏覽器視窗。
 //   - serveDir(dir, { port })：極簡靜態伺服器（給 cover／perf 腳本直接開 dist/）。
 // CDP 以 flatten session 操作：browser.newPage(url) 回傳 { send, on, evaluate, waitFor, screenshot, close }。
@@ -9,6 +10,7 @@ import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSy
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
+import { launchFirefox } from './firefox.mjs';
 
 const CANDIDATES = {
   chrome: [
@@ -27,11 +29,17 @@ const CANDIDATES = {
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     '/usr/bin/microsoft-edge',
   ],
+  firefox: [
+    process.env.SW_FIREFOX,
+    'C:/Program Files/Mozilla Firefox/firefox.exe',
+    '/Applications/Firefox.app/Contents/MacOS/firefox',
+    '/usr/bin/firefox',
+  ],
 };
 
 export function findBrowser(name = 'chrome') {
   const list = CANDIDATES[name];
-  if (!list) throw new Error(`未知的瀏覽器：${name}（chrome／edge）`);
+  if (!list) throw new Error(`未知的瀏覽器：${name}（chrome／edge／firefox）`);
   const found = list.find((p) => p && existsSync(p));
   if (!found) throw new Error(`找不到 ${name}，可用環境變數 SW_${name.toUpperCase()} 指定執行檔`);
   return found;
@@ -51,9 +59,12 @@ export const GPU_FLAGS = [
   '--autoplay-policy=no-user-gesture-required',
 ];
 
-export async function launchBrowser({ browser = 'chrome', width = 1920, height = 1080, flags = GPU_FLAGS, headless = true } = {}) {
+export async function launchBrowser({ browser = 'chrome', width = 1920, height = 1080, flags = GPU_FLAGS, headless = true, prefs, userDataDir } = {}) {
   const exe = findBrowser(browser);
-  const userDir = mkdtempSync(join(tmpdir(), `sw-${browser}-`));
+  if (browser === 'firefox') return launchFirefox({ exe, width, height, flags, headless, prefs });
+  // userDataDir：指定並保留設定檔（量「第二次啟動」有著色器快取的情況）；預設用全新的暫存資料夾，結束後刪除。
+  const userDir = userDataDir ?? mkdtempSync(join(tmpdir(), `sw-${browser}-`));
+  if (userDataDir) rmSync(join(userDir, 'DevToolsActivePort'), { force: true });
   const args = [
     ...(headless ? ['--headless=new'] : []),
     '--remote-debugging-port=0',
@@ -65,6 +76,8 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
+    // Edge 會以這個旗標重新啟動自己（原本的程序立刻結束）；直接帶上就不會換程序。
+    ...(browser === 'edge' ? ['--edge-skip-compat-layer-relaunch'] : []),
     ...flags,
     'about:blank',
   ];
@@ -182,7 +195,7 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
     ws.close();
     for (let i = 0; i < 40 && !exited; i++) await sleep(50);
     if (!exited) proc.kill();
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 20 && !userDataDir; i++) {
       try {
         rmSync(userDir, { recursive: true, force: true });
         break;
