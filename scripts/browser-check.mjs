@@ -63,6 +63,7 @@
 //               （兩段確認、裝備中的武器彈匣不補滿）→ 960×540 版面 → 深潛途中重新整理後保留。有 --shots 時存下 M5-03-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
+//   upgrade     M5-08：v0.2.0、v0.4.0 當時寫出的豐富存檔 → 背包與裝備正確 → 任務並返回 → 重新整理後仍正確。有 --shots 時存下 M5-08-upgrade-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
@@ -94,6 +95,7 @@ import { endgameScenario } from './lib/endgame-check.mjs';
 import { INSTALL_PAD, PAD_HELP } from './lib/pad-help.mjs';
 import { platformScenario } from './lib/platform-check.mjs';
 import { quantizePng } from './lib/png.mjs';
+import { upgradeScenario } from './lib/upgrade-check.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -3451,6 +3453,9 @@ try {
         await page.close();
       }
     });
+    await scenario('upgrade', () =>
+      upgradeScenario({ newPage: (path) => browser.newPage(`${server.url}${path}`), bootState, realErrors, shot: async (name, page) => saveShot(name, quantizePng(await page.screenshot(), 256)) }),
+    );
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。
       const page = await browser.newPage(`${server.url}#debug&nolock`);

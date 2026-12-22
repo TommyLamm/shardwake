@@ -1,7 +1,8 @@
 // M5-03 的瀏覽器情境「endgame」（由 browser-check.mjs 呼叫）：
 // 新存檔只有難度 1 → 完成任務解鎖難度 2 → 深潛兩層後撤離（獎金池只發放一次）→ 工坊三種操作（真的滑鼠點擊、兩段確認、裝備中的武器彈匣不補滿）
 // → 小視窗版面 → 重新整理後全部保留。有 --shots 時存下 M5-03-*.png。
-const WAIT = `const sw = window.__shardwake;
+/** 頁面端的共用函式（upgrade 情境與 scripts/soak.mjs 也使用）。 */
+export const WAIT = `const sw = window.__shardwake;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, ms, what) => { const end = performance.now() + ms; while (!fn()) { if (performance.now() > end) throw new Error('逾時：' + what); await wait(50); } };
   const menu = () => document.documentElement.dataset.swMenu;
