@@ -342,6 +342,8 @@ export const NIGHT_LOOK: LookProfile = {
     // 冷卻核心（M5-04a）的白色隔熱牆與結霜面，同樣的處理。
     frostPanel: { base: 0.6 },
     iceSheet: { base: 0.6 },
+    // 穹頂花園（M5-04c）的暖白牆板。
+    gardenPanel: { base: 0.6 },
   },
 };
 

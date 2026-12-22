@@ -93,7 +93,7 @@ export interface GameEvents {
   /** 開始攀爬；height 為邊緣高度（腳底以上，m），duration 為動作時間（武器短暫放低用）。 */
   'player:mantle': { height: number; duration: number; fromState: string };
   /** 空中能力重置（M1-07 的二段跳次數；重生時另外補滿燃料、Dash 充能並清除抓鉤冷卻）：著地、開始跑牆、抓鉤附著、重生。 */
-  'player:airReset': { reason: 'land' | 'wallRun' | 'grapple' | 'respawn' };
+  'player:airReset': { reason: 'land' | 'wallRun' | 'grapple' | 'respawn' | 'launch' };
 
   // ── player：二段跳、噴射、Dash、抓鉤（M1-07）───────────
   // HUD（M1-14）、音效（M1-13）、鏡頭（M1-08）使用；唯讀狀態見 player.abilities.state。
