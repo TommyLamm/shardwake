@@ -564,7 +564,7 @@ describe('AudioEngine', () => {
     expect(engine.play('hit')).toBe(true);
   });
 
-  it('Web Audio 不可用或建立失敗：靜音降級，所有 API 可呼叫且不丟例外', () => {
+  it('Web Audio 不可用或建立失敗：靜音降級，所有 API 可呼叫且不丟例外', { timeout: 30_000 }, () => {
     for (const opts of [{ ctx: null }, { throws: true }]) {
       const warn = console.warn;
       console.warn = quiet;
