@@ -16,7 +16,8 @@ import { PROGRESSION_CONFIG, type ProgressionConfig } from '@/progression/config
 import { sanitizeRanks, type Ranks } from '@/progression/Progression';
 import { SKILL_NODES, SKILL_TREE_IDS, nodePerkParams, type SkillNodeDef, type SkillTreeId } from '@/progression/skills';
 import { applySkillStats, weaponModsFrom } from '@/progression/SkillSystem';
-import { createPlayerStats, type PlayerStats } from '@/stats/PlayerStats';
+import { createPlayerStats, type PlayerStatId, type PlayerStats } from '@/stats/PlayerStats';
+import type { StatMod } from '@/stats/StatAggregator';
 import { createArchetype } from '@/weapons/archetypes';
 import { createWeaponMods } from '@/weapons/Weapon';
 import { cloneWeaponDef, type WeaponDef } from '@/weapons/WeaponDef';
@@ -75,16 +76,16 @@ export function buildRanks(tree: SkillTreeId | null, level: number, cfg: Readonl
   return out;
 }
 
-type Perks = (id: string) => Record<string, number> | null;
+export type Perks = (id: string) => Record<string, number> | null;
 
-function perkLookup(ranks: Ranks, nodes: readonly SkillNodeDef[]): Perks {
+export function perkLookup(ranks: Ranks, nodes: readonly SkillNodeDef[]): Perks {
   const map = new Map<string, Record<string, number>>();
   for (const n of nodes) if (n.perk && (ranks[n.id] ?? 0) > 0) map.set(n.perk.id, nodePerkParams(n, ranks[n.id]!));
   return (id) => map.get(id) ?? null;
 }
 
 /** 套用技能後的武器（平均每發傷害、彈匣、換彈、射速）。 */
-function effectiveWeapon(base: WeaponDef, stats: PlayerStats, perks: Perks): WeaponDef {
+export function effectiveWeapon(base: Readonly<WeaponDef>, stats: PlayerStats, perks: Perks): WeaponDef {
   const m = BALANCE_MODEL;
   const mods = createWeaponMods();
   weaponModsFrom(stats, base.archetype, mods);
@@ -156,12 +157,25 @@ function survivalTime(stats: PlayerStats, perks: Perks, dps: number, killEvery: 
   return m.survivalCap;
 }
 
+/** 裝備的影響（M5-08 平衡總表；省略時只看技能，與 M5-01 的表相同）。 */
+export interface BuildGear {
+  /** 模組的玩家數值修正與事件效果（moduleEffects）。 */
+  mods?: readonly StatMod<PlayerStatId>[];
+  perks?: readonly { id: string; params: Record<string, number> }[];
+  /** 武器傷害倍率（物品等級的 levelScale）。 */
+  weaponScale?: number;
+  /** 敵人傷害的額外倍率（深潛）。 */
+  damage?: number;
+}
+
 /** 一份配點在某個難度下的結果。 */
-export function evaluateBuild(ranks: Ranks, difficulty = 0, nodes: readonly SkillNodeDef[] = SKILL_NODES): BuildResult {
+export function evaluateBuild(ranks: Ranks, difficulty = 0, nodes: readonly SkillNodeDef[] = SKILL_NODES, gear: Readonly<BuildGear> = {}): BuildResult {
   const m = BALANCE_MODEL;
   const stats = createPlayerStats({ movement: defaultMovementConfig(), health: PLAYER_HEALTH_CONFIG });
   applySkillStats(stats, nodes, (id) => ranks[id] ?? 0);
-  const perks = perkLookup(ranks, nodes);
+  if (gear.mods) stats.setSource('balance:gear', 'gear', gear.mods);
+  const skillPerks = perkLookup(ranks, nodes);
+  const perks: Perks = (id) => skillPerks(id) ?? gear.perks?.find((p) => p.id === id)?.params ?? null;
   const scale = difficultyScale(difficulty, undefined, unitScale());
   const pools = { shield: SENTINEL.defense.shield * scale.health, armor: SENTINEL.defense.armor * scale.health, hull: SENTINEL.defense.hull * scale.health };
   const maxShield = stats.get('maxShield');
@@ -169,6 +183,7 @@ export function evaluateBuild(ranks: Ranks, difficulty = 0, nodes: readonly Skil
   let chain = 0;
   for (const id of m.weapons) {
     const def = effectiveWeapon(createArchetype(id)!, stats, perks);
+    def.damage.base *= gear.weaponScale ?? 1;
     const shot = def.damage.base * Math.max(1, def.fire.pellets);
     const single = timeToKill(def, { id: 'sentinel', name: '', ...pools }, { cap: 600 });
     const burst = perks('skill.elementBurst');
@@ -183,7 +198,7 @@ export function evaluateBuild(ranks: Ranks, difficulty = 0, nodes: readonly Skil
     ttk += single / m.weapons.length;
     chain += timeToKill(def, { id: 'sentinel', name: '', ...left }, { cap: 600 }) / m.weapons.length;
   }
-  const dps = enemyDps(SENTINEL) * scale.damage * m.attackers * m.enemyAccuracy;
+  const dps = enemyDps(SENTINEL) * scale.damage * (gear.damage ?? 1) * m.attackers * m.enemyAccuracy;
   return { ttk, chainTtk: chain, survival: survivalTime(stats, perks, dps, chain + m.killGap), maxShield, moveSpeed: stats.get('moveSpeed') };
 }
 
