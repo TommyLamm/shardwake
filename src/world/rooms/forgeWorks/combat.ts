@@ -1,0 +1,286 @@
+// 熔爐工區（M5-04b）：小型戰鬥 ×3、大型戰鬥 ×3（多層、可跑牆、熔融池、輸送帶與液壓機）。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
+import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
+import { SIGN } from '@/world/rooms/RoomKit';
+import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import { FORGE_PARAMS } from '@/world/rooms/forgeWorks/params';
+
+/** 小型戰鬥「鍛壓間」：中線上兩台輪流下壓的液壓機，東西兩側 3 m 的平台；三個門（南、北、東），東門的輸送帶往內送。 */
+export function forgeStamping(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-stamping'];
+  const k = new ForgeKit('forge-stamping', p.size, cfg);
+  k.door('s', 'S', 0);
+  k.door('n', 'N', 0);
+  k.door('e', 'E', -6);
+  k.shell();
+  k.press('n', 0, -5.6, 3.6, 3.6, 0);
+  k.press('s', 0, 5.6, 3.6, 3.6, 0.5);
+  k.machine('core', 0, 0, 'x', 'S');
+  k.crucible('crucible-w', -5.8, 0, 3.4, 7);
+  k.crucible('crucible-e', 5.8, 0, 3.4, 7);
+  k.coverAt(-5.8, 0, 3.4, 3.4, 'S');
+  k.coverAt(5.8, 0, 3.4, 3.4, 'N');
+  k.belt('feed', 4.5, -7.6, 13, -4.4, 'W', 2.6);
+  k.terrace('terrace-w', -15, -13, -9, 12, 3, { edges: ['E'] });
+  k.ramp('ramp-w', 'cityTerrace', -6, -10.8, 4, 3, 6, 'W');
+  k.railing('rail-w', 'z', -8, 12, -9.05, 3);
+  k.link('drop-w', [-9.5, 3, 9], [-7.5, 0, 9], false);
+  k.terrace('terrace-e', 9, 2, 15, 12, 3, { edges: ['W', 'N'] });
+  k.ramp('ramp-e', 'cityTerrace', 6, 10.5, 4, 3, 6, 'E');
+  k.link('drop-e', [9.5, 3, 4], [7.8, 0, 3.4], false);
+  k.runPanel('n-e', 'N', 5, 14, 1, 7);
+  k.runPanel('s-w', 'S', -14, -5, 3.5, 9);
+  k.grapple('center', 0, 11, 0, k.H - 0.2);
+  k.grapple('ne', 11, 9, -10, k.H - 0.2);
+  k.cover('cv-ne', 10, -11, 2.4, 1, 1.1, 'S');
+  k.cover('cv-w', -12, -4, 2, 1, 1.1, 'S', 3);
+  k.cover('cv-e', 12, 8, 2, 1, 1.1, 'S', 3);
+  k.spawn('north', 8, -13).spawn('north', -4, -14).spawn('west', -12, -8, 3).spawn('west', -12, 8, 3);
+  k.spawn('east', 12, 6, 3).spawn('center', 9, -2).spawn('center', -8, 3.5).spawn('south', 12, 13.5);
+  k.sign('鍛壓間', '鍛壓機 A／B・交替下壓', [0, 10, -14.85], 0, 2, SIGN.orange);
+  k.sign('壓板下勿停留', undefined, [-14.85, 8, 0], 90, 1.1, SIGN.white);
+  k.zone('terrace-w', '西平台', [-15, 3, -13], [-9, 7, 12], { pos: [-12, 3, 0], yaw: -90 });
+  return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}
+
+/** 小型戰鬥「鑄模工間」：三排高模具架隔出兩條走道，北走道是熔融池、南走道是輸送帶；東側 4.5 m 的檢修步道，西牆的跑牆面板。 */
+export function forgeMolds(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-molds'];
+  const k = new ForgeKit('forge-molds', p.size, cfg);
+  k.door('s', 'S', 0);
+  k.door('w', 'W', -8);
+  k.shell();
+  k.terrace('gantry', 8, -16, 13, 7, 4.5, { edges: ['W'] });
+  for (let z = -14; z <= 6; z += 5) k.box(null, 'cityTrim', [8.1, 0, z - 0.3], [8.7, 3.9, z + 0.3]);
+  k.ramp('gantry-ramp', 'cityTerrace', 10.5, 11.5, 5, 4.5, 9, 'N');
+  k.railing('gantry-rail', 'z', -16, -1, 8.05, 4.5);
+  k.link('gantry-drop', [8.5, 4.5, 2], [6.5, 0, 2], false);
+  [-11, -3, 5].forEach((z, i) => {
+    k.mold(`mold-${i}-a`, 1.5, z, 5, 1.2, 'S');
+    k.mold(`mold-${i}-b`, -5.5, z, 4, 1.2, 'N');
+    k.sign(`模具列 ${'ABC'[i]}`, undefined, [1.5, 3.3, z + 0.7], 0, 0.42, i === 1 ? SIGN.cyan : SIGN.orange);
+  });
+  k.molten('lane-n', -2.6, -9.2, 4, -4.8);
+  k.belt('lane-s', -7.4, -0.4, 4, 2.6, 'E', 2.6);
+  k.press('exit', -3, 10, 3, 3, 0.3);
+  k.runPanel('w', 'W', -3, 15, 1, 8);
+  k.grapple('north', 3, 10, -13, k.H - 0.2);
+  k.grapple('south', 3, 10, 12, k.H - 0.2);
+  k.machine('machine-1', -10, -14.5, 'x', 'S');
+  k.spawn('north', 4, -14).spawn('north', -5, -14).spawn('east', 10.5, -12, 4.5).spawn('east', 10.5, 4, 4.5);
+  k.spawn('west', -10, 7).spawn('west', -10, 13).spawn('center', -5.5, -7);
+  k.sign('鑄模工間', '砂模 12 列・冷卻中', [0, 9, -16.85], 0, 2.2, SIGN.orange);
+  k.sign('↑ 檢修步道', undefined, [12.85, 7.5, -4], -90, 0.9, SIGN.white);
+  k.zone('gantry', '檢修步道', [8, 4.5, -16], [13, 8, 7], { pos: [10.5, 4.5, -6], yaw: 0 });
+  return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}
+
+/** 小型戰鬥「吊車橋廊」：東門地面、西門高 6 m；吊車橋下方的低層是熔融池（南牆可跑牆越過），主線走坡道上橋。 */
+export function forgeGantry(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-gantry'];
+  const k = new ForgeKit('forge-gantry', p.size, cfg);
+  k.door('e', 'E', 4);
+  k.door('w', 'W', -4, 6);
+  k.shell();
+  k.terrace('deck', -17, -9, -2, 1, 6, { thickness: 0.8, edges: ['S', 'E'] });
+  k.ramp('ramp', 'cityPaving', 5, -4, 8, 6, 14, 'W');
+  for (const x of [-5, -10, -15]) for (const z of [-8, 0]) k.box(`col-${x}-${z}`, 'cityTrim', [x - 0.45, 0, z - 0.45], [x + 0.45, 5.2, z + 0.45]);
+  k.box('deck-beam-s', 'cityTrim', [-17, 4.6, 0.6], [-2, 5.2, 1]);
+  k.railing('deck-rail', 'x', -17, -5, 0.95, 6);
+  k.link('deck-drop', [-3.5, 6, 0.5], [-1.5, 0, 2.6], false);
+  k.molten('low', -14, 3, -4, 8);
+  k.belt('in', 2, 1.4, 13, 4.4, 'W', 2.6);
+  k.press('low', 9, 9, 3, 3, 0);
+  k.runPanel('s-w', 'S', -16, -2, 1, 8);
+  k.runPanel('s-e', 'S', 2, 16, 1, 8);
+  k.crucible('crucible-ne', 14, -10.5, 4, 8);
+  k.coverAt(14, -10.5, 4, 4, 'S');
+  k.grapple('east', 4, 12, 8, k.H - 0.2);
+  k.grapple('under', -7.5, 4, -4);
+  k.machine('machine-deck', -11, -6, 'x', 'S', 6);
+  k.machine('machine-low-1', -9, 11, 'x', 'N');
+  k.machine('machine-low-2', 2.5, 10.5, 'x', 'N');
+  k.cover('cv-2', -14, -11, 2.4, 1, 1.1, 'S');
+  k.spawn('deck', -13, -2, 6).spawn('deck', -6, -6, 6).spawn('lower', -1.5, 8).spawn('lower', -15.6, 10.5).spawn('lower', 3, 6.6);
+  k.spawn('east', 15, -5).spawn('east', 9, -11);
+  k.sign('吊車橋廊', '起重 80 t・運轉中', [0, 13, -12.85], 0, 2.2, SIGN.orange);
+  k.sign('↓ 低層熔融', undefined, [-16.85, 9, 6], 90, 0.9, SIGN.orange);
+  k.zone('deck', '吊車橋', [-17, 6, -9], [-2, 10, 1], { pos: [-8, 6, -3], yaw: -90 });
+  return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}
+
+/** 大型戰鬥「坩堝大廳」：中央主坩堝與四塊熔融池（之間留十字通道），東西兩側輸送帶反向運轉；東側 6 m 高台（接東門）、西側 4 m 平台、北側雙塔與 12 m 天橋。 */
+export function forgeCrucible(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-crucible'];
+  const k = new ForgeKit('forge-crucible', p.size, cfg);
+  k.door('s', 'S', 0, 0, 'gate');
+  k.door('n', 'N', 0, 0, 'gate');
+  k.door('w', 'W', 10);
+  k.door('e', 'E', -10, 6);
+  k.shell();
+  k.crucible('main', 0, 0, 6, 13);
+  k.coverAt(0, 0, 6, 6, 'S');
+  k.coverAt(0, 0, 6, 6, 'N');
+  k.molten('nw', -11, -7.6, -5, -2.4);
+  k.molten('ne', 5, -7.6, 11, -2.4);
+  k.molten('sw', -11, 2.4, -5, 7.6);
+  k.molten('se', 5, 2.4, 11, 7.6);
+  k.belt('west', -15.4, -9, -12.4, 8, 'N', 2.8);
+  k.belt('east', 12.4, -9, 15.4, 8, 'S', 2.8);
+  k.press('south', -5, 14.5, 4, 4, 0);
+  k.press('north', 0, -20.4, 4, 4, 0.5);
+  k.terrace('terrace-e', 16, -22, 27, 16, 6, { solid: true, edges: ['W', 'S'] });
+  k.ramp('ramp-e', 'cityTerrace', 10, 12.5, 6, 6, 12, 'E');
+  k.link('drop-e', [16.5, 6, -20], [14, 0, -21], false);
+  k.terrace('terrace-w', -27, -22, -16, -2, 4, { edges: ['E', 'S'] });
+  k.ramp('ramp-w', 'cityTerrace', -21, 2, 5, 4, 8, 'N');
+  k.link('drop-w', [-16.5, 4, -20], [-14, 0, -21], false);
+  for (const z of [-18, -11, -4]) k.box(null, 'cityTrim', [-16.9, 0, z - 0.3], [-16.3, 3.4, z + 0.3]);
+  k.tower('tower-w', -16, -18, -10, -12, 20);
+  k.tower('tower-e', 10, -18, 16, -12, 20);
+  k.bridge('sky', 'x', -10, 10, -15, 12, 3.2);
+  k.runMark('tower-w-e', [-9.98, 0, -12.5], [-9.98, 0, -17.5], 11);
+  k.runMark('tower-e-w', [9.98, 0, -17.5], [9.98, 0, -12.5], 11);
+  k.grapple('bridge', 0, 10, -15);
+  k.grapple('se', 20, 13, 14, k.H - 0.2);
+  k.grapple('sw', -20, 12, 16, k.H - 0.2);
+  k.rail('hoist-s', 'x', -26, 26, 21, 14, { spacing: 16 });
+  k.rail('hoist-high', 'z', -27, 27, 6, 24, { pylons: false });
+  k.train('ladle', [6, 25.3, -27], [6, 25.3, 27], 12, 4, 0.1);
+  k.runPanel('s-w', 'S', -26, -6, 1, 9);
+  k.runPanel('s-e', 'S', 6, 26, 1, 9);
+  k.machine('machine-1', 13, 23.5, 'x', 'N');
+  k.machine('machine-2', -14, 13, 'x', 'S');
+  k.machine('machine-3', 0, -9.6, 'x', 'S');
+  k.machine('machine-4', 3, 18, 'x', 'N');
+  k.cover('cv-1', 20, 13, 2.4, 1, 1.1, 'S', 6);
+  k.cover('cv-2', -21, 15, 2.4, 1, 1.1, 'S');
+  k.cover('cv-3', 22, -10, 1, 2.4, 1.1, 'W', 6);
+  k.cover('cv-4', -22, -12, 1, 2.4, 1.1, 'E', 4);
+  k.spawn('north', 7, -24).spawn('north', -7, -24).spawn('east', 21, -18, 6).spawn('east', 21, 2, 6);
+  k.spawn('west', -21, -16, 4).spawn('west', -21, -6, 4).spawn('south', 18, 24).spawn('south', -14, 24);
+  k.spawn('center', 14, 0).spawn('center', -14, 2).spawn('center', 0, 10.4).spawn('north', 5.5, -20.5);
+  k.sign('坩堝大廳', '主坩堝・1540 °C', [0, 18, -26.85], 0, 3.2, SIGN.orange);
+  k.sign('塔 A', '預熱', [-13, 7, -11.9], 0, 1.4, SIGN.white);
+  k.sign('塔 B', '精煉', [13, 7, -11.9], 0, 1.4, SIGN.white);
+  k.sign('熔融池間有十字通道', undefined, [-26.85, 8, 10], 90, 0.8, SIGN.cyan);
+  k.zone('terrace-e', '東高台', [16, 6, -22], [27, 10, 6], { pos: [21, 6, -8], yaw: 90 });
+  k.zone('terrace-w', '西平台', [-27, 4, -22], [-16, 8, -2], { pos: [-21, 4, -8], yaw: -90 });
+  k.zone('bridge', '塔間天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
+  return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 4, 6, 12, 20], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}
+
+/** 大型戰鬥「澆鑄長廊」：南北向長谷。中央兩段熔融澆道，兩旁是反向的輸送帶與液壓機；兩側 6 m 陽台（東陽台接東門）、6 m 與 12 m 的橋。 */
+export function forgeCasting(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-casting'];
+  const k = new ForgeKit('forge-casting', p.size, cfg);
+  k.door('s', 'S', 0, 0, 'gate');
+  k.door('n', 'N', 0, 0, 'gate');
+  k.door('e', 'E', -12, 6);
+  k.shell();
+  k.terrace('balcony-e', 14, -30, 21, 30, 6, { edges: ['W'] });
+  k.terrace('balcony-w', -21, -24, -14, 24, 6, { edges: ['E'] });
+  k.ramp('ramp-e', 'cityTerrace', 11.5, 22, 5, 6, 12, 'N');
+  k.ramp('ramp-w', 'cityTerrace', -11.5, -22, 5, 6, 12, 'S');
+  k.terrace('landing-e', 9, 10, 14, 16, 6, { edges: ['W', 'S'] });
+  k.terrace('landing-w', -14, -16, -9, -10, 6, { edges: ['E', 'N'] });
+  k.railing('rail-e', 'z', -30, 10, 14.05, 6);
+  k.railing('rail-w', 'z', -10, 24, -14.05, 6);
+  for (const z of [-26, -16, -6, 4, 14, 24]) k.box(null, 'cityTrim', [14.2, 0, z - 0.3], [14.8, 5.4, z + 0.3]);
+  for (const z of [-20, -10, 0, 10, 20]) k.box(null, 'cityTrim', [-14.8, 0, z - 0.3], [-14.2, 5.4, z + 0.3]);
+  k.link('drop-e', [14.5, 6, 8], [12, 0, 8], false);
+  k.link('drop-w', [-14.5, 6, -8], [-12, 0, -8], false);
+  k.bridge('bridge-low', 'x', -14, 14, 2, 6, 3.2);
+  k.terrace('ledge-e', 17, -8.6, 21, -2, 12, { thickness: 0.5, edges: ['W'] });
+  k.terrace('ledge-w', -21, -10, -17, -2, 12, { thickness: 0.5, edges: ['E'] });
+  k.bridge('bridge-high', 'x', -17, 17, -6, 12, 3.2);
+  k.runMark('wall-e', [21, 6.5, 6], [21, 6.5, 28], 9);
+  k.runMark('wall-w', [-21, 6.5, -1], [-21, 6.5, 22], 9);
+  k.runMark('wall-e-low', [21, 0, 12], [21, 0, 28], 5.5);
+  k.rail('hoist-high', 'z', -31, 31, 0, 22, { pylons: false });
+  k.train('ladle', [0, 23.3, 31], [0, 23.3, -31], 12, 4, 0.45);
+  k.grapple('bridge-high', 0, 10, -6);
+  k.grapple('north', 4, 18, -20, k.H - 0.2);
+  k.grapple('south', 6, 15, 22, k.H - 0.2);
+  k.molten('run-n', -3, -25, 3, -6);
+  k.molten('run-s', -3, 9, 3, 25);
+  k.belt('west', -8, -9, -5, 9, 'N', 2.8);
+  k.belt('east', 5, -9, 8, 9, 'S', 2.8);
+  k.press('ne', 8.6, -23, 4, 4, 0);
+  k.press('sw', -8.6, 23, 4, 4, 0.5);
+  k.crucible('crucible-n', 8.5, -14.5, 4, 8);
+  k.coverAt(8.5, -14.5, 4, 4, 'S');
+  k.crucible('crucible-s', -8.5, 14.5, 4, 8);
+  k.coverAt(-8.5, 14.5, 4, 4, 'N');
+  k.machine('machine-1', -2.4, 1.6, 'z', 'W');
+  k.machine('machine-2', 2.4, -1.6, 'z', 'E');
+  k.machine('machine-3', 11.6, -5, 'z', 'W');
+  k.machine('machine-4', -11.6, 4, 'z', 'E');
+  k.cover('cv-e', 17, -18, 2.4, 1, 1.1, 'S', 6);
+  k.cover('cv-w', -17, 6, 2.4, 1, 1.1, 'N', 6);
+  k.spawn('north', 8, -28.4).spawn('north', -7, -28).spawn('east', 17, -24, 6).spawn('east', 17, 4, 6);
+  k.spawn('west', -17, -8, 6).spawn('west', -17, 18, 6).spawn('center', 6, -8).spawn('center', -6, 9);
+  k.spawn('center', 0, 6).spawn('ledge', -19, -6, 12).spawn('south', -7, 28.4).spawn('north', -6, -18);
+  k.sign('澆鑄長廊', '第三鑄造線・連鑄段', [0, 18, -30.85], 0, 3, SIGN.orange);
+  k.sign('1540 °C', '出鋼口', [20.85, 16, 14], -90, 2, SIGN.white);
+  k.sign('澆道兩側可通行', undefined, [-20.85, 16, 6], 90, 1.4, SIGN.cyan);
+  k.zone('balcony-e', '東陽台', [14, 6, -30], [21, 10, 30], { pos: [17.5, 6, -12], yaw: 90 });
+  k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: 90 });
+  return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}
+
+/** 大型戰鬥「軋鋼廠」：中央軋機兩側是反向的輸送帶（像一圈跑道），東端一台大液壓機；南側兩塊熔融池、北側 9 m 夾層（接北門）與長坡道。 */
+export function forgeMill(cfg?: RoomKitConfig): RoomModule {
+  const p = FORGE_PARAMS['forge-mill'];
+  const k = new ForgeKit('forge-mill', p.size, cfg);
+  k.door('s', 'S', 0, 0, 'gate');
+  k.door('w', 'W', 0, 0, 'gate');
+  k.door('n', 'N', 12, 9);
+  k.shell();
+  k.terrace('bench-n', -18, -14, 21, -6, 3, { solid: true, edges: ['S', 'N'] });
+  k.terrace('bench-s', -18, 6, 21, 14, 3, { solid: true, edges: ['N', 'S'] });
+  k.ramp('ramp-s', 'cityTerrace', 16, 17, 4, 3, 6, 'N');
+  k.ramp('ramp-n', 'cityTerrace', -16, -17, 4, 3, 6, 'S');
+  k.link('drop-n', [0, 3, -6.5], [0, 0, -4], false);
+  k.link('drop-s', [-8, 3, 6.5], [-8, 0, 4], false);
+  // 中央的軋機（可爬上去當高點）與兩側的輸送帶。
+  k.box('mill', 'cityTrim', [-8, 0, -1.8], [9, 3.2, 1.8]);
+  k.deco('mill-shell', 'forgeMachine', [-7.5, 0.5, -1.86], [8.5, 2.6, 1.86]);
+  k.deco('mill-band', 'glowMolten', [-8.02, 1.5, -1.9], [9.02, 1.62, 1.9]);
+  k.coverAt(0.5, 0, 17, 3.6, 'N');
+  k.coverAt(0.5, 0, 17, 3.6, 'S');
+  k.belt('north', -14, -5.2, 11, -2.4, 'E', 3);
+  k.belt('south', -14, 2.4, 11, 5.2, 'W', 3);
+  k.press('end', 16, 0, 4.4, 4.4, 0);
+  k.molten('se', 6.6, 16.6, 12.6, 21.6);
+  k.molten('sw', -12.6, 16.6, -6.6, 21.6);
+  k.terrace('mezz', 0, -23, 25, -17, 9, { edges: ['S', 'W'] });
+  k.ramp('mezz-ramp', 'cityTerrace', -9, -20, 4, 9, 18, 'E');
+  k.railing('mezz-rail', 'x', 2, 25, -17.05, 9);
+  for (const x of [2, 10, 20]) k.box(null, 'cityTrim', [x - 0.3, 0, -17.8], [x + 0.3, 8.4, -17.2]);
+  for (const x of [-20, -12, -4, 4, 12, 20]) k.box(`roof-beam-${x}`, 'cityTrim', [x - 0.3, 15.5, -16], [x + 0.3, 16.2, 16]);
+  k.deco('roof-glass-a', 'cityGlass', [-20, 16.2, -16], [-4, 16.28, 16]);
+  k.deco('roof-glass-b', 'cityGlass', [4, 16.2, -16], [20, 16.28, 16]);
+  k.grapple('mezz', 12, 13.5, -12, 15.5);
+  k.grapple('center', 0, 12.5, 0, 15.5);
+  k.grapple('south', -12, 12.5, 10, 15.5);
+  k.runPanel('e', 'E', -16, 16, 3.5, 11);
+  k.crucible('crucible-n', 4, -10, 4, 6, 3);
+  k.coverAt(4, -10, 4, 4, 'S', 3);
+  k.crucible('crucible-s', -8, 10.5, 4, 6, 3);
+  k.coverAt(-8, 10.5, 4, 4, 'N', 3);
+  k.cover('cv-n', -12, -9, 2.4, 0.8, 1, 'N', 3);
+  k.cover('cv-s', 10, 9, 2.4, 0.8, 1, 'S', 3);
+  k.machine('machine-1', 22, 19.5, 'x', 'S');
+  k.machine('machine-2', -18.5, 20, 'x', 'S');
+  k.machine('machine-3', -21.5, 9, 'z', 'W');
+  k.spawn('bench-n', 12, -10, 3).spawn('bench-n', -8, -11, 3).spawn('bench-s', 12, 11, 3).spawn('bench-s', -14, 11, 3);
+  k.spawn('trench', 11.5, 0).spawn('trench', -12, 0).spawn('north', 8, -15.6).spawn('mezz', 18, -20, 9);
+  k.spawn('mezz', 6, -20, 9).spawn('south', 3.5, 15.4).spawn('south', -19, 16);
+  k.sign('軋鋼廠', '軋機 01・滿載', [-9, 14, -22.85], 0, 2.2, SIGN.orange);
+  k.sign('輸送帶循環運轉', undefined, [0, 11, 22.85], 180, 1.5, SIGN.cyan);
+  k.sign('機台北', undefined, [24.6, 6, -14.8], -90, 0.8, SIGN.white);
+  k.sign('機台南', undefined, [24.6, 6, 17.5], -90, 0.8, SIGN.white);
+  k.zone('mezz', '北側夾層', [0, 9, -23], [25, 13, -17], { pos: [14, 9, -20], yaw: 180 });
+  k.zone('bench-s', '南機台', [-18, 3, 6], [21, 7, 14], { pos: [0, 3, 10], yaw: 0 });
+  return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
+}

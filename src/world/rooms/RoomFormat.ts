@@ -29,6 +29,7 @@ import {
 } from '@/world/LevelData';
 import type { MaterialTable } from '@/world/MaterialDefs';
 import { validateRoomHazards, type IceZone, type VentMarker } from '@/hazards/roomHazards';
+import { validateForgeHazards, type BeltZone, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
 
 // ── 型別 ───────────────────────────────────────────────
 
@@ -133,6 +134,10 @@ export interface RoomModule extends LevelData {
   /** 結冰地面與液氮噴口（M5-04a；世界座標由 placeHazards 變換）。 */
   iceZones?: readonly IceZone[];
   vents?: readonly VentMarker[];
+  /** 熔融地面、輸送帶與液壓機（M5-04b）。 */
+  moltenZones?: readonly MoltenZone[];
+  belts?: readonly BeltZone[];
+  presses?: readonly PressMarker[];
 }
 
 // ── 設定（調參面板「房間模組/規格」可調；改了之後重新產生模組）──────────────
@@ -521,6 +526,7 @@ export function validateRoomModule(m: RoomModule, options: RoomValidationOptions
     markerIn('列車軌道', t.id, t.b);
   }
   errors.push(...validateRoomHazards(m, min, max, eps));
+  errors.push(...validateForgeHazards(m, min, max, eps));
   for (const l of m.labels) markerIn('看板', l.text, l.pos);
   for (const s of m.spawnPoints) markerIn('出生點', s.id, s.pos);
   for (const c of m.checkpoints) markerIn('檢查點', c.id, c.pos);

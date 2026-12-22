@@ -2,6 +2,7 @@
 // 新生態區：在 ROOM_SETS 加一列（模組建構函式 + 設定表），再到 biomes.ts 登記外觀。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { COOLANT_PARAMS, COOLANT_ROOMS } from '@/world/rooms/coolantCore';
+import { FORGE_PARAMS, FORGE_ROOMS } from '@/world/rooms/forgeWorks';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOMS } from '@/world/rooms/skyCity';
 import type { SkyCityRoomParams } from '@/world/rooms/skyCity/params';
 
@@ -15,6 +16,7 @@ export interface BiomeRoomSet {
 export const ROOM_SETS: Readonly<Record<string, BiomeRoomSet>> = {
   skyCity: { rooms: SKY_CITY_ROOMS, params: SKY_CITY_PARAMS },
   coolantCore: { rooms: COOLANT_ROOMS, params: COOLANT_PARAMS },
+  forgeWorks: { rooms: FORGE_ROOMS, params: FORGE_PARAMS },
 };
 
 /** 所有生態區的模組 id（調參面板與 #room=<id>）。 */

@@ -5,6 +5,7 @@ import type { MissionArena } from '@/world/levels/BossArena';
 import type { LevelPrimitive } from '@/world/LevelData';
 import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import { COOLANT_MATERIAL_MAP } from '@/world/rooms/coolantCore/kit';
+import { FORGE_MATERIAL_MAP } from '@/world/rooms/forgeWorks/kit';
 
 interface BiomeStyle {
   materials: Readonly<Partial<Record<string, string>>>;
@@ -15,6 +16,10 @@ export const BIOME_STYLES: Readonly<Partial<Record<string, BiomeStyle>>> = {
   coolantCore: {
     materials: { ...COOLANT_MATERIAL_MAP, wall: 'coolWall', arena: 'coolFloor', tower: 'coolRunWall', platform: 'coolDeck' },
     arenaName: '霜脈競技場',
+  },
+  forgeWorks: {
+    materials: { ...FORGE_MATERIAL_MAP, wall: 'forgeWall', arena: 'forgeFloor', tower: 'forgeRunWall', platform: 'forgeDeck' },
+    arenaName: '鑄核競技場',
   },
 };
 
