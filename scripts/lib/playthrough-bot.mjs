@@ -957,7 +957,9 @@ export function installPlaythroughBot(opts) {
       (S.climbFail ??= new Map()).set(C.key, (S.climbFail.get(C.key) ?? 0) + 1);
       S.climb = null;
     }
-  }  function bossFight() {
+  }
+
+  function bossFight() {
     const A = arenaInfo();
     const f = feet();
     const boss = sys.boss;
@@ -1003,6 +1005,27 @@ export function installPlaythroughBot(opts) {
     goalKey(`boss:${boss.phaseIndex}`);
     if (boss.state !== 'fight' || (p3 && !boss.weakExposed && onTop)) progress();
     S.noAmmo = !reserveOk;
+    // 第三階段血量低：下高台，躲到跑牆柱背後等護盾回復再上去。
+    const hs = sw.health.state;
+    const hp = (hs.shield ?? 0) + hs.health;
+    if (!p3 || hp > 130 || S.t > (S.retreatEnd ?? 0)) S.retreat = false;
+    if (p3 && !S.retreat && hp < 75 && S.t > (S.retreatEnd ?? 0) + 5) {
+      S.retreat = true;
+      S.retreatEnd = S.t + 12;
+      S.climb = null;
+      R.retreats = (R.retreats ?? 0) + 1;
+    }
+    if (S.retreat && !sys.burst.busy) {
+      S.hook = false;
+      const py = A.pylons.reduce((m, q) => (h2(q, f) < h2(m, f) ? q : m));
+      const d = dir2(boss.position, py) ?? { x: 0, z: 1 };
+      const s = { x: py.x + d.x * 4.4, y: A.g.floorY, z: py.z + d.z * 4.4 };
+      if (h2(f, s) > 0.6) arenaSteer(s);
+      progress();
+      bossJumps();
+      if (!onTop) missileDash(false);
+      return;
+    }
     // 移動。
     if (p3 && !onTop && (!sys.burst.busy || S.climb) && reserveOk && !(sys.hammer.busy && !S.climb)) {
       climb();
@@ -1030,7 +1053,16 @@ export function installPlaythroughBot(opts) {
       const it = ammoLow || !reserveOk || sw.health.state.health < 50 ? lootGoal() : null;
       if (it && bossDanger(V(it.pos), false) < 3) S.spot = V(it.pos);
     }
-    if (S.spot) arenaSteer(S.spot);
+    // 被擠在角落（好幾秒沒移動）：先往場中央走一段。
+    if (!S.anchor || h2(f, S.anchor.p) > 1.5) S.anchor = { p: V(f), t: S.t };
+    else if (S.t - S.anchor.t > 4) {
+      if (!(S.t < (S.unjam ?? 0))) R.notes.push(`${r1(S.t)}s 擠住 ${JSON.stringify(fmt(f))} spot ${JSON.stringify(S.spot && fmt(S.spot))} wish ${JSON.stringify(S.wish && [r1(S.wish.x), r1(S.wish.z)])} ${player.state.state}`);
+      S.unjam = S.t + 2;
+      S.anchor = null;
+      press('jump', 3);
+    }
+    if (S.t < (S.unjam ?? 0)) S.wish = dir2(f, A.center);
+    else if (S.spot) arenaSteer(S.spot);
     if (S.dodge && S.t < S.dodge.until) S.wish = S.dodge.w;
     bossJumps();
     missileDash(false);
