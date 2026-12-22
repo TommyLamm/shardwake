@@ -52,6 +52,8 @@
 //               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
 //   music       M5-06：按鍵解鎖後播放選單音樂 → 開始遊玩換曲 → 強度事件進入／離開交戰層 → Boss 戰換曲與變奏 → 爆炸時避讓 →
 //               暫停、隱藏、音樂音量 0 停止排程與恢復；排程沒有略過或丟棄、節點數有上限；離線渲染每首樂曲：音訊 CPU < 3%、沒有斷音與破音。
+//   gamepad     M5-07：假的 navigator.getGamepads，只用手把走完標題、設定（舒適預設、色盲模式）、背包裝備、技能樹、軍需官、倉庫、
+//               按鍵配置、操作說明、任務終端 → 任務 → 結算 → 錨點站；拔除手把後暫停並切回鍵鼠。有 --shots 時存下 M5-07-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
@@ -2866,6 +2868,201 @@ try {
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `選單 → 晴空市區 → 交戰層 → Boss（${r.variants.join(' → ')}）→ 恢復；避讓 ${r.duck.db.toFixed(1)} dB；音量 0 與隱藏時停止；音符最多 ${st.peakVoices}、節點最多 ${st.peakNodes}、丟棄 ${st.dropped}、略過 ${st.skipped}；` +
         `排程 ${st.cpuPercent.toFixed(3)}%（單次最長 ${st.tickMaxMs.toFixed(1)} ms）；音訊 CPU ${r.renders.map((x) => `${x.track} ${x.audioCpuPercent.toFixed(2)}%`).join('、')}`;
+    });
+    await scenario('gamepad', async () => {
+      // M5-07：假的 navigator.getGamepads。只用手把：標題開始 → 移動、轉視角、射擊 → 暫停 → 設定（頁籤、舒適預設、色盲模式）→ 背包裝備 →
+      // 技能樹 → 軍需官、倉庫、按鍵配置、操作說明、存檔頁的最後一個項目都走得到且能返回 → 任務終端出發 → 任務 → 結算 → 返回錨點站；
+      // 遊玩中拔除手把會暫停並切回鍵鼠。不加 #nolock：確認使用手把時不需要滑鼠鎖定。
+      const page = await browser.newPage(`${server.url}#debug`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      await page.evaluate(`(() => {
+        const pad = { id: 'Fake Pad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), vibrationActuator: null };
+        window.__pad = pad;
+        window.__pads = [pad];
+        Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => window.__pads });
+      })()`);
+      const HELP = `${MISSION_WAIT}
+        const sw = window.__shardwake, pad = window.__pad, a11y = sw.accessibility;
+        const menu = () => document.documentElement.dataset.swMenu;
+        const set = (b, on) => { pad.buttons[b] = { pressed: on, value: on ? 1 : 0 }; };
+        const press = async (b, ms = 50) => { set(b, true); await wait(ms); set(b, false); await wait(70); };
+        const screen = () => document.querySelector('.sw-menu .sw-screen:not([hidden])');
+        // 依目標的方向按十字鍵，走到符合 sel 的元素（證明只用手把到得了）。
+        const goTo = async (sel) => {
+          const seen = [];
+          for (let i = 0; i < 160; i++) {
+            const cur = a11y.navigator.current;
+            const list = [...screen().querySelectorAll(sel)].filter((e) => e.getClientRects().length && !e.disabled);
+            const target = list[0];
+            if (!target) throw new Error('畫面上沒有 ' + sel);
+            if (cur === target) return i;
+            if (!cur) { await wait(50); continue; }
+            const a = cur.getBoundingClientRect(), b = target.getBoundingClientRect();
+            const dy = (b.top + b.bottom - a.top - a.bottom) / 2, dx = (b.left + b.right - a.left - a.right) / 2;
+            const vertical = Math.abs(dy) > Math.min(a.height, b.height) / 2;
+            const v = dy > 0 ? 13 : 12, h = dx > 0 ? 15 : 14;
+            await press(vertical ? v : h, 25);
+            if (a11y.navigator.current === cur) await press(vertical ? h : v, 25);
+            if (a11y.navigator.current === cur) await press(vertical ? (h === 15 ? 14 : 15) : (v === 13 ? 12 : 13), 25);
+            seen.push(a11y.navigator.current?.textContent?.slice(0, 12));
+          }
+          throw new Error('手把走不到 ' + sel + '：' + seen.slice(-6).join(' > '));
+        };`;
+      // 1. 標題 → 遊玩：移動、視角、射擊。
+      const play = await page.evaluate(`(async () => {
+        ${HELP}
+        sw.save.deleteSave();
+        sw.settings.reset();
+        sw.panel.close();
+        await wait(200);
+        await press(0);
+        await until(() => sw.game.mode === 'playing', 5000, '手把開始遊玩');
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        await wait(500);
+        const p0 = sw.player.position.clone(), yaw0 = sw.input.view.yaw;
+        let shots = 0;
+        sw.bus.on('weapon:fire', () => shots++);
+        pad.axes[1] = -1; pad.axes[2] = 0.7;
+        await wait(500);
+        pad.axes[1] = 0; pad.axes[2] = 0;
+        set(7, true); await wait(400); set(7, false); await wait(100);
+        return { device: document.documentElement.dataset.swInput, moved: sw.player.position.distanceTo(p0), turned: sw.input.view.yaw - yaw0, shots, relock: sw.lockFlow.needsRelock, label: sw.bindings.labelFor('jump') };
+      })()`);
+      if (play.device !== 'pad' || play.moved < 1 || Math.abs(play.turned) < 0.2 || play.shots < 1 || play.relock || play.label !== 'A') throw new Error(`手把遊玩異常 ${JSON.stringify(play)}`);
+      // 2. 暫停 → 設定 → 無障礙：舒適預設與色盲模式。
+      const settings = await page.evaluate(`(async () => {
+        ${HELP}
+        await press(9);
+        await until(() => menu() === 'pause', 3000, '暫停選單');
+        const buttons = [...screen().querySelectorAll('button')].filter((b) => b.getClientRects().length && !b.disabled);
+        const btn = buttons.find((b) => b.textContent.includes('設定'));
+        btn.dataset.test = 'settings';
+        await goTo('[data-test="settings"]');
+        await press(0);
+        await until(() => menu() === 'settings', 3000, '設定');
+        for (let i = 0; i < 9 && sw.settingsScreen.currentTab !== 'accessibility'; i++) await press(5);
+        await goTo('.sw-a11y-comfort');
+        await press(0);
+        const comfort = { ...sw.settings.value };
+        await goTo('[data-key="colorBlindMode:deutan"]');
+        await press(0);
+        return { tab: sw.settingsScreen.currentTab, shake: comfort.screenShake, flashes: comfort.reduceFlashes, mode: sw.settings.get('colorBlindMode'), cvd: document.documentElement.dataset.swCvd, ring: sw.loot.spawner.beams.ringMaterial.uniforms.uShapes.value };
+      })()`);
+      saveShot('M5-07-accessibility.png', await page.screenshot());
+      if (settings.tab !== 'accessibility' || settings.shake !== 0.2 || !settings.flashes || settings.mode !== 'deutan' || settings.cvd !== 'deutan') throw new Error(`無障礙設定異常 ${JSON.stringify(settings)}`);
+      await page.evaluate(`(async () => { ${HELP} for (let i = 0; i < 9 && sw.settingsScreen.currentTab !== 'gamepad'; i++) await press(4); await wait(100); })()`);
+      saveShot('M5-07-gamepad-page.png', await page.screenshot());
+      // 3. 背包：短按 View → 選到格子 → 確定裝備 → 返回直接回到遊玩；技能樹；其他畫面。
+      const screens = await page.evaluate(`(async () => {
+        ${HELP}
+        await press(1); await press(1);
+        await until(() => sw.game.mode === 'playing', 3000, '返回遊玩');
+        for (let i = 0; i < 4; i++) sw.loot.backpack.add(sw.loot.generate({ level: 5, seed: 900 + i, rarity: ['rare', 'epic', 'uncommon', 'legendary'][i] }));
+        await press(8);
+        await until(() => menu() === 'inventory', 3000, '背包');
+        await wait(200);
+        const uid = [...screen().querySelectorAll('.sw-inv-tile')].at(-1)?.dataset.uid;
+        await goTo('.sw-inv-tile[data-uid="' + uid + '"]');
+        const selected = a11y.navigator.current.classList.contains('is-selected');
+        await press(0);
+        const equipped = sw.loot.backpack.equipped.some((x) => x?.uid === uid);
+        await press(1);
+        await until(() => sw.game.mode === 'playing', 3000, '關閉背包');
+        await press(13);
+        await until(() => menu() === 'skills', 3000, '技能樹');
+        await wait(100);
+        await press(13); await press(15);
+        const skill = a11y.navigator.current?.dataset.skill ?? a11y.navigator.current?.textContent;
+        await press(1);
+        await until(() => sw.game.mode === 'playing', 3000, '關閉技能樹');
+        const visited = [];
+        for (const id of ['vendor', 'stash']) {
+          sw.hub.openScreen(id);
+          await until(() => menu() === id, 3000, id);
+          await wait(200);
+          const all = a11y.navigator.candidates(screen());
+          all.at(-1).dataset.test = 'last';
+          await goTo('[data-test="last"]');
+          delete all.at(-1).dataset.test;
+          visited.push(id + ':' + all.length);
+          await press(1);
+          await until(() => sw.game.mode === 'playing', 3000, '關閉 ' + id);
+        }
+        await press(9);
+        await until(() => menu() === 'pause', 3000, '暫停');
+        for (const id of ['controls', 'help']) {
+          sw.menu.open(id);
+          await wait(150);
+          const all = a11y.navigator.candidates(screen());
+          all.at(-1).dataset.test = 'last';
+          await goTo('[data-test="last"]');
+          visited.push(id + ':' + all.length);
+          await press(1);
+          await until(() => menu() === 'pause', 3000, '返回暫停');
+        }
+        await press(1);
+        await until(() => sw.game.mode === 'playing', 3000, '繼續');
+        return { uid, selected, equipped, skill, visited };
+      })()`);
+      if (!screens.selected || !screens.equipped || !screens.skill) throw new Error(`介面導覽異常 ${JSON.stringify(screens)}`);
+      // 4. 任務：終端出發 → 主要目標與 Boss（除錯捷徑）→ 撤離 → 結算 → 返回錨點站。
+      const mission = await page.evaluate(`(async () => {
+        ${HELP}
+        sw.hub.openScreen('terminal');
+        await until(() => menu() === 'terminal', 3000, '任務終端');
+        await wait(200);
+        await goTo('.sw-term-chip[data-kind="exterminate"]');
+        await press(0);
+        await goTo('[data-action="depart"]');
+        await press(0);
+        await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+        const run = sw.missionFlow.flow.run, objective = run.objective;
+        const p0 = sw.player.position.clone();
+        pad.axes[1] = -1; await wait(400); pad.axes[1] = 0;
+        const moved = sw.player.position.distanceTo(p0);
+        sw.missionFlow.debugCompletePrimary();
+        await until(() => run.gateOpen, 3000, '閘門打開');
+        const g = run.plan.arena.geometry, cp = run.plan.arena.checkpoint;
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, cp.yaw * Math.PI / 180, 0);
+        await wait(300);
+        const cx = (g.floorMin[0] + g.floorMax[0]) / 2, cz = (g.floorMin[1] + g.floorMax[1]) / 2;
+        sw.player.teleport({ x: cp.pos[0] + (cx - cp.pos[0]) * 0.35, y: g.floorY + 0.1, z: cp.pos[2] + (cz - cp.pos[2]) * 0.35 }, 0, 0);
+        await until(() => run.bossActive && sw.boss.system.active, 8000, 'Boss 甦醒');
+        await until(() => sw.boss.system.boss.state === 'fight', 20000, 'Boss 開場結束');
+        sw.boss.killBoss();
+        await until(() => run.stageKind === 'extract' && sw.missionFlow.flow.state === 'extract', 15000, '撤離階段');
+        const e = run.plan.extract;
+        sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+        await until(() => menu() === 'debrief', 15000, '結算');
+        await wait(300);
+        await press(1);
+        const still = menu() === 'debrief';
+        await goTo('.sw-debrief-hub');
+        await press(0);
+        await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+        return { objective, moved, still };
+      })()`);
+      if (mission.objective !== 'exterminate' || mission.moved < 0.5 || !mission.still) throw new Error(`手把任務異常 ${JSON.stringify(mission)}`);
+      // 5. 遊玩中拔除手把。
+      const unplug = await page.evaluate(`(async () => {
+        ${HELP}
+        await wait(300);
+        set(7, true); await wait(100);
+        window.__pads = [null];
+        await until(() => sw.game.mode === 'paused', 3000, '拔除後暫停');
+        await wait(100);
+        const out = { menu: menu(), device: document.documentElement.dataset.swInput, focus: !!document.querySelector('.sw-pad-focus'), label: sw.bindings.labelFor('jump') };
+        sw.settings.reset();
+        sw.save.deleteSave();
+        return { ...out, cvd: document.documentElement.dataset.swCvd ?? null };
+      })()`);
+      const errs = realErrors(page);
+      await page.close();
+      if (unplug.menu !== 'pause' || unplug.device !== 'kbm' || unplug.focus || unplug.label === 'A' || unplug.cvd !== null) throw new Error(`拔除手把後異常 ${JSON.stringify(unplug)}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `只用手把：移動 ${play.moved.toFixed(1)} m、射擊 ${play.shots} 發；設定、背包裝備、技能樹、${screens.visited.join('、')} 都走得到；任務出發 → 結算 → 錨點站；拔除後暫停並切回鍵鼠`;
     });
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。

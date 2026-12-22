@@ -754,6 +754,11 @@ export class LootSpawner implements GameSystem {
     });
   }
 
+  /** 稀有度色改變（M5-07 色盲模式）：重寫地上掉落物的光柱與光圈顏色。 */
+  refreshBeams(): void {
+    for (const g of this.items) if (g.state !== 'flying') this.writeBeam(g, -1e3);
+  }
+
   // ── 移除 ───────────────────────────────────────────────
 
   remove(g: GroundItem): void {

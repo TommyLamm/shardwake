@@ -8,8 +8,9 @@
 // 滑鼠按鍵與滾輪只在滑鼠鎖定時計入（取得鎖定的那一下點擊不會開火）。
 import type { GameMode } from '@/core/events';
 import { SystemOrder, type Game, type GameSystem } from '@/core/Game';
+import { HOLD_MODE_KEYS } from '@/core/accessibilitySettings';
 import type { HoldToggle } from '@/core/Settings';
-import { ACTION_INFO, type Action } from '@/input/Actions';
+import { ACTION_INFO, TOGGLEABLE_ACTIONS, type Action, type ToggleableAction } from '@/input/Actions';
 import {
   BROWSER_RESERVED_CODES,
   WHEEL_DOWN,
@@ -32,7 +33,30 @@ export interface InputSettings {
   crouchMode: HoldToggle;
   adsMode: HoldToggle;
   grappleMode: HoldToggle;
+  // M5-07：其餘按住動作（省略 = 按住）。
+  fireMode?: HoldToggle;
+  jumpMode?: HoldToggle;
+  sprintMode?: HoldToggle;
+  forwardMode?: HoldToggle;
+  grenadeMode?: HoldToggle;
+  interactMode?: HoldToggle;
+  compareMode?: HoldToggle;
 }
+
+/**
+ * 額外的輸入裝置（M5-07 手把）：beginFrame 在滑鼠之後呼叫，讀裝置、把按鍵送進 builder（經 pressAction／releaseAction）並轉動視角；
+ * applyMove 在每個固定步產生 InputFrame 之後呼叫，可用類比搖桿覆寫移動向量（長度 ≤ 1）。重播錄影時都不呼叫。
+ */
+export interface InputSource {
+  beginFrame(playing: boolean): void;
+  applyMove(move: { x: number; y: number }): void;
+}
+
+/** 直接對應動作的輸入代碼（InputSource 使用）：不經過鍵盤綁定。 */
+const ACTION_CODE = 'Action:';
+
+/** 進入選單或暫停時關閉的切換狀態（蹲、開鏡、抓鉤、比較維持 M1-03 的行為）。 */
+const RESET_ON_PAUSE: readonly ToggleableAction[] = ['fire', 'jump', 'sprint', 'moveForward', 'grenade', 'interact'];
 
 // ── 事件的最小介面（測試可傳普通物件）─────────────────────
 
@@ -106,6 +130,9 @@ export class InputSystem implements GameSystem {
    */
   private frameSource: ((out: InputFrame) => boolean) | null = null;
 
+  /** 額外的輸入裝置（M5-07 手把）。 */
+  source: InputSource | null = null;
+
   private game: Game | null = null;
   private readonly config: InputConfig;
   private readonly getSettings: () => InputSettings;
@@ -130,7 +157,15 @@ export class InputSystem implements GameSystem {
     this.isUiTarget = options.isUiTarget ?? defaultIsUiTarget;
     this.view = new ViewAngles(this.config);
     this.mouse = new MouseLook(this.config);
-    this.builder = new InputFrameBuilder(this.bindings);
+    const direct = new Map<string, readonly Action[]>();
+    this.builder = new InputFrameBuilder({
+      actionsFor: (code) => {
+        if (!code.startsWith(ACTION_CODE)) return this.bindings.actionsFor(code);
+        let list = direct.get(code);
+        if (!list) direct.set(code, (list = [code.slice(ACTION_CODE.length) as Action]));
+        return list;
+      },
+    });
     this.builder.setEnabled(false);
     this.syncModes();
     this.win = options.win !== undefined ? options.win : typeof window !== 'undefined' ? window : null;
@@ -157,16 +192,35 @@ export class InputSystem implements GameSystem {
     this.syncModes();
     if (this.playing && this.isLocked() && !this.frameSource) this.mouse.applyFrame(this.view, this.getSettings());
     else this.mouse.discard();
+    if (!this.frameSource) this.source?.beginFrame(this.playing);
+  }
+
+  /** 直接按下／放開一個動作（InputSource 使用）；即時動作在這個畫面結束後派送。 */
+  pressAction(action: Action): void {
+    const code = ACTION_CODE + action;
+    if (this.builder.isCodeDown(code)) return;
+    this.builder.down(code);
+    // 即時動作（暫停、開背包）會改變遊戲模式：等這個畫面的更新結束再執行，和鍵盤事件一樣不在迴圈中途發生。
+    if (ACTION_INFO[action].immediate) queueMicrotask(() => this.dispatchAction(action));
+  }
+
+  releaseAction(action: Action): void {
+    this.builder.up(ACTION_CODE + action);
+  }
+
+  private buildFrame(): void {
+    this.builder.build(this.frame, this.view.yaw, this.view.pitch);
+    this.source?.applyMove(this.frame.move);
   }
 
   fixedUpdate(): void {
-    this.builder.build(this.frame, this.view.yaw, this.view.pitch);
+    this.buildFrame();
     const source = this.frameSource;
     if (source) {
       if (source(this.frame)) this.view.set(this.frame.yaw, this.frame.pitch);
       else {
         this.frameSource = null;
-        this.builder.build(this.frame, this.view.yaw, this.view.pitch);
+        this.buildFrame();
       }
     }
     this.stepCount++;
@@ -290,11 +344,13 @@ export class InputSystem implements GameSystem {
 
   private dispatchImmediate(code: InputCode): void {
     const actions = this.bindings.actionsFor(code);
-    for (const a of actions) {
-      if (!ACTION_INFO[a].immediate) continue;
-      const set = this.handlers.get(a);
-      if (set) for (const h of [...set]) h(a);
-    }
+    for (const a of actions) this.dispatchAction(a);
+  }
+
+  private dispatchAction(a: Action): void {
+    if (!ACTION_INFO[a].immediate) return;
+    const set = this.handlers.get(a);
+    if (set) for (const h of [...set]) h(a);
   }
 
   private handleMode(to: GameMode): void {
@@ -304,6 +360,7 @@ export class InputSystem implements GameSystem {
     } else {
       this.builder.setEnabled(false);
       this.releaseAll();
+      for (const a of RESET_ON_PAUSE) this.builder.setToggle(a, false);
       this.mouse.discard();
     }
   }
@@ -311,9 +368,10 @@ export class InputSystem implements GameSystem {
   private syncModes(): void {
     const s = this.getSettings();
     const b = this.builder;
-    if (b.getMode('crouch') !== s.crouchMode) b.setMode('crouch', s.crouchMode);
-    if (b.getMode('ads') !== s.adsMode) b.setMode('ads', s.adsMode);
-    if (b.getMode('grapple') !== s.grappleMode) b.setMode('grapple', s.grappleMode);
+    for (const a of TOGGLEABLE_ACTIONS) {
+      const mode = s[HOLD_MODE_KEYS[a]] ?? 'hold';
+      if (b.getMode(a) !== mode) b.setMode(a, mode);
+    }
   }
 
   private listeners(): [Listenable | null, string, EventListener][] {

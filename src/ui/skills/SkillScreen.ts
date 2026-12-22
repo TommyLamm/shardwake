@@ -313,6 +313,11 @@ export class SkillScreen implements MenuScreen {
       el.style.height = `${L.nodeH}px`;
       el.addEventListener('click', () => this.select(n.id));
       el.addEventListener('dblclick', () => this.buy(n.id));
+      // M5-07：手把焦點移到節點時選取並捲進畫面（節點在可拖曳的畫布上，不能用一般捲動）。
+      el.addEventListener('sw-pad-focus', (e) => {
+        e.preventDefault();
+        this.select(n.id, true);
+      });
       this.world.append(el);
       this.views.set(n.id, { def: n, el, rank, state: '' });
     }

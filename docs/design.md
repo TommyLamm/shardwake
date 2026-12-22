@@ -59,6 +59,8 @@
 | 調參面板（開發用） | `` ` `` |
 | 錄製／重播輸入（開發用） | F8／F9 |
 
+手把（M5-07）的標準配置：左搖桿移動、右搖桿視角、A 跳躍、B 蹲下、X 短按換彈／長按互動、Y 切換武器、LB Dash、RB 抓鉤、LT 開鏡、RT 射擊、L3 手雷、R3 近戰、十字上 超載、十字下 技能樹、View 背包、Menu 暫停。另有左右對調與左右手單手配置，可逐項修改；完整對應見 [M5-07](plans/M5-07-gamepad-accessibility.md)。
+
 衝刺預設為自動（往前移動即衝刺，開火或開鏡時中斷），可在設定改成手動並綁定按鍵。
 
 ## 美術方向
@@ -96,6 +98,7 @@
 - 等級與技能樹（M5-01，`src/progression/`、`src/ui/skills/`）：`Progression` 是純邏輯（經驗、等級、技能點、配置、重置），其他系統只讀 `ProgressionView`（M5-02、M5-03）。`MissionXpLedger` 在任務中即時發放擊毀與階段經驗，完成時補差額，總和等於任務獎勵。技能是資料（`SKILL_NODES`，`validateSkillTrees` 檢查前置、無環、可達、每個節點都有實際效果）；`SkillSystem` 把數值寫進 StatAggregator 的 `skill` 層，事件效果沿用模組 hook（`GearSystem.setExtraPerks`）與詞綴 hook（`WeaponManager.setGlobalPerks`）。武器類數值（換彈、彈匣、弱點、後座、散布、開鏡、切槍、類型專精）經 `weaponModsFrom` 成為所有武器共用的倍率，移動類經 `Abilities.stat`，元素類經 `StatusEffects`；設定資料永遠不改。存檔放在 `progression`（格式 1 的附加欄位），`missionXp` 記號讓舊存檔的任務經驗只換算一次。等級不影響敵人強度。
 - 多生態區（M5-04a）：生態區 ID 固定為 `skyCity`、`coolantCore`、`forgeWorks`、`domeGarden`，只有登記在 `BIOMES` 的會出現在任務終端；未登記的 ID（舊存檔、較新版本）退回 `skyCity`。每區的模組、材質替換、敵人變體與 Boss 各查一張表（`ROOM_SETS`、`BIOME_STYLES`、`BIOME_VARIANTS`、`BIOME_BOSSES`），變體與材質在內容填入之後才替換，不消耗亂數。機關是房間資料（`iceZones`、`vents`，`src/hazards/`）：冰面只在站上去時套用倍率，不在冰上時移動逐位元不變；噴口由時鐘與相位決定週期，預警 ≥ 0.6 s，跟著時間緩流。第二個 Boss「霜脈」（`src/boss/frostVein.ts`）沿用 M3-04 的框架，新增霜環與落冰兩種攻擊。
 - 手雷與超載（M5-02，`src/grenades/`、`src/overdrive/`）：類型是資料（`GRENADE_TYPES`、`OVERDRIVE_TYPES`），裝備是模組系統的第 4、5 欄，類型存在物品的 `variant`。預覽與飛行共用 `stepFlight`。傷害都走 `Ballistics.explode`，來源為玩家，武器 id `grenade:`／`overdrive:` 開頭。時間緩流不改固定步長，只設定敵人、Boss、狀態、遭遇戰與靶標系統的 `timeScale`；玩家、武器、投射物、掉落物與任務計時不變。武器超頻經 `PerkHost.weaponMods` 的 `rate`、`freeAmmo` 生效，不動彈匣與熱量。空欄使用制式類型。存檔為格式 1 的附加欄位。
+- 手把與無障礙（M5-07，`src/input/Gamepad*.ts`、`src/ui/a11y/`）：手把經 `InputSystem.source` 送進同一個 `InputFrameBuilder`，只對應既有動作（短按、長按、組合鍵），類比搖桿覆寫 `InputFrame.move` 並直接轉動視角；瞄準輔助只在使用手把時作用。`InputDeviceTracker` 記錄目前的裝置，提示文字經 `Bindings.labelFor` 跟著切換，使用手把時不需要滑鼠鎖定。介面導覽掃描目前畫面的可操作元素並依位置移動焦點，新面板用一般的按鈕、輸入與 `role="tablist"` 就能操作，不需要登記。色盲模式與減少閃光以 `ConfigOverrides` 暫時改寫各系統的設定資料，關閉時還原；要納入新的顏色或閃光，加進 `AccessibilityVisuals.ts` 的清單。新的按住動作要加進 `TOGGLEABLE_ACTIONS` 與 `HOLD_MODE_KEYS`。
 - 效能目標：GTX 1650、1080p、高畫質 ≥ 30 FPS（p99 frame time < 50 ms）。固定 120 Hz 模擬與畫面插值讓低幀率下的手感與物理結果不變。
 - 畫質優先：守住上面的目標之內，盡量提高高畫質的畫面品質（陰影、後處理、貼圖解析度、細節層、特效與粒子量），不為了更高的幀率降低預設畫質；中、低畫質給較弱的電腦。
 - headless 量測的對照標準（同一張 GTX 1650，`npm run perf` 的同步吞吐量，不含合成器與 vsync）：高畫質 1080p 平均 ≤ 25 ms、p99 ≤ 33 ms，留給合成器、vsync 與長時間遊玩的餘裕。（2026-12-09 由「≥ 120 FPS」放寬；M1-09～M2-00 的紀錄仍以舊目標寫成。）

@@ -5,6 +5,7 @@
 // 存檔格式（key `shardwake:settings:v1`）：{ "version": 1, "values": { ...欄位 } }
 // 相容性：讀到不認識的欄位會原樣保留並寫回（預覽版與正式版共用同一個來源與儲存，
 // 較新版本寫入的欄位不會被較舊版本刪掉）；版本號較新的資料只讀取認得的欄位，存檔時保留其版本號。
+import { ACCESSIBILITY_SCHEMA, type AccessibilitySettings } from '@/core/accessibilitySettings';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import {
@@ -29,7 +30,7 @@ export type HoldToggle = 'hold' | 'toggle';
 /** 掉落光柱的顯示門檻（M2-03）。 */
 export type LootBeamSetting = 'all' | 'uncommon' | 'rare' | 'epic';
 
-export interface Settings {
+export interface Settings extends AccessibilitySettings {
   /** 滑鼠靈敏度（Source／Apex 尺度：每 count 0.022° × 靈敏度；M1-03 使用）。 */
   sensitivity: number;
   /** 滑鼠 DPI（只用來換算、顯示 cm/360，不影響轉動量；M1-03）。 */
@@ -155,6 +156,8 @@ export const SETTINGS_SCHEMA = {
   bloom: { type: 'enum', default: 'auto', options: QUALITY_TOGGLES, optionLabels: ['跟隨畫質', '關', '開'], label: 'Bloom 光暈' },
   brightness: { type: 'number', default: 0, min: -1, max: 1, step: 0.1, label: '畫面亮度' },
   showFps: { type: 'boolean', default: true, label: '顯示 FPS' },
+  // M5-07：手把與無障礙（core/accessibilitySettings.ts）。
+  ...ACCESSIBILITY_SCHEMA,
 } as const satisfies Record<SettingsKey, SettingSpec>;
 
 export const SETTINGS_KEY = 'settings:v1';

@@ -59,25 +59,25 @@ export interface ActionInfo {
    * 不必等到下一個固定步。仍會出現在 InputFrame 的位元中。
    */
   immediate?: boolean;
-  /** 可選「按住／切換」模式（蹲、開鏡、抓鉤）；在 InputFrame 這一層轉換。 */
+  /** 可選「按住／切換」模式（M5-07 起所有按住動作）；在 InputFrame 這一層轉換。 */
   toggleable?: boolean;
 }
 
 export const ACTION_INFO: Readonly<Record<Action, ActionInfo>> = {
-  moveForward: { label: '前進', category: 'move' },
+  moveForward: { label: '前進', category: 'move', toggleable: true },
   moveBack: { label: '後退', category: 'move' },
   moveLeft: { label: '左移', category: 'move' },
   moveRight: { label: '右移', category: 'move' },
-  jump: { label: '跳躍／噴射', category: 'move' },
+  jump: { label: '跳躍／噴射', category: 'move', toggleable: true },
   crouch: { label: '蹲下／滑鏟', category: 'move', toggleable: true },
-  sprint: { label: '衝刺（手動模式）', category: 'move' },
+  sprint: { label: '衝刺（手動模式）', category: 'move', toggleable: true },
   dash: { label: 'Dash', category: 'move' },
   grapple: { label: '抓鉤', category: 'move', toggleable: true },
-  fire: { label: '射擊', category: 'combat' },
+  fire: { label: '射擊', category: 'combat', toggleable: true },
   ads: { label: '開鏡', category: 'combat', toggleable: true },
   reload: { label: '換彈', category: 'combat' },
   melee: { label: '近戰', category: 'combat' },
-  interact: { label: '互動', category: 'combat' },
+  interact: { label: '互動', category: 'combat', toggleable: true },
   weapon1: { label: '武器 1', category: 'weapon' },
   weapon2: { label: '武器 2', category: 'weapon' },
   weapon3: { label: '武器 3', category: 'weapon' },
@@ -92,15 +92,16 @@ export const ACTION_INFO: Readonly<Record<Action, ActionInfo>> = {
   replayToggle: { label: '重播輸入', category: 'dev', immediate: true },
   restartCourse: { label: '重來計時賽', category: 'system' },
   inventory: { label: '背包', category: 'system', immediate: true },
-  compare: { label: '比較詳細數值（按住）', category: 'combat' },
+  compare: { label: '比較詳細數值（按住）', category: 'combat', toggleable: true },
   skills: { label: '技能樹', category: 'system', immediate: true },
-  grenade: { label: '手雷（按住瞄準、放開投擲）', category: 'combat' },
+  grenade: { label: '手雷（按住瞄準、放開投擲）', category: 'combat', toggleable: true },
   overdrive: { label: '超載', category: 'combat' },
 };
 
 /** 可切換「按住／切換」的動作。 */
-export type ToggleableAction = 'crouch' | 'ads' | 'grapple';
-export const TOGGLEABLE_ACTIONS: readonly ToggleableAction[] = ['crouch', 'ads', 'grapple'];
+export type ToggleableAction = 'crouch' | 'ads' | 'grapple' | 'fire' | 'jump' | 'sprint' | 'moveForward' | 'grenade' | 'interact' | 'compare';
+/** 有按住語意的動作（M5-07 起全部可改成切換；設定欄位見 core/accessibilitySettings.ts 的 HOLD_MODE_KEYS）。 */
+export const TOGGLEABLE_ACTIONS: readonly ToggleableAction[] = ['crouch', 'ads', 'grapple', 'fire', 'jump', 'sprint', 'moveForward', 'grenade', 'interact', 'compare'];
 
 export type HoldMode = 'hold' | 'toggle';
 

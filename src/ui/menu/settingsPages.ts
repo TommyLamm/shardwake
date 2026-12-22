@@ -1,6 +1,7 @@
 // 設定頁的頁籤與項目（M1-14，資料 + 純函式）：每個項目對應 SETTINGS_SCHEMA 的一個欄位，控制項種類與顯示格式在這裡決定。
 // 設定的驗證（範圍、選項）一律由 SettingsStore.update → sanitizeSetting 處理；這裡只負責顯示與輸入文字的解析。
 // 新增設定：在 SETTINGS_SCHEMA 加欄位、zh-TW 加 setting.<key>／settingHint.<key>，再放進某個頁籤（或 HIDDEN_SETTINGS）。
+import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
 import { SETTINGS_SCHEMA, type SettingSpec, type SettingsKey } from '@/core/Settings';
 import { tDynamic } from '@/i18n';
 import type { StringKey } from '@/i18n/zh-TW';
@@ -82,8 +83,8 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   },
 ];
 
-/** 不在設定頁顯示的欄位（目前沒有）。 */
-export const HIDDEN_SETTINGS: readonly SettingsKey[] = [];
+/** 不在一般頁籤顯示的欄位：手把與無障礙的設定在自己的頁籤（M5-07，ui/a11y/）。 */
+export const HIDDEN_SETTINGS: readonly SettingsKey[] = [...ACCESSIBILITY_KEYS];
 
 export function pageKeys(page: SettingsPage): SettingsKey[] {
   return page.items.map((i) => i.key);

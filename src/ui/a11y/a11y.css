@@ -1,0 +1,128 @@
+/* 手把導覽與無障礙（M5-07）。預設設定下只有「形狀標記」與兩個設定頁籤會用到；其他規則都掛在 html[data-sw-*] 或手把焦點上。 */
+
+/* ── 手把焦點與提示列 ── */
+/* 畫在元素內側：按鈕與面板有斜角（clip-path），畫在外側會被裁掉。白框加深色內框，亮色按鈕上也看得到。 */
+.sw-menu .sw-pad-focus {
+  outline: calc(3px * var(--u)) solid #fff;
+  outline-offset: calc(-3px * var(--u));
+  box-shadow: inset 0 0 0 calc(5px * var(--u)) #021015;
+}
+
+.sw-pad-hints {
+  position: absolute;
+  left: 50%;
+  bottom: calc(8px * var(--u));
+  z-index: 3;
+  padding: calc(5px * var(--u)) calc(14px * var(--u));
+  font-size: calc(12px * var(--u));
+  white-space: nowrap;
+  color: var(--sw-text);
+  background: rgb(4 10 18 / 88%);
+  border: 1px solid var(--sw-line);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ── 設定頁籤 ── */
+.sw-a11y-section {
+  margin: calc(12px * var(--u)) 0 0;
+  font-size: calc(13px * var(--u));
+  color: var(--sw-cyan);
+}
+
+.sw-a11y-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--u));
+  padding: calc(6px * var(--u)) calc(10px * var(--u));
+}
+
+.sw-a11y-status,
+.sw-pad-status {
+  margin: 0;
+  padding: 0 calc(10px * var(--u));
+}
+
+.sw-a11y-status {
+  color: var(--sw-good);
+}
+
+.sw-a11y-status:empty {
+  display: none;
+}
+
+.sw-a11y-sample {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--u)) calc(14px * var(--u));
+  padding: calc(6px * var(--u)) calc(10px * var(--u));
+}
+
+.sw-a11y-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--u));
+  color: var(--r);
+}
+
+.sw-a11y-value {
+  min-width: calc(60px * var(--u));
+}
+
+.sw-pad-layouts {
+  flex-wrap: wrap;
+  padding: 0 calc(10px * var(--u));
+}
+
+.sw-bind-row.sw-pad-row {
+  grid-template-columns: minmax(0, 1fr) calc(170px * var(--u)) calc(90px * var(--u)) auto;
+}
+
+/* ── 稀有度形狀：地上的物品卡、結算清單 ── */
+.sw-card-rarity .sw-rmark {
+  --u: var(--s);
+  --r: var(--sw-card-rarity);
+  margin-right: calc(5px * var(--s));
+}
+
+.sw-debrief-item .sw-rmark {
+  --r: currentcolor;
+  margin-right: calc(5px * var(--u));
+}
+
+.sw-debrief-item.r-prototype {
+  color: #ff5a6a;
+}
+
+/* ── 色盲模式：寫死在樣式裡的稀有度色 ── */
+html[data-sw-cvd] .sw-debrief-item.r-uncommon { color: var(--sw-r-uncommon); }
+html[data-sw-cvd] .sw-debrief-item.r-rare { color: var(--sw-r-rare); }
+html[data-sw-cvd] .sw-debrief-item.r-epic { color: var(--sw-r-epic); }
+html[data-sw-cvd] .sw-debrief-item.r-legendary { color: var(--sw-r-legendary); }
+html[data-sw-cvd] .sw-debrief-item.r-prototype { color: var(--sw-r-prototype); }
+
+html[data-sw-cvd] .sw-inv-tile[data-rarity='common'] { --r: var(--sw-r-common) !important; }
+html[data-sw-cvd] .sw-inv-tile[data-rarity='uncommon'] { --r: var(--sw-r-uncommon) !important; }
+html[data-sw-cvd] .sw-inv-tile[data-rarity='rare'] { --r: var(--sw-r-rare) !important; }
+html[data-sw-cvd] .sw-inv-tile[data-rarity='epic'] { --r: var(--sw-r-epic) !important; }
+html[data-sw-cvd] .sw-inv-tile[data-rarity='legendary'] { --r: var(--sw-r-legendary) !important; }
+html[data-sw-cvd] .sw-inv-tile[data-rarity='prototype'] { --r: var(--sw-r-prototype) !important; }
+
+/* ── 減少閃光：脈動與閃爍停在最清楚的狀態 ── */
+html[data-sw-reduce-flash] .sw-hud *,
+html[data-sw-reduce-flash] .sw-hud *::before,
+html[data-sw-reduce-flash] .sw-hud *::after,
+html[data-sw-reduce-flash] .sw-level.is-up,
+html[data-sw-reduce-flash] .sw-bind-slot.is-capturing {
+  animation: none !important;
+}
+
+/* ── 減少介面動態 ── */
+html[data-sw-reduce-motion] .sw-menu *,
+html[data-sw-reduce-motion] .sw-menu *::before,
+html[data-sw-reduce-motion] .sw-menu *::after,
+html[data-sw-reduce-motion] .sw-hud * {
+  animation-duration: 0.001s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001s !important;
+}
