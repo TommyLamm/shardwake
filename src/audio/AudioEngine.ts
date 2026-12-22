@@ -58,6 +58,8 @@ export interface LoopHandle {
   setPosition(x: number, y: number, z: number): void;
   /** 立即淡出（= set(0)）。 */
   stop(): void;
+  /** 不再使用（例如離開關卡）：淡出後停止、斷開節點並從引擎移除；之後的 set 無效。關卡內建立的循環音離開時一定要呼叫，否則節點會一直累積。 */
+  release(): void;
   /** 音源正在播放（含淡出中）。 */
   readonly active: boolean;
   readonly target: number;
@@ -184,6 +186,8 @@ class LoopVoice implements LoopHandle {
   scheduledGain = 0;
   scheduledRate = 1;
   zeroSince = -1;
+  /** 不再使用：淡出停止後由引擎移除並斷開節點。 */
+  released = false;
 
   constructor(
     readonly id: string,
@@ -195,6 +199,7 @@ class LoopVoice implements LoopHandle {
   }
 
   set(gain: number, rate?: number): void {
+    if (this.released) return;
     this.target = Number.isFinite(gain) ? Math.max(0, gain) : 0;
     if (rate !== undefined && Number.isFinite(rate) && rate > 0) this.rate = rate;
   }
@@ -211,6 +216,21 @@ class LoopVoice implements LoopHandle {
 
   stop(): void {
     this.target = 0;
+  }
+
+  release(): void {
+    this.target = 0;
+    this.released = true;
+  }
+
+  /** 斷開輸出（釋放後從音訊圖移除；否則節點一直連著匯流排，不會被回收，空間音還會繼續耗用音訊執行緒）。 */
+  disconnect(): void {
+    this.gain?.disconnect();
+    this.panner?.disconnect();
+    this.stereo?.disconnect();
+    this.gain = null;
+    this.panner = null;
+    this.stereo = null;
   }
 
   /** 硬停（context 關閉或引擎 dispose）。 */
@@ -728,6 +748,7 @@ export class AudioEngine implements AudioSink {
   /** 循環音（噴射、滑鏟、跑牆、收線、風聲、電漿飛行）：回傳常駐的控制物件，以 set(gain) 開關。 */
   loop(id: string, opts: { spatial?: boolean } = {}): LoopHandle {
     const spatial = opts.spatial ?? this.defs[id]?.spatial ?? false;
+    this.sweepLoops();
     const voice = new LoopVoice(id, spatial);
     this.loops.push(voice);
     return voice;
@@ -744,7 +765,22 @@ export class AudioEngine implements AudioSink {
     if (!ctx || !this.nodes || !this.running) return;
     const now = ctx.currentTime;
     const pb = this.config.playback;
-    for (const l of this.loops) this.updateLoop(l, ctx, now, pb);
+    let released = false;
+    for (const l of this.loops) {
+      this.updateLoop(l, ctx, now, pb);
+      if (l.released && !l.source) released = true;
+    }
+    if (released) this.sweepLoops();
+  }
+
+  /** 移除已釋放而且停止的循環音（音訊不可用時 update 不會執行，所以建立新的循環音時也清一次）。 */
+  private sweepLoops(): void {
+    for (let i = this.loops.length - 1; i >= 0; i--) {
+      const l = this.loops[i]!;
+      if (!l.released || l.source) continue;
+      l.disconnect();
+      this.loops.splice(i, 1);
+    }
   }
 
   private updateLoop(l: LoopVoice, ctx: AudioContext, now: number, pb: AudioConfig['playback']): void {

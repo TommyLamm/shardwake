@@ -86,6 +86,15 @@ export interface PaneBinding {
 export interface PaneButton {
   on(event: 'click', handler: () => void): unknown;
   dispose(): void;
+  /** Tweakpane 的 ButtonApi 有這兩個欄位；替身可省略（省略時不重複使用）。 */
+  title?: string;
+  hidden?: boolean;
+}
+
+/** 可重複使用的按鈕：Tweakpane 的按鈕 dispose 後仍被面板的 globalDisabled 監聽參照（DOM 不會釋放），換關卡重建時改成隱藏再用。 */
+interface PooledButton {
+  api: PaneButton;
+  onClick: () => void;
 }
 
 export interface PaneFolder {
@@ -169,6 +178,8 @@ export class DebugPanel implements GameSystem {
   private readonly win: Window | null;
   private readonly config: DebugConfig;
   private readonly registrations: Registration[] = [];
+  /** 各資料夾已移除、可重複使用的按鈕。 */
+  private readonly freeButtons = new Map<string, PooledButton[]>();
   private readonly folders = new Map<string, PaneFolder>();
   private pane: PaneRoot | null = null;
   private loading: Promise<PaneRoot | null> | null = null;
@@ -384,16 +395,34 @@ export class DebugPanel implements GameSystem {
     return parent;
   }
 
+  private recycle(key: string, button: PooledButton): void {
+    button.api.hidden = true;
+    button.onClick = () => {};
+    const free = this.freeButtons.get(key);
+    if (free) free.push(button);
+    else this.freeButtons.set(key, [button]);
+  }
+
   private build(reg: Registration): void {
     const folder = this.folderFor(reg.path, reg.options.expanded ?? false);
     if (reg.buttons) {
       for (const spec of reg.buttons) {
         if (!folder.addButton) continue;
+        const key = reg.path.join('/');
+        const reused = spec.label === undefined ? this.freeButtons.get(key)?.shift() : undefined;
+        if (reused) {
+          reused.api.title = spec.title;
+          reused.api.hidden = false;
+          reused.onClick = spec.onClick;
+          reg.built.push({ dispose: () => this.recycle(key, reused) });
+          continue;
+        }
         const params: { title: string; label?: string } = { title: spec.title };
         if (spec.label !== undefined) params.label = spec.label;
-        const button = folder.addButton(params);
-        button.on('click', () => spec.onClick());
-        reg.built.push(button);
+        const pooled: PooledButton = { api: folder.addButton(params), onClick: spec.onClick };
+        pooled.api.on('click', () => pooled.onClick());
+        const reusable = spec.label === undefined && typeof pooled.api.hidden === 'boolean' && typeof pooled.api.title === 'string';
+        reg.built.push({ dispose: () => (reusable ? this.recycle(key, pooled) : pooled.api.dispose()) });
       }
       return;
     }

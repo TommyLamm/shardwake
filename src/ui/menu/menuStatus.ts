@@ -65,13 +65,15 @@ export const HELP_CONTROLS: readonly { labelKey: StringKey; actions: readonly Ac
 ];
 
 export const HELP_TIPS: readonly StringKey[] = [
+  'help.tip.mission',
   'help.tip.sprint',
   'help.tip.wall',
   'help.tip.air',
   'help.tip.grapple',
   'help.tip.grenade',
-  'help.tip.range',
   'help.tip.loot',
+  'help.tip.pad',
+  'help.tip.range',
   'help.tip.trial',
 ];
 
