@@ -104,19 +104,19 @@ const isPlainObject = (x) => x !== null && typeof x === 'object' && !Array.isArr
 function checkLeaderboard(lb, errors) {
   if (!isPlainObject(lb)) return void errors.push('leaderboard 必須是物件');
   for (const key of Object.keys(lb))
-    if (!['id', 'order', 'unit', 'minScore', 'maxScore'].includes(key)) errors.push(leaderboard 未知欄位：${key});
+    if (!['id', 'order', 'unit', 'minScore', 'maxScore'].includes(key)) errors.push(`leaderboard 未知欄位：${key}`);
   if (typeof lb.id !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(lb.id)) errors.push('leaderboard.id 必須以小寫英文字母開頭，最多 48 字元');
   if (lb.order !== undefined && lb.order !== 'desc' && lb.order !== 'asc') errors.push('leaderboard.order 必須是 desc 或 asc');
   if (lb.unit !== undefined && (typeof lb.unit !== 'string' || charLength(lb.unit) < 1 || charLength(lb.unit) > 16)) errors.push('leaderboard.unit 必須是 1–16 字元');
   for (const key of ['minScore', 'maxScore'])
-    if (lb[key] !== undefined && (!Number.isSafeInteger(lb[key]) || lb[key] < 0)) errors.push(leaderboard.${key} 必須是非負安全整數);
+    if (lb[key] !== undefined && (!Number.isSafeInteger(lb[key]) || lb[key] < 0)) errors.push(`leaderboard.${key} 必須是非負安全整數`);
   if ((lb.minScore ?? 0) > (lb.maxScore ?? Number.MAX_SAFE_INTEGER)) errors.push('leaderboard.minScore 不可大於 maxScore');
 }
 
 /** 檢查 cloudSave（schema 2）：可讀格式唯一，而且包含寫入格式。 */
 function checkCloudSave(cs, errors) {
   if (!isPlainObject(cs)) return void errors.push('cloudSave 必須是物件');
-  for (const key of Object.keys(cs)) if (key !== 'readableFormats' && key !== 'writeFormat') errors.push(cloudSave 未知欄位：${key});
+  for (const key of Object.keys(cs)) if (key !== 'readableFormats' && key !== 'writeFormat') errors.push(`cloudSave 未知欄位：${key}`);
   const isFormat = (n) => Number.isSafeInteger(n) && n >= 1;
   const r = cs.readableFormats;
   if (!isFormat(cs.writeFormat)) errors.push('cloudSave.writeFormat 必須是正安全整數');
@@ -305,10 +305,10 @@ export function checkDist(distDir, options = {}) {
 
   // 平台 SDK：宣告了排行榜或雲端存檔時必須附上，而且內容不可改動。
   if (manifest && (manifest.leaderboard || manifest.cloudSave)) {
-    if (!pathSet.has(SDK.file)) errors.push(成品根目錄缺少平台 SDK：${SDK.file});
+    if (!pathSet.has(SDK.file)) errors.push(`成品根目錄缺少平台 SDK：${SDK.file}`);
     else {
       const hash = createHash('sha256').update(readFileSync(join(distDir, SDK.file))).digest('hex');
-      if (hash !== SDK.sha256) errors.push(平台 SDK 的 SHA-256 不符（應為固定的 ${SDK.version}）：${hash});
+      if (hash !== SDK.sha256) errors.push(`平台 SDK 的 SHA-256 不符（應為固定的 ${SDK.version}）：${hash}`);
     }
   }
 
