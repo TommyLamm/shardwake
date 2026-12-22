@@ -244,6 +244,8 @@ export class AudioEngine implements AudioSink {
     lastPlayed: '',
   };
   report: PrerenderReport | null = null;
+  /** 音效實際開始播放時通知（M5-06：音樂側鏈避讓）。 */
+  onPlayed: ((id: string, category: string, position: Readonly<Vec3Like> | undefined) => void) | null = null;
 
   private ctx: AudioContext | null = null;
   private failed = false;
@@ -302,6 +304,11 @@ export class AudioEngine implements AudioSink {
   /** 匯流排（M5-06 的音樂接到 bus('music')）；解鎖前為 null。 */
   bus(name: AudioBusName): GainNode | null {
     return this.nodes?.buses[name] ?? null;
+  }
+
+  /** 玩家音量下這條匯流排是否聽得到（主音量與該匯流排都大於 0）；音樂用來在靜音時停止排程。 */
+  audible(name: AudioBusName): boolean {
+    return this.volumes.master > 0 && this.volumes[name] > 0;
   }
 
   /** 正在播放的發聲數（各池）。 */
@@ -714,6 +721,7 @@ export class AudioEngine implements AudioSink {
     slot.source = src;
     this.stats.plays++;
     this.stats.lastPlayed = id;
+    this.onPlayed?.(id, def.category, opts?.position);
     return true;
   }
 

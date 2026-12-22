@@ -77,12 +77,13 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       { key: 'masterVolume', format: 'percent' },
       { key: 'sfxVolume', format: 'percent' },
       { key: 'uiVolume', format: 'percent' },
+      { key: 'musicVolume', format: 'percent' },
     ],
   },
 ];
 
-/** 不在設定頁顯示的欄位（音樂音量等 M5-06 加入音樂後再顯示）。 */
-export const HIDDEN_SETTINGS: readonly SettingsKey[] = ['musicVolume'];
+/** 不在設定頁顯示的欄位（目前沒有）。 */
+export const HIDDEN_SETTINGS: readonly SettingsKey[] = [];
 
 export function pageKeys(page: SettingsPage): SettingsKey[] {
   return page.items.map((i) => i.key);

@@ -20,6 +20,10 @@ import { buildStressScenario, renderStress } from '@/audio/audioDiagnostics';
 import { AudioEngine } from '@/audio/AudioEngine';
 import { AudioEventBinder } from '@/audio/AudioEvents';
 import { bindAudioPanel } from '@/audio/AudioPanel';
+import { MUSIC_CONFIG } from '@/audio/music/MusicConfig';
+import { renderMusic } from '@/audio/music/musicDiagnostics';
+import { bindMusicPanel } from '@/audio/music/MusicPanel';
+import { MusicSystem } from '@/audio/music/MusicSystem';
 import { bindCameraPanel } from '@/camera/CameraPanel';
 import { CameraRig } from '@/camera/CameraRig';
 import { FREE_CAMERA_CONFIG, FreeCamera } from '@/camera/FreeCamera';
@@ -1271,6 +1275,24 @@ async function boot(ui: BootUi): Promise<void> {
   });
   const weaponAudios = (): { fire: string; params: Record<string, number> }[] => weapons.slots.flatMap((w) => (w ? [w.def.audio] : []));
   game.addSystem(bindAudioPanel({ panel, engine: audio, weaponAudios }));
+  // 音樂（M5-06）：依模式、場景、戰鬥強度與 Boss 階段演奏；時間緩流時悶住但不變速。
+  const musicScene = { hub: false, biome: null as string | null };
+  const music = new MusicSystem({
+    bus,
+    engine: audio,
+    getMode: () => game.mode,
+    getScene: () => {
+      if (!levels.current) return null;
+      musicScene.hub = levels.current.id === HUB_ID;
+      musicScene.biome = currentDataLevel()?.data.biome ?? null;
+      return musicScene;
+    },
+    getTimeScale: () => Math.min(game.loop.timeScale, support?.overdrive.timeScale ?? 1),
+    getListener: () => camera.position,
+    config: MUSIC_CONFIG,
+  });
+  game.addSystem(music);
+  game.addSystem(bindMusicPanel({ panel, music }));
   // 視覺（M1-09）：畫質預設、後處理、燈光、天空與霧、全息看板、材質；畫質切換與著色器預熱。
   let warmupReport: WarmupReport | null = null;
   let warmupRunning: Promise<void> | null = null;
@@ -2122,7 +2144,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         support,
         ...{ statusEffects, statusFx, playerStats, gear: gearHandles },
-        ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
+        ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario }, music, renderMusic },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
         ...{ inventory: loot.inventory, inventoryScreen, openInventory, closeInventory },
@@ -2174,6 +2196,8 @@ async function boot(ui: BootUi): Promise<void> {
   try {
     // 生成的武器沿用原型的開火音色（M2-01），所以預渲染 9 種原型就涵蓋所有掉落武器。
     await audio.prerender([...weaponAudios(), ...ALL_ARCHETYPES.map((d) => d.audio)]);
+    const r = await music.prerender();
+    console.info(`[shardwake] 樂器預渲染：${r.samples} 個樣本、${r.seconds.toFixed(1)} s 音訊、${(r.bytes / 1048576).toFixed(1)} MiB、${r.ms.toFixed(0)} ms`);
   } catch (err) {
     console.warn('[shardwake] 音效預渲染失敗，改為靜音', err);
   }

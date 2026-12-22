@@ -119,7 +119,7 @@ export const ZH_TW = {
   'settingHint.masterVolume': '所有聲音',
   'settingHint.sfxVolume': '武器、移動與戰鬥回饋',
   'settingHint.uiVolume': '選單與介面',
-  'settingHint.musicVolume': '音樂（M5-06 加入）',
+  'settingHint.musicVolume': '背景音樂；0% 時完全停止演奏',
   'settingHint.brightness': '曝光補償；0 為預設，每 +1 EV 亮一倍',
   'settingHint.quality': '低：67% 無陰影無 Bloom；中：85%；高：100%',
   'settingHint.renderScale': '「跟隨畫質」時使用畫質預設的比例',

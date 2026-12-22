@@ -50,6 +50,8 @@
 //               霜環、永凍領域、落冰、冰晶散射 → 擊毀 → 撤離 → 結算 → 錨點站：資源回到基準、晴空市區的地圖沒有機關。有 --shots 時存下 M5-04a-*.png。
 //   support     M5-02：按住 G 預覽 → 放開投擲（引爆位置與預覽一致）、切武器取消、5 種手雷、三種超載核心（X）、暫停／死亡／重設還原、
 //               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
+//   music       M5-06：按鍵解鎖後播放選單音樂 → 開始遊玩換曲 → 強度事件進入／離開交戰層 → Boss 戰換曲與變奏 → 爆炸時避讓 →
+//               暫停、隱藏、音樂音量 0 停止排程與恢復；排程沒有略過或丟棄、節點數有上限；離線渲染每首樂曲：音訊 CPU < 3%、沒有斷音與破音。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
@@ -2780,6 +2782,90 @@ try {
       if (JSON.stringify(after.uids) !== JSON.stringify(struck.uids) || after.types.join() !== 'singularity,orbital') throw new Error(`重新整理後 ${JSON.stringify({ after, struck })}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `預覽與引爆差 ${off.toFixed(3)} m、切武器取消；電弧／冷凍／黏性／奇點有效；緩流：敵人時間 ×${slowed.ratio.toFixed(3)}（武器計時正常、120 Hz），暫停凍結、死亡與重設還原；超頻 ${oc.shots} 發彈匣不變；軌道打擊 ${struck.shells} 發、擊殺 ${struck.kills} 次各算一次；程式數 ${struck.programs.join(' → ')}；重新整理後裝備仍在`;
+    });
+    await scenario('music', async () => {
+      // M5-06：真正的 AudioContext（headless 的虛擬輸出）。驅動遊戲事件，讀播放器的狀態與統計；聽感不在檢查範圍。
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      const locked = await page.evaluate(`({ status: window.__shardwake.audio.status, playing: window.__shardwake.music.player.playing })`);
+      // 真正的按鍵事件才算使用者操作（自動播放限制）；KeyJ 沒有綁定動作。
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyJ', key: 'j', windowsVirtualKeyCode: 74 });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyJ', key: 'j', windowsVirtualKeyCode: 74 });
+      const r = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake, m = sw.music, p = m.player, s = p.stats;
+        const out = {};
+        const intensity = (v) => sw.bus.emit('encounter:intensity', { intensity: v, pressure: 0, cap: 1, phase: v > 0 ? 'build' : 'idle' });
+        sw.panel.close();
+        await until(() => sw.audio.status === 'running' && p.trackId === 'menu', 5000, '選單音樂');
+        await wait(1500);
+        out.menuNotes = s.notes;
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing' && p.trackId === 'skyCity', 8000, '生態區音樂（訓練場退回晴空市區）');
+        sw.health.config.invulnerable = true;
+        await wait(2500);
+        intensity(0.7);
+        await until(() => p.position().levels[1] > 0.5, 2000, '交戰層');
+        out.duck0 = s.ducks;
+        sw.audio.play('explosion');
+        out.duck = { n: s.ducks - out.duck0, db: p.duckLevel() };
+        await wait(6000);
+        out.combatVoices = s.voices;
+        intensity(0);
+        await until(() => m.director.state === 'explore' && p.position().levels[1] === 0, 15000, '回到探索層');
+        sw.boss.start(0);
+        await until(() => p.trackId === 'boss', 4000, 'Boss 音樂');
+        const v0 = p.variantName;
+        const at = { x: 0, y: 0, z: 0 };
+        sw.bus.emit('boss:phase', { id: 'test', phase: 0, name: '', stage: 'transition', position: at });
+        await until(() => p.variantName !== v0, 4000, 'Boss 變奏');
+        out.variants = [v0, p.variantName];
+        sw.boss.stop();
+        await until(() => p.trackId === 'skyCity', 5000, 'Boss 結束後換曲');
+        sw.game.pause('user');
+        await wait(600);
+        out.pausedNotes = s.notes;
+        await wait(1500);
+        out.pausedNotes = s.notes - out.pausedNotes;
+        sw.game.resume();
+        await until(() => sw.game.mode === 'playing', 2000, '繼續遊玩');
+        sw.settings.set('musicVolume', 0);
+        await wait(600);
+        const n0 = s.notes;
+        await wait(1500);
+        out.muted = { notes: s.notes - n0, voices: s.voices };
+        sw.settings.set('musicVolume', 0.7);
+        await wait(1000);
+        out.resumed = s.notes - n0;
+        sw.audio.setHidden(true);
+        await wait(300);
+        const n1 = s.notes;
+        await wait(800);
+        out.hidden = s.notes - n1;
+        sw.audio.setHidden(false);
+        await wait(1500);
+        out.back = s.notes - n1;
+        out.stats = { ...s };
+        out.failed = m.failed;
+        out.renders = [];
+        for (const track of ['menu', 'hub', 'skyCity', 'coolantCore', 'forgeWorks', 'domeGarden', 'boss']) {
+          const x = await sw.renderMusic(m.bank, m.config, { track, layer: track === 'boss' ? 'boss' : ['menu', 'hub'].includes(track) ? 'explore' : 'combat', variant: track === 'boss' ? 3 : 0, seconds: 30 });
+          if (x) out.renders.push(x);
+        }
+        return out;
+      })()`);
+      const errs = realErrors(page);
+      await page.close();
+      if (locked.status !== 'locked' || locked.playing) throw new Error(`操作前就播放 ${JSON.stringify(locked)}`);
+      if (r.failed || r.menuNotes < 3 || r.duck.n !== 1 || r.duck.db < 3 || r.pausedNotes < 1 || r.muted.notes !== 0 || r.muted.voices !== 0 || r.resumed < 1 || r.hidden !== 0 || r.back < 1) throw new Error(`音樂狀態異常 ${JSON.stringify(r)}`);
+      const st = r.stats;
+      if (st.peakNodes > 280 || st.dropped > st.notes * 0.01 || st.cpuPercent > 3) throw new Error(`排程異常 ${JSON.stringify(st)}`);
+      const bad = r.renders.filter((x) => x.audioCpuPercent >= 3 || x.quietestDb < -50 || x.peakDb > 6);
+      if (r.renders.length !== 7 || bad.length) throw new Error(`離線渲染異常 ${JSON.stringify(bad.length ? bad : r.renders)}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `選單 → 晴空市區 → 交戰層 → Boss（${r.variants.join(' → ')}）→ 恢復；避讓 ${r.duck.db.toFixed(1)} dB；音量 0 與隱藏時停止；音符最多 ${st.peakVoices}、節點最多 ${st.peakNodes}、丟棄 ${st.dropped}、略過 ${st.skipped}；` +
+        `排程 ${st.cpuPercent.toFixed(3)}%（單次最長 ${st.tickMaxMs.toFixed(1)} ms）；音訊 CPU ${r.renders.map((x) => `${x.track} ${x.audioCpuPercent.toFixed(2)}%`).join('、')}`;
     });
     await scenario('refresh', async () => {
       // M4-05：任務中重新整理 → 回到錨點站，已拾取的物品保留、沒有完成獎勵、任務紀錄不變、存檔沒有進行中的任務狀態。
