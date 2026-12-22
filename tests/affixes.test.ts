@@ -633,4 +633,40 @@ describe('執行期整合（WeaponManager + Ballistics + StatusEffects）', () =
     const kinds = target.hits.map((h) => h.kind);
     expect(kinds).toEqual(['hitscan', 'splash']);
   });
+
+  it('連帶爆炸用防禦層與易傷之前的傷害換算：元素倍率與弱點標記不重複計算（M5-08）', () => {
+    // 回傳 [直擊, 爆炸] 進入目標 applyDamage 時的傷害；layerMult 模擬防禦層（例如熱能打機體 ×1.5、電弧打護盾 ×2）。
+    const run = (perk: WeaponDef['perks'][number], layerMult: number, vulnerability: number) => {
+      const d = rifle();
+      d.perks = [perk];
+      const { sim, target } = setup(d);
+      const plain = target.applyDamage.bind(target);
+      target.applyDamage = (info) => ({ ...plain(info), amount: info.amount * layerMult });
+      if (vulnerability !== 1) (target as Damageable).status = { vulnerability, armorShred: 0, frozen: false, speedMult: 1 };
+      sim.input.tap('fire');
+      sim.step(2);
+      return target.hits.map((h) => h.amount);
+    };
+    const explosive = { id: 'affix.explosive', params: { every: 1, radius: 2.5, pct: 50 } };
+    const base = run(explosive, 1, 1);
+    expect(base).toHaveLength(2);
+    for (const mult of [0.75, 1.5, 2]) expect(run(explosive, mult, 1)[1]).toBeCloseTo(base[1]!, 9);
+    // 標記的目標：直擊與爆炸各乘一次。
+    const marked = run(explosive, 2, 1.25);
+    expect(marked[0]).toBeCloseTo(base[0]! * 1.25, 9);
+    expect(marked[1]).toBeCloseTo(base[1]! * 1.25, 9);
+  });
+
+  it('標記的目標：燃燒的總量只乘一次易傷（M5-08）', () => {
+    const d = rifle();
+    d.element = { type: 'thermal', chance: 1, potency: 1 };
+    const { sim, status, target } = setup(d);
+    status.applyMark(target, 1.25, 60);
+    sim.input.tap('fire');
+    sim.step();
+    const hit = target.hits[0]!;
+    for (let i = 0; i < 120 * 4; i++) status.step(1 / 120);
+    const dot = target.hits.filter((h) => h.kind === 'status').reduce((s, h) => s + h.amount, 0);
+    expect(dot).toBeCloseTo(hit.amount * STATUS_CONFIG.burn.ratio, 6);
+  });
 });

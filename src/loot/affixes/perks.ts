@@ -1,7 +1,8 @@
 // 詞綴的 hook 實作（M2-02）：每個 perk 詞綴一個 factory（registerPerk），參數名稱見 defs.ts 的 effect.params。
 // 參數一律是說明文字上的數字（百分比是 % 數值，例如 25 = 25%），換算在這裡做，說明與效果用同一個數字。
+// 命中後的爆炸與點燃用 rawDamage（防禦層與易傷之前）換算：爆炸打到目標時會再套用一次倍率，用 amount 會重複計算。
 // 每把武器各自一份 hook 實例（計時、計數放在閉包），時間一律用 ctx.time（模擬時間）。
-import type { DamageInfo } from '@/combat/Damage';
+import { rawDamage, type DamageInfo } from '@/combat/Damage';
 import { hasPerk, registerPerk, type PerkContext, type PerkFactory } from '@/weapons/perks';
 import type { WeaponDef } from '@/weapons/WeaponDef';
 
@@ -30,7 +31,7 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
       onHit: (ctx, info) => {
         if (!armed || !isDirect(info) || !info.target) return;
         armed = false;
-        ctx.actions.explode(info.point, P(p.radius, 2.5), info.amount * (P(p.pct) / 100), elementOf(ctx));
+        ctx.actions.explode(info.point, P(p.radius, 2.5), rawDamage(info) * (P(p.pct) / 100), elementOf(ctx));
       },
     };
   },
@@ -138,7 +139,7 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
   // ── 傳說 ──
   'legendary.chainReaction': (p) => ({
     onKill: (ctx, info) => {
-      ctx.actions.explode(info.point, P(p.radius, 4), Math.max(info.amount, ctx.def.damage.base) * (P(p.pct) / 100), elementOf(ctx));
+      ctx.actions.explode(info.point, P(p.radius, 4), Math.max(rawDamage(info), ctx.def.damage.base) * (P(p.pct) / 100), elementOf(ctx));
     },
   }),
   'legendary.momentum': (p) => ({
@@ -169,7 +170,7 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
       onHit: (ctx, info) => {
         if (!ctx.player.airborne || !isDirect(info) || info.shotId === lastShot) return;
         lastShot = info.shotId;
-        ctx.actions.explode(info.point, P(p.radius, 2.5), info.amount * (P(p.pct) / 100), elementOf(ctx));
+        ctx.actions.explode(info.point, P(p.radius, 2.5), rawDamage(info) * (P(p.pct) / 100), elementOf(ctx));
       },
     };
   },
@@ -192,10 +193,10 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
     return {
       onHit: (ctx, info) => {
         if (!isDirect(info) || !info.target || ctx.spin < 0.98) return;
-        if (!info.isKill) ctx.actions.applyStatus(info.target, 'thermal', info.amount, 1.5);
+        if (!info.isKill) ctx.actions.applyStatus(info.target, 'thermal', rawDamage(info), 1.5);
         count++;
         if (count % Math.max(1, Math.round(P(p.every, 6))) === 0) {
-          ctx.actions.explode(info.point, P(p.radius, 1.5), info.amount * (P(p.pct) / 100), 'thermal');
+          ctx.actions.explode(info.point, P(p.radius, 1.5), rawDamage(info) * (P(p.pct) / 100), 'thermal');
         }
       },
     };
@@ -249,7 +250,7 @@ export const AFFIX_PERKS: Record<string, PerkFactory> = {
         const need = Math.max(1, Math.round(P(p.stacks, 4)));
         if (stacks >= need) {
           stacks = 0;
-          ctx.actions.explode(info.point, P(p.radius, 3), info.amount * (P(p.pct) / 100), 'arc');
+          ctx.actions.explode(info.point, P(p.radius, 3), rawDamage(info) * (P(p.pct) / 100), 'arc');
           return;
         }
         if (ctx.player.airborne || ctx.player.state === 'wallRun') stacks++;

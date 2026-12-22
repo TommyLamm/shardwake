@@ -172,37 +172,47 @@ export interface IncomeRow {
   items: number;
 }
 
-/** 某個難度每小時的收入期望值（沒有修飾詞、沒有重生、殲滅任務）。 */
-export function incomeRow(index: number): IncomeRow {
-  const m = ENDGAME_MODEL;
-  const tier = difficultyTier(index)!;
-  const reward = estimateReward({ biome: 'skyCity', difficulty: index, objective: 'exterminate', modifiers: [] }, m.kills).credits;
-  const elites = m.kills * tier.eliteChance;
-  const times: Record<DropSource, number> = { enemy: m.kills - elites, elite: elites, boss: GATEKEEPER.loot.rolls, chest: m.chests };
-  let pickup = 0;
-  let sell = 0;
-  let salvage = 0;
-  let items = 0;
-  for (const [id, n] of Object.entries(times) as [DropSource, number][]) {
-    const src = DROP_CONFIG.sources[id];
-    const level = clampLevel(m.baseLevel + tier.levelBonus, LOOT_CONFIG);
-    pickup += n * expected(src.credits) * src.creditValue * (1 + DROP_CONFIG.creditGrowth * (level - 1));
-    const itemLevel = clampLevel(level + src.levelBonus, LOOT_CONFIG);
-    const shares = weightShares(dropRarityWeights(src, index, 0));
-    for (const [kind, count] of [['weapon', expected(src.weapons)], ['module', expected(src.modules)]] as const) {
-      items += n * count;
-      for (const r of RARITY_IDS) {
-        // 模組沒有原型稀有度（生成時改為傳說）。
-        const rarity: RarityId = kind === 'module' && r === 'prototype' ? 'legendary' : r;
-        sell += n * count * shares[r] * sellPrice({ kind, rarity, itemLevel });
-        salvage += n * count * shares[r] * salvageShards(rarity, itemLevel);
-      }
+/** 一次掉落（來源、物品等級、難度）的期望值：拾取的晶幣、全部賣掉的晶幣、全部分解的碎片、件數。level 不含來源的等級加成。 */
+export function dropValue(source: DropSource, level: number, difficulty: number): { pickup: number; sell: number; salvage: number; items: number } {
+  const src = DROP_CONFIG.sources[source];
+  const out = { pickup: expected(src.credits) * src.creditValue * (1 + DROP_CONFIG.creditGrowth * (level - 1)), sell: 0, salvage: 0, items: 0 };
+  const itemLevel = clampLevel(level + src.levelBonus, LOOT_CONFIG);
+  const shares = weightShares(dropRarityWeights(src, difficulty, 0));
+  for (const [kind, count] of [['weapon', expected(src.weapons)], ['module', expected(src.modules)]] as const) {
+    out.items += count;
+    for (const r of RARITY_IDS) {
+      // 模組沒有原型稀有度（生成時改為傳說）。
+      const rarity: RarityId = kind === 'module' && r === 'prototype' ? 'legendary' : r;
+      out.sell += count * shares[r] * sellPrice({ kind, rarity, itemLevel });
+      out.salvage += count * shares[r] * salvageShards(rarity, itemLevel);
     }
   }
-  const h = m.missionsPerHour;
-  return { index, reward: reward * h, pickup: pickup * h, sell: sell * h, salvage: salvage * h, items: items * h };
+  return out;
 }
 
+/** 一場任務的擊毀數（含精英）、精英數與寶箱擲骰次數。 */
+export interface MissionCounts {
+  kills: number;
+  elites: number;
+  chests: number;
+}
+
+/** 某個難度每小時的收入期望值（沒有修飾詞、沒有重生、殲滅任務）。counts 省略時用 ENDGAME_MODEL 的保守假設。 */
+export function incomeRow(index: number, counts?: Readonly<MissionCounts>): IncomeRow {
+  const m = ENDGAME_MODEL;
+  const tier = difficultyTier(index)!;
+  const c = counts ?? { kills: m.kills, elites: m.kills * tier.eliteChance, chests: m.chests };
+  const reward = estimateReward({ biome: 'skyCity', difficulty: index, objective: 'exterminate', modifiers: [] }, c.kills).credits;
+  const times: Record<DropSource, number> = { enemy: c.kills - c.elites, elite: c.elites, boss: GATEKEEPER.loot.rolls, chest: c.chests };
+  const level = clampLevel(m.baseLevel + tier.levelBonus, LOOT_CONFIG);
+  const sum = { pickup: 0, sell: 0, salvage: 0, items: 0 };
+  for (const [id, n] of Object.entries(times) as [DropSource, number][]) {
+    const v = dropValue(id, level, index);
+    for (const k of ['pickup', 'sell', 'salvage', 'items'] as const) sum[k] += n * v[k];
+  }
+  const h = m.missionsPerHour;
+  return { index, reward: reward * h, pickup: sum.pickup * h, sell: sum.sell * h, salvage: sum.salvage * h, items: sum.items * h };
+}
 export function incomeMarkdown(): string {
   const n = (v: number): string => String(Math.round(v));
   return table(
