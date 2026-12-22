@@ -1,4 +1,5 @@
-// 移動平台（M5-04c）：固定路線與週期的運動學剛體。位置只由系統時鐘決定（兩端平滑加減速，速度連續），不用亂數。
+// 移動平台（M5-04c）：固定路線與週期的平台，每步直接設定位置。剛體是 fixed 而不是 kinematic：Rapier 的角色控制器會對運動學剛體
+// 自己套用一次平台速度（和 groundCarrier 重複，沿平台方向走不動、側向走會漂移）。位置只由系統時鐘決定（兩端平滑加減速，速度連續），不用亂數。
 //
 // 時序（每個固定步）：
 //   1. fixedUpdate（在玩家之前）：上一步的物理步已把碰撞體移到 current；記下這一步的位移 delta，並排定下一步的位置 next。
@@ -89,7 +90,7 @@ export class MoverSystem implements GameSystem {
       Object.assign(m.previous, m.current);
       Object.assign(m.next, m.current);
       const [w, h, d] = marker.size;
-      m.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(m.current.x, m.current.y - h / 2, m.current.z));
+      m.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(m.current.x, m.current.y - h / 2, m.current.z));
       const c = world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setCollisionGroups(COLLISION_PRESETS.world), m.body);
       this.physics.surfaces.register(c.handle, { surface: 'metal', wallRunnable: false, grappleable: false, owner: marker.id });
       this.byHandle.set(c.handle, m);
@@ -136,7 +137,7 @@ export class MoverSystem implements GameSystem {
       v.y = d.y / realDt;
       v.z = d.z / realDt;
       this.place(m, this.clock, n);
-      m.body?.setNextKinematicTranslation({ x: n.x, y: n.y - m.marker.size[1] / 2, z: n.z });
+      m.body?.setTranslation({ x: n.x, y: n.y - m.marker.size[1] / 2, z: n.z }, false);
     }
   }
 }

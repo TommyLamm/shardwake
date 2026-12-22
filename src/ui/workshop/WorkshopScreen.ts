@@ -261,7 +261,7 @@ export class WorkshopScreen implements MenuScreen {
     this.flash = { text, tone, until: this.now() + 5000 };
   }
 
-  private choice(label: string, on: boolean, pick: () => void, disabled = false, title = ''): HTMLButtonElement {
+  private choice(id: string, label: string, on: boolean, pick: () => void, disabled = false, title = ''): HTMLButtonElement {
     // 不在點擊當下重畫（下一個畫面的 update 才換）：按鈕先離開 DOM 的話，Menu 會把這次點擊當成點背景而關閉畫面。
     const click = (): void => {
       pick();
@@ -269,6 +269,8 @@ export class WorkshopScreen implements MenuScreen {
     };
     const b = button(label, click, { variant: 'ghost', class: `sw-term-chip sw-ws-choice${on ? ' is-active' : ''}` });
     b.setAttribute('role', 'radio');
+    // 重畫後手把導覽靠 dataset 找回同一個選項（focusKey）。
+    b.dataset.choice = id;
     b.setAttribute('aria-checked', String(on));
     b.disabled = disabled;
     if (title) b.title = title;
@@ -339,14 +341,14 @@ export class WorkshopScreen implements MenuScreen {
   }
 
   private buildChoices(item: Readonly<GearItem>, req: Readonly<CraftRequest>, left: number, cur: ElementId | null): HTMLButtonElement[] {
-    if (req.op === 'reroll') return item.affixes.map((_, i) => this.choice(t('workshop.affix', { n: i + 1, text: affixSlotText(item, i) }), req.slot === i, () => (this.slot = i)));
+    if (req.op === 'reroll') return item.affixes.map((_, i) => this.choice(String(i), t('workshop.affix', { n: i + 1, text: affixSlotText(item, i) }), req.slot === i, () => (this.slot = i)));
     if (req.op === 'infuse')
-      return ELEMENT_IDS.map((id) => this.choice(ELEMENTS[id].name, cur !== null && id === this.element, () => (this.element = id), cur === null || id === cur, `${ELEMENTS[id].status}：${ELEMENTS[id].statusText}`));
+      return ELEMENT_IDS.map((id) => this.choice(id, ELEMENTS[id].name, cur !== null && id === this.element, () => (this.element = id), cur === null || id === cur, `${ELEMENTS[id].status}：${ELEMENTS[id].statusText}`));
     const steps: [Step, string][] = [['one', t('workshop.levels', { n: 1 })]];
     if (left > 1) steps.push(['five', t('workshop.levels', { n: Math.min(5, left) })]);
     if (left > 5) steps.push(['max', t('workshop.levelsMax', { n: left })]);
     if (!steps.some(([s]) => s === this.step)) this.step = 'one';
-    return left > 0 ? steps.map(([s, label]) => this.choice(label, s === this.step, () => (this.step = s))) : [];
+    return left > 0 ? steps.map(([s, label]) => this.choice(s, label, s === this.step, () => (this.step = s))) : [];
   }
 
   /** 製作前後的說明與數值。重鑄只列出可能的詞綴，不透露結果。 */

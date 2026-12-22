@@ -22,7 +22,7 @@ export interface ProgressionConfig {
   live: {
     /** 每個任務最多即時計入幾次擊毀（會無限生成的敵人不能拿來刷）。 */
     killCap: number;
-    /** 完成主要目標、擊敗守門者時先發的經驗。 */
+    /** 完成主要目標、擊敗 Boss 時先發的經驗。 */
     primaryXp: number;
     bossXp: number;
   };
@@ -56,7 +56,7 @@ export const XP_CURVE_PANEL: ConfigSchema<XpCurveConfig> = {
 export const LIVE_XP_PANEL: ConfigSchema<ProgressionConfig['live']> = {
   killCap: { label: '每場即時擊毀上限', min: 0, max: 500, step: 5 },
   primaryXp: { label: '主要目標經驗', min: 0, max: 2000, step: 10 },
-  bossXp: { label: '擊敗守門者經驗', min: 0, max: 2000, step: 10 },
+  bossXp: { label: '擊敗 Boss 經驗', min: 0, max: 2000, step: 10 },
 };
 export const RESPEC_PANEL: ConfigSchema<ProgressionConfig['respec']> = {
   base: { label: '重置基礎價格', min: 0, max: 10000, step: 10 },

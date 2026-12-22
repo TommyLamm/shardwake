@@ -2,6 +2,7 @@
 // 假設集中在 ENDGAME_MODEL，用來比較各難度，不是實戰預測（實際通關時間要真人試玩）。
 import { ENEMY_DIFFICULTY, difficultyTier } from '@/ai/difficulty';
 import { estimateBossClearTime } from '@/boss/balance';
+import { BIOME_BOSSES } from '@/boss/bosses';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { CRAFT_CONFIG } from '@/crafting/config';
 import { craftCost, enhanceCap, type CraftCost, type CraftRequest } from '@/crafting/craft';
@@ -78,7 +79,7 @@ export function delveMarkdown(layers: readonly number[] = [1, 2, 3, 5, 10, 20, 5
   const row = (label: string | number, f: (gain: number) => number, mods: number, shards: string | number): (string | number)[] => [label, `×${f(c.healthGain).toFixed(2)}`, `×${f(c.bossHealthGain).toFixed(2)}`, `×${f(c.damageGain).toFixed(2)}`, `×${f(c.rewardGain).toFixed(2)}`, mods, shards];
   const max = Math.min(c.maxModifiers, DELVE_MODIFIERS.length);
   return table(
-    ['層', '血量', '守門者血量', '傷害', '獎勵', '修飾詞', '碎片（難度 4）'],
+    ['層', '血量', 'Boss 血量', '傷害', '獎勵', '修飾詞', '碎片（難度 4）'],
     [...layers.map((n) => row(n, (g) => layerCurve(n, g, c.half), Math.min(max, n - 1), delveShards(enhanceCap(4), n))), row('極限', (g) => 1 + g, max, '—')],
   );
 }
@@ -124,6 +125,35 @@ export function bossMarkdown(): string {
   return table(
     ['難度', '等級 10 裝備', '上一級裝備', '同級裝備', '同級＋槍械樹滿級', '深潛 10 層（同級）', '深潛極限（同級）', '深潛極限（同級＋槍械樹）'],
     bossTimeRows().map((r) => [`${r.index + 1} ${ENEMY_DIFFICULTY.tiers[r.index]!.name}`, f(r.base), f(r.under), f(r.onLevel), f(r.skilled), f(r.delve10), f(r.delveMax), f(r.delveMaxSkilled)]),
+  );
+}
+
+export interface BossCompareRow {
+  biome: string;
+  boss: string;
+  /** 最高難度的估計時間（分，含演出）：同級、上一級裝備（不配點），以及深潛極限時的同一組。 */
+  onLevel: number;
+  under: number;
+  delveMax: number;
+  delveMaxUnder: number;
+}
+
+/** 各生態區的 Boss 在最高難度的通關時間（同一個模型，各 Boss 用自己的血量、階段與輸出比例）。 */
+export function bossCompareRows(): BossCompareRow[] {
+  const top = ENEMY_DIFFICULTY.tiers.length - 1;
+  const health = ENEMY_DIFFICULTY.tiers[top]!.health;
+  const limit = 1 + ENDGAME_CONFIG.delve.bossHealthGain;
+  return Object.entries(BIOME_BOSSES).map(([biome, def]) => {
+    const min = (layerMult: number, index: number): number => estimateBossClearTime(def, health * layerMult, power(index)).total / 60;
+    return { biome, boss: def.name, onLevel: min(1, top), under: min(1, top - 1), delveMax: min(limit, top), delveMaxUnder: min(limit, top - 1) };
+  });
+}
+
+export function bossCompareMarkdown(): string {
+  const f = (v: number): string => v.toFixed(1);
+  return table(
+    ['Boss（難度 10）', '同級裝備', '上一級裝備', '深潛極限（同級）', '深潛極限（上一級）'],
+    bossCompareRows().map((r) => [r.boss, f(r.onLevel), f(r.under), f(r.delveMax), f(r.delveMaxUnder)]),
   );
 }
 

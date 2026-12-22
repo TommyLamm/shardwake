@@ -85,6 +85,7 @@
   border-style: dashed;
 }
 
+.sw-term-delve-note,
 .sw-term-weekly-note {
   white-space: pre-line;
 }

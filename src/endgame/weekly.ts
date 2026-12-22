@@ -1,7 +1,8 @@
-// 每週挑戰（M5-03）：以 UTC 週（週一 00:00 UTC 換週）為種子產生固定任務，所有玩家同一週拿到同一張圖、同樣的目標與修飾詞。
+// 每週挑戰（M5-03）：以 UTC 週（週一 00:00 UTC 換週）為種子產生固定任務，所有玩家同一週拿到同一張圖、同樣的生態區、目標與修飾詞。
 // 時鐘由呼叫端注入；只在本機記錄本週最佳時間（endgame.weekly）。獎勵與一般任務相同，沒有額外獎勵。
 import { Rng, hashSeed } from '@/core/Rng';
 import { MODIFIER_IDS, OBJECTIVE_KINDS, type MissionSelection } from '@/missions/flow/config';
+import { BIOME_IDS, DEFAULT_BIOME } from '@/world/rooms/biomes';
 
 const DAY_MS = 86_400_000;
 /** 固定難度（索引 2 = 難度 3）：需要先解鎖。 */
@@ -27,5 +28,7 @@ export function weeklyChallenge(now: number): WeeklyChallenge {
   const seed = rng.nextUint32();
   const objective = rng.pick(OBJECTIVE_KINDS.filter((k) => k !== 'boss')) ?? 'exterminate';
   const modifiers = rng.shuffle([...MODIFIER_IDS]).slice(0, WEEKLY_MODIFIERS);
-  return { week, seed, selection: { biome: 'skyCity', difficulty: WEEKLY_DIFFICULTY, objective, modifiers }, endsAt: ((week + 1) * 7 - 3) * DAY_MS };
+  // 最後才抽：同一週的種子、目標與修飾詞不受生態區數量影響。
+  const biome = rng.pick(BIOME_IDS) ?? DEFAULT_BIOME;
+  return { week, seed, selection: { biome, difficulty: WEEKLY_DIFFICULTY, objective, modifiers }, endsAt: ((week + 1) * 7 - 3) * DAY_MS };
 }

@@ -163,7 +163,7 @@ export class DebriefScreen implements MenuScreen {
         line(t('debrief.delve.bank', d.bank as unknown as Record<string, number>), 'is-bank');
         const n = d.next;
         const mods = n.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、') || t('debrief.delve.none');
-        line(t('debrief.delve.next', { objective: t(`mission.kind.${n.selection.objective}` as StringKey), health: n.health.toFixed(2), boss: n.bossHealth.toFixed(2), damage: n.damage.toFixed(2), reward: n.reward.toFixed(2), modifiers: mods }));
+        line(t('debrief.delve.next', { biome: t(`terminal.mission.biome.${n.selection.biome}` as StringKey), objective: t(`mission.kind.${n.selection.objective}` as StringKey), health: n.health.toFixed(2), boss: t(`mission.boss.${n.selection.biome}` as StringKey), bossHealth: n.bossHealth.toFixed(2), damage: n.damage.toFixed(2), reward: n.reward.toFixed(2), modifiers: mods }));
         line(t('debrief.delve.risk'), 'is-warn');
       } else line(t('debrief.delve.lost', d.lost as unknown as Record<string, number>), 'is-warn');
     }

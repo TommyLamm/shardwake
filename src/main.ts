@@ -176,6 +176,7 @@ import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { StashScreen } from '@/ui/stash/StashScreen';
 import { VendorScreen } from '@/ui/vendor/VendorScreen';
 import { setupProgression } from '@/progression/setup';
+import { delveLayer } from '@/endgame/Delve';
 import { setupEndgame, type Endgame } from '@/endgame/setup';
 import { setupWorkshop } from '@/crafting/setup';
 import { WorkshopScreen } from '@/ui/workshop/WorkshopScreen';
@@ -1871,6 +1872,7 @@ async function boot(ui: BootUi): Promise<void> {
         delveOpen: endgame.delveOpen,
         delveTiers: () => endgame.config.delve.unlockTiers,
         delveRecord: () => endgame.progress.delve,
+        delveFirst: (seed, difficulty) => delveLayer(seed, difficulty, 1, endgame.config.delve).selection,
         departDelve: (seed, difficulty) => {
           if (!endgame.delveOpen()) return;
           closeHubScreen('terminal', true);

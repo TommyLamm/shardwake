@@ -1,6 +1,8 @@
 // 跨計畫整合（M5-04a 冷卻核心 × M5-06 音樂 × M5-07 手把與無障礙）：各計畫自己的規則在各自的測試檔，這裡只檢查接在一起時的行為。
 import RAPIER from '@dimforge/rapier3d-compat';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { AI_CONFIG } from '@/ai/AiConfig';
 import { EnemyManager } from '@/ai/EnemyManager';
 import { FROST_MITE, FROST_SENTINEL } from '@/ai/enemies/frost';
@@ -21,8 +23,13 @@ import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
 import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
+import { bossCompareMarkdown, bossCompareRows } from '@/endgame/balance';
+import { ENDGAME_CONFIG } from '@/endgame/config';
+import { delveBiomes, delveLayer } from '@/endgame/Delve';
 import { weeklyChallenge } from '@/endgame/weekly';
+import { MOVER_CONFIG, MoverSystem } from '@/hazards/MoverSystem';
 import { VENT_CONFIG, VentSystem } from '@/hazards/VentSystem';
+import { t, type StringKey } from '@/i18n';
 import { AimAssist, type AssistTarget } from '@/input/AimAssist';
 import { Bindings } from '@/input/Bindings';
 import { PAD, PAD_LAYOUTS } from '@/input/GamepadConfig';
@@ -46,7 +53,7 @@ import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import { BIOME_IDS } from '@/world/rooms/biomes';
 import { asContext, FakeMusicContext } from './helpers/fakeMusicAudio';
-import { boxMinMax } from './helpers/movementSim';
+import { boxMinMax, MovementSim } from './helpers/movementSim';
 import { addWall } from './helpers/weaponSim';
 
 const DT = 1 / 120;
@@ -73,6 +80,189 @@ function makeBoss(bus: EventBus<GameEvents>, physics?: Physics): BossSystem {
     seed: 42,
   });
 }
+
+describe('深潛與每週挑戰 × 四個生態區', () => {
+  it('深潛：由下潛種子決定、相鄰兩層不同區、每四層各區一次；目標與種子不受影響', () => {
+    const firsts = new Set<string>();
+    for (let root = 0; root < 60; root++) {
+      const order = delveBiomes(root);
+      expect([...order].sort()).toEqual([...BIOME_IDS].sort());
+      firsts.add(order[0]!);
+      for (let n = 1; n < 14; n++) {
+        const l = delveLayer(root, 2, n);
+        expect(l.selection.biome).toBe(order[(n - 1) % BIOME_IDS.length]);
+        expect(l.selection.biome).not.toBe(delveLayer(root, 2, n + 1).selection.biome);
+        expect(delveLayer(root, 2, n)).toEqual(l);
+      }
+    }
+    expect(firsts.size).toBe(BIOME_IDS.length);
+  });
+
+  it('每週挑戰：同一週固定，不同週會輪到所有生態區', () => {
+    const WEEK = 7 * 86_400_000;
+    const start = Date.UTC(2026, 11, 21);
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const w = weeklyChallenge(start + i * WEEK);
+      expect(weeklyChallenge(start + i * WEEK + WEEK - 1)).toEqual(w);
+      seen.add(w.selection.biome);
+    }
+    expect([...seen].sort()).toEqual([...BIOME_IDS].sort());
+  });
+
+  it('四個 Boss 的深潛血量倍率都收斂在 ×1.5；重新開始時狂暴狀態歸零、會再發一次事件', () => {
+    const health = ENEMY_DIFFICULTY.tiers[9]!.health;
+    for (const biome of BIOME_IDS) {
+      const bus = new EventBus<GameEvents>();
+      let enrages = 0;
+      bus.on('boss:enrage', () => enrages++);
+      const sys = makeBoss(bus);
+      const def = bossForBiome(biome);
+      sys.setDef(def);
+      const deep = delveLayer(1, 9, 1e6);
+      expect(deep.bossHealth).toBeLessThanOrEqual(1 + ENDGAME_CONFIG.delve.bossHealthGain);
+      for (let round = 1; round <= 2; round++) {
+        expect(sys.start(9, { health: deep.bossHealth, damage: deep.damage }), def.id).toBe(true);
+        expect(sys.boss.enraged, def.id).toBe(false);
+        expect(sys.boss.maxHull / (def.defense.hull * health), def.id).toBeCloseTo(1.5, 2);
+        for (let t = 0; t < def.intro.duration + 0.5; t += DT) sys.fixedUpdate(DT);
+        sys.boss.enraged = true;
+        for (let i = 0; i < 5; i++) sys.fixedUpdate(DT);
+        expect(enrages, def.id).toBe(round);
+        sys.stop();
+      }
+    }
+  });
+
+  it('四個 Boss 在難度 10 的估算時間不超過 15 分鐘，表格與 M5-03 計畫檔一致', () => {
+    const rows = bossCompareRows();
+    expect(rows.map((r) => r.boss)).toEqual(['守門者', '霜脈', '鑄核巨像', '萌芽主機']);
+    for (const r of rows) expect(Math.max(r.onLevel, r.under, r.delveMax), r.boss).toBeLessThan(15);
+    expect(readFileSync('docs/plans/M5-03-difficulty-endgame.md', 'utf8').replace(/\r/g, '')).toContain(bossCompareMarkdown());
+  });
+});
+
+describe('玩家移動 × 冰面、輸送帶、移動平台、彈射', () => {
+  const floor = boxMinMax('floor', [-60, -0.5, -60], [60, 0, 60], 'floor');
+
+  it('四種機關都接上但不在機關上：移動逐位元相同', () => {
+    const run = (hooks: boolean): number[] => {
+      const s = new MovementSim({ primitives: [floor, boxMinMax('ramp', [-4, 0, -14], [4, 1.2, -10], 'floor')], spawn: { pos: [0, 0.02, 0] } });
+      if (hooks) {
+        s.player.iceQuery = () => null;
+        s.player.beltQuery = () => null;
+        s.player.groundCarrier = () => null;
+      }
+      const out: number[] = [];
+      s.input.down('moveForward');
+      for (let i = 0; i < 480; i++) {
+        if (i % 110 === 60) s.input.tap('jump');
+        if (i === 200) s.input.tap('dash');
+        if (i === 300) s.input.down('crouch');
+        if (i === 380) s.input.up('crouch');
+        s.step();
+        out.push(...s.player.position.toArray(), ...s.player.velocity.toArray());
+      }
+      s.dispose();
+      return out;
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
+  it('在移動中的平台上走路：相對平台的位移與站在靜止地面上相同', () => {
+    const walk = (yaw: number, moving: boolean): [number, number] => {
+      const s = new MovementSim({ primitives: [floor], spawn: { pos: [0, moving ? 2.02 : 0.02, 0] } });
+      const movers = new MoverSystem(s.physics, { ...MOVER_CONFIG });
+      if (moving) movers.setMovers([{ id: 'm', from: [0, 2, 0], to: [12, 2, 0], size: [16, 0.4, 16], travel: 4, dwell: 1, phase: 0 }]);
+      s.player.groundCarrier = movers.carrier;
+      const step = (n: number): void => {
+        for (let i = 0; i < n; i++) {
+          movers.fixedUpdate(s.dt);
+          s.step();
+        }
+      };
+      const at = (): [number, number] => [s.player.position.x - (movers.movers[0]?.current.x ?? 0), s.player.position.z];
+      step(300);
+      const a = at();
+      s.input.setYaw(yaw).down('moveForward');
+      step(80);
+      const b = at();
+      s.dispose();
+      return [b[0] - a[0], b[1] - a[1]];
+    };
+    for (const yaw of [0, Math.PI / 2, -Math.PI / 2, 2.4]) {
+      const still = walk(yaw, false);
+      const ride = walk(yaw, true);
+      expect(Math.hypot(...still)).toBeGreaterThan(4);
+      expect(Math.hypot(ride[0] - still[0], ride[1] - still[1]), String(yaw)).toBeLessThan(0.02);
+    }
+  });
+
+  it('輸送帶與移動平台同時作用：各加一次位移，不寫進速度；離開時只加回一次平台速度', () => {
+    const s = new MovementSim({ primitives: [floor], spawn: { pos: [0, 2.02, 0] } });
+    const movers = new MoverSystem(s.physics, { ...MOVER_CONFIG });
+    movers.setMovers([{ id: 'm', from: [0, 2, 0], to: [12, 2, 0], size: [8, 0.4, 8], travel: 4, dwell: 1, phase: 0 }]);
+    s.player.groundCarrier = movers.carrier;
+    const step = (sec: number): void => {
+      for (let i = 0; i < Math.round(sec / s.dt); i++) {
+        movers.fixedUpdate(s.dt);
+        s.step();
+      }
+    };
+    step(2.5);
+    const rel = (): number => s.player.position.x - movers.movers[0]!.current.x;
+    const x0 = rel();
+    s.player.beltQuery = () => ({ x: 1, z: 0 });
+    step(1);
+    expect(rel() - x0).toBeCloseTo(1, 1);
+    expect(Math.abs(s.player.velocity.x)).toBeLessThan(0.01);
+    const platform = s.player.carrier!.velocity.x;
+    expect(platform).toBeGreaterThan(1);
+    s.input.tap('jump');
+    step(0.05);
+    expect(s.player.grounded).toBe(false);
+    expect(s.player.velocity.x).toBeCloseTo(platform, 0);
+    s.dispose();
+  });
+});
+
+describe('音樂 × 四個生態區', () => {
+  it('每個生態區播放自己的樂曲，Boss 戰切到 Boss 樂曲，擊敗後切回', () => {
+    for (const biome of BIOME_IDS) {
+      const ctx = new FakeMusicContext();
+      const bus = new EventBus<GameEvents>();
+      const engine: MusicEngine = { context: asContext(ctx), running: true, bus: () => ctx.destination as unknown as GainNode, audible: () => true, onPlayed: null };
+      const at = generateMission(11, { biome }).data.biome ?? null;
+      const music = new MusicSystem({ bus, engine, getMode: () => 'playing', getScene: () => ({ hub: false, biome: at }), config: defaultMusicConfig() });
+      music.bank.renderSync();
+      const boss = makeBoss(bus);
+      const def = bossForBiome(at);
+      boss.setDef(def);
+      const run = (seconds: number): void => {
+        for (let t = 0; t < seconds; t += 1 / 30) {
+          for (let i = 0; i < 4; i++) boss.fixedUpdate(DT);
+          music.update(1 / 30, { realDt: 1 / 30 });
+          ctx.currentTime += 1 / 30;
+        }
+      };
+      run(2);
+      expect(music.player.trackId).toBe(biome);
+      boss.start();
+      run(def.intro.duration + 2);
+      expect(music.player.trackId, def.id).toBe('boss');
+      for (let i = 0; i < 40 && boss.state === 'active'; i++) {
+        boss.boss.applyDamage(Object.assign(createDamageInfo(), { amount: 1e9 }));
+        run(def.transition.duration + 1);
+      }
+      run(def.death.duration + 5);
+      expect(boss.state, def.id).toBe('victory');
+      expect(music.player.trackId).toBe(biome);
+      expect(music.failed).toBe(false);
+      music.dispose();
+    }
+    for (const id of ['boss.frostWarn', 'boss.castWarn', 'boss.burstWarn', 'boss.sproutWarn']) expect(MUSIC_CONFIG.duck.sounds[id], id).toBe(MUSIC_CONFIG.duck.sounds['boss.arcWarn']);
+  });
+});
 
 describe('音樂 × 冷卻核心', () => {
   it('冷卻核心的地圖播放 coolantCore；霜脈戰切到 Boss 樂曲，換階段與狂暴時變奏，擊敗後回到 coolantCore', () => {
@@ -383,6 +573,7 @@ describe('介面 × 冷卻核心', () => {
         delveOpen: () => true,
         delveTiers: () => 4,
         delveRecord: () => ({ deepest: 0, deepestTier: 0, dives: 0, extracted: 0 }),
+        delveFirst: (seed, d) => delveLayer(seed, d, 1).selection,
         departDelve: () => {},
         weekly: () => weeklyChallenge(Date.UTC(2026, 11, 22)),
         weeklyRecord: () => null,
@@ -396,6 +587,10 @@ describe('介面 × 冷卻核心', () => {
     const root = screen.build({} as Menu) as unknown as El;
     screen.onShow();
     expect(root.textContent).toContain('守門者');
+    // 深潛第 1 層與本週挑戰的生態區。
+    const label = (biome: string): string => t(`terminal.mission.biome.${biome}` as StringKey);
+    expect(root.textContent).toContain(`第 1 層：${label(delveLayer(1, 0, 1).selection.biome)}`);
+    expect(root.textContent).toContain(`{label}・難度 3`.replace('{label}', label(weeklyChallenge(Date.UTC(2026, 11, 22)).selection.biome)));
     const nav = new PadNavigator(
       { layout: PAD_LAYOUTS[0]! },
       { screen: () => root as unknown as HTMLElement, back: () => {}, compare: () => {}, sound: () => {}, active: () => true },
@@ -444,6 +639,37 @@ describe('介面 × 冷卻核心', () => {
       const items = root.all().filter((e) => e.classList.contains('sw-debrief-item'));
       expect(items.map((e) => e.textContent)).toEqual(['測試步槍', '彈藥']);
       expect(items.map((e) => e.all().filter((c) => c.classList.contains('sw-rmark')).map((c) => c.dataset.rarity))).toEqual([['epic'], []]);
+    }
+  });
+
+  it('深潛結算：顯示下一層的生態區與該區的 Boss', () => {
+    stubDom();
+    for (let layer = 1; layer <= 4; layer++) {
+      const next = delveLayer(3, 1, layer + 1);
+      const selection: MissionSelection = { ...DEFAULT_SELECTION, biome: delveLayer(3, 1, layer).selection.biome };
+      const data = {
+        result: 'success',
+        reason: null,
+        seedText: '0000-0001',
+        selection,
+        stats: { time: 600, kills: 30, hits: 100, crits: 20, deaths: 0, respawnsUsed: 0, credits: 0, pickups: [], bossDefeated: true, bossTime: 200 },
+        reward: computeReward(selection, { result: 'success', kills: 30, respawnsUsed: 0, bossDefeated: true }),
+        headshotRate: 0,
+      } as DebriefData;
+      const bank = { credits: 10, shards: 5 };
+      const screen = new DebriefScreen({
+        data: () => data,
+        difficultyName: () => '困難',
+        toHub: () => {},
+        retry: () => {},
+        endgame: () => ({ unlocked: null, weekly: null, delve: { layer, gained: bank, bank, lost: { credits: 0, shards: 0 }, best: true, deepest: layer, next } }),
+      });
+      const root = screen.build({} as Menu) as unknown as El;
+      screen.onShow();
+      const line = root.all().find((e) => e.classList.contains('sw-debrief-eg') && e.textContent.startsWith('下一層'))!.textContent;
+      expect(line).toContain(t(`terminal.mission.biome.${next.selection.biome}` as StringKey));
+      expect(line).toContain(`${t(`mission.boss.${next.selection.biome}` as StringKey)} ×${next.bossHealth.toFixed(2)}`);
+      expect(line).not.toMatch(/[{}]/);
     }
   });
 });

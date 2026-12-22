@@ -28,6 +28,8 @@ export interface TerminalEndgame {
   /** 深潛開放需要的難度數。 */
   delveTiers(): number;
   delveRecord(): { deepest: number; deepestTier: number; dives: number; extracted: number };
+  /** 以這個種子與難度下潛時的第 1 層。 */
+  delveFirst(seed: number, difficulty: number): MissionSelection;
   departDelve(seed: number, difficulty: number): void;
   weekly(): { week: number; seed: number; selection: MissionSelection };
   weeklyRecord(): { week: number; bestTime: number; clears: number } | null;
@@ -85,6 +87,7 @@ export class TerminalScreen implements MenuScreen {
   private unlockNote!: TextSlot;
   private delveNote!: TextSlot;
   private delveBtn!: HTMLButtonElement;
+  private delveRec = '';
   private weeklyNote!: TextSlot;
   private weeklyBtn!: HTMLButtonElement;
 
@@ -216,12 +219,14 @@ export class TerminalScreen implements MenuScreen {
     this.o.setSeed(s);
     this.seedInput.value = formatSeed(s);
     this.seedNote.set('');
+    this.showDelveFirst();
     return true;
   }
 
   private rerollSeed(): void {
     this.seedInput.value = formatSeed(this.o.nextSeed());
     this.seedNote.set('');
+    this.showDelveFirst();
   }
 
   private depart(): void {
@@ -236,12 +241,13 @@ export class TerminalScreen implements MenuScreen {
     const need = e.delveTiers();
     const r = e.delveRecord();
     const rec = r.deepest > 0 ? t('terminal.delve.record', { deepest: r.deepest, tier: r.deepestTier + 1, dives: r.dives, extracted: r.extracted }) : t('terminal.delve.recordNone');
-    this.delveNote.set(e.delveOpen() ? rec : t('terminal.delve.locked', { n: Math.min(need, total), prev: Math.max(1, need - 1) }));
+    this.delveRec = e.delveOpen() ? rec : t('terminal.delve.locked', { n: Math.min(need, total), prev: Math.max(1, need - 1) });
     this.delveBtn.disabled = !e.delveOpen();
     const w = e.weekly();
     const best = e.weeklyRecord();
     const open = w.selection.difficulty < e.unlocked();
     const info = t('terminal.weekly.info', {
+      biome: t(`terminal.mission.biome.${w.selection.biome}` as StringKey),
       n: w.selection.difficulty + 1,
       objective: t(`mission.kind.${w.selection.objective}` as StringKey),
       modifiers: w.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、'),
@@ -254,6 +260,14 @@ export class TerminalScreen implements MenuScreen {
         : t('terminal.weekly.none');
     this.weeklyNote.set(`${info}\n${state}`);
     this.weeklyBtn.disabled = !open;
+  }
+
+  /** 深潛說明的第二行：目前種子的第 1 層（開放後才顯示）。 */
+  private showDelveFirst(): void {
+    const e = this.o.endgame;
+    if (!e.delveOpen()) return this.delveNote.set(this.delveRec);
+    const s = e.delveFirst(this.o.seed(), this.sel.difficulty);
+    this.delveNote.set(`${this.delveRec}\n${t('terminal.delve.first', { biome: t(`terminal.mission.biome.${s.biome}` as StringKey), objective: t(`mission.kind.${s.objective}` as StringKey) })}`);
   }
 
   private departDelve(): void {
@@ -273,6 +287,7 @@ export class TerminalScreen implements MenuScreen {
       b.setAttribute('aria-pressed', String(id === s.biome));
     }
     this.delveBtn.textContent = t('terminal.delve.depart', { n: s.difficulty + 1 });
+    this.showDelveFirst();
     for (const [k, b] of this.kindBtns) {
       b.classList.toggle('is-active', k === s.objective);
       b.setAttribute('aria-pressed', String(k === s.objective));

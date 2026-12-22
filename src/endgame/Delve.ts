@@ -6,6 +6,7 @@
 import { Rng, hashSeed } from '@/core/Rng';
 import { DELVE_MODIFIERS, DELVE_OBJECTIVES, ENDGAME_CONFIG, type DelveConfig } from '@/endgame/config';
 import type { ModifierId, MissionSelection, ObjectiveKind } from '@/missions/flow/config';
+import { BIOME_IDS } from '@/world/rooms/biomes';
 
 /** 收斂曲線：第 1 層 = 1，嚴格遞增，極限 1 + gain。 */
 export function layerCurve(layer: number, gain: number, half: number): number {
@@ -17,9 +18,9 @@ export interface DelveLayer {
   layer: number;
   seed: number;
   selection: MissionSelection;
-  /** 敵人的血量與傷害倍率（乘在難度上；傷害含守門者）。 */
+  /** 敵人的血量與傷害倍率（乘在難度上；傷害含 Boss）。 */
   health: number;
-  /** 守門者的血量倍率（增益較小，避免 Boss 戰拖長）。 */
+  /** Boss 的血量倍率（增益較小，避免 Boss 戰拖長；所有生態區的 Boss 都適用）。 */
   bossHealth: number;
   damage: number;
   /** 經驗、晶幣、碎片的倍率。 */
@@ -36,16 +37,22 @@ export function delveModifiers(rootSeed: number, layer: number, cfg: Readonly<De
   return Array.from({ length: n }, (_, i) => order[(added - n + i) % order.length]!);
 }
 
+/** 這次下潛的生態區順序：由下潛種子洗牌，之後依序輪替（相鄰兩層一定不同區，每一輪各區各一次）。 */
+export function delveBiomes(rootSeed: number, biomes: readonly string[] = BIOME_IDS): string[] {
+  return new Rng(hashSeed(`shardwake:delve:biomes:${rootSeed >>> 0}`)).shuffle([...biomes]);
+}
+
 /** 第 layer 層的任務（純函式：同一個下潛種子、難度、層數 → 完全相同）。 */
 export function delveLayer(rootSeed: number, difficulty: number, layer: number, cfg: Readonly<DelveConfig> = ENDGAME_CONFIG.delve): DelveLayer {
   const n = Math.max(1, Math.floor(Number.isFinite(layer) ? layer : 1));
   const rng = new Rng(hashSeed(`shardwake:delve:${rootSeed >>> 0}:${n}`));
   const seed = rng.nextUint32();
   const objective: ObjectiveKind = rng.pick([...DELVE_OBJECTIVES]) ?? 'exterminate';
+  const biomes = delveBiomes(rootSeed);
   return {
     layer: n,
     seed,
-    selection: { biome: 'skyCity', difficulty, objective, modifiers: delveModifiers(rootSeed, n, cfg) },
+    selection: { biome: biomes[(n - 1) % biomes.length]!, difficulty, objective, modifiers: delveModifiers(rootSeed, n, cfg) },
     health: layerCurve(n, cfg.healthGain, cfg.half),
     bossHealth: layerCurve(n, cfg.bossHealthGain, cfg.half),
     damage: layerCurve(n, cfg.damageGain, cfg.half),
