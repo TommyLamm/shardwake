@@ -29,6 +29,8 @@ export interface LockFlowOptions {
   useLock?: boolean;
   /** 狀態改變（UI 更新）。 */
   onUpdate?: () => void;
+  /** 目前不需要滑鼠鎖定（M5-07：使用手把；手把按鍵不算可以鎖定滑鼠的使用者手勢）：直接開始／恢復。 */
+  bypass?: () => boolean;
 }
 
 export class LockFlow {
@@ -38,24 +40,26 @@ export class LockFlow {
   private readonly game: LockFlowGame;
   private readonly lock: LockFlowLock;
   private readonly onUpdate: () => void;
+  private readonly bypass: () => boolean;
 
   constructor(options: LockFlowOptions) {
     this.game = options.game;
     this.lock = options.lock;
     this.useLock = (options.useLock ?? true) && options.lock.supported;
     this.onUpdate = options.onUpdate ?? (() => {});
+    this.bypass = options.bypass ?? (() => false);
   }
 
   /** 遊玩中但沒有鎖定（例如開著調參面板）：需要點擊才有滑鼠視角。 */
   get needsRelock(): boolean {
-    return this.useLock && this.game.mode === 'playing' && !this.lock.locked;
+    return this.useLock && this.game.mode === 'playing' && !this.lock.locked && !this.bypass();
   }
 
   /** 玩家點擊遊戲畫面（必須在使用者手勢的事件處理中呼叫）。 */
   async click(): Promise<void> {
     const mode = this.game.mode;
     if (mode === 'boot') return;
-    if (!this.useLock) {
+    if (!this.useLock || this.bypass()) {
       if (mode === 'title') this.game.start();
       else if (mode === 'paused') this.game.resume();
       return;

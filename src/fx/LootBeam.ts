@@ -41,6 +41,8 @@ export interface LootBeamConfig {
   nearFadeTo: number;
   /** 長出的時間（s）。 */
   growTime: number;
+  /** 光圈中央的稀有度形狀（M5-07 無障礙設定；0 = 關）：圓環、三角、菱形、五邊形、星形、六邊形，與介面的形狀標記相同。 */
+  shapes: number;
 }
 
 export const LOOT_BEAM_CONFIG: LootBeamConfig = {
@@ -59,6 +61,7 @@ export const LOOT_BEAM_CONFIG: LootBeamConfig = {
   nearFadeFrom: 1.1,
   nearFadeTo: 3.2,
   growTime: 0.45,
+  shapes: 0,
 };
 
 /** 各階級的值（超出範圍時取最後一個）。 */
@@ -197,6 +200,27 @@ varying vec3 vHot;
 varying vec3 vBody;
 varying float vAlpha;
 varying float vTier;
+uniform float uShapes;
+// 正 n 邊形：到邊的比例距離（< R 為內部）。
+float ngon(vec2 p, float n) {
+  float seg = 6.2831853 / n;
+  float ang = atan(p.x, -p.y);
+  return cos(floor(0.5 + ang / seg) * seg - ang) * length(p);
+}
+// 稀有度形狀的內部（1）與外部（0），grow 為外擴量（描邊用）。
+float shapeMask(vec2 p, float tier, float grow) {
+  float d;
+  if (tier < 0.5) d = abs(length(p) - 0.27) + 0.2;
+  else if (tier < 1.5) d = ngon(p, 3.0) * 1.35;
+  else if (tier < 2.5) d = (abs(p.x) + abs(p.y)) * 0.72;
+  else if (tier < 3.5) d = ngon(p, 5.0) * 0.95;
+  else if (tier < 4.5) {
+    float seg = 6.2831853 / 5.0;
+    float ang = abs(mod(atan(p.x, -p.y) + seg * 0.5, seg) - seg * 0.5) / (seg * 0.5);
+    d = length(p) / mix(1.45, 0.62, ang);
+  } else d = ngon(p, 6.0) * 0.95;
+  return 1.0 - smoothstep(0.27 + grow - 0.02, 0.27 + grow, d);
+}
 float band(float r, float a, float b, float soft) {
   return smoothstep(a - soft, a, r) * (1.0 - smoothstep(b, b + soft, r));
 }
@@ -217,6 +241,14 @@ void main() {
   a = max(a, max(outer, inner) * uRimAlpha);
   col = mix(col, vHot, glow);
   a = max(a, glow);
+  if (uShapes > 0.5) {
+    float edge = shapeMask(vUv, vTier, 0.07);
+    float shape = shapeMask(vUv, vTier, 0.0);
+    col = mix(col, uRimColor, edge);
+    a = max(a, edge * uRimAlpha);
+    col = mix(col, vHot, shape);
+    a = max(a, shape);
+  }
   a *= vAlpha;
   if (a < 0.004) discard;
   gl_FragColor = vec4(col, a);
@@ -284,7 +316,7 @@ export class LootBeams {
       name: 'loot:ring',
       vertexShader: ringVertex,
       fragmentShader: ringFragment,
-      uniforms: shared,
+      uniforms: { ...shared, uShapes: { value: config.shapes } },
       blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,
@@ -403,6 +435,7 @@ export class LootBeams {
     (bu.uNearFade!.value as THREE.Vector2).set(cfg.nearFadeFrom, Math.max(cfg.nearFadeFrom + 0.01, cfg.nearFadeTo));
     bu.uCore!.value = cfg.coreFrac;
     bu.uBody!.value = Math.max(cfg.coreFrac + 0.01, cfg.bodyFrac);
+    this.ringMaterial.uniforms.uShapes!.value = cfg.shapes;
     this.attrs.flush();
     (this.beamMesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.highWater;
   }

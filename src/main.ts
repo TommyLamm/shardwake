@@ -163,12 +163,16 @@ import { VendorScreen } from '@/ui/vendor/VendorScreen';
 import { setupProgression } from '@/progression/setup';
 import { weaponModsFrom } from '@/progression/SkillSystem';
 import { SkillScreen } from '@/ui/skills/SkillScreen';
+import type { Damageable } from '@/combat/Damage';
+import { InputDeviceTracker } from '@/input/Gamepad';
+import { setupAccessibility } from '@/ui/a11y/setup';
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
 import './ui/inventory/inventory.css';
 import './ui/skills/skills.css';
 import './ui/hub/hub.css';
+import './ui/a11y/a11y.css';
 
 interface BootUi {
   app: HTMLElement;
@@ -278,9 +282,12 @@ async function boot(ui: BootUi): Promise<void> {
     isRaw: () => pointerLock.rawInput,
   });
   // 網址 #nolock：不鎖定滑鼠（開發用，例如在開發者工具中逐步除錯、自動化測試）。
+  // 目前的輸入裝置（M5-07）：使用手把時不需要滑鼠鎖定。
+  const inputDevice = new InputDeviceTracker();
   flow = new LockFlow({
     game,
     lock: pointerLock,
+    bypass: () => inputDevice.device === 'pad',
     useLock: !hasHashFlag(location.hash, 'nolock') && !coverMode,
   });
   const lockFlow = flow;
@@ -1575,8 +1582,40 @@ async function boot(ui: BootUi): Promise<void> {
     save: saveSystem,
     summary: () => ({ count: loot.backpack.count, capacity: loot.backpack.config.capacity, credits: loot.backpack.credits }),
   });
+  // ── 手把與無障礙（M5-07）────────────────────────────────
+  // 手把輸入接到 InputSystem.source（與鍵鼠共用 InputFrame）；選單用焦點導覽操作。無障礙設定改寫各系統的設定資料，預設值下不改動。
+  const accessibility = setupAccessibility({
+    game,
+    bus,
+    panel,
+    settings,
+    storage,
+    input,
+    tracker: inputDevice,
+    lockFlow,
+    hudRoot: hud.root,
+    menu,
+    relayout: () => applyUiLayout(viewport.width, viewport.height),
+    onRarityColors: () => {
+      loot.spawner.refreshBeams();
+      loot.itemCard.reset();
+      loot.moduleCard.reset();
+    },
+    getEye: (out) => (player.enabled && health.alive ? player.eyePosition(1, out) : null),
+    findTargets: (eye, range, out) => ballistics.findTargetsNear(eye, range, out as Damageable[], false),
+    isVisible: (eye, point, distance) => ballistics.lineOfSight(eye, point, distance),
+    toggles: {
+      autoFire: () => weapons.active?.def.fire.mode === 'auto',
+      jetting: () => player.abilities.jetThisStep,
+      grounded: () => player.grounded,
+      aimingGrenade: () => support?.grenades.aiming ?? false,
+      holdingInteract: () => loot.interaction.state.holding,
+    },
+    audioLocked: () => audio.status === 'locked',
+    message: (text, opts) => hudMessages.push(text, opts),
+  });
   const settingsScreen = menu.register(
-    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, extraPages: [{ label: t('settings.tab.save'), page: savePage }] }),
+    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, extraPages: [...accessibility.pages, { label: t('settings.tab.save'), page: savePage }] }),
   ) as SettingsScreen;
   const controlsScreen = menu.register(new ControlsScreen({ bindings })) as ControlsScreen;
   menu.register(new HelpScreen(bindings));
@@ -2094,6 +2133,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         support,
+        accessibility,
         ...{ statusEffects, statusFx, playerStats, gear: gearHandles },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario } },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },

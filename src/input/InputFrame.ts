@@ -11,6 +11,8 @@
 //   hold   held = 實體按住；pressed／released 跟著實體按鍵。
 //   toggle 每次實體按下翻轉一次狀態；held = 切換狀態，變成開時 pressed、變成關時 released，
 //          實體放開不產生任何位元。下游可用 setToggle() 強制關閉（例如衝刺時取消開鏡）。
+//          M5-07：pressRule 可依情境改變切換模式的按下——repress（每次都是新的 pressed 並維持開啟，例如空中的二段跳）、
+//          momentary（這一次照按住處理，例如半自動武器的射擊）。沒有設定時一律翻轉。
 //
 // 停用時（非遊玩模式）只記錄實體按住哪些鍵，不產生 pressed／released，也不翻轉切換狀態；
 // 重新啟用時，按住模式的動作直接以「按住」接續（不補 pressed），避免暫停中的按鍵漏進遊戲。
@@ -82,6 +84,9 @@ export interface ActionLookup {
 
 export type HoldModes = Record<ToggleableAction, HoldMode>;
 
+/** 切換模式下，一次實體按下的處理（見檔頭）。 */
+export type TogglePress = 'flip' | 'repress' | 'momentary';
+
 export class InputFrameBuilder {
   /** 實體按住的代碼與按下當時對應的動作（綁定在按住期間改變時，放開仍扣回原動作）。 */
   private readonly heldCodes = new Map<InputCode, readonly Action[]>();
@@ -96,7 +101,11 @@ export class InputFrameBuilder {
   private releasedAcc = 0;
   private toggleMask = 0;
   private _enabled = true;
-  private readonly modes: HoldModes = { crouch: 'hold', ads: 'hold', grapple: 'hold' };
+  private readonly modes = Object.fromEntries(TOGGLEABLE_ACTIONS.map((a) => [a, 'hold'])) as HoldModes;
+  /** 切換模式中照按住處理的動作（momentary）：實體放開時關閉。 */
+  private momentary = 0;
+  /** 切換模式的按下規則（M5-07）；沒有設定時一律翻轉。 */
+  pressRule: ((action: ToggleableAction) => TogglePress) | null = null;
 
   constructor(private readonly lookup: ActionLookup) {}
 
@@ -125,6 +134,7 @@ export class InputFrameBuilder {
     const before = this.held & bit;
     this.modes[action] = mode;
     this.toggleOn &= ~bit;
+    this.momentary &= ~bit;
     if (mode === 'toggle') this.toggleMask |= bit;
     else this.toggleMask &= ~bit;
     this.edge(bit, before, this.held & bit);
@@ -162,7 +172,7 @@ export class InputFrameBuilder {
     this.heldCodes.set(code, actions);
     for (const a of actions) {
       const i = ACTION_INDEX[a];
-      if (this.counts[i]!++ === 0) this.rawPress(ACTION_BIT[a]);
+      if (this.counts[i]!++ === 0) this.rawPress(a);
     }
   }
 
@@ -219,10 +229,18 @@ export class InputFrameBuilder {
     return out;
   }
 
-  private rawPress(bit: number): void {
+  private rawPress(action: Action): void {
+    const bit = ACTION_BIT[action];
     this.rawHeld |= bit;
     if (!this._enabled) return;
     if (this.toggleMask & bit) {
+      const rule = this.pressRule?.(action as ToggleableAction) ?? 'flip';
+      if (rule !== 'flip') {
+        this.toggleOn |= bit;
+        this.pressedAcc |= bit;
+        if (rule === 'momentary') this.momentary |= bit;
+        return;
+      }
       const before = this.toggleOn & bit;
       this.toggleOn ^= bit;
       this.edge(bit, before, this.toggleOn & bit);
@@ -233,6 +251,12 @@ export class InputFrameBuilder {
 
   private rawRelease(bit: number): void {
     this.rawHeld &= ~bit;
+    if (this.momentary & bit) {
+      this.momentary &= ~bit;
+      this.toggleOn &= ~bit;
+      if (this._enabled) this.releasedAcc |= bit;
+      return;
+    }
     if (!this._enabled || this.toggleMask & bit) return;
     this.releasedAcc |= bit;
   }

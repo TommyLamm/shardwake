@@ -13,7 +13,7 @@ import { WEAPON_TYPES } from '@/loot/tables/weaponTypes';
 import { summarizeDef, summarizeItem } from '@/loot/WeaponGenerator';
 import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import { STAT_ROWS, compareDirection, detailCells, type ItemStatsCache } from '@/ui/inventory/itemStats';
-import { CompareTable } from '@/ui/inventory/itemView';
+import { CompareTable, rarityMark } from '@/ui/inventory/itemView';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { readableTint } from '@/ui/readability';
 import type { WeaponDef } from '@/weapons/WeaponDef';
@@ -84,13 +84,17 @@ export class ItemCard implements HudWidget {
   private readonly rows: RowEls[] = [];
   private readonly nameEl: HTMLElement;
   private readonly rarityEl: HTMLElement;
+  /** 稀有度形狀標記（M5-07）。 */
+  private readonly markEl: HTMLElement;
   private readonly elementEl: HTMLElement;
   private lastKey = '';
   /** 測試用：最後一次顯示的物品 uid。 */
   shownUid: string | null = null;
 
   constructor(private readonly options: ItemCardOptions) {
-    this.rarityEl = h('div', { class: 'sw-card-rarity sw-num' });
+    const rarityText = h('span');
+    this.markEl = rarityMark('common');
+    this.rarityEl = h('div', { class: 'sw-card-rarity sw-num' }, [this.markEl, rarityText]);
     this.nameEl = h('div', { class: 'sw-card-name' });
     const subEl = h('div', { class: 'sw-card-sub' });
     const stats = h('div', { class: 'sw-card-stats' });
@@ -133,7 +137,7 @@ export class ItemCard implements HudWidget {
     this.hintVisible = new VisibleSlot(hintEl);
     this.visible = new VisibleSlot(this.root);
     this.opacity = new StyleSlot(this.root, 'opacity', (v) => v.toFixed(2), 0.02);
-    this.rarity = new TextSlot(this.rarityEl);
+    this.rarity = new TextSlot(rarityText);
     this.name = new TextSlot(this.nameEl);
     this.sub = new TextSlot(subEl);
     this.element = new TextSlot(this.elementEl);
@@ -174,6 +178,7 @@ export class ItemCard implements HudWidget {
     this.root.style.setProperty('--sw-card-rarity', r.color);
     this.nameEl.style.color = tint;
     this.rarityEl.style.color = tint;
+    this.markEl.dataset.rarity = item.rarity;
     this.rarity.set(`${r.name} · ${t('loot.card.level', { level: item.itemLevel })}`);
     this.name.set(item.name);
     this.sub.set(`${WEAPON_TYPES[item.archetype].name} · ${MANUFACTURERS[item.manufacturer].name}`);

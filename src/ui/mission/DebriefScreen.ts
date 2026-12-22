@@ -2,8 +2,10 @@
 // 結算顯示：結果、時間、擊毀、爆頭率、重生、守門者、拾取的武器與模組、經驗與晶幣（失敗與放棄沒有完成獎勵）。
 // 按鈕：返回錨點站、再挑戰一次（同一個種子與選擇）。Esc 不關閉（結算一定要選一個去處）。
 import { t, type StringKey } from '@/i18n';
+import type { RarityId } from '@/loot/tables/rarity';
 import { TextSlot, h } from '@/ui/dom';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
+import { rarityMark } from '@/ui/inventory/itemView';
 import { button, screenHeader } from '@/ui/menu/parts';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 
@@ -37,7 +39,7 @@ export function formatClock(sec: number): string {
   return `${m}:${String(s % 60).padStart(2, '0')}`;
 }
 
-const RARITY_CLASS: Record<string, string> = { common: 'r-common', uncommon: 'r-uncommon', rare: 'r-rare', epic: 'r-epic', legendary: 'r-legendary' };
+const RARITY_CLASS: Record<string, string> = { common: 'r-common', uncommon: 'r-uncommon', rare: 'r-rare', epic: 'r-epic', legendary: 'r-legendary', prototype: 'r-prototype' };
 
 export class DebriefScreen implements MenuScreen {
   readonly id = 'debrief';
@@ -111,7 +113,7 @@ export class DebriefScreen implements MenuScreen {
       ...row('debrief.respawns', String(s.respawnsUsed)),
       ...row('debrief.boss', s.bossDefeated ? t('debrief.bossDown', { time: formatClock(s.bossTime) }) : t('debrief.bossNot')),
     );
-    const items = s.pickups.slice(0, 12).map((p) => h('li', { class: `sw-debrief-item ${p.rarity ? (RARITY_CLASS[p.rarity] ?? '') : ''}`.trim(), text: p.name }));
+    const items = s.pickups.slice(0, 12).map((p) => h('li', { class: `sw-debrief-item ${p.rarity ? (RARITY_CLASS[p.rarity] ?? '') : ''}`.trim() }, [p.rarity ? rarityMark(p.rarity as RarityId) : null, p.name]));
     this.loot.replaceChildren(
       h('p', { class: 'sw-term-label', text: t('debrief.loot', { n: s.pickups.length, credits: s.credits }) }),
       items.length > 0 ? h('ul', { class: 'sw-debrief-items' }, items) : h('p', { class: 'sw-hub-term-note', text: t('debrief.lootNone') }),

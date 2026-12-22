@@ -277,6 +277,8 @@ export class Bindings {
   private readonly storage: GameStorage | undefined;
   private readonly bus: EventBus<GameEvents> | undefined;
   private readonly listeners = new Set<BindingsListener>();
+  /** 提示用的顯示名稱覆寫（M5-07：使用手把時回傳手把按鍵；null = 用鍵盤滑鼠的綁定）。 */
+  labelOverride: ((action: Action, separator: string) => string | null) | null = null;
 
   constructor(options: BindingsOptions = {}) {
     this.storage = options.storage;
@@ -361,6 +363,8 @@ export class Bindings {
 
   /** 動作的按鍵顯示名稱，例如「W」、「1／滾輪下」；沒有綁定時為「未綁定」。 */
   labelFor(action: Action, separator = '／'): string {
+    const override = this.labelOverride?.(action, separator);
+    if (override != null) return override;
     const codes = this.map[action];
     return codes.length === 0 ? '未綁定' : codes.map(keyName).join(separator);
   }
