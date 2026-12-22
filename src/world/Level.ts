@@ -119,11 +119,11 @@ export class DataLevel implements Level {
 
   /**
    * 落入 killVolume 時回傳最近檢查點的出生資料並發出 `level:respawn`；否則回傳 null。
-   * 給 M1-05 的玩家控制器與暫用自由相機使用。
+   * 給 M1-05 的玩家控制器與暫用自由相機使用。pick 可指定檢查點（任務中只限目前的房間或競技場入口）；回傳 null 時用最近的。
    */
-  checkRespawn(p: Readonly<Vec3Like>): Spawn | null {
+  checkRespawn(p: Readonly<Vec3Like>, pick?: (p: Readonly<Vec3Like>) => Checkpoint | null): Spawn | null {
     if (!this.isInKillVolume(p)) return null;
-    const c = this.nearestCheckpoint(p);
+    const c = pick?.(p) ?? this.nearestCheckpoint(p);
     if (!c) return this.getSpawn();
     this.ctx?.bus?.emit('level:respawn', { levelId: this.id, checkpointId: c.id });
     return this.checkpointSpawn(c);

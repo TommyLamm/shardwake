@@ -8,7 +8,7 @@ import { planMission } from '@/missions/flow/plan';
 import { MISSION_SEED_ORIGIN, MissionProgress, missionsParticipant, sanitizeSelection } from '@/missions/flow/progress';
 import { computeReward, estimateReward } from '@/missions/flow/rewards';
 import { createSaveData, parseSave, serializeSave } from '@/save';
-import type { Vec3Tuple } from '@/world/LevelData';
+import { nearestCheckpoint, type Vec3Tuple } from '@/world/LevelData';
 
 const cfg = (): MissionFlowConfig => JSON.parse(JSON.stringify(MISSION_FLOW_CONFIG)) as MissionFlowConfig;
 const sel = (objective: ObjectiveKind, patch: Partial<MissionSelection> = {}): MissionSelection => ({ biome: 'skyCity', difficulty: 0, objective, modifiers: [], ...patch });
@@ -156,6 +156,37 @@ function finishBossAndExtract(r: Rig): void {
   for (let i = 0; i < 600 && r.flow.state !== 'debrief'; i++) r.flow.step(1 / 60);
   expect(r.flow.state).toBe('debrief');
 }
+
+describe('墜落重生點', () => {
+  it('Boss 戰中掉進坑裡一律回到競技場入口，不會被送到離得比較近的別的房間；房間內只用同一個房間的檢查點', () => {
+    let elsewhere = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = rig(seed);
+      start(r, sel('boss'));
+      const arena = r.flow.run!.plan.arena;
+      const b = arena.bounds;
+      const kill = r.m.data.killVolumes.at(-1)!;
+      const y = kill.pos[1] + kill.size[1] / 2 - 0.1;
+      moveTo(r, arena.checkpoint.pos);
+      r.flow.step(1 / 60);
+      for (let i = 0; i <= 8; i++) {
+        for (let k = 0; k <= 8; k++) {
+          const p = { x: b.min[0]! + ((b.max[0]! - b.min[0]!) * i) / 8, y, z: b.min[2]! + ((b.max[2]! - b.min[2]!) * k) / 8 };
+          moveTo(r, [p.x, p.y, p.z]);
+          r.flow.step(1 / 60);
+          expect(r.flow.fallRespawnPoint(p)?.pos, `種子 ${seed}`).toEqual(arena.checkpoint.pos);
+          if (nearestCheckpoint(r.m.data, p)?.id.startsWith('r')) elsewhere++;
+        }
+      }
+      const c = roomCenter(r.m, 1);
+      moveTo(r, c);
+      r.flow.step(1 / 60);
+      expect(r.flow.fallRespawnPoint({ x: c[0], y: c[1] - 20, z: c[2] })?.id, `種子 ${seed}`).toMatch(/^r1-/);
+    }
+    // 整張地圖最近的檢查點確實會選到別的房間（修正前的行為）。
+    expect(elsewhere).toBeGreaterThan(0);
+  });
+});
 
 describe('任務狀態機（MissionFlow）', () => {
   it('殲滅：進房間自動開始遭遇戰 → 全部清除 → 閘門打開 → Boss（任務難度）→ 撤離 → 結算（完成、有獎勵）', () => {

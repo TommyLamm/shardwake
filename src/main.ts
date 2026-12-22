@@ -366,7 +366,7 @@ async function boot(ui: BootUi): Promise<void> {
     getFrame: () => input.frame,
     getSettings: simSettings,
     setView: (yaw, pitch) => input.view.set(yaw, pitch),
-    checkRespawn: (p) => currentDataLevel()?.checkRespawn(p) ?? null,
+    checkRespawn: (p) => currentDataLevel()?.checkRespawn(p, (q) => missionHandles?.fallRespawnPoint(q) ?? null) ?? null,
     // 抓鉤脫鉤／落空後關掉「切換模式」的狀態；準星輔助用每畫面的視角。
     setToggle: (action, on) => input.builder.setToggle(action, on),
     getAim: () => aimView,

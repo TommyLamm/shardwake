@@ -17,7 +17,7 @@
 // - 結算：完成才有經驗與晶幣（rewards.ts）；失敗與放棄沒有完成獎勵，任務中拾取的物品與晶幣照常保留。
 import { t, type StringKey } from '@/i18n';
 import type { Vec3Like } from '@/physics/Physics';
-import type { Checkpoint, Vec3Tuple } from '@/world/LevelData';
+import { nearestCheckpoint, type Checkpoint, type Vec3Tuple } from '@/world/LevelData';
 import type { Mission } from '@/missions/generator';
 import { MISSION_FLOW_CONFIG, cloneSelection, type MissionFlowConfig, type MissionSelection, type ObjectiveKind } from '@/missions/flow/config';
 import type { MissionPlan } from '@/missions/flow/plan';
@@ -577,6 +577,17 @@ export class MissionFlow {
   /** 重生地點（任務中：最後到達的檢查點；null = 用關卡預設）。 */
   respawnPoint(): Checkpoint | null {
     return this.run && this.active ? this.run.checkpoint : null;
+  }
+
+  /**
+   * 掉進墜落區時的重生地點：目前房間裡最近的檢查點，競技場內一律是競技場入口（null = 用關卡預設）。
+   * 不能直接用整張地圖最近的檢查點：競技場邊緣可能離別的房間比較近，玩家會被送出競技場，Boss 戰因此取消、Boss 回滿血（M5-08）。
+   */
+  fallRespawnPoint(p: Readonly<Vec3Like>): Checkpoint | null {
+    const cp = this.respawnPoint();
+    const prefix = cp ? /^r\d+-/.exec(cp.id)?.[0] : undefined;
+    if (!cp || !prefix) return cp;
+    return nearestCheckpoint({ checkpoints: this.run!.mission.data.checkpoints.filter((c) => c.id.startsWith(prefix)) }, p) ?? cp;
   }
 
   // ── 結果 ─────────────────────────────────────────────

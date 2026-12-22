@@ -122,6 +122,8 @@ export interface MissionHandles {
   encounterArea(): SpawnArea | null | undefined;
   /** 重生點（任務中最後到達的檢查點；null = 預設）。 */
   respawnPoint(): { pos: Vec3Tuple; yaw: number } | null;
+  /** 掉進墜落區時的重生點（目前的房間或競技場入口；null = 預設）。 */
+  fallRespawnPoint: MissionFlow['fallRespawnPoint'];
   /** Boss 競技場（任務地圖的；不是任務地圖時 null）。 */
   arena(): MissionArenaGeometry | null;
   estimate(sel: MissionSelection): ReturnType<typeof estimateReward>;
@@ -520,6 +522,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       const cp = flow.respawnPoint();
       return cp ? { pos: cp.pos, yaw: cp.yaw } : null;
     },
+    fallRespawnPoint: (p) => flow.fallRespawnPoint(p),
     arena: arenaGeometry,
     estimate: (sel) => {
       return estimateReward(sel, DEFAULT_EXPECTED_KILLS, cfg);
