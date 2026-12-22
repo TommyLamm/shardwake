@@ -486,6 +486,7 @@ export const ZH_TW = {
   'loot.msg.chest': '寶箱已開啟',
   'loot.msg.secretChest': '找到隱藏寶箱！',
   'loot.msg.ammo': '+{amount} {pool}備彈',
+  'loot.msg.supply': '緊急補給：彈藥已送達',
   'loot.msg.ammoFull': '{pool}備彈已滿',
   'loot.msg.credits': '+{amount} 晶幣',
   'loot.msg.orb': '修復 +{amount}',

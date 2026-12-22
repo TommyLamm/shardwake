@@ -36,6 +36,7 @@ import { toWeaponDef } from '@/loot/WeaponGenerator';
 import { QueryMask } from '@/physics/groups';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 import type { Hud } from '@/ui/Hud';
+import { AmmoSupply } from '@/loot/AmmoSupply';
 import { AmmoWidget } from '@/ui/hud/AmmoWidget';
 import { InteractPromptWidget } from '@/ui/InteractPrompt';
 import { ItemCard, type ItemCardFocus } from '@/ui/ItemCard';
@@ -387,6 +388,18 @@ export function setupLoot(o: LootSetupOptions) {
   o.game.addSystem(spawner);
   o.game.addSystem(chests);
   o.game.addSystem(dropPanel);
+  // M5-08：完全沒有子彈時的緊急補給（彈藥盒生成在玩家身邊，由磁吸撿起）。
+  const supply = new AmmoSupply({
+    weapons: () => weapons.slots,
+    poolOf: (i) => {
+      const w = weapons.slots[i];
+      return w ? weaponPoolOf(w.def) : null;
+    },
+    active: () => o.isActive() && player.enabled && o.health.alive && !ammo.infinite,
+    spawn: (pool) => void spawner.spawnPickup('ammo', feetFront(1), { source: 'supply', pool }),
+    onSupply: () => o.message(t('loot.msg.supply'), { key: 'supply', tone: 'good', duration: 3 }),
+  });
+  o.game.addSystem({ name: 'ammoSupply', fixedUpdate: (dt) => void supply.step(dt) });
 
   /** 重新開始訓練：清除地面物品、寶箱重置、備彈回到開局（背包與裝備保留）。 */
   const reset = (): void => {
@@ -402,6 +415,7 @@ export function setupLoot(o: LootSetupOptions) {
     inventory,
     itemStats,
     chests,
+    supply,
     itemCard,
     moduleCard,
     prompt,

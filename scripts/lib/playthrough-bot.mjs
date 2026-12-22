@@ -1090,6 +1090,7 @@ export function installPlaythroughBot(opts) {
       const c = r.plan;
       if (r.objective === 'exterminate') {
         const next = c.combatRooms.find((x) => !r.cleared.has(x));
+        if (next === undefined) return;
         goRoom(next, `room:${next}`);
       } else if (r.objective === 'uplink') {
         const p = V(c.uplink.pos);
@@ -1181,7 +1182,8 @@ export function installPlaythroughBot(opts) {
       if (p !== undefined && a < p) R.ammoUsed[id] += p - a;
       (S.pool ??= {})[id] = a;
     }
-    if (sys.active && S.noAmmo) R.emptyTime += DT;
+    if (S.steps % 12 === 0) S.dry = !W.slots.some(usable);
+    if (S.dry) R.emptyTime += DT;
     // 視角：有上限的轉速、慢慢漂移的誤差、部分補償後座。
     const k = Math.exp(-DT / 0.35);
     const n = cfg.aimNoise * Math.sqrt(1 - k * k);
@@ -1195,8 +1197,21 @@ export function installPlaythroughBot(opts) {
       const dz = S.aim.z - e.z;
       const useNoise = S.aimKind === 'enemy' || S.aimKind === 'boss' ? 1 : 0;
       const ws = W.state;
-      let ty = Math.atan2(-dx, -dz) + S.noise.y * DEG * useNoise;
-      let tp = Math.atan2(dy, Math.hypot(dx, dz)) + S.noise.p * DEG * useNoise;
+      const by = Math.atan2(-dx, -dz);
+      const bp = Math.atan2(dy, Math.hypot(dx, dz));
+      // 跟槍：目標與自己移動造成的角速度（平滑、有上限），不然視角永遠落後一截。
+      const same = S.ffId === S.aimId && S.ffKind === S.aimKind;
+      const lim = 150 * DEG;
+      const ry = same ? Math.max(-lim, Math.min(lim, wrap(by - S.ffY) / DT)) : 0;
+      const rp = same ? Math.max(-lim, Math.min(lim, (bp - S.ffP) / DT)) : 0;
+      S.ffRy = same ? S.ffRy + (ry - S.ffRy) * 0.12 : 0;
+      S.ffRp = same ? S.ffRp + (rp - S.ffRp) * 0.12 : 0;
+      S.ffY = by;
+      S.ffP = bp;
+      S.ffId = S.aimId;
+      S.ffKind = S.aimKind;
+      let ty = by + S.noise.y * DEG * useNoise;
+      let tp = bp + S.noise.p * DEG * useNoise;
       if (useNoise) {
         ty -= ws.recoilYaw * DEG * cfg.recoilComp;
         tp -= ws.recoilPitch * DEG * cfg.recoilComp;
@@ -1206,8 +1221,8 @@ export function installPlaythroughBot(opts) {
       const ey = wrap(ty - S.yaw);
       const ep = tp - S.pitch;
       S.aimError = Math.hypot(ey * Math.cos(S.pitch), ep);
-      S.yaw = wrap(S.yaw + Math.max(-max, Math.min(max, ey * g)));
-      S.pitch = Math.max(-1.5, Math.min(1.5, S.pitch + Math.max(-max, Math.min(max, ep * g))));
+      S.yaw = wrap(S.yaw + Math.max(-max, Math.min(max, ey * g + S.ffRy * DT * 0.95 * useNoise)));
+      S.pitch = Math.max(-1.5, Math.min(1.5, S.pitch + Math.max(-max, Math.min(max, ep * g + S.ffRp * DT * 0.95 * useNoise))));
     }
     // 開火。
     const w = W.active;
