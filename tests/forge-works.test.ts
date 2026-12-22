@@ -570,11 +570,13 @@ const WALL = Array.from({ length: NX * NZ }, (_, k) => {
     return Math.abs(u) < A.pylonSize[0] / 2 + 0.35 && Math.abs(v) < A.pylonSize[2] / 2 + 0.35;
   });
 });
-function walkDistance(safe: (x: number, z: number) => boolean): { dist: Float64Array; safeShare: number } {
+/** near：只搜尋 (x, z) 附近 r 公尺內的格子（走不出這個範圍，結果只會偏大）。 */
+function walkDistance(safe: (x: number, z: number) => boolean, near?: readonly [number, number, number]): { dist: Float64Array; safeShare: number } {
   const dist = new Float64Array(NX * NZ).fill(Infinity);
   let queue: number[] = [];
+  const out = (i: number, j: number): boolean => near !== undefined && Math.max(Math.abs(A.floorMin[0] + i * STEP - near[0]), Math.abs(A.floorMin[1] + j * STEP - near[1])) > near[2];
   for (let k = 0; k < dist.length; k++) {
-    if (WALL[k] || !safe(...cell(k))) continue;
+    if (WALL[k] || out(k % NX, Math.floor(k / NX)) || !safe(...cell(k))) continue;
     dist[k] = 0;
     queue.push(k);
   }
@@ -588,7 +590,7 @@ function walkDistance(safe: (x: number, z: number) => boolean): { dist: Float64A
         for (let dj = -1; dj <= 1; dj++) {
           const a = i + di;
           const b = j + dj;
-          if ((di === 0 && dj === 0) || a < 0 || b < 0 || a >= NX || b >= NZ) continue;
+          if ((di === 0 && dj === 0) || a < 0 || b < 0 || a >= NX || b >= NZ || out(a, b)) continue;
           const q = b * NX + a;
           if (WALL[q]) continue;
           const nd = dist[k]! + STEP * Math.hypot(di, dj);
@@ -769,7 +771,7 @@ describe('Boss 鑄核巨像：每種攻擊都能靠移動閃避', () => {
     for (let k = 0; k < NX * NZ; k += 7) {
       if (WALL[k]) continue;
       const [cx, cz] = cell(k);
-      const { dist } = walkDistance((x, z) => Math.hypot(x - cx, z - cz) > hammer.radius + 0.35);
+      const { dist } = walkDistance((x, z) => Math.hypot(x - cx, z - cz) > hammer.radius + 0.35, [cx, cz, 8]);
       worst = Math.max(worst, dist[k]!);
     }
     expect(worst / RUN + REACTION, `最遠 ${worst.toFixed(1)} m`).toBeLessThan(hammer.fallTime);

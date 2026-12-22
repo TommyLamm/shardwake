@@ -1653,7 +1653,7 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
   }),
   'boss.burstWarn': sound(
     'enemy',
-    recipe(3.0, [tone('saw', 70, { freqEnd: 280, glide: 2.6, gain: 0.5, env: { attack: 2.4, decay: 0.5 }, filter: { type: 'lowpass', freq: 1200 }, amFreq: 7, amDepth: 0.4 }), noise('pink', { gain: 0.5, env: { attack: 2.5, decay: 0.4 }, filter: { type: 'bandpass', freq: 600, q: 0.8 } })]),
+    recipe(3.0, [tone('saw', 70, { freqEnd: 280, glide: 2, gain: 0.5, env: { attack: 2, hold: 0.4, decay: 0.5 }, filter: { type: 'lowpass', freq: 1200 }, amFreq: 7, amDepth: 0.4 }), noise('pink', { gain: 0.5, env: { attack: 2, hold: 0.5, decay: 0.4 }, filter: { type: 'bandpass', freq: 600, q: 0.8 } })]),
     { gainDb: -3, variants: 3, spatial: true, priority: 85, minInterval: 0.5 },
   ),
   'boss.burst': sound('enemy', recipe(1.4, [thud(44, 0.5, 1), noise('pink', { gain: 0.9, env: { attack: 0.01, hold: 0.2, decay: 1.0 }, filter: { type: 'lowpass', freq: 1800 } })]), {
