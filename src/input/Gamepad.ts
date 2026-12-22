@@ -435,9 +435,6 @@ export interface GamepadInputOptions {
   onDisconnect?: () => void;
 }
 
-/** 單手模式的單軸死區。 */
-const ONE_HAND_AXIAL = 0.22;
-
 export class GamepadInput implements InputSource {
   readonly reader: GamepadReader;
   readonly mapper: PadMapper;
@@ -527,8 +524,8 @@ export class GamepadInput implements InputSource {
       radialDeadzone(a[left ? 0 : 2], a[left ? 1 : 3], left ? s.padDeadzoneLeft : s.padDeadzoneRight, outer, raw);
       const aiming = layout.aimHold !== null && Boolean(pad.down[layout.aimHold]);
       move.x = 0;
-      move.y = aiming ? 0 : -axialDeadzone(raw.y, ONE_HAND_AXIAL);
-      look.x = aiming ? raw.x : axialDeadzone(raw.x, ONE_HAND_AXIAL);
+      move.y = aiming ? 0 : -axialDeadzone(raw.y, this.config.oneHandAxial);
+      look.x = aiming ? raw.x : axialDeadzone(raw.x, this.config.oneHandAxial);
       look.y = aiming ? -raw.y : 0;
     } else {
       const swap = layout.sticks === 'swapped';

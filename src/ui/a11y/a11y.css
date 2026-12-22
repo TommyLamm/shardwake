@@ -1,11 +1,11 @@
 /* 手把導覽與無障礙（M5-07）。預設設定下只有「形狀標記」與兩個設定頁籤會用到；其他規則都掛在 html[data-sw-*] 或手把焦點上。 */
 
 /* ── 手把焦點與提示列 ── */
+/* 畫在元素內側：按鈕與面板有斜角（clip-path），畫在外側會被裁掉。白框加深色內框，亮色按鈕上也看得到。 */
 .sw-menu .sw-pad-focus {
   outline: calc(3px * var(--u)) solid #fff;
-  outline-offset: calc(2px * var(--u));
-  box-shadow: 0 0 0 calc(6px * var(--u)) #021015;
-  z-index: 1;
+  outline-offset: calc(-3px * var(--u));
+  box-shadow: inset 0 0 0 calc(5px * var(--u)) #021015;
 }
 
 .sw-pad-hints {

@@ -20,6 +20,8 @@ export interface GamepadConfig {
   boostYaw: number;
   /** 外圈死區：超過 1 − outerDeadzone 視為滿推（舊搖桿推不到 1）。 */
   outerDeadzone: number;
+  /** 單手配置的單軸死區：直走時不會一直轉彎。 */
+  oneHandAxial: number;
   /** 扳機視為按下／放開的門檻（遲滯，避免在門檻附近抖動）。 */
   triggerPress: number;
   triggerRelease: number;
@@ -41,6 +43,7 @@ export const GAMEPAD_CONFIG: GamepadConfig = {
   boostTime: 0.35,
   boostYaw: 130,
   outerDeadzone: 0.04,
+  oneHandAxial: 0.22,
   triggerPress: 0.35,
   triggerRelease: 0.22,
   holdTime: 0.28,
@@ -57,6 +60,7 @@ export const GAMEPAD_PANEL: ConfigSchema<GamepadConfig> = {
   boostTime: { label: '滿推加速時間 s', min: 0.01, max: 2, step: 0.01 },
   boostYaw: { label: '滿推加速 °/s', min: 0, max: 720, step: 5 },
   outerDeadzone: { label: '外圈死區', min: 0, max: 0.3, step: 0.01 },
+  oneHandAxial: { label: '單手單軸死區', min: 0, max: 0.6, step: 0.01 },
   triggerPress: { label: '扳機按下門檻', min: 0.05, max: 0.95, step: 0.01 },
   triggerRelease: { label: '扳機放開門檻', min: 0.01, max: 0.9, step: 0.01 },
   holdTime: { label: '長按時間 s', min: 0.1, max: 1, step: 0.01 },
