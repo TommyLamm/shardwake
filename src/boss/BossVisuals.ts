@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOSS_SHAPE, petalTransform } from '@/boss/Boss';
 import type { BossSystem } from '@/boss/BossSystem';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import { BOSS_SKINS, iceSpikes } from '@/boss/skins';
 import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL, WEAK_ORANGE } from '@/ai/enemies/common';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import { FX_LOOK_UNIFORMS, GLSL_FX_RIM } from '@/fx/instanced';
@@ -93,6 +94,7 @@ export interface BossVisualsOptions {
 }
 
 const MAX_WALLS = 6;
+const MAX_RINGS = 7;
 const MISSILE_CAP = 40;
 
 // ── 著色器 ─────────────────────────────────────────────
@@ -378,7 +380,14 @@ function petalGeometry(): THREE.BufferGeometry {
 
 export class BossVisuals {
   readonly root = new THREE.Group();
-  readonly style: BossVisualStyle;
+  /** 目前的外觀（守門者 = 調參面板的物件；其他 Boss = 覆寫後的副本，換 Boss 時更新）。 */
+  style: BossVisualStyle;
+  private readonly baseStyle: BossVisualStyle;
+  private skinId = '';
+  private readonly spikes: THREE.Mesh;
+  /** 霜環（M5-04a）：直立的光環，與雷射牆同一個著色器。 */
+  private readonly rings: THREE.Mesh[] = [];
+  private readonly ringMat: THREE.ShaderMaterial;
   private readonly body = new THREE.Group();
   private readonly matBody: THREE.MeshStandardMaterial;
   private readonly matTrim: THREE.MeshStandardMaterial;
@@ -431,7 +440,8 @@ export class BossVisuals {
     private readonly glow: GlowScaleSource,
     private readonly options: BossVisualsOptions = {},
   ) {
-    this.style = options.style ?? BOSS_VISUAL_STYLE;
+    this.baseStyle = options.style ?? BOSS_VISUAL_STYLE;
+    this.style = this.baseStyle;
     this.root.name = 'boss';
     const s = BOSS_SHAPE;
     this.matBody = new THREE.MeshStandardMaterial({ name: 'boss:body', color: BODY_GRAPHITE, roughness: 0.42, metalness: 0.62 });
@@ -489,6 +499,10 @@ export class BossVisuals {
     }
     this.armor.add(new THREE.Mesh(merge(plateParts), this.matArmor), new THREE.Mesh(merge(armorGlowParts), this.matArmorGlow));
     this.body.add(this.armor);
+    this.spikes = new THREE.Mesh(merge(iceSpikes().map((g) => tagged(g))), this.matArmor);
+    this.spikes.name = 'boss:spikes';
+    this.spikes.visible = false;
+    this.body.add(this.spikes);
 
     // ── 雷射發射器（左右兩臂）──
     const armGeo = merge([
@@ -598,6 +612,23 @@ export class BossVisuals {
     this.walls.renderOrder = 6;
     this.root.add(this.walls);
 
+    // ── 霜環（M5-04a）：半徑 1、高 1 的開口圓筒，每畫面縮放；u 是弧長方向（流動紋的整數倍，接縫不斷）──
+    const rg = new THREE.CylinderGeometry(1, 1, 1, 96, 1, true).translate(0, 0.5, 0);
+    const ruv = rg.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < ruv.count; i++) ruv.setX(i, (ruv.getX(i) * Math.PI * 2 * 40) / 2.4);
+    rg.setAttribute('aUv', ruv);
+    rg.setAttribute('aMode', new THREE.BufferAttribute(new Float32Array(ruv.count), 1));
+    this.ringMat = this.wallMat.clone();
+    for (const k of Object.keys(FX_LOOK_UNIFORMS)) this.ringMat.uniforms[k] = this.wallMat.uniforms[k]!;
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const m = new THREE.Mesh(rg, this.ringMat);
+      m.name = `boss:ring-${i}`;
+      m.renderOrder = 6;
+      m.visible = false;
+      this.rings.push(m);
+      this.root.add(m);
+    }
+
     // ── 地面電弧（覆蓋主地板的平面，片段著色器依極座標畫區域）──
     const a = sys.arcs.floor;
     const w = a.max[0] - a.min[0];
@@ -687,11 +718,43 @@ export class BossVisuals {
     (this.arcMat.uniforms.uCenter!.value as THREE.Vector2).set(a.center.x, a.center.z);
   }
 
+  /** 換 Boss 時換色（M5-04a）：材質物件不變，只改顏色，不會重新編譯著色器。 */
+  private syncSkin(): void {
+    this.skinId = this.sys.def.id;
+    const skin = BOSS_SKINS[this.skinId];
+    this.style = skin ? { ...this.baseStyle, ...skin.style } : this.baseStyle;
+    this.matBody.color.setHex(skin?.body ?? BODY_GRAPHITE);
+    this.matTrim.color.setHex(skin?.trim ?? TRIM_STEEL);
+    this.matArmor.color.setHex(skin?.armor ?? TRIM_GREY);
+    this.spikes.visible = skin?.spikes ?? false;
+  }
+
+  private renderRings(alpha: number, time: number, gs: number): void {
+    const f = this.sys.rings;
+    const u = this.ringMat.uniforms;
+    const color = this.sys.def.attacks.find((a) => a.kind === 'ringWave')?.color ?? 0x5fd4ff;
+    (u.uColor!.value as THREE.Color).setHex(color).multiplyScalar(calibratedGlow(color, this.style.laserIntensity) * gs);
+    u.uTime!.value = time;
+    u.uWarn!.value = 1;
+    u.uAlpha!.value = 1;
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const m = this.rings[i]!;
+      const r = f.rings[i];
+      const on = f.stage === 'active' && r !== undefined && !r.done && r.radius >= 0;
+      m.visible = on;
+      if (!on) continue;
+      const rad = r.prevRadius + (r.radius - r.prevRadius) * alpha;
+      m.position.set(f.origin.x, f.origin.y, f.origin.z);
+      m.scale.set(rad, f.height, rad);
+    }
+  }
+
   // ── 每畫面 ─────────────────────────────────────────────
 
   render(alpha: number, time: number, dt: number): void {
     const sys = this.sys;
     if (sys.arenaVersion !== this.arenaVersion) this.syncArena();
+    if (sys.def.id !== this.skinId) this.syncSkin();
     const b = sys.boss;
     const st = this.style;
     const gs = this.glow.glowScale;
@@ -810,6 +873,7 @@ export class BossVisuals {
   private renderEffects(alpha: number, time: number, gs: number): void {
     const sys = this.sys;
     const st = this.style;
+    this.renderRings(alpha, time, gs);
     // ── 雷射牆 ──
     const f = sys.lasers;
     const wg = this.walls.geometry;
@@ -983,6 +1047,43 @@ export class BossVisuals {
         tg.charge(e, f.stage === 'warn' ? f.warnProgress : 1, color, time, 1.4);
       }
       if (f.stage === 'warn') tg.ground(f.origin, f.innerRadius, f.warnProgress, color, time);
+    }
+    // 霜環（M5-04a）：機體 → 地面的蓄力光束與起始範圍；放出後由光環顯示。
+    const rf = sys.rings;
+    if (rf.stage === 'warn') {
+      const color = sys.def.attacks.find((x) => x.kind === 'ringWave')?.color ?? 0x5fd4ff;
+      this.r.x = rf.origin.x;
+      this.r.y = rf.origin.y + 0.05;
+      this.r.z = rf.origin.z;
+      tg.laser(base, this.r, rf.warnProgress, false, color, time, 6);
+      tg.charge(this.r, rf.warnProgress, color, time, 2.5);
+      tg.ground(rf.origin, rf.innerRadius + 2.5, rf.warnProgress, color, time);
+    }
+    // 落冰（M5-04a）：範圍圈（進度 = 落地倒數）與落下的冰柱；落地瞬間的閃光。
+    const ic = sys.icefall;
+    const ia = ic.attack;
+    if (ic.busy && ia) {
+      if (ic.stage === 'warn') {
+        this.r.x = px;
+        this.r.y = py + BOSS_SHAPE.rimY + 0.6;
+        this.r.z = pz;
+        tg.charge(this.r, ic.warnProgress, ia.color, time, 2.4);
+      }
+      for (const d of ic.drops) {
+        if (d.landed) {
+          if (d.age < 0.15) tg.charge(d.pos, 1, ia.color, time, 3);
+          continue;
+        }
+        const k = 1 - d.left / Math.max(0.05, ia.fallTime);
+        tg.ground(d.pos, ia.radius, k, ia.color, time);
+        // 最後 0.35 s 才從 16 m 高處落下。
+        const fall = Math.min(1, d.left / 0.35);
+        this.p.x = this.r.x = d.pos.x;
+        this.p.z = this.r.z = d.pos.z;
+        this.r.y = d.pos.y + fall * 16;
+        this.p.y = this.r.y + 2.6;
+        tg.laser(this.p, this.r, 1, true, ia.color, time, 4);
+      }
     }
     // 投射物：飛彈的鎖定線（Boss → 玩家）與發射口的蓄力光；能量彈的蓄力光。
     const pr = sys.projectile;

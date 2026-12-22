@@ -3,10 +3,10 @@
 // 外部世界以介面注入（玩家、敵人管理器、物理），可在 Node 測試裡完整跑一場戰鬥。
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Boss, type BossArenaRef } from '@/boss/Boss';
-import type { ArcZonesAttack, BossAttackDef, BossChannel, BossDef, LaserWallsAttack, MissilesAttack, SummonAttack, VolleyAttack } from '@/boss/BossDef';
-import { bossAttack } from '@/boss/BossDef';
+import type { ArcZonesAttack, BossAttackDef, BossAttackKind, BossChannel, BossDef, LaserWallsAttack, MissilesAttack, SummonAttack, VolleyAttack } from '@/boss/BossDef';
 import { BossScheduler } from '@/boss/BossScheduler';
 import { ArcField, LaserWallField, MissileSwarm, blastDamage, type ArcFloor, type HazardPlayer, type WallClip, type WorldRay } from '@/boss/hazards';
+import { IcefallField, RingWaveField } from '@/boss/frostHazards';
 import type { BossRecords } from '@/boss/records';
 import { clampTierIndex, difficultyTier } from '@/ai/difficulty';
 import type { DamageInfo, Damageable } from '@/combat/Damage';
@@ -128,6 +128,9 @@ export class BossSystem implements GameSystem {
   readonly lasers = new LaserWallField();
   readonly missiles = new MissileSwarm(40);
   readonly arcs: ArcField;
+  /** 霜環與落冰（M5-04a「霜脈」）。 */
+  readonly rings = new RingWaveField();
+  readonly icefall = new IcefallField();
   /** 換競技場的次數（BossVisuals 依此重新擺放屏障與電弧平面）。 */
   arenaVersion = 0;
   readonly config: BossSystemConfig;
@@ -150,7 +153,7 @@ export class BossSystem implements GameSystem {
   /** 玩家身體中心（每步更新；外觀的鎖定線用）。 */
   readonly aim = v3();
   /** 監看。 */
-  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, falls: 0, victories: 0, fails: 0 };
+  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, falls: 0, victories: 0, fails: 0 };
   /** 目前的攻擊預警（HUD 顯示）：名稱、提示、剩餘時間。 */
   readonly warning = { active: false, name: '', hint: '', remaining: 0, color: 0xffffff };
   private readonly rng: Rng;
@@ -259,6 +262,17 @@ export class BossSystem implements GameSystem {
     this.arcs.floor = { center: { x: arena.center[0], z: arena.center[1] }, min: arena.floorMin, max: arena.floorMax, y: arena.floorY };
     this.boss.placeIdle();
     this.arenaVersion++;
+  }
+
+  /** 換 Boss（M5-04a：依生態區）。戰鬥中先放棄；同一個定義時不動作。 */
+  setDef(def: BossDef): void {
+    if (this.options.def === def) return;
+    this.reset();
+    this.options.def = def;
+    this.boss.setDef(def);
+    this.scheduler.def = def;
+    this.scheduler.reset();
+    this.lastPattern = '';
   }
 
   get active(): boolean {
@@ -568,6 +582,18 @@ export class BossSystem implements GameSystem {
         this.projectile = { attack: a, time: 0, fired: 0, total, firing: false };
         break;
       }
+      case 'ringWave': {
+        const o = this.tmp;
+        o.x = boss.position.x;
+        o.y = this.options.arena.floorY;
+        o.z = boss.position.z;
+        boss.setAnchor(o.x, o.z);
+        this.rings.start(a, o, boss.damageMult, speed, boss.enraged ? this.def.enrage.extraWalls : 0);
+        break;
+      }
+      case 'icefall':
+        this.icefall.start(a, boss.damageMult, boss.enraged ? this.def.enrage.extraMissiles : 0);
+        break;
       case 'summon':
         this.startSummon(a, a.count, true);
         break;
@@ -628,6 +654,7 @@ export class BossSystem implements GameSystem {
     ev.kind = a.kind;
     ev.stage = stage;
     if (a.kind === 'laserWalls') copy(ev.position, this.lasers.origin);
+    else if (a.kind === 'ringWave') copy(ev.position, this.rings.origin);
     else this.boss.getCenter(ev.position);
     this.bus?.emit('boss:attack', ev);
   }
@@ -650,7 +677,7 @@ export class BossSystem implements GameSystem {
     if (this.lasers.busy) {
       const was = this.lasers.stage;
       const hits = this.lasers.step(dt, hp, this.clip, this.now);
-      if (was === 'warn' && this.lasers.stage === 'active') this.emitAttackById('laserWalls', 'fire');
+      if (was === 'warn' && this.lasers.stage === 'active') this.emitAttackByKind('laserWalls', 'fire');
       for (const h of hits) {
         this.stats.laserHits++;
         this.damagePlayer(this.lasers.damage, h.point, this.lasers.origin, 'laser', 'hitscan');
@@ -664,12 +691,35 @@ export class BossSystem implements GameSystem {
     if (this.arcs.busy) {
       const was = this.arcs.stage;
       const tick = this.arcs.step(dt, hp as HazardPlayer | null);
-      if (was === 'warn' && this.arcs.stage === 'active') this.emitAttackById('arcZones', 'fire');
+      if (was === 'warn' && this.arcs.stage === 'active') this.emitAttackByKind('arcZones', 'fire');
       if (tick) {
         this.stats.arcHits++;
         this.damagePlayer(tick.damage, tick.point, null, 'arc', 'splash');
       }
       if (!this.arcs.busy && this.scheduler.channels.field.current?.kind === 'arcZones') this.finishChannel('field');
+    }
+    // 霜環（M5-04a）：每放出一道發一次 fire。
+    if (this.rings.busy) {
+      const h = this.rings.step(dt, hp);
+      if (this.rings.launched > 0) this.emitAttackByKind('ringWave', 'fire');
+      if (h) {
+        this.stats.ringHits++;
+        this.damagePlayer(h.damage, h.point, h.from, 'ring', 'splash');
+      }
+      if (!this.rings.busy) {
+        boss.setAnchor(null);
+        if (this.scheduler.channels.field.current?.kind === 'ringWave') this.finishChannel('field');
+      }
+    }
+    // 落冰（M5-04a）：每根落地發一次 fire（位置 = 落點）。
+    if (this.icefall.busy) {
+      const h = this.icefall.step(dt, hp, this.options.arena.floorY, this.rng);
+      for (const p of this.icefall.impacts) this.emitImpact(p);
+      if (h) {
+        this.stats.icefallHits++;
+        this.damagePlayer(h.damage, h.point, h.from, 'icefall', 'splash');
+      }
+      if (!this.icefall.busy && this.scheduler.channels.projectile.current?.kind === 'icefall') this.finishChannel('projectile');
     }
     // 投射物（飛彈齊射、能量彈）。
     const pr = this.projectile;
@@ -739,8 +789,20 @@ export class BossSystem implements GameSystem {
     }
   }
 
-  private emitAttackById(id: string, stage: 'warn' | 'fire' | 'end'): void {
-    const a = bossAttack(this.def, id);
+  private emitImpact(at: Readonly<Vec3Like>): void {
+    const a = this.def.attacks.find((x) => x.kind === 'icefall');
+    if (!a) return;
+    const ev = this.evAttack;
+    ev.id = this.def.id;
+    ev.attack = a.id;
+    ev.kind = a.kind;
+    ev.stage = 'fire';
+    copy(ev.position, at);
+    this.bus?.emit('boss:attack', ev);
+  }
+
+  private emitAttackByKind(kind: BossAttackKind, stage: 'warn' | 'fire' | 'end'): void {
+    const a = this.def.attacks.find((x) => x.kind === kind);
     if (a) this.emitAttack(a, stage);
   }
 
@@ -893,7 +955,7 @@ export class BossSystem implements GameSystem {
     info.kind = damageKind;
     info.shotId = 0;
     info.distance = dist;
-    info.element = kind === 'arc' ? 'arc' : null;
+    info.element = kind === 'arc' || kind === 'ring' || kind === 'icefall' ? (this.def.element ?? 'arc') : null;
     info.layer = null;
     const out = target.applyDamage(info);
     info.isKill = out.killed;
@@ -906,6 +968,8 @@ export class BossSystem implements GameSystem {
   private clearAttacks(harmless = false): void {
     this.lasers.stop();
     this.arcs.stop();
+    this.rings.stop();
+    this.icefall.stop();
     this.boss.setAnchor(null);
     this.projectile = null;
     this.summon = null;

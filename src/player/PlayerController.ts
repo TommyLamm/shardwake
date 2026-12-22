@@ -36,6 +36,7 @@ import { InputBuffer } from '@/input/InputBuffer';
 import { isHeld, wasPressed, type InputFrame } from '@/input/InputFrame';
 import { COLLISION_PRESETS, QueryMask, queryGroups } from '@/physics/groups';
 import type { Physics, PhysicsHit, Vec3Like } from '@/physics/Physics';
+import type { IceConfig } from '@/hazards/IceField';
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
 import { MOVEMENT_CONFIG, type MovementConfig } from '@/player/MovementConfig';
 import { clipVelocity, horizontalSpeed, inputAngleFromForward, jumpSpeedFor, wishDirection } from '@/player/movementMath';
@@ -241,6 +242,10 @@ export class PlayerController implements GameSystem {
   readonly wish = { x: 0, z: 0, len: 0 };
   readonly jumpBuffer: InputBuffer;
   grounded = false;
+  /** 結冰地面（M5-04a）：腳底位置 → 冰面設定（不在冰上 null）。沒有設定時完全不影響移動。 */
+  iceQuery: ((x: number, y: number, z: number) => IceConfig | null) | null = null;
+  /** 目前站在冰面上（這一步的地面探測結果）。 */
+  ice: IceConfig | null = null;
   groundDistance = Number.POSITIVE_INFINITY;
   surface: SurfaceType | null = null;
   /** 在地面狀態的步數（落地免摩擦用）。 */
@@ -1318,6 +1323,7 @@ export class PlayerController implements GameSystem {
       this.groundNormal.copy(UP);
       this.surface = null;
     }
+    this.ice = this.grounded && this.iceQuery ? this.iceQuery(this.position.x, this.position.y, this.position.z) : null;
   }
 
   private updateFootsteps(moved: number): void {

@@ -9,6 +9,7 @@ import type { SaveParticipant } from '@/save/SaveSystem';
 import { DEFAULT_SELECTION, cloneSelection, isModifierId, isObjectiveKind, type MissionSelection } from '@/missions/flow/config';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
+import { isBiome } from '@/world/rooms/biomes';
 import { formatSeed } from '@/missions/generator/seed';
 
 /** 新存檔的種子序列起點。 */
@@ -127,7 +128,7 @@ export class MissionProgress {
 export function sanitizeSelection(sel: Readonly<{ biome: string; difficulty: number; objective: string; modifiers: readonly string[] }>): MissionSelection {
   const maxTier = ENEMY_DIFFICULTY.tiers.length - 1;
   return {
-    biome: sel.biome === 'skyCity' ? sel.biome : DEFAULT_SELECTION.biome,
+    biome: isBiome(sel.biome) ? sel.biome : DEFAULT_SELECTION.biome,
     difficulty: Number.isFinite(sel.difficulty) ? Math.max(0, Math.min(maxTier, Math.round(sel.difficulty))) : 0,
     objective: isObjectiveKind(sel.objective) ? sel.objective : DEFAULT_SELECTION.objective,
     modifiers: [...new Set(sel.modifiers.filter(isModifierId))],

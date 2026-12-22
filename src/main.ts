@@ -149,9 +149,14 @@ import { MISSION_DEBUG, MissionPanel } from '@/missions/MissionPanel';
 import { roomSpawnArea } from '@/world/rooms/RoomFormat';
 import { RoomLevel } from '@/world/rooms/RoomLevel';
 import { BiomeSystem } from '@/world/rooms/BiomeSystem';
-import { biomeOf } from '@/world/rooms/biomes';
+import { biomeOf, isBiome } from '@/world/rooms/biomes';
+import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
+import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
+import { COOLANT_LOOK } from '@/world/looks/coolantLook';
+import { setupHazards } from '@/hazards/setup';
+import { bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
-import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS, isSkyCityRoom } from '@/world/rooms/skyCity';
+import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS } from '@/world/rooms/skyCity';
 import { TRAINING_TARGET_LAYOUT } from '@/combat/targets/TargetConfig';
 import { LoadingScreen } from '@/ui/hub/LoadingScreen';
 import { TerminalScreen } from '@/ui/hub/TerminalScreen';
@@ -374,17 +379,20 @@ async function boot(ui: BootUi): Promise<void> {
   const bootTraining = coverMode || hasHashFlag(location.hash, 'demo') || hasHashFlag(location.hash, 'training');
   // M4-03：#room=<模組 id>（例如 #room=city-plaza）直接進入房間模組的預覽（單獨載入一個模組遊玩，調參面板「房間模組」可切換）。
   const bootRoomId = hashValue(location.hash, ROOM_HASH_KEY);
-  const bootRoom = !bootTraining && bootRoomId !== null && isSkyCityRoom(bootRoomId) ? bootRoomId : null;
-  if (bootRoomId !== null && !bootRoom) console.warn(`[shardwake] 未知的房間模組「${bootRoomId}」（可用：${SKY_CITY_ROOM_IDS.join('、')}）`);
+  const bootRoom = !bootTraining && bootRoomId !== null && isBiomeRoom(bootRoomId) ? bootRoomId : null;
+  if (bootRoomId !== null && !bootRoom) console.warn(`[shardwake] 未知的房間模組「${bootRoomId}」（可用：${ALL_ROOM_IDS.join('、')}）`);
   if (bootRoom) ROOM_PREVIEW.room = bootRoom;
   // M4-04：#mission=<種子>（1–8 位十六進位，例如 #mission=1A2B-3C4D）直接進入生成的任務地圖。格式錯誤或生成失敗時改用錨點站。
   const bootMissionText = !bootTraining && !bootRoom ? hashValue(location.hash, MISSION_HASH_KEY) : null;
   const bootMissionSeed = parseSeed(bootMissionText);
   if (bootMissionText !== null && bootMissionSeed === null) console.warn(`[shardwake] 任務種子格式錯誤「${bootMissionText}」（1–8 位十六進位，例如 1A2B-3C4D），改用錨點站`);
+  // M5-04a：#mission=<種子>&biome=coolantCore 指定生態區（省略 = 晴空市區）。
+  const bootBiome = hashValue(location.hash, 'biome');
+  if (isBiome(bootBiome)) MISSION_DEBUG.biome = bootBiome;
   let bootMission: MissionLevel | null = null;
   if (bootMissionSeed !== null) {
     try {
-      bootMission = MissionLevel.create(bootMissionSeed);
+      bootMission = MissionLevel.create(bootMissionSeed, { biome: MISSION_DEBUG.biome });
       MISSION_DEBUG.seed = bootMission.mission.seedText;
       console.info(`[shardwake] 任務地圖 ${bootMission.mission.seedText}：生成 ${bootMission.mission.ms.total.toFixed(1)} ms、${bootMission.mission.layout.rooms.length} 間房`);
     } catch (err) {
@@ -392,7 +400,7 @@ async function boot(ui: BootUi): Promise<void> {
     }
   }
   bootScreen.stage(
-    bootRoom ? t('boot.stage.room', { name: SKY_CITY_PARAMS[bootRoom].name }) : bootMission ? t('boot.stage.mission', { seed: bootMission.mission.seedText }) : t(bootTraining ? 'boot.stage.level' : 'boot.stage.hub'),
+    bootRoom ? t('boot.stage.room', { name: roomParams(bootRoom)!.name }) : bootMission ? t('boot.stage.mission', { seed: bootMission.mission.seedText }) : t(bootTraining ? 'boot.stage.level' : 'boot.stage.hub'),
   );
   // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
   const level = await runStage(bootRoom ? '建立模組預覽' : bootMission ? '建立任務地圖' : bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
@@ -941,6 +949,7 @@ async function boot(ui: BootUi): Promise<void> {
   // ── 首個 Boss（M3-04）──────────────────────────────────
   // 訓練場東側的競技場：入口內側的 Boss 終端開始挑戰；勝利掉落走 M2-03 的 boss 來源；戰鬥紀錄存在存檔的 bosses 欄位。
   const bossHandles = setupBoss({
+    getDef: () => bossForBiome(currentDataLevel()?.data.biome),
     game,
     bus,
     panel,
@@ -978,6 +987,17 @@ async function boot(ui: BootUi): Promise<void> {
     explode: (point, radius) => weaponFx.spawnExplosion(point, { x: 0, y: 1, z: 0 }, radius, { scorch: false }),
     shake: (point, amount, radius) => (point ? cameraRig.addTraumaAt(point, amount, radius) : cameraRig.addTrauma(amount)),
   });
+  // ── 房間機關（M5-04a）：結冰地面與液氮噴口 ──
+  const hazardHandles = setupHazards({
+    game,
+    bus,
+    panel,
+    player,
+    health,
+    levelData: () => currentDataLevel()?.data,
+    telegraphHooks: enemies.telegraphHooks,
+    play: (id, at) => void audio.play(id, { position: at }),
+  });
   // ── 手雷與超載（M5-02）────────────────────────────────
   support = setupSupport({
     game,
@@ -994,7 +1014,7 @@ async function boot(ui: BootUi): Promise<void> {
     modules: loot.backpack,
     weaponLevel: () => loot.backpack.equipped[weapons.activeSlot]?.itemLevel ?? 1,
     getSelf: () => health,
-    world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets],
+    world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets, hazardHandles.vents],
     telegraphHooks: enemies.telegraphHooks,
     camera: cameraRig,
     pulseAberration: (strength, duration) => postfx.pulseAberration(strength, duration),
@@ -1327,6 +1347,7 @@ async function boot(ui: BootUi): Promise<void> {
     const biome = biomeOf(currentDataLevel()?.data.biome);
     return biome?.look ?? 'daylight';
   };
+  look.register(COOLANT_LOOK);
   if (!look.setProfile(lookFor(level.id))) look.apply();
   bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
   game.addSystem(
@@ -1722,7 +1743,7 @@ async function boot(ui: BootUi): Promise<void> {
   ) as TerminalScreen;
   const travelName = (target: TravelTarget): string => {
     const room = roomOfTarget(target);
-    if (room !== null) return t('room.name', { name: isSkyCityRoom(room) ? SKY_CITY_PARAMS[room].name : room });
+    if (room !== null) return t('room.name', { name: roomParams(room)?.name ?? room });
     const mission = missionOfTarget(target);
     if (mission !== null) return t('mission.name', { seed: formatSeed(parseSeed(mission) ?? 0) });
     return target === 'hub' ? HUB_NAME : t('hub.name.training');
@@ -1734,7 +1755,7 @@ async function boot(ui: BootUi): Promise<void> {
     create: (target) => {
       const room = roomOfTarget(target);
       if (room !== null) {
-        if (!isSkyCityRoom(room)) throw new Error(`未知的房間模組「${room}」`);
+        if (!isBiomeRoom(room)) throw new Error(`未知的房間模組「${room}」`);
         return createRoomLevel(room);
       }
       // M4-04：任務地圖在載入畫面中生成（相同種子完全重現）。
@@ -1743,7 +1764,7 @@ async function boot(ui: BootUi): Promise<void> {
         const seed = parseSeed(mission);
         if (seed === null) throw new Error(`任務種子格式錯誤「${mission}」`);
         // M4-05：任務終端出發時用選擇的難度（其他入口用調參面板「任務生成器」的難度）。
-        const lvl = MissionLevel.create(seed, { difficulty: missionHandles?.difficultyFor(seed) ?? MISSION_DEBUG.difficulty });
+        const lvl = MissionLevel.create(seed, { difficulty: missionHandles?.difficultyFor(seed) ?? MISSION_DEBUG.difficulty, biome: missionHandles?.biomeFor(seed) ?? MISSION_DEBUG.biome });
         console.info(`[shardwake] 任務地圖 ${lvl.mission.seedText}：生成 ${lvl.mission.ms.total.toFixed(1)} ms、${lvl.mission.layout.rooms.length} 間房、${lvl.mission.data.primitives.length} 個基本體`);
         return lvl;
       }
@@ -1753,7 +1774,7 @@ async function boot(ui: BootUi): Promise<void> {
     targetOf: (id) => {
       if (id === HUB_ID) return 'hub';
       if (id === TRAINING_GROUND_ID) return 'training';
-      if (id !== null && isSkyCityRoom(id)) return `room:${id}`;
+      if (id !== null && isBiomeRoom(id)) return `room:${id}`;
       const seed = missionSeedOfLevel(id);
       return seed !== null ? `mission:${seedKey(seed)}` : null;
     },
@@ -1908,6 +1929,12 @@ async function boot(ui: BootUi): Promise<void> {
     },
   });
   game.addSystem(roomPanel);
+  bindCoolantPanel(panel, {
+    onBiomeChange: () => biomeSystem.attach(),
+    onLookChange: () => {
+      if (look.profileId === COOLANT_LOOK.id) look.setProfile(COOLANT_LOOK.id);
+    },
+  });
   // 調參面板「任務生成器」（M4-04）：種子、產生並前往、批次驗證、生成設定、除錯俯瞰圖（面板開著時顯示）。
   const missionPanel = new MissionPanel({
     panel,
@@ -1939,7 +1966,7 @@ async function boot(ui: BootUi): Promise<void> {
     }),
   );
   if (bootMission) hudMessages.push(t('hud.msg.missionArrived', { seed: bootMission.mission.seedText }), { key: 'travel', duration: 5 });
-  if (bootRoom) hudMessages.push(t('hud.msg.roomPreview', { name: SKY_CITY_PARAMS[bootRoom].name }), { key: 'travel', duration: 5 });
+  if (bootRoom) hudMessages.push(t('hud.msg.roomPreview', { name: roomParams(bootRoom)!.name }), { key: 'travel', duration: 5 });
   // 背包預熱：標題畫面閒置時先做一次樣式與版面計算（第一次開背包的樣式與字型排版成本先做掉）。
   let inventoryWarm = 0;
   const prewarmInventory = (): void => {
@@ -2120,7 +2147,7 @@ async function boot(ui: BootUi): Promise<void> {
             config: MISSION_GEN_CONFIG,
             debug: MISSION_DEBUG,
             panel: missionPanel,
-            generate: (seed: number) => generateMission(seed),
+            generate: (seed: number, biome?: string) => generateMission(seed, biome ? { biome } : {}),
             travel: (seed: number) => sceneFlow.travel(`mission:${seedKey(seed)}`),
             current: () => (levels.current instanceof MissionLevel ? levels.current.mission : null),
             level: () => (levels.current instanceof MissionLevel ? levels.current : null),
@@ -2129,6 +2156,7 @@ async function boot(ui: BootUi): Promise<void> {
         },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
+        ...{ hazards: { ...hazardHandles, allRoomIds: ALL_ROOM_IDS } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };

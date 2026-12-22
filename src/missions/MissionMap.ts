@@ -3,8 +3,8 @@
 // missionMapShapes 是純函式（可測試）；MissionMap 把它畫在一個 2D canvas 上（-Z 為北 = 上）。
 import type { Mission } from '@/missions/generator';
 import { connectorWorld, dirVector } from '@/world/rooms/RoomFormat';
-import { skyCityLibrary } from '@/missions/generator/library';
-import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity';
+import { biomeLibrary } from '@/missions/generator/library';
+import { roomParams } from '@/world/rooms/biomeRooms';
 
 export interface MapRoom {
   index: number;
@@ -51,8 +51,8 @@ function center(r: { bounds: { min: readonly number[]; max: readonly number[] } 
 
 export function missionMapShapes(m: Mission): MissionMapShapes {
   const L = m.layout;
-  const lib = skyCityLibrary(m.config);
-  const name = (id: string): string => (SKY_CITY_PARAMS as Record<string, { name: string }>)[id]?.name ?? id;
+  const lib = biomeLibrary(m.biome, m.config);
+  const name = (id: string): string => roomParams(id)?.name ?? id;
   const rooms: MapRoom[] = L.rooms.map((r) => ({
     index: r.index,
     rect: [r.bounds.min[0], r.bounds.min[2], r.bounds.max[0], r.bounds.max[2]],

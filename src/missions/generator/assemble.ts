@@ -15,6 +15,7 @@ import {
   type TrainLine,
 } from '@/world/rooms/RoomFormat';
 import { biomeOf } from '@/world/rooms/biomes';
+import { transformIce, transformVent, type IceZone, type VentMarker } from '@/hazards/roomHazards';
 import type { MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
 import type { MissionArena } from '@/world/levels/BossArena';
@@ -23,6 +24,9 @@ import type { RoomLibrary } from '@/missions/generator/library';
 export interface MissionLevelData extends LevelData {
   biome: string;
   trainLines: TrainLine[];
+  /** M5-04a：結冰地面與液氮噴口（世界座標；沒有的生態區省略）。 */
+  iceZones?: IceZone[];
+  vents?: VentMarker[];
 }
 
 export interface AssembleOptions {
@@ -44,6 +48,8 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   const labels: LevelLabel[] = [];
   const navLinks: NavLink[] = [];
   const trainLines: TrainLine[] = [];
+  const iceZones: IceZone[] = [];
+  const vents: VentMarker[] = [];
   const sealedBy = new Map<number, string[]>();
   for (const s of layout.sealed) (sealedBy.get(s.room) ?? sealedBy.set(s.room, []).get(s.room)!).push(s.connector);
   let lowest = Infinity;
@@ -70,6 +76,8 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     labels.push(...placed.labels);
     navLinks.push(...(placed.navLinks ?? []));
     for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
+    for (const z of m.iceZones ?? []) iceZones.push(transformIce(z, r.transform, prefix));
+    for (const v of m.vents ?? []) vents.push(transformVent(v, r.transform, prefix));
     lowest = Math.min(lowest, r.transform.pos[1] + Math.min(0, ...m.floorLevels));
   }
   for (const h of content.hidden) primitives.push(...h.primitives);
@@ -109,6 +117,8 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     navLinks,
     trainLines,
   };
+  if (iceZones.length > 0) data.iceZones = iceZones;
+  if (vents.length > 0) data.vents = vents;
   const biome = biomeOf(lib.biome);
   if (biome && o.backdrop !== false) {
     const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] });

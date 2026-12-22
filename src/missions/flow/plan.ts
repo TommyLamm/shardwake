@@ -13,7 +13,7 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import { transformPoint } from '@/world/rooms/RoomFormat';
 import type { MissionArena } from '@/world/levels/BossArena';
 import type { Mission, PlacedRoom, RoomLibrary } from '@/missions/generator';
-import { skyCityLibrary } from '@/missions/generator';
+import { biomeLibrary } from '@/missions/generator';
 import { MISSION_FLOW_CONFIG, type MissionFlowConfig, type ObjectiveKind } from '@/missions/flow/config';
 
 export interface PlanPoint {
@@ -68,7 +68,7 @@ function closestTo(points: readonly Vec3Tuple[], c: readonly [number, number]): 
 /** 威脅值換算預估擊毀數（平均威脅約 2.2）。 */
 const AVG_THREAT = 2.2;
 
-export function planMission(mission: Mission, objective: ObjectiveKind, cfg: MissionFlowConfig = MISSION_FLOW_CONFIG, lib: RoomLibrary = skyCityLibrary(mission.config)): MissionPlan {
+export function planMission(mission: Mission, objective: ObjectiveKind, cfg: MissionFlowConfig = MISSION_FLOW_CONFIG, lib: RoomLibrary = biomeLibrary(mission.biome, mission.config)): MissionPlan {
   const L = mission.layout;
   if (!mission.arena) throw new MissionPlanError('任務地圖沒有 Boss 競技場');
   const rng = new Rng((mission.seed ^ hashSeed(`shardwake:objective:${objective}`)) >>> 0);

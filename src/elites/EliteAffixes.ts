@@ -146,7 +146,7 @@ export const ELITE_CONFIG: EliteConfig = {
   sizeScale: 1.18,
   costMult: 2.2,
   costPerAffix: 0.5,
-  excludedDefs: ['mite', 'weaver-turret'],
+  excludedDefs: ['mite', 'weaver-turret', 'frostMite'],
   extraRollChancePerAffix: 0.5,
 };
 

@@ -58,11 +58,11 @@ export const GroundState: MoveState<PlayerController> = {
       ctx.applyGravity(dt);
       return;
     }
-    if (ctx.stepsOnGround >= cfg.landingFrictionGraceSteps) applyFriction(v, cfg.friction, cfg.stopSpeed, dt);
+    if (ctx.stepsOnGround >= cfg.landingFrictionGraceSteps) applyFriction(v, ctx.ice ? cfg.friction * ctx.ice.frictionMult : cfg.friction, cfg.stopSpeed, dt);
     const wish = ctx.wish;
     const wishSpeed = ctx.groundWishSpeed() * wish.len;
     const before = horizontalSpeed(v);
-    accelerate(v, wish.x, wish.z, wishSpeed, cfg.groundAccel, dt);
+    accelerate(v, wish.x, wish.z, wishSpeed, ctx.ice ? cfg.groundAccel * ctx.ice.accelMult : cfg.groundAccel, dt);
     // 地面加速不能讓速率超過「加速前」與目標速度的較大者：
     // 斜向貼牆跑（速度被牆投影）與地面側移不會無限增速，連跳保留的動量也不會被削減。
     clampHorizontalSpeed(v, Math.max(before, wishSpeed));
@@ -112,9 +112,10 @@ export const SlideState: MoveState<PlayerController> = {
     const cfg = ctx.config;
     const speed = horizontalSpeed(v);
     let boosted = false;
-    const maxSpeed = ctx.abilities.stat('slideBoostMaxSpeed');
+    const ice = ctx.ice;
+    const maxSpeed = ctx.abilities.stat('slideBoostMaxSpeed') + (ice ? ice.slideBoostMaxAdd : 0);
     if (ctx.slideBoostTimer >= cfg.slideBoostCooldown - 1e-9 && speed > 1e-3 && speed < maxSpeed) {
-      const add = Math.min(ctx.abilities.stat('slideBoost'), maxSpeed - speed);
+      const add = Math.min(ctx.abilities.stat('slideBoost') + (ice ? ice.slideBoostAdd : 0), maxSpeed - speed);
       const k = (speed + add) / speed;
       v.x *= k;
       v.z *= k;
@@ -139,6 +140,7 @@ export const SlideState: MoveState<PlayerController> = {
     v.z += _slope.z * dt;
     // 摩擦（與速度成正比，指數形式與步長無關）；順著坡往下滑時摩擦減小。
     let friction = ctx.abilities.stat('slideFriction');
+    if (ctx.ice) friction *= ctx.ice.slideFrictionMult;
     const slopeDeg = Math.acos(Math.min(1, Math.max(-1, n.y))) / DEG2RAD;
     if (slopeDeg > 0.1 && v.x * _slope.x + v.z * _slope.z > 0) {
       const t = Math.min(1, slopeDeg / Math.max(1e-3, cfg.slideDownhillFullDeg));
@@ -148,7 +150,7 @@ export const SlideState: MoveState<PlayerController> = {
     v.x *= k;
     v.z *= k;
     const wish = ctx.wish;
-    if (wish.len > 0) rotateHorizontalTowards(v, wish.x, wish.z, cfg.slideSteerDegPerSec * DEG2RAD * dt);
+    if (wish.len > 0) rotateHorizontalTowards(v, wish.x, wish.z, cfg.slideSteerDegPerSec * (ctx.ice ? ctx.ice.slideSteerMult : 1) * DEG2RAD * dt);
     applyOverspeedDrag(v, ctx.abilities.stat('airSpeedSoftCap'), cfg.airOverspeedDrag, dt);
     v.y = 0;
   },

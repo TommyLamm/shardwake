@@ -29,6 +29,7 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import { MissionLevel } from '@/missions/MissionLevel';
 import { MISSION_DEBUG } from '@/missions/MissionPanel';
 import { seedKey } from '@/missions/generator/seed';
+import { DEFAULT_BIOME } from '@/world/rooms/biomes';
 import {
   ASSASSINATE_PANEL,
   CORES_PANEL,
@@ -108,6 +109,8 @@ export interface MissionHandles {
   abandonQuietly(): boolean;
   /** SceneFlow 生成任務地圖時的難度。 */
   difficultyFor(seed: number): number;
+  /** SceneFlow 生成任務地圖時的生態區（M5-04a；任務終端出發時用選擇的，其他入口用調參面板）。 */
+  biomeFor(seed: number): string;
   /** 遭遇戰的生成區域（任務地圖；null = 交給預設）。 */
   encounterArea(): SpawnArea | null | undefined;
   /** 重生點（任務中最後到達的檢查點；null = 預設）。 */
@@ -222,7 +225,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     setGate: () => undefined,
     startBoss: (difficulty) => {
       const ok = o.boss.start(difficulty);
-      if (ok) o.message(t('mission.msg.bossWake'), { key: 'mission', tone: 'warn', duration: 2.5 });
+      if (ok) o.message(t('mission.msg.bossWake', { boss: t(`mission.boss.${o.level()?.mission.biome ?? DEFAULT_BIOME}` as StringKey) }), { key: 'mission', tone: 'warn', duration: 2.5 });
       return ok;
     },
     stopBoss: () => o.boss.stop(),
@@ -301,7 +304,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     const sel: MissionSelection =
       pending && pending.seed === lvl.mission.seed
         ? cloneSelection(pending.selection)
-        : { ...cloneSelection(progress.selection), difficulty: lvl.mission.difficulty };
+        : { ...cloneSelection(progress.selection), biome: lvl.mission.biome, difficulty: lvl.mission.difficulty };
     try {
       const plan = planMission(lvl.mission, sel.objective, cfg);
       const run = flow.arrive(lvl.mission, plan, sel);
@@ -426,6 +429,10 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     difficultyFor: (seed) => {
       const p = flow.pending;
       return p && p.seed === seed >>> 0 ? p.selection.difficulty : MISSION_DEBUG.difficulty;
+    },
+    biomeFor: (seed) => {
+      const p = flow.pending;
+      return p && p.seed === seed >>> 0 ? p.selection.biome : MISSION_DEBUG.biome;
     },
     encounterArea: () => {
       const lvl = o.level();

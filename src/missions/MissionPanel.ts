@@ -8,27 +8,30 @@ import {
   MISSION_GEN_CONFIG,
   MISSION_GEN_PANEL,
   ROOM_MINUTES_PANEL,
+  biomeLibrary,
   formatSeed,
   invalidateRoomLibrary,
   layoutMission,
   nextSeed,
   parseSeed,
-  skyCityLibrary,
   validateLayout,
 } from '@/missions/generator';
 import { MissionLevel } from '@/missions/MissionLevel';
 import { MissionMap } from '@/missions/MissionMap';
+import { BIOMES, DEFAULT_BIOME } from '@/world/rooms/biomes';
 
 export interface MissionDebugState {
   /** 輸入的種子（十六進位，例如 1A2B-3C4D）。 */
   seed: string;
+  /** 生態區（直接前往任務時用；任務終端出發時用選擇的生態區）。 */
+  biome: string;
   /** 難度階級（0 = 標準）。 */
   difficulty: number;
   /** 俯瞰圖。 */
   map: boolean;
 }
 
-export const MISSION_DEBUG: MissionDebugState = { seed: formatSeed(0x5eed0001), difficulty: 0, map: true };
+export const MISSION_DEBUG: MissionDebugState = { seed: formatSeed(0x5eed0001), biome: DEFAULT_BIOME, difficulty: 0, map: true };
 
 export interface MissionPanelOptions {
   panel: DebugPanel;
@@ -55,6 +58,7 @@ export class MissionPanel implements GameSystem {
     this.map = new MissionMap(o.container);
     panel.bindConfig('任務生成器/產生', MISSION_DEBUG, {
       seed: { label: '種子（十六進位）', description: '1–8 位十六進位，例如 1A2B-3C4D；網址 #mission=<種子> 開機直接進入' },
+      biome: { label: '生態區', options: Object.fromEntries(Object.values(BIOMES).map((b) => [b.label, b.id])) },
       difficulty: { label: '難度階級', min: 0, max: 3, step: 1 },
       map: { label: '俯瞰圖', description: '房間編號、路徑、支線、封牆、隱藏區與寶箱（調參面板開著時顯示）' },
     }, { expanded: true });
@@ -122,7 +126,7 @@ export class MissionPanel implements GameSystem {
   /** 批次驗證連續的種子（從目前種子開始）；回傳失敗的種子。 */
   async batch(n: number): Promise<{ failed: string[]; ms: number }> {
     const start = parseSeed(MISSION_DEBUG.seed) ?? 0;
-    const lib = skyCityLibrary(MISSION_GEN_CONFIG);
+    const lib = biomeLibrary(MISSION_DEBUG.biome, MISSION_GEN_CONFIG);
     const failed: string[] = [];
     const t0 = performance.now();
     for (let i = 0; i < n; i++) {

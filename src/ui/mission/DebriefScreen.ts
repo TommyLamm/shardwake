@@ -95,7 +95,7 @@ export class DebriefScreen implements MenuScreen {
     this.title.set(t(`debrief.title.${d.result}` as StringKey));
     this.sub.set(
       t('debrief.sub', {
-        biome: t('terminal.mission.biome.skyCity'),
+        biome: t(`terminal.mission.biome.${d.selection.biome}` as StringKey),
         kind: t(`mission.kind.${d.selection.objective}` as StringKey),
         difficulty: this.o.difficultyName(d.selection.difficulty),
         seed: d.seedText,
@@ -109,7 +109,7 @@ export class DebriefScreen implements MenuScreen {
       ...row('debrief.kills', String(s.kills)),
       ...row('debrief.headshots', `${Math.round(d.headshotRate * 100)}%`),
       ...row('debrief.respawns', String(s.respawnsUsed)),
-      ...row('debrief.boss', s.bossDefeated ? t('debrief.bossDown', { time: formatClock(s.bossTime) }) : t('debrief.bossNot')),
+      ...row(`mission.boss.${d.selection.biome}` as StringKey, s.bossDefeated ? t('debrief.bossDown', { time: formatClock(s.bossTime) }) : t('debrief.bossNot')),
     );
     const items = s.pickups.slice(0, 12).map((p) => h('li', { class: `sw-debrief-item ${p.rarity ? (RARITY_CLASS[p.rarity] ?? '') : ''}`.trim(), text: p.name }));
     this.loot.replaceChildren(

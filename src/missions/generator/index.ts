@@ -9,7 +9,10 @@ import { ROOM_KIT_CONFIG, type RoomKitConfig } from '@/world/rooms/RoomFormat';
 import { assembleMission, type MissionLevelData } from '@/missions/generator/assemble';
 import { MISSION_GEN_CONFIG, cloneGenConfig, type MissionGenConfig } from '@/missions/generator/config';
 import { fillContent, type MissionContent } from '@/missions/generator/content';
-import { skyCityLibrary, type RoomLibrary } from '@/missions/generator/library';
+import { biomeLibrary, type RoomLibrary } from '@/missions/generator/library';
+import { DEFAULT_BIOME, isBiome } from '@/world/rooms/biomes';
+import { applyEnemyVariants } from '@/encounters/variants';
+import { styleArena, styleHidden } from '@/missions/generator/biomeStyle';
 import { layoutMission, MissionGenError, type MissionLayout } from '@/missions/generator/layout';
 import { formatSeed, seedKey } from '@/missions/generator/seed';
 import { reachability, validateLayout } from '@/missions/generator/validate';
@@ -24,7 +27,7 @@ export * from '@/missions/generator/seed';
 export * from '@/missions/generator/validate';
 
 export interface MissionParams {
-  /** 生態區（目前只有 skyCity）。 */
+  /** 生態區（BIOMES 登記的 id；省略 = 晴空市區）。 */
   biome?: string;
   /** 難度階級（M3-03 的難度表，0 = 標準；M4-05 的任務終端傳入，遭遇戰開始時用）。 */
   difficulty?: number;
@@ -82,9 +85,9 @@ export function generateMission(seed: number, params: MissionParams = {}): Missi
   const s = seed >>> 0;
   const cfg = params.config ? { ...cloneGenConfig(MISSION_GEN_CONFIG), ...params.config } : cloneGenConfig(MISSION_GEN_CONFIG);
   const kit = params.kit ?? ROOM_KIT_CONFIG;
-  const biome = params.biome ?? 'skyCity';
-  if (biome !== 'skyCity' && !params.library) throw new MissionGenError(`未知的生態區「${biome}」`);
-  const lib = params.library ?? skyCityLibrary(cfg, kit);
+  const biome = params.biome ?? DEFAULT_BIOME;
+  if (!isBiome(biome) && !params.library) throw new MissionGenError(`未知的生態區「${biome}」`);
+  const lib = params.library ?? biomeLibrary(biome, cfg, kit);
   const t1 = now();
   const layout = layoutMission(s, lib, cfg);
   const t2 = now();
@@ -92,10 +95,13 @@ export function generateMission(seed: number, params: MissionParams = {}): Missi
   if (errors.length > 0) throw new MissionGenError(`種子 ${formatSeed(s)} 的版面驗證失敗：${errors.slice(0, 4).join('；')}`);
   const route = reachability(layout, lib).path;
   const t3 = now();
+  // 生態區的敵人變體與材質在內容填入之後才替換：亂數的消耗與晴空市區完全相同。
   const content = fillContent(layout, lib, cfg);
+  for (const e of content.encounters) e.def = applyEnemyVariants(e.def, lib.biome);
+  styleHidden(content.hidden, lib.biome);
   const t4 = now();
   const seedText = formatSeed(s);
-  const arena = params.arena === false ? null : missionArena(layout.bossDoor.world);
+  const arena = params.arena === false ? null : styleArena(missionArena(layout.bossDoor.world), lib.biome);
   const data = assembleMission(layout, content, lib, { id: `${MISSION_LEVEL_PREFIX}${seedKey(s)}`, name: `碎片區 ${seedText}`, kit, backdrop: params.backdrop, arena });
   const t5 = now();
   return {
