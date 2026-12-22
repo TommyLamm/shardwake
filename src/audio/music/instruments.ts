@@ -201,10 +201,27 @@ export function renderInstrument(id: InstrumentId, root: number, sampleRate: num
   const seed = hashSeed(`music:${id}:${root}`);
   const f = midiToHz(root);
   if (def.kind === 'pad') return renderPad(def, f, sampleRate, seed);
-  return renderRecipe(
+  const out = renderRecipe(
     { duration: def.duration, peakDb: -3, layers: def.layers(f), ...(def.reverb ? { reverb: def.reverb } : {}), vary: { pitch: 0, time: 0, filter: 0, gain: 0 } },
     { sampleRate, seed },
   );
+  return trimTail(out, sampleRate);
+}
+
+/** 尾音低於這個比例（對峰值，-54 dB）之後聽不到。 */
+const TAIL_FLOOR = 0.002;
+
+/** 切掉聽不到的尾音（加 10 ms 淡出）：播放中的音源越少，音訊執行緒的佔用越低。 */
+export function trimTail(data: Float32Array, sampleRate: number): Float32Array {
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]!));
+  let end = data.length;
+  while (end > 0 && Math.abs(data[end - 1]!) <= peak * TAIL_FLOOR) end--;
+  const fade = Math.round(sampleRate * 0.01);
+  if (end + fade >= data.length) return data;
+  const out = data.slice(0, end + fade);
+  for (let i = 0; i < fade; i++) out[end + i]! *= 1 - (i + 1) / fade;
+  return out;
 }
 
 /** 一個音用哪一份樣本（根音索引）與播放速率。 */

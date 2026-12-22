@@ -480,7 +480,8 @@ export class MusicPlayer {
       g.setTargetAtTime(0, off, s.def.release / 3);
       end = off + s.def.release * 1.8;
     } else {
-      g.setValueAtTime(vel, t);
+      // 固定音量：音源在 t 之前沒有聲音，不需要排自動化（有排程的參數每個取樣都要計算）
+      g.value = vel;
       end = t + s.buffer.duration / s.rate;
       const rel = s.def.release;
       if (rel !== undefined && off + rel * 6 < end) {

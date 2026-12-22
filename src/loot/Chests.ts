@@ -117,6 +117,8 @@ export class Chests implements GameSystem {
     this.body.castShadow = true;
     this.body.receiveShadow = true;
     this.lid.castShadow = true;
+    // three 的陰影共用一個深度材質，「實例化、無貼圖」這個變體編譯的時機取決於繪製順序；寶箱用自己的，載入預熱時就固定編好。
+    this.body.customDepthMaterial = this.lid.customDepthMaterial = new THREE.MeshDepthMaterial();
     this.trim.setColorAt(0, _c.setRGB(1, 1, 1));
     this.glowOn.set('#39e6ff');
     this.glowOn.multiplyScalar(calibratedGlow(this.glowOn.getHex(), 0, GLOW_TARGET * 1.05));
@@ -161,6 +163,21 @@ export class Chests implements GameSystem {
     this.body.count = this.chests.length;
     this.lid.count = this.chests.length;
     this.trim.count = this.chests.length;
+    this.dirty = true;
+  }
+
+  /** 載入時在出生點前方畫一個寶箱，讓陰影深度的著色器先編譯（否則第一次進入有寶箱的地圖時才編譯）。 */
+  warmup(at: Readonly<{ x: number; y: number; z: number }>): void {
+    _m.makeTranslation(at.x, at.y, at.z);
+    for (const m of [this.body, this.lid, this.trim]) {
+      m.setMatrixAt(0, _m);
+      m.instanceMatrix.needsUpdate = true;
+      m.count = Math.max(1, m.count);
+    }
+  }
+
+  endWarmup(): void {
+    for (const m of [this.body, this.lid, this.trim]) m.count = this.chests.length;
     this.dirty = true;
   }
 
@@ -259,6 +276,7 @@ export class Chests implements GameSystem {
   }
 
   dispose(): void {
+    this.body.customDepthMaterial?.dispose();
     this.clear();
     this.root.removeFromParent();
     for (const m of [this.body, this.lid, this.trim]) {

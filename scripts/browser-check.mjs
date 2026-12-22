@@ -2435,7 +2435,8 @@ try {
       if (casts[0].rings !== 'active' || casts[1].arcs !== 'active' || casts[2].ice !== 'active' || !casts[3].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
       if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vents !== 0 || done.ice || done.sel !== 'coolantCore') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
-      if (back.programs > inMission.programs) problems.push(`著色器程式增加 ${inMission.programs} → ${back.programs}`);
+      // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
+      if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       return `任務終端選冷卻核心（重新整理後保留）→ 出發：冰面 ${start.ice}、噴口 ${start.vents}，貼圖 ${inMission.texMiB} MiB → 冰面與噴口生效 → 霜脈 4 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
@@ -2590,7 +2591,8 @@ try {
       if (casts[0].pour !== 'active' || casts[1].hammer !== 'active' || casts[2].burst !== 'warn' || !casts[3].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
       if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.hazards !== 0 || done.sel !== 'forgeWorks') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
-      if (back.programs > inMission.programs) problems.push(`著色器程式增加 ${inMission.programs} → ${back.programs}`);
+      // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
+      if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       return `任務終端選熔爐工區（重新整理後保留）→ 出發：熔融 ${start.molten}、輸送帶 ${start.belts}、液壓機 ${start.presses}，貼圖 ${inMission.texMiB} MiB → 機關生效 → 鑄核巨像 4 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
@@ -2756,7 +2758,8 @@ try {
       if (casts[0].roots !== 'active' || casts[1].bloom !== 'active' || !casts[2].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
       if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vines !== 0 || done.movers !== 0 || done.hook || done.sel !== 'domeGarden') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
-      if (back.programs > inMission.programs) problems.push(`著色器程式增加 ${inMission.programs} → ${back.programs}`);
+      // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
+      if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       return `任務終端選穹頂花園（重新整理後保留）→ 出發：藤蔓 ${start.vines}、孢子霧 ${start.spores}、平台 ${start.movers}，貼圖 ${inMission.texMiB} MiB → 三種機關生效 → 萌芽主機 3 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
@@ -3216,11 +3219,13 @@ try {
         const sw = window.__shardwake, pad = window.__pad, a11y = sw.accessibility;
         const menu = () => document.documentElement.dataset.swMenu;
         const set = (b, on) => { pad.buttons[b] = { pressed: on, value: on ? 1 : 0 }; };
-        const press = async (b, ms = 50) => { set(b, true); await wait(ms); set(b, false); await wait(70); };
+        // 手把在畫面更新時讀取：按下與放開都至少跨兩個畫面，畫面慢時才不會漏掉。
+        const frames = async (n = 2) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
+        const press = async (b, ms = 50) => { set(b, true); await wait(ms); await frames(); set(b, false); await wait(70); await frames(); };
         const screen = () => document.querySelector('.sw-menu .sw-screen:not([hidden])');
         // 依目標的方向按十字鍵，走到符合 sel 的元素（證明只用手把到得了）。
         const goTo = async (sel) => {
-          const seen = [];
+          const seen = [], path = [];
           for (let i = 0; i < 160; i++) {
             const cur = a11y.navigator.current;
             const list = [...screen().querySelectorAll(sel)].filter((e) => e.getClientRects().length && !e.disabled);
@@ -3230,7 +3235,10 @@ try {
             if (!cur) { await wait(50); continue; }
             const a = cur.getBoundingClientRect(), b = target.getBoundingClientRect();
             const dy = (b.top + b.bottom - a.top - a.bottom) / 2, dx = (b.left + b.right - a.left - a.right) / 2;
-            const vertical = Math.abs(dy) > Math.min(a.height, b.height) / 2;
+            // 在兩個元素之間來回時（目標在另一欄）改先走另一個方向。
+            const back = path.length > 2 && cur === path[path.length - 2];
+            const vertical = (Math.abs(dy) > Math.min(a.height, b.height) / 2) !== back;
+            path.push(cur);
             const v = dy > 0 ? 13 : 12, h = dx > 0 ? 15 : 14;
             await press(vertical ? v : h, 25);
             if (a11y.navigator.current === cur) await press(vertical ? h : v, 25);
@@ -3280,10 +3288,10 @@ try {
         await press(0);
         return { tab: sw.settingsScreen.currentTab, shake: comfort.screenShake, flashes: comfort.reduceFlashes, mode: sw.settings.get('colorBlindMode'), cvd: document.documentElement.dataset.swCvd, ring: sw.loot.spawner.beams.ringMaterial.uniforms.uShapes.value };
       })()`);
-      saveShot('M5-07-accessibility.png', await page.screenshot());
+      saveShot('M5-07-accessibility.png', quantizePng(await page.screenshot(), 256));
       if (settings.tab !== 'accessibility' || settings.shake !== 0.2 || !settings.flashes || settings.mode !== 'deutan' || settings.cvd !== 'deutan') throw new Error(`無障礙設定異常 ${JSON.stringify(settings)}`);
       await page.evaluate(`(async () => { ${HELP} for (let i = 0; i < 9 && sw.settingsScreen.currentTab !== 'gamepad'; i++) await press(4); await wait(100); })()`);
-      saveShot('M5-07-gamepad-page.png', await page.screenshot());
+      saveShot('M5-07-gamepad-page.png', quantizePng(await page.screenshot(), 256));
       // 3. 背包：短按 View → 選到格子 → 確定裝備 → 返回直接回到遊玩；技能樹；其他畫面。
       const screens = await page.evaluate(`(async () => {
         ${HELP}
@@ -3375,6 +3383,78 @@ try {
         return { objective, moved, still };
       })()`);
       if (mission.objective !== 'exterminate' || mission.moved < 0.5 || !mission.still) throw new Error(`手把任務異常 ${JSON.stringify(mission)}`);
+      // 4b. M5-03 的介面只用手把：工坊（選項重畫後焦點不跳走、兩段確認）→ 每週挑戰走得到 → 深潛第 1 層 → 結算選「繼續下潛」→ 第 2 層換生態區。
+      const endgame = await page.evaluate(`(async () => {
+        ${HELP}
+        sw.endgame.progress.unlock(4);
+        sw.loot.backpack.addCredits(50000);
+        sw.loot.backpack.addShards(2000);
+        const it = sw.loot.generate({ level: 9, seed: 77, rarity: 'epic' });
+        sw.loot.backpack.add(it);
+        sw.hub.openScreen('workshop');
+        await until(() => menu() === 'workshop', 3000, '工坊');
+        await wait(200);
+        await goTo('.sw-inv-tile[data-uid="' + it.uid + '"]');
+        if (!a11y.navigator.current.classList.contains('is-selected')) await press(0);
+        await until(() => screen().querySelector('.sw-ws-choice[data-choice="1"]'), 2000, '工坊選項');
+        await goTo('.sw-ws-choice[data-choice="1"]');
+        await press(0);
+        await wait(150);
+        const kept = a11y.navigator.current?.dataset.choice === '1' && a11y.navigator.current.getAttribute('aria-checked') === 'true' && a11y.navigator.current.isConnected;
+        await goTo('.sw-ws-go');
+        await press(0);
+        const armed = (sw.loot.inventory.find(it.uid).crafts ?? 0) === 0;
+        await press(0);
+        await wait(100);
+        const crafts = sw.loot.inventory.find(it.uid).crafts;
+        await press(5);
+        await wait(100);
+        const tab = document.querySelector('.sw-ws-panel [role="tab"][aria-selected="true"]').textContent;
+        const marks = [...document.querySelectorAll('.sw-workshop .sw-inv-tile')].every((e) => e.querySelector('.sw-rmark')?.dataset.rarity === e.dataset.rarity && e.querySelector('.sw-inv-tile-r').textContent);
+        return { kept, armed, crafts, tab, marks, cvd: document.documentElement.dataset.swCvd };
+      })()`);
+      saveShot('M5-07-workshop.png', quantizePng(await page.screenshot(), 256));
+      if (!endgame.kept || !endgame.armed || endgame.crafts !== 1 || !endgame.marks || endgame.cvd !== 'deutan') throw new Error(`手把工坊異常 ${JSON.stringify(endgame)}`);
+      const delve = await page.evaluate(`(async () => {
+        ${HELP}
+        await press(1);
+        await until(() => sw.game.mode === 'playing', 3000, '關閉工坊');
+        sw.hub.openScreen('terminal');
+        await until(() => menu() === 'terminal', 3000, '任務終端');
+        await wait(200);
+        await goTo('.sw-term-weekly');
+        await goTo('.sw-term-delve');
+        const note = document.querySelector('.sw-term-delve-note').textContent;
+        await press(0);
+        const arrived = () => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing';
+        await until(arrived, 60000, '深潛第 1 層');
+        const run = sw.missionFlow.flow.run, first = sw.missions.current().biome;
+        if (!run.gateOpen) sw.missionFlow.debugCompletePrimary();
+        await until(() => run.gateOpen, 5000, '閘門打開');
+        const g = run.plan.arena.geometry, cp = run.plan.arena.checkpoint;
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, 0, 0);
+        await wait(300);
+        sw.player.teleport({ x: cp.pos[0] + (g.center[0] - cp.pos[0]) * 0.35, y: g.floorY + 0.1, z: cp.pos[2] + (g.center[1] - cp.pos[2]) * 0.35 }, 0, 0);
+        await until(() => run.bossActive && sw.boss.system.boss.state === 'fight', 25000, 'Boss 開場結束');
+        sw.boss.killBoss();
+        await until(() => sw.missionFlow.flow.state === 'extract', 15000, '撤離階段');
+        const e = run.plan.extract;
+        sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+        await until(() => menu() === 'debrief', 15000, '結算');
+        await wait(300);
+        const next = document.querySelector('.sw-debrief-endgame').textContent;
+        await goTo('.sw-debrief-continue');
+        await press(0);
+        await until(() => arrived() && sw.endgame.delve.current?.layer === 2, 60000, '深潛第 2 層');
+        await wait(300);
+        const second = sw.missions.current().biome;
+        const label = (id) => ({ skyCity: ['晴空市區', '守門者'], coolantCore: ['冷卻核心', '霜脈'], forgeWorks: ['熔爐工區', '鑄核巨像'], domeGarden: ['穹頂花園', '萌芽主機'] })[id];
+        const out = { first, second, note: note.includes(label(first)[0]), next: label(second).every((x) => next.includes(x)), boss: sw.boss.def.id };
+        sw.missionFlow.toHub();
+        await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+        return out;
+      })()`);
+      if (delve.first === delve.second || !delve.note || !delve.next) throw new Error(`手把深潛異常 ${JSON.stringify(delve)}`);
       // 5. 遊玩中拔除手把。
       const unplug = await page.evaluate(`(async () => {
         ${HELP}
@@ -3392,7 +3472,7 @@ try {
       await page.close();
       if (unplug.menu !== 'pause' || unplug.device !== 'kbm' || unplug.focus || unplug.label === 'A' || unplug.cvd !== null) throw new Error(`拔除手把後異常 ${JSON.stringify(unplug)}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
-      return `只用手把：移動 ${play.moved.toFixed(1)} m、射擊 ${play.shots} 發；設定、背包裝備、技能樹、${screens.visited.join('、')} 都走得到；任務出發 → 結算 → 錨點站；拔除後暫停並切回鍵鼠`;
+      return `只用手把：移動 ${play.moved.toFixed(1)} m、射擊 ${play.shots} 發；設定、背包裝備、技能樹、${screens.visited.join('、')} 都走得到；任務出發 → 結算 → 錨點站；工坊重鑄、深潛 ${delve.first} → ${delve.second}；拔除後暫停並切回鍵鼠`;
     });
     await scenario('endgame', async () => {
       // M5-03：難度解鎖 → 深潛兩層撤離 → 工坊三種操作 → 重新整理後保留（內容在 lib/endgame-check.mjs）。

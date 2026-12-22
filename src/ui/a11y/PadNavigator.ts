@@ -163,8 +163,8 @@ export class PadNavigator implements PadUiSink {
   constructor(
     private readonly bindings: Pick<GamepadBindings, 'layout'>,
     private readonly host: PadNavigatorHost,
-    /** 按鍵的動作延後到畫面更新之外執行（按鈕可能切換關卡，不能在系統更新中途做）。 */
-    private readonly defer: (fn: () => void) => void = queueMicrotask,
+    /** 按鍵的動作延後到畫面更新之外執行（按鈕可能切換關卡，不能在系統更新中途做）。包一層：瀏覽器的 queueMicrotask 不能當成物件的方法呼叫。 */
+    private readonly defer: (fn: () => void) => void = (fn) => queueMicrotask(fn),
   ) {}
 
   /** 目前的焦點元素。 */

@@ -847,7 +847,7 @@ export const LEVEL_MATERIALS = {
   forgeSlag: { label: '爐渣', color: 0x6f6862, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
   forgeAccent: { label: '橘色塗裝（熔爐工區）', color: 0xd9743a, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   forgeBelt: { label: '輸送帶', color: 0x4a4e55, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.2 },
-  forgeMolten: { label: '熔融表面', color: 0x6a2412, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff3f10, emissiveIntensity: 9, wear: 0, grime: 0, castShadow: false, glowFlow: 0.22, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
+  forgeMolten: { label: '熔融表面', color: 0x6a2412, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff4a10, emissiveIntensity: 1.3, wear: 0, grime: 0, castShadow: false, glowFlow: 0.22, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
   glowMolten: { label: '發光條・熔融', color: 0xff5220, surface: 'metal', kind: 'glow', emissiveIntensity: 6.6 },
   // ── 穹頂花園（M5-04c）：暖白溫室與綠葉。與市區材質一一對應（GARDEN_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
   // 葉色是中間調：比敵人的石墨機體亮很多（輪廓看得出來），也遠低於發光弱點（tests/dome-garden.test.ts）。──

@@ -36,17 +36,34 @@ export async function renderMusic(bank: InstrumentBank, config: MusicConfig, opt
   const player = new MusicPlayer({
     output: { context: ctx, running: true, bus: () => ctx.destination },
     bank,
-    // 離線時一次排完整段，不受同時發聲上限影響（節點數比實際播放多，量到的是上界）
-    config: { ...config, schedule: { ...config.schedule, maxVoices: Number.MAX_SAFE_INTEGER } },
+    config,
   });
   player.setTrack(opts.track);
   player.setVariant(opts.variant ?? 0);
   player.setLevels(opts.layer === 'boss' ? 0 : 1, opts.layer === 'combat' ? 1 : 0, 1);
-  const t0 = performance.now();
-  player.tick(opts.seconds);
-  const t1 = performance.now();
+  // 與遊戲相同：每次只提前排 lookahead 的長度。一次排完整段的話，還沒開始與已經播完的音每個音訊區塊都要走訪一遍，
+  // 量到的是「整段的音數 × 時間」，不是播放時的佔用。離線的時間在 suspend 的時間點停住，排好再繼續。
+  let schedule = 0;
+  let render = 0;
+  let mark = 0;
+  const tick = (): void => {
+    const t0 = performance.now();
+    player.tick();
+    schedule += performance.now() - t0;
+  };
+  tick();
+  const step = config.schedule.lookahead * 0.6;
+  for (let t = step; t < opts.seconds; t += step) {
+    void ctx.suspend(t).then(() => {
+      render += performance.now() - mark;
+      tick();
+      mark = performance.now();
+      return ctx.resume();
+    });
+  }
+  mark = performance.now();
   const buf = await ctx.startRendering();
-  const t2 = performance.now();
+  render += performance.now() - mark;
   let peak = 0;
   let sum = 0;
   let quiet = Number.POSITIVE_INFINITY;
@@ -69,8 +86,8 @@ export async function renderMusic(bank: InstrumentBank, config: MusicConfig, opt
     track: opts.track,
     seconds: opts.seconds,
     notes: player.stats.notes,
-    audioCpuPercent: (t2 - t1) / opts.seconds / 10,
-    scheduleCpuPercent: (t1 - t0) / opts.seconds / 10,
+    audioCpuPercent: render / opts.seconds / 10,
+    scheduleCpuPercent: schedule / opts.seconds / 10,
     peakDb: toDb(peak),
     rmsDb: toDb(Math.sqrt(sum / L.length)),
     quietestDb: toDb(Math.sqrt(quiet)),

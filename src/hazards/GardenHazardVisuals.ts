@@ -163,6 +163,8 @@ export class GardenHazardVisuals {
   }
 
   clear(): void {
+    // 離開花園後釋放霧的著色器（下次進入時在載入畫面重新編譯）。
+    if (this.mist) this.mistMat.dispose();
     for (const mesh of [this.mist, this.body, this.rim]) {
       if (!mesh) continue;
       mesh.removeFromParent();

@@ -696,7 +696,7 @@ export const ZH_TW = {
   'hud.msg.roomPreview': '模組預覽：{name}（調參面板「房間模組」可切換模組與顯示標記）',
   // M4-04：任務地圖生成器。
   'boot.stage.mission': '生成任務地圖：種子 {seed}…',
-  'mission.name': '晴空市區碎片區・種子 {seed}',
+  'mission.name': '{biome}碎片區・種子 {seed}',
   'menu.restartMission': '重新開始任務（同一個種子）',
   'hud.msg.missionRestarted': '任務重新開始',
   'hud.msg.missionArrived': '任務地圖・種子 {seed}（調參面板「任務生成器」有俯瞰圖與生成設定）',

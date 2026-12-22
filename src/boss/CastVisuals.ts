@@ -8,6 +8,8 @@ import type { Vec3Like } from '@/physics/Physics';
 import { calibratedGlow } from '@/world/LookProfile';
 
 const MAX_LANES = 24;
+/** 熔流填色的亮度（calibratedGlow 的目標；一般發光件是 GLOW_TARGET = 1.76）。 */
+const LANE_AREA_GLOW = 0.3;
 
 /** 機體外掛的鑄錠（本地座標；避開左右發射器與杯口）。由呼叫端合併成一個網格。 */
 export function castIngots(): THREE.BufferGeometry[] {
@@ -82,7 +84,9 @@ export class CastVisuals {
     const on = f.busy && a !== null;
     const n = on ? Math.min(MAX_LANES, f.laneCount) : 0;
     const color = a?.color ?? 0xff3f18;
+    // 熔流是大面積：亮度壓在 Bloom 閾值附近，否則整片變白、光暈蓋掉地面標記與武器；邊線維持高亮。
     const glow = calibratedGlow(color, 1.8) * gs;
+    const area = calibratedGlow(color, 0, LANE_AREA_GLOW) * gs;
     let hotEdge = false;
     const visible = [false, false];
     for (let k = 0; k < 2; k++) {
@@ -91,7 +95,7 @@ export class CastVisuals {
       const m = this.fill[k]!;
       if (this.view.mode === 'hot') {
         hotEdge = true;
-        m.color.setHex(color).multiplyScalar(glow);
+        m.color.setHex(color).multiplyScalar(area);
         m.opacity = 0.92;
       } else {
         // 預警：半透明的底色，越接近越實，最後 25% 閃爍。

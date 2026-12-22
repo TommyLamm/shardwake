@@ -105,7 +105,7 @@ import { SavePage } from '@/ui/menu/SavePage';
 import { InventoryScreen } from '@/ui/inventory/InventoryScreen';
 import { BACKPACK_CONFIG } from '@/loot/Backpack';
 import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
-import { t } from '@/i18n';
+import { t, type StringKey } from '@/i18n';
 import { setupTuningTools } from '@/tools/TuningTools';
 import { COVER_CONFIG, COVER_PANEL, CoverMode, coverView } from '@/tools/cover';
 import { classifyError, FatalError, FrameGuard, probeWebGL2, runStage } from '@/core/errors';
@@ -1185,7 +1185,12 @@ async function boot(ui: BootUi): Promise<void> {
   );
   const settingsCopy: Settings = { ...settings.value };
   const settingsBinding = panel.bindConfig('設定', settingsCopy, settingsPanelSchema(), {
-    onChange: (key, value) => settings.update({ [key]: value }),
+    onChange: (key, value) => {
+      // 面板跟著設定更新時，滑桿會把值對齊步進再送回來（0.2 → 0.19999999999999996）：同一個值不寫回。
+      const now = settings.get(key);
+      if (typeof value === 'number' && typeof now === 'number' && Math.abs(value - now) < 1e-9) return;
+      settings.update({ [key]: value });
+    },
   });
   settings.onChange((s) => {
     Object.assign(settingsCopy, s);
@@ -1898,7 +1903,13 @@ async function boot(ui: BootUi): Promise<void> {
     const room = roomOfTarget(target);
     if (room !== null) return t('room.name', { name: roomParams(room)?.name ?? room });
     const mission = missionOfTarget(target);
-    if (mission !== null) return t('mission.name', { seed: formatSeed(parseSeed(mission) ?? 0) });
+    if (mission !== null) {
+      const seed = parseSeed(mission) ?? 0;
+      // 已在這張地圖上（抵達之後）用地圖自己的生態區；出發前用選擇的。
+      const here = levels.current instanceof MissionLevel ? levels.current.mission : null;
+      const biome = here?.seed === seed ? here.biome : (missionHandles?.biomeFor(seed) ?? MISSION_DEBUG.biome);
+      return t('mission.name', { biome: t(`terminal.mission.biome.${biome}` as StringKey), seed: formatSeed(seed) });
+    }
     return target === 'hub' ? HUB_NAME : t('hub.name.training');
   };
   const loadingScreen = new LoadingScreen(app);
@@ -2310,7 +2321,7 @@ async function boot(ui: BootUi): Promise<void> {
           },
         },
         ...{ encounters: { ...encounterHandles, ENCOUNTERS, encounterById, area: TRAINING_ENCOUNTER_AREA } },
-        ...{ boss: { ...bossHandles, arena: BOSS_ARENA } },
+        ...{ boss: Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(bossHandles), arena: { value: BOSS_ARENA, enumerable: true } }) }, // def 是 getter：不能用展開複製
         ...{
           missions: {
             config: MISSION_GEN_CONFIG,
@@ -2376,6 +2387,7 @@ async function boot(ui: BootUi): Promise<void> {
   encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // Boss（M3-04）：模型、護盾、雷射牆、電弧、飛彈、屏障同一個位置畫一次（含陰影深度）。
   bossHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 14, y: spawn.pos.y + 2, z: spawn.pos.z - Math.cos(spawn.yaw) * 14 });
+  loot.chests.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   try {
     await warmup('載入');
   } catch (err) {
@@ -2384,6 +2396,7 @@ async function boot(ui: BootUi): Promise<void> {
   enemyVisuals.endWarmup();
   encounterHandles.visuals.endWarmup();
   bossHandles.visuals.endWarmup();
+  loot.chests.endWarmup();
 
   game.setMode('title');
   syncMode(game.mode);

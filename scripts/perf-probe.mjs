@@ -19,6 +19,7 @@
 //          uplink = 在上傳信標啟動上傳防守，等到最後一波（強制精英）生成後才量測（上傳進度固定在一半，不會完成）；
 //          boss = 走進 Boss 大門後的競技場，Boss 由任務流程開始，之後同 --boss：第三階段 + 狂暴、不會死、場地攻擊與飛彈一結束就再施放）
 //        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
+//        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
@@ -159,8 +160,9 @@ try {
   const hubMode = flag('hub');
   const roomId = opt('room', null);
   const missionSeed = opt('mission', null);
-  report.level = roomId ? `room:${roomId}` : missionSeed ? `mission:${missionSeed}` : hubMode ? 'hub' : 'training';
-  const page = await browser.newPage(`${server.url}#debug&nolock${roomId ? `&room=${encodeURIComponent(roomId)}` : missionSeed ? `&mission=${encodeURIComponent(missionSeed)}` : hubMode ? '' : '&training'}`);
+  const biome = opt('biome', 'skyCity');
+  report.level = roomId ? `room:${roomId}` : missionSeed ? `mission:${missionSeed}:${biome}` : hubMode ? 'hub' : 'training';
+  const page = await browser.newPage(`${server.url}#debug&nolock${roomId ? `&room=${encodeURIComponent(roomId)}` : missionSeed ? `&mission=${encodeURIComponent(missionSeed)}&biome=${biome}` : hubMode ? '' : '&training'}`);
   await page.waitFor(`document.documentElement.dataset.swBoot === 'ready' || document.documentElement.dataset.swBoot === 'error'`, { timeout: 90000 });
   const boot = await page.evaluate(`document.documentElement.dataset.swBoot`);
   if (boot !== 'ready') throw new Error(`遊戲啟動失敗：${page.errors.join('\n')}`);
@@ -217,7 +219,7 @@ try {
             if (e.delve.peekNext().selection.objective === ${JSON.stringify(objective)}) break;
           }
           mf.continueDelve();
-        } else mf.depart(seed, { biome: 'skyCity', difficulty: ${difficulty}, objective: ${JSON.stringify(objective)}, modifiers: [] });
+        } else mf.depart(seed, { biome: ${JSON.stringify(biome)}, difficulty: ${difficulty}, objective: ${JSON.stringify(objective)}, modifiers: [] });
       if (!(await until(() => !sw.hub.flow.busy && mf.flow.state === 'active', 60000))) return { error: '任務沒有開始' };
       sw.health.config.invulnerable = true;
       if (sw.game.mode !== 'playing') sw.game.resume();
@@ -260,12 +262,15 @@ try {
       sys.boss.hull = sys.boss.maxHull * sys.def.enrage.hullFraction * 0.9;
       sys.boss.enraged = true;
       const m = (window.__perfBoss = { casts: 0, maxMissiles: 0, maxGuards: 0, lasers: 0, arcs: 0 });
-      let alt = 0;
+      let alt = 0, shot = 0;
+      // 這個 Boss 這個階段會用的攻擊（守門者：雷射牆與地面電弧輪流 + 追蹤飛彈）。
+      const of = (channel) => sys.def.attacks.filter((a) => a.channel === channel && sys.def.phases[sys.boss.phaseIndex].attacks.some((x) => x.id === a.id)).map((a) => a.id);
+      const field = of('field'), projectile = of('projectile');
       window.__perfBossTick = setInterval(() => {
         if (sys.state !== 'active' || sys.boss.state !== 'fight') return;
         const ch = sys.scheduler.channels;
-        if (!ch.field.current) { b.castAttack(alt++ % 2 === 0 ? 'laserWalls' : 'arcZones'); m.casts++; }
-        if (!ch.projectile.current) { b.castAttack('missiles'); m.casts++; }
+        if (!ch.field.current && field.length) { b.castAttack(field[alt++ % field.length]); m.casts++; }
+        if (!ch.projectile.current && projectile.length) { b.castAttack(projectile[shot++ % projectile.length]); m.casts++; }
         m.maxMissiles = Math.max(m.maxMissiles, sys.missiles.activeCount);
         m.maxGuards = Math.max(m.maxGuards, sys.guardsAlive);
         if (sys.lasers.busy) m.lasers++;
@@ -382,12 +387,15 @@ try {
       sys.boss.hull = sys.boss.maxHull * sys.def.enrage.hullFraction * 0.9;
       sys.boss.enraged = true;
       const m = (window.__perfBoss = { casts: 0, maxMissiles: 0, maxGuards: 0, lasers: 0, arcs: 0 });
-      let alt = 0;
+      let alt = 0, shot = 0;
+      // 這個 Boss 這個階段會用的攻擊（守門者：雷射牆與地面電弧輪流 + 追蹤飛彈）。
+      const of = (channel) => sys.def.attacks.filter((a) => a.channel === channel && sys.def.phases[sys.boss.phaseIndex].attacks.some((x) => x.id === a.id)).map((a) => a.id);
+      const field = of('field'), projectile = of('projectile');
       window.__perfBossTick = setInterval(() => {
         if (sys.state !== 'active' || sys.boss.state !== 'fight') return;
         const ch = sys.scheduler.channels;
-        if (!ch.field.current) { b.castAttack(alt++ % 2 === 0 ? 'laserWalls' : 'arcZones'); m.casts++; }
-        if (!ch.projectile.current) { b.castAttack('missiles'); m.casts++; }
+        if (!ch.field.current && field.length) { b.castAttack(field[alt++ % field.length]); m.casts++; }
+        if (!ch.projectile.current && projectile.length) { b.castAttack(projectile[shot++ % projectile.length]); m.casts++; }
         m.maxMissiles = Math.max(m.maxMissiles, sys.missiles.activeCount);
         m.maxGuards = Math.max(m.maxGuards, sys.guardsAlive);
         if (sys.lasers.busy) m.lasers++;

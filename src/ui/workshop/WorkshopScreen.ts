@@ -97,6 +97,8 @@ export class WorkshopScreen implements MenuScreen {
       onSelect: (uid) => this.select(uid),
       onActivate: (uid) => this.select(uid),
     });
+    // 手把：移到格子上不選取，按確定才選；否則從左側走到右側操作區時，經過的格子會換掉選好的裝備。
+    this.grid.root.addEventListener('sw-pad-focus', (e) => e.preventDefault());
     this.detail = new GearDetail(this.o.stats, this.o.inventory, t('workshop.pick'));
     this.compare = new CompareTable('sw-cmp sw-ws-compare');
     this.tabs = new Tabs(

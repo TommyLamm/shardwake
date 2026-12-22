@@ -10,6 +10,7 @@ import { FlyGraph } from '@/ai/nav/FlyGraph';
 import { NavWorld } from '@/ai/nav/NavMesh';
 import { TELEGRAPH_STYLE } from '@/ai/Telegraphs';
 import { defaultMusicConfig, MUSIC_CONFIG } from '@/audio/music/MusicConfig';
+import { trimTail } from '@/audio/music/instruments';
 import { MusicSystem, type MusicEngine } from '@/audio/music/MusicSystem';
 import { SOUND_DEFS } from '@/audio/SynthRecipes';
 import { bossForBiome } from '@/boss/bosses';
@@ -671,5 +672,38 @@ describe('介面 × 冷卻核心', () => {
       expect(line).toContain(`${t(`mission.boss.${next.selection.biome}` as StringKey)} ×${next.bossHealth.toFixed(2)}`);
       expect(line).not.toMatch(/[{}]/);
     }
+  });
+});
+
+describe('瀏覽器檢查找到的問題', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('手把選單：預設的延後執行不把 queueMicrotask 當成物件的方法呼叫（瀏覽器會丟 Illegal invocation）', async () => {
+    const real = queueMicrotask;
+    vi.stubGlobal('queueMicrotask', function (this: unknown, fn: () => void) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      real(fn);
+    });
+    const back = vi.fn();
+    const screen = { querySelectorAll: () => [], querySelector: () => null } as unknown as HTMLElement;
+    const nav = new PadNavigator({ layout: PAD_LAYOUTS[0]! }, { screen: () => screen, back, compare: () => {}, sound: () => {}, active: () => true });
+    const down = Array.from({ length: 17 }, (_, i) => i === PAD.B);
+    nav.update({ id: '', index: 0, standard: true, down, axes: [0, 0, 0, 0] } as PadSnapshot, 1 / 60);
+    await Promise.resolve();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('樂器切掉聽不到的尾音：切掉的部分低於峰值 -54 dB，結尾淡出到 0', () => {
+    const sr = 16000;
+    const d = Float32Array.from({ length: sr }, (_, i) => Math.sin(i * 0.3) * Math.exp((-i / sr) * 12));
+    const cut = trimTail(d, sr);
+    expect(cut.length).toBeLessThan(sr * 0.6);
+    expect(cut.length).toBeGreaterThan(sr * 0.4);
+    expect(cut[cut.length - 1]).toBeCloseTo(0, 10);
+    expect(Math.max(...d.slice(cut.length).map(Math.abs))).toBeLessThan(0.002);
+    expect(cut.slice(0, sr * 0.4)).toEqual(d.slice(0, sr * 0.4));
+    // 沒有尾音可切時原樣回傳
+    const flat = new Float32Array(1000).fill(0.5);
+    expect(trimTail(flat, sr)).toBe(flat);
   });
 });
