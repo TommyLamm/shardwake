@@ -83,7 +83,8 @@
 //   nowasm      WebAssembly.instantiate／compile 被封鎖：顯示「物理引擎載入失敗」。
 //   loadfail    遊戲檔案（rapier chunk）下載失敗：index.html 的看門狗顯示提示與重試。
 // --shots <資料夾> 存下錯誤畫面與恢復後的截圖。
-// 用法：npm run build && npm run check:browser -- [--browser chrome|edge] [--only boot,demo,...]
+// 用法：npm run build && npm run check:browser -- [--browser chrome|edge|firefox] [--only boot,demo,...]
+// firefox（M5-08）以 WebDriver BiDi 執行（lib/firefox.mjs）；用到 CDP 專屬功能的情境標記為「不支援」。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -91,6 +92,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { endgameScenario } from './lib/endgame-check.mjs';
+import { UnsupportedError } from './lib/firefox.mjs';
 import { INSTALL_PAD, PAD_HELP } from './lib/pad-help.mjs';
 import { platformScenario } from './lib/platform-check.mjs';
 import { quantizePng } from './lib/png.mjs';
@@ -131,6 +133,11 @@ async function scenario(name, fn) {
     results.push({ name, ok: true, detail });
     console.log(`✔ ${name}（${((Date.now() - t0) / 1000).toFixed(1)} s）${detail ? `：${detail}` : ''}`);
   } catch (err) {
+    if (err instanceof UnsupportedError) {
+      // M5-08：Firefox（BiDi）沒有對應的 CDP 指令，不算通過也不算失敗。
+      console.log(`－ ${name}：不支援（${err.message}）`);
+      return;
+    }
     results.push({ name, ok: false, detail: String(err?.message ?? err) });
     console.log(`✘ ${name}：${err?.message ?? err}`);
   }

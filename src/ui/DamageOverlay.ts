@@ -185,16 +185,7 @@ export class DamageOverlay implements GameSystem {
     const p = this.options.getPlayerPos();
     const yaw = this.options.getYaw();
     const { width, height } = this.options.getSize();
-    const r = Math.round(Math.min(width, height) * ic.radius);
-    const radius = `${r}px`;
-    if (radius !== w.radius || ic.thickness !== w.th || ic.arcDeg !== w.arc) {
-      this.arcLayer.style.setProperty('--sw-dd-r', radius);
-      this.arcLayer.style.setProperty('--sw-dd-th', `${ic.thickness}px`);
-      this.arcLayer.style.setProperty('--sw-dd-arc', `${ic.arcDeg}deg`);
-      w.radius = radius;
-      w.th = ic.thickness;
-      w.arc = ic.arcDeg;
-    }
+    this.layoutArcs(width, height);
     this.model.slots.forEach((slot, i) => {
       const arc = this.arcs[i]!;
       const o = p ? this.model.opacity(ic, slot, t) : 0;
@@ -253,6 +244,29 @@ export class DamageOverlay implements GameSystem {
   private fadeOut(age: number, duration: number): number {
     if (!(duration > 0) || !(age >= 0) || age >= duration) return 0;
     return 1 - age / duration;
+  }
+
+  /** 方向弧的尺寸（只在改變時寫入）。 */
+  private layoutArcs(width: number, height: number): void {
+    const ic = this.indicator;
+    const w = this.written;
+    const r = Math.round(Math.min(width, height) * ic.radius);
+    const radius = `${r}px`;
+    if (radius !== w.radius || ic.thickness !== w.th || ic.arcDeg !== w.arc) {
+      this.arcLayer.style.setProperty('--sw-dd-r', radius);
+      this.arcLayer.style.setProperty('--sw-dd-th', `${ic.thickness}px`);
+      this.arcLayer.style.setProperty('--sw-dd-arc', `${ic.arcDeg}deg`);
+      w.radius = radius;
+      w.th = ic.thickness;
+      w.arc = ic.arcDeg;
+    }
+  }
+
+  /** 載入時先設好方向弧尺寸、畫好護盾裂紋（第一次受擊、破盾時不在戰鬥中生成）。 */
+  prepare(): void {
+    const { width, height } = this.options.getSize();
+    this.layoutArcs(width, height);
+    this.ensureCracks(width, height, this.screen.shieldColor);
   }
 
   private ensureCracks(width: number, height: number, color: string): void {

@@ -4,7 +4,7 @@
 //   2. 同步吞吐量：連跑 M 個畫面（每畫面 1 個 120 Hz 固定步），每畫面以 1 px readPixels 強制等 GPU 完成並強制版面計算，
 //      得到 CPU + GPU 的 frame time 分布（不受 headless 的 rAF 節奏影響）；高／中／低畫質各一次。
 //   3. 取樣式記憶體配置剖析：熱迴圈每畫面配置的位元組與前幾名配置來源。
-// 用法：npm run build && npm run perf -- [--browser chrome|edge] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
+// 用法：npm run build && npm run perf -- [--browser chrome|edge|firefox] [--seconds 30] [--frames 600] [--width 1920 --height 1080] [--json out.json]
 //        [--drops 50]（M2-03：量測前在戰區起點前方放 N 把地面武器，光柱與光圈一起量）
 //        [--enemies 30]（M3-01、M3-02：AI 測試區維持 N 個混合敵人（7 種正式敵人；加 --test-enemies 改用 M3-01 測試敵人）；被擊毀時補上，不掉落）
 //        [--encounter siege --difficulty 3]（M3-03：在 AI 測試區跑遭遇戰（導演、生成預警、精英色環與名牌）；結束後以下一個種子重新開始，不掉落）
@@ -21,6 +21,8 @@
 //        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
 //        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
+//        [--profile <資料夾>]（M5-08：指定並保留使用者設定檔；同一個資料夾跑第二次可量到有著色器快取的情況）
+//        --browser firefox（M5-08）：沒有 Tracing 與 HeapProfiler，略過 GC、長任務與配置剖析。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
 import { writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -99,7 +101,7 @@ const SCENARIO = String.raw`(() => {
   sw.player.teleport({ x: sp.pos[0], y: sp.pos[1], z: sp.pos[2] - 6 }, window.__perfYaw0 ?? 0);
   sw.input.setFrameSource(source);
   // 量測鉤子：每畫面 CPU 時間（game.frame）、畫面間隔、renderer.info 最大值、特效數。
-  const m = (window.__perf = { cpu: [], interval: [], calls: 0, triangles: 0, lastNow: 0, recording: false, steps: 0, fx: 0, spikes: [] });
+  const m = (window.__perf = { cpu: [], interval: [], calls: 0, triangles: 0, lastNow: 0, recording: false, steps: 0, fx: 0, spikes: [], long: [], startNow: 0 });
   const orig = sw.game.frame.bind(sw.game);
   sw.game.frame = (now) => {
     const t0 = performance.now();
@@ -108,7 +110,10 @@ const SCENARIO = String.raw`(() => {
     if (m.recording) {
       m.cpu.push(t1 - t0);
       if (t1 - t0 > 12 && m.spikes.length < 400) m.spikes.push({ ms: +(t1 - t0).toFixed(1), t: +(step / hz()).toFixed(2), weapon: sw.weapons.active?.id ?? null, programs: sw.renderer.info.programs.length, steps: sw.game.loop.lastSteps ?? null });
-      if (m.lastNow) m.interval.push(now - m.lastNow);
+      if (m.lastNow) {
+        m.interval.push(now - m.lastNow);
+        if (now - m.lastNow > 45) m.long.push({ t: +((m.lastNow - m.startNow) / 1000).toFixed(2), ms: Math.round(now - m.lastNow) });
+      } else m.startNow = now;
       const r = sw.renderer.info.render;
       if (r.calls > m.calls) m.calls = r.calls;
       if (r.triangles > m.triangles) m.triangles = r.triangles;
@@ -154,7 +159,9 @@ function stats(list) {
 
 const server = await serveDir(dist);
 const flags = vsync ? GPU_FLAGS.filter((f) => f !== '--disable-gpu-vsync' && f !== '--disable-frame-rate-limit') : GPU_FLAGS;
-const browser = await launchBrowser({ browser: browserName, width, height, flags });
+const cdp = browserName !== 'firefox';
+const profile = opt('profile', null);
+const browser = await launchBrowser({ browser: browserName, width, height, flags, userDataDir: profile ? resolve(root, profile) : undefined, prefs: { 'privacy.reduceTimerPrecision': false } });
 const report = { browser: browserName, date: new Date().toISOString(), width, height, vsync, panel: keepPanel };
 try {
   const hubMode = flag('hub');
@@ -416,17 +423,19 @@ try {
     if (msg.method === 'Tracing.dataCollected') traceEvents.push(...msg.params.value);
   });
   const traceDone = new Promise((r) => page.on((msg) => msg.method === 'Tracing.tracingComplete' && r()));
-  await page.send('Tracing.start', {
+  if (cdp) await page.send('Tracing.start', {
     traceConfig: { includedCategories: ['devtools.timeline', 'v8', 'disabled-by-default-v8.gc', 'toplevel'], recordMode: 'recordAsMuchAsPossible' },
     transferMode: 'ReportEvents',
   });
   const heapBefore = await page.evaluate(`performance.memory ? performance.memory.usedJSHeapSize : 0`);
-  await page.evaluate(`window.__perf.recording = true; window.__perf.cpu.length = 0; window.__perf.interval.length = 0;`);
+  await page.evaluate(`window.__perf.recording = true; window.__perf.cpu.length = 0; window.__perf.interval.length = 0; window.__perf.long.length = 0; window.__perf.startNow = window.__perf.lastNow;`);
   await new Promise((r) => setTimeout(r, seconds * 1000));
-  const live = await page.evaluate(`(() => { const m = window.__perf; m.recording = false; return { cpu: m.cpu, interval: m.interval, calls: m.calls, triangles: m.triangles, spikes: m.spikes }; })()`);
+  const live = await page.evaluate(`(() => { const m = window.__perf; m.recording = false; return { cpu: m.cpu, interval: m.interval, calls: m.calls, triangles: m.triangles, spikes: m.spikes, long: m.long }; })()`);
   const heapAfter = await page.evaluate(`performance.memory ? performance.memory.usedJSHeapSize : 0`);
-  await page.send('Tracing.end');
-  await traceDone;
+  if (cdp) {
+    await page.send('Tracing.end');
+    await traceDone;
+  }
   offTrace();
   const gcNames = new Set(['MinorGC', 'MajorGC', 'V8.GC_SCAVENGER', 'V8.GC_MC_BACKGROUND_MARKING', 'V8.GCScavenger', 'V8.GCFinalizeMC', 'V8.GCIncrementalMarking']);
   const gc = { minor: 0, major: 0, totalMs: 0, maxMs: 0 };
@@ -459,11 +468,13 @@ try {
     longestTaskMs: +longestTask.toFixed(1),
     heapDeltaKiB: +((heapAfter - heapBefore) / 1024).toFixed(0),
   };
+  report.raf.long = live.long; // 超過 45 ms 的畫面間隔（從開始錄製起的秒數）
   report.raf.spikes = live.spikes.length;
   report.raf.spikeSample = live.spikes.slice(0, 40);
   console.log('rAF：', JSON.stringify(report.raf));
 
   // 2. 取樣式配置剖析（含已被 GC 回收的物件）：熱迴圈每畫面配置量與前幾名來源。
+  if (cdp) {
   await page.send('HeapProfiler.enable');
   await page.send('HeapProfiler.collectGarbage');
   await page.evaluate(`window.__perf.recording = true; window.__perf.cpu.length = 0;`);
@@ -508,6 +519,7 @@ try {
   for (const t of report.alloc.top) console.log(`  ${String(t.bytesPerFrame).padStart(7)} B/畫面  ${t.site}`);
   console.log('  遊戲程式前幾名：');
   for (const t of report.alloc.topGame) console.log(`  ${String(t.bytesPerFrame).padStart(7)} B/畫面  ${t.site}`);
+  }
 
   // 3. 同步吞吐量（高／中／低）。
   report.sync = {};

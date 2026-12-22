@@ -84,6 +84,7 @@ import { bindPresentationPanel } from '@/weapons/ViewmodelPanel';
 import { Crosshair, crosshairStyleFor, effectiveSpreadDeg, type CrosshairInput } from '@/ui/Crosshair';
 import { DamageNumbers } from '@/ui/DamageNumbers';
 import { DamageOverlay } from '@/ui/DamageOverlay';
+import { warmupHudEffects } from '@/ui/hudWarmup';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { damageIndicatorAngle, hitTrauma } from '@/ui/feedbackMath';
 import { HitMarker } from '@/ui/HitMarker';
@@ -2413,6 +2414,12 @@ async function boot(ui: BootUi): Promise<void> {
   encounterHandles.visuals.endWarmup();
   bossHandles.visuals.endWarmup();
   loot.chests.endWarmup();
+  // M5-08：HUD 特效（受擊方向弧、閃光、描邊模糊）在瀏覽器合成器的管線先編譯，第一次受擊時不停住。
+  if (!coverMode) {
+    damageOverlay.prepare();
+    const ms = await warmupHudEffects({ container: app, hud: hud.root, damage: damageOverlay.root });
+    console.info(`[shardwake] HUD 特效預熱：${ms.toFixed(0)} ms`);
+  }
 
   game.setMode('title');
   syncMode(game.mode);
