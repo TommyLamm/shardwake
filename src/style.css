@@ -4,7 +4,7 @@
   --sw-bg: #05080d;
   --sw-cyan: #39e6ff;
   --sw-text: #cfe8ee;
-  /* 等寬字型沒有中文字：明列中文黑體，否則 Firefox 會退回 monospace 對應的細明體（M5-08）。 */
+  /* 等寬字型沒有中文字：明列中文黑體，否則瀏覽器會退回 monospace 對應的細明體（M5-08；Firefox 與 Chrome 都發生）。 */
   --sw-font-mono: ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'Noto Sans Mono', 'DejaVu Sans Mono', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', monospace;
   --sw-font-ui: system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
 }
