@@ -39,9 +39,11 @@ import { DEFAULT_SELECTION, MISSION_FLOW_CONFIG, type MissionSelection } from '@
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 import { computeReward, estimateReward } from '@/missions/flow/rewards';
 import { generateMission } from '@/missions/generator';
+import { MISSION_HASH_KEY } from '@/missions/generator/seed';
 import { COLLISION_PRESETS } from '@/physics/groups';
 import { Physics, type Vec3Like } from '@/physics/Physics';
 import { ConfigOverrides, colorOverrides, flashOverrides } from '@/ui/a11y/AccessibilityVisuals';
+import { UNRANKED_FLAGS } from '@/platform/ScoreReporter';
 import { simulateCvd, type CvdKind } from '@/ui/a11y/colorBlind';
 import { PadNavigator } from '@/ui/a11y/PadNavigator';
 import { TerminalScreen } from '@/ui/hub/TerminalScreen';
@@ -53,6 +55,7 @@ import { BOSS_ARENA } from '@/world/levels/BossArena';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import { BIOME_IDS } from '@/world/rooms/biomes';
+import { ROOM_HASH_KEY } from '@/world/rooms/RoomPanel';
 import { asContext, FakeMusicContext } from './helpers/fakeMusicAudio';
 import { boxMinMax, MovementSim } from './helpers/movementSim';
 import { addWall } from './helpers/weaponSim';
@@ -705,5 +708,15 @@ describe('瀏覽器檢查找到的問題', () => {
     // 沒有尾音可切時原樣回傳
     const flat = new Float32Array(1000).fill(0.5);
     expect(trimTail(flat, sr)).toBe(flat);
+  });
+});
+
+describe('排行榜 × 除錯路由', () => {
+  it('程式讀取的每個網址旗標都不列入排行榜', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    const used = new Set([...main.matchAll(/hash(?:Flag|Value)\(location\.hash, '(\w+)'\)/gi)].map((m) => m[1]!));
+    used.add(MISSION_HASH_KEY).add(ROOM_HASH_KEY);
+    expect(used.size).toBeGreaterThan(6);
+    expect([...used].filter((f) => !(UNRANKED_FLAGS as readonly string[]).includes(f))).toEqual([]);
   });
 });

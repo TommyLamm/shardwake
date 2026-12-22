@@ -652,6 +652,19 @@ describe('雲端存檔同步（CloudSync）', () => {
     expect(a.credits()).toBe(120);
   });
 
+  it('載入雲端後就是已同步：沒有新進度時不顯示「有新進度」，也不上傳', async () => {
+    const { host, a } = await diverged();
+    const revision = host.save.revision;
+    a.cloud.resolve('cloud');
+    await a.pass(1000);
+    expect(a.cloud.state).toBe('synced');
+    await a.pass(60_000);
+    expect(host.save.revision).toBe(revision);
+    a.earn(5);
+    await a.pass(60_000);
+    expect(host.save.revision).toBe(revision + 1);
+  });
+
   it('選擇本機：雲端換成本機，原本的雲端進度備份在本機', async () => {
     const { host, a } = await diverged();
     expect(a.cloud.resolve('local')).toEqual({ ok: true });

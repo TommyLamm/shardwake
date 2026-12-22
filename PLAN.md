@@ -58,7 +58,7 @@
 | [M5-04a](docs/plans/M5-04a-coolant-core.md) | 內容擴充（[總覽](docs/plans/M5-04-content-expansion.md)）：冷卻核心與 Boss「霜脈」 | M4 | 完成 |
 | [M5-04b](docs/plans/M5-04b-forge-works.md) | 內容擴充：熔爐工區與 Boss「鑄核巨像」 | M5-04a | 完成 |
 | [M5-04c](docs/plans/M5-04c-dome-garden.md) | 內容擴充：穹頂花園與 Boss「萌芽主機」 | M5-04a | 完成 |
-| [M5-05](docs/plans/M5-05-playroom-sdk.md) | Playroom SDK：排行榜與雲端存檔 | M2-04、M5-03 | 未開始 |
+| [M5-05](docs/plans/M5-05-playroom-sdk.md) | Playroom SDK：排行榜與雲端存檔 | M2-04、M5-03 | 完成（管理預覽與真實帳號未驗證） |
 | [M5-06](docs/plans/M5-06-music-audio.md) | 音樂與混音 | M3-03 | 完成 |
 | [M5-07](docs/plans/M5-07-gamepad-accessibility.md) | 手把與無障礙 | M1 | 完成 |
 | [M5-08](docs/plans/M5-08-release-v1.md) | v1.0.0 驗收與上架 | M5 其餘計畫 | 未開始 |

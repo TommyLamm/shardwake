@@ -371,6 +371,8 @@ export class CloudSync {
     if (!this.importJson(c.json)) return { ok: false, error: 'import' };
     this.choice = null;
     this.adopt(c, progressHash(this.o.save.snapshotJson()));
+    // 本機就是剛載入的內容，沒有新進度要上傳（否則狀態會顯示「有新進度」直到下次上傳的時間）。
+    this.dirty = false;
     this.emit({ type: 'loaded' });
     return { ok: true };
   }

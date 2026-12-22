@@ -58,7 +58,7 @@
 //   music       M5-06：按鍵解鎖後播放選單音樂 → 開始遊玩換曲 → 強度事件進入／離開交戰層 → Boss 戰換曲與變奏 → 爆炸時避讓 →
 //               暫停、隱藏、音樂音量 0 停止排程與恢復；排程沒有略過或丟棄、節點數有上限；離線渲染每首樂曲：音訊 CPU < 3%、沒有斷音與破音。
 //   gamepad     M5-07：假的 navigator.getGamepads，只用手把走完標題、設定（舒適預設、色盲模式）、背包裝備、技能樹、軍需官、倉庫、
-//               按鍵配置、操作說明、任務終端 → 任務 → 結算 → 錨點站；拔除手把後暫停並切回鍵鼠。有 --shots 時存下 M5-07-*.png。
+//               按鍵配置、操作說明、任務終端 → 任務 → 結算 → 錨點站、工坊重鑄、深潛第 1 → 2 層（換生態區）；拔除手把後暫停並切回鍵鼠。有 --shots 時存下 M5-07-*.png。
 //   endgame     M5-03：新存檔只有難度 1 → 完成任務解鎖難度 2 → 深潛兩層後撤離（獎金池只發放一次）→ 工坊重鑄、注入、強化
 //               （兩段確認、裝備中的武器彈匣不補滿）→ 960×540 版面 → 深潛途中重新整理後保留。有 --shots 時存下 M5-03-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
@@ -75,7 +75,7 @@
 //               再出發一次 → 暫停選單「放棄任務」（確認）→ 結算（沒有獎勵）→ 再挑戰（同一個種子重新載入）→ 返回標題（回到錨點站）。
 //               有 --shots 時存下 M4-05-terminal.png、M4-05-hud.png、M4-05-boss.png、M4-05-extract.png、M4-05-debrief.png、M4-05-abandon.png。
 //   platform    M5-05：平台模擬頁的 iframe 內以真正的 SDK 測試雲端存檔（上傳、衝突選擇、備份）、除錯成績不列入排行榜，以及訪客、失敗、
-//               平台不回應時都能遊玩。有 --shots 時存下 M5-05-choice.png。
+//               平台不回應時都能遊玩。選擇畫面與設定頁只用（假的）手把操作。有 --shots 時存下 M5-05-choice.png、M5-05-settings.png。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
 //   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
@@ -91,6 +91,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { endgameScenario } from './lib/endgame-check.mjs';
+import { INSTALL_PAD, PAD_HELP } from './lib/pad-help.mjs';
 import { platformScenario } from './lib/platform-check.mjs';
 import { quantizePng } from './lib/png.mjs';
 
@@ -3212,44 +3213,8 @@ try {
       const page = await browser.newPage(`${server.url}#debug`);
       await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
       if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
-      await page.evaluate(`(() => {
-        const pad = { id: 'Fake Pad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), vibrationActuator: null };
-        window.__pad = pad;
-        window.__pads = [pad];
-        Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => window.__pads });
-      })()`);
-      const HELP = `${MISSION_WAIT}
-        const sw = window.__shardwake, pad = window.__pad, a11y = sw.accessibility;
-        const menu = () => document.documentElement.dataset.swMenu;
-        const set = (b, on) => { pad.buttons[b] = { pressed: on, value: on ? 1 : 0 }; };
-        // 手把在畫面更新時讀取：按下與放開都至少跨兩個畫面，畫面慢時才不會漏掉。
-        const frames = async (n = 2) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
-        const press = async (b, ms = 50) => { set(b, true); await wait(ms); await frames(); set(b, false); await wait(70); await frames(); };
-        const screen = () => document.querySelector('.sw-menu .sw-screen:not([hidden])');
-        // 依目標的方向按十字鍵，走到符合 sel 的元素（證明只用手把到得了）。
-        const goTo = async (sel) => {
-          const seen = [], path = [];
-          for (let i = 0; i < 160; i++) {
-            const cur = a11y.navigator.current;
-            const list = [...screen().querySelectorAll(sel)].filter((e) => e.getClientRects().length && !e.disabled);
-            const target = list[0];
-            if (!target) throw new Error('畫面上沒有 ' + sel);
-            if (cur === target) return i;
-            if (!cur) { await wait(50); continue; }
-            const a = cur.getBoundingClientRect(), b = target.getBoundingClientRect();
-            const dy = (b.top + b.bottom - a.top - a.bottom) / 2, dx = (b.left + b.right - a.left - a.right) / 2;
-            // 在兩個元素之間來回時（目標在另一欄）改先走另一個方向。
-            const back = path.length > 2 && cur === path[path.length - 2];
-            const vertical = (Math.abs(dy) > Math.min(a.height, b.height) / 2) !== back;
-            path.push(cur);
-            const v = dy > 0 ? 13 : 12, h = dx > 0 ? 15 : 14;
-            await press(vertical ? v : h, 25);
-            if (a11y.navigator.current === cur) await press(vertical ? h : v, 25);
-            if (a11y.navigator.current === cur) await press(vertical ? (h === 15 ? 14 : 15) : (v === 13 ? 12 : 13), 25);
-            seen.push(a11y.navigator.current?.textContent?.slice(0, 12));
-          }
-          throw new Error('手把走不到 ' + sel + '：' + seen.slice(-6).join(' > '));
-        };`;
+      await page.evaluate(INSTALL_PAD);
+      const HELP = MISSION_WAIT + PAD_HELP;
       // 1. 標題 → 遊玩：移動、視角、射擊。
       const play = await page.evaluate(`(async () => {
         ${HELP}
@@ -3665,7 +3630,7 @@ try {
           }
         });
         await page.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-        await page.evaluate(`(() => { const f = document.getElementById('game'); f.src = f.src.split('#')[0] + '#demo'; })()`);
+        await page.evaluate(`(() => { const f = document.getElementById('game'); f.src = f.src.split(/[?#]/)[0] + '?iframe#demo'; })()`);
         const fe = (expr) => browser.send('Runtime.evaluate', { expression: expr, returnByValue: true }, frameSession).then((r) => r.result.value);
         const end = Date.now() + 120000;
         let state = null;
@@ -3804,7 +3769,8 @@ try {
           }
         });
         await page.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-        await page.evaluate(`(() => { const f = document.getElementById('game'); f.src = f.src.split('#')[0] + '#debug&nolock'; })()`);
+        // 加上查詢字串才會真的重新載入：只改 hash 時，已經開始載入的遊戲仍以沒有 #nolock 的設定啟動。
+        await page.evaluate(`(() => { const f = document.getElementById('game'); f.src = f.src.split(/[?#]/)[0] + '?loop#debug&nolock'; })()`);
         const fe = async (expr) => {
           const r = await browser.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, frameSession);
           if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
