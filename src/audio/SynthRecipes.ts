@@ -1578,6 +1578,92 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -4, variants: 3, spatial: true, priority: 75, minInterval: 0.05 },
   ),
 
+  // 熔爐工區（M5-04b）：爐火低吼（循環）、料斗車的滾輪（空間循環音）、遠處鍛打、換班警鈴；液壓機與熔融；Boss「鑄核巨像」。
+  'amb.forge.roar': sound(
+    'ambient',
+    recipe(
+      2.0,
+      [
+        noise('brown', { gain: 0.9, filter: { type: 'lowpass', freq: 240, lfoFreq: 0.5, lfoDepth: 0.35 } }),
+        tone('sine', 43, { gain: 0.5, partials: [2], amFreq: 1.5, amDepth: 0.2 }),
+        noise('pink', { gain: 0.12, filter: { type: 'bandpass', freq: 900, q: 0.8, lfoFreq: 1, lfoDepth: 0.5 } }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -17 },
+  ),
+  'amb.forge.cart': sound(
+    'ambient',
+    recipe(
+      1.5,
+      [
+        noise('brown', { gain: 0.7, filter: { type: 'lowpass', freq: 520 }, amFreq: 6, amDepth: 0.55 }),
+        tone('saw', 62, { gain: 0.3, filter: { type: 'lowpass', freq: 380 }, amFreq: 4, amDepth: 0.3 }),
+        noise('pink', { gain: 0.2, filter: { type: 'bandpass', freq: 2300, q: 2.5 }, amFreq: 6, amDepth: 0.7 }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -7, spatial: true },
+  ),
+  'amb.forge.clang': sound('ambient', recipe(1.0, [thud(110, 0.14, 0.7), click(1900, 0.02, 0.5), ring(610, 0.7, 0.4, [1.51, 2.76, 4.1], 0.3)], { reverb: { mix: 0.35, decay: 1.2, size: 0.9 }, vary: { pitch: 0.18 } }), {
+    gainDb: -12,
+    variants: 3,
+    spatial: true,
+    minInterval: 1.5,
+  }),
+  'amb.forge.alarm': sound(
+    'ambient',
+    recipe(1.4, [tone('square', 415, { gain: 0.25, env: { attack: 0.02, hold: 0.4, decay: 0.1 }, filter: { type: 'lowpass', freq: 1400 } }), tone('square', 330, { gain: 0.25, delay: 0.6, env: { attack: 0.02, hold: 0.45, decay: 0.15 }, filter: { type: 'lowpass', freq: 1300 } })], {
+      reverb: { mix: 0.45, decay: 1.4, size: 1 },
+    }),
+    { gainDb: -16, variants: 3, spatial: true, minInterval: 4 },
+  ),
+  'hazard.pressWarn': sound(
+    'ambient',
+    recipe(0.8, [tone('square', 520, { gain: 0.35, env: { attack: 0.01, hold: 0.1, decay: 0.06 }, filter: { type: 'lowpass', freq: 1800 } }), tone('square', 520, { gain: 0.35, delay: 0.35, env: { attack: 0.01, hold: 0.1, decay: 0.06 }, filter: { type: 'lowpass', freq: 1800 } }), noise('white', { gain: 0.2, env: { attack: 0.4, decay: 0.3 }, filter: { type: 'bandpass', freq: 1200, q: 1.5 } })]),
+    { gainDb: -10, variants: 3, spatial: true, minInterval: 0.1 },
+  ),
+  'hazard.pressSlam': sound('ambient', recipe(0.9, [thud(62, 0.3, 1), click(1300, 0.03, 0.8), ring(420, 0.5, 0.3, [1.6, 2.9], 0.25), noise('white', { gain: 0.35, delay: 0.12, env: { attack: 0.03, decay: 0.5 }, filter: { type: 'highpass', freq: 2200 } })]), {
+    gainDb: -4,
+    variants: 3,
+    spatial: true,
+    minInterval: 0.1,
+  }),
+  'hazard.molten': sound('ambient', recipe(0.5, [noise('white', { gain: 0.6, env: { attack: 0.02, decay: 0.4 }, filter: { type: 'bandpass', freq: 3200, freqEnd: 1600, sweep: 0.3, q: 0.8 } }), noise('brown', { gain: 0.5, env: { attack: 0.02, decay: 0.3 }, filter: { type: 'lowpass', freq: 600 } })]), {
+    gainDb: -8,
+    variants: 3,
+    minInterval: 0.3,
+  }),
+  'boss.castWarn': sound(
+    'enemy',
+    recipe(1.0, [tone('saw', 92, { freqEnd: 184, glide: 0.7, gain: 0.5, env: { attack: 0.6, decay: 0.35 }, filter: { type: 'lowpass', freq: 900 } }), ring(740, 0.3, 0.3, [1.5], 0.2), noise('brown', { gain: 0.5, env: { attack: 0.7, decay: 0.25 }, filter: { type: 'lowpass', freq: 700 } })]),
+    { gainDb: -5, variants: 3, spatial: true, priority: 80, minInterval: 0.2 },
+  ),
+  'boss.pour': sound(
+    'enemy',
+    recipe(1.0, [thud(74, 0.2, 0.8), noise('pink', { gain: 0.8, env: { attack: 0.03, hold: 0.45, decay: 0.4 }, filter: { type: 'bandpass', freq: 700, q: 0.6 } }), noise('white', { gain: 0.25, env: { attack: 0.03, hold: 0.4, decay: 0.4 }, filter: { type: 'highpass', freq: 3200 } })]),
+    { gainDb: -5, variants: 3, priority: 80, minInterval: 0.15 },
+  ),
+  'boss.hammer': sound('enemy', recipe(1.0, [thud(52, 0.35, 1), click(1600, 0.03, 0.9), ring(520, 0.6, 0.4, [1.52, 2.8], 0.3)], { vary: { pitch: 0.1 } }), {
+    gainDb: -2,
+    variants: 3,
+    spatial: true,
+    priority: 80,
+    minInterval: 0.1,
+  }),
+  'boss.burstWarn': sound(
+    'enemy',
+    recipe(3.0, [tone('saw', 70, { freqEnd: 280, glide: 2, gain: 0.5, env: { attack: 2, hold: 0.4, decay: 0.5 }, filter: { type: 'lowpass', freq: 1200 }, amFreq: 7, amDepth: 0.4 }), noise('pink', { gain: 0.5, env: { attack: 2, hold: 0.5, decay: 0.4 }, filter: { type: 'bandpass', freq: 600, q: 0.8 } })]),
+    { gainDb: -3, variants: 3, spatial: true, priority: 85, minInterval: 0.5 },
+  ),
+  'boss.burst': sound('enemy', recipe(1.4, [thud(44, 0.5, 1), noise('pink', { gain: 0.9, env: { attack: 0.01, hold: 0.2, decay: 1.0 }, filter: { type: 'lowpass', freq: 1800 } })]), {
+    gainDb: -1,
+    variants: 3,
+    spatial: true,
+    priority: 85,
+    minInterval: 0.3,
+  }),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

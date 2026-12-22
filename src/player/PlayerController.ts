@@ -246,6 +246,9 @@ export class PlayerController implements GameSystem {
   iceQuery: ((x: number, y: number, z: number) => IceConfig | null) | null = null;
   /** 目前站在冰面上（這一步的地面探測結果）。 */
   ice: IceConfig | null = null;
+  /** 輸送帶（M5-04b）：腳底位置 → 帶速（m/s，世界水平；不在帶上 null）。只在地面與滑鏟時加進位移，不改 velocity。 */
+  beltQuery: ((x: number, y: number, z: number) => { x: number; z: number } | null) | null = null;
+  belt: { x: number; z: number } | null = null;
   groundDistance = Number.POSITIVE_INFINITY;
   surface: SurfaceType | null = null;
   /** 在地面狀態的步數（落地免摩擦用）。 */
@@ -1177,6 +1180,10 @@ export class PlayerController implements GameSystem {
     // 重力的梯形積分：位移用本步開始與結束速度的平均（v 已經減過 g·dt，所以補回 ½ g dt²）。
     _desired.y = v.y * dt + 0.5 * this.gravityThisStep * dt * dt;
     _desired.z = v.z * dt;
+    if (this.belt && onGround && !groundDash) {
+      _desired.x += this.belt.x * dt;
+      _desired.z += this.belt.z * dt;
+    }
     this.syncColliderToFeet();
     this.options.physics.ensureQueries();
     kcc.computeColliderMovement(
@@ -1324,6 +1331,7 @@ export class PlayerController implements GameSystem {
       this.surface = null;
     }
     this.ice = this.grounded && this.iceQuery ? this.iceQuery(this.position.x, this.position.y, this.position.z) : null;
+    this.belt = this.grounded && this.beltQuery ? this.beltQuery(this.position.x, this.position.y, this.position.z) : null;
   }
 
   private updateFootsteps(moved: number): void {

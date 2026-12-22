@@ -4,6 +4,8 @@ import type { LevelLabel, LevelPrimitive } from '@/world/LevelData';
 import type { TrainLine } from '@/world/rooms/RoomFormat';
 import { COOLANT_AMBIENCE, COOLANT_TRAINS } from '@/world/rooms/coolantCore/ambience';
 import { COOLANT_BACKDROP, coolantBackdrop } from '@/world/rooms/coolantCore/backdrop';
+import { FORGE_AMBIENCE, FORGE_TRAINS } from '@/world/rooms/forgeWorks/ambience';
+import { FORGE_BACKDROP, forgeBackdrop } from '@/world/rooms/forgeWorks/backdrop';
 import { SKY_CITY_BACKDROP, skyCityBackdrop } from '@/world/rooms/skyCity/backdrop';
 
 export interface BiomeAmbienceConfig {
@@ -33,7 +35,7 @@ export interface TrainConfig {
   headway: number;
 }
 
-/** 生態區 ID（M5-04 起固定，寫進存檔）。forgeWorks、domeGarden 在 M5-04b、M5-04c 登記；登記之前不出現在介面上。 */
+/** 生態區 ID（M5-04 起固定，寫進存檔）。domeGarden 在 M5-04c 登記；登記之前不出現在介面上。 */
 export type BiomeId = 'skyCity' | 'coolantCore' | 'forgeWorks' | 'domeGarden';
 
 export const DEFAULT_BIOME: BiomeId = 'skyCity';
@@ -103,9 +105,21 @@ export const COOLANT_BIOME: BiomeDef = {
   backdrop: (area) => coolantBackdrop(area, COOLANT_BACKDROP),
 };
 
+export const FORGE_BIOME: BiomeDef = {
+  id: 'forgeWorks',
+  label: '熔爐工區',
+  look: 'forgeWorks',
+  ambience: FORGE_AMBIENCE,
+  trains: FORGE_TRAINS,
+  sounds: { wind: 'amb.forge.roar', train: 'amb.forge.cart', chime: 'amb.forge.clang', announce: 'amb.forge.alarm' },
+  trainMaterials: { body: 'forgeMachine', band: 'glowMolten' },
+  backdrop: (area) => forgeBackdrop(area, FORGE_BACKDROP),
+};
+
 export const BIOMES: Readonly<Record<string, BiomeDef>> = {
   skyCity: SKY_CITY_BIOME,
   coolantCore: COOLANT_BIOME,
+  forgeWorks: FORGE_BIOME,
 };
 
 /** 已登記、可以選擇的生態區（任務終端的順序）。 */

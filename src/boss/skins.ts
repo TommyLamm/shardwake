@@ -2,6 +2,7 @@
 // 弱點（發射器、晶核）一律維持暖橘色：與全遊戲的弱點語言一致。機體仍是深色（M2-00：受光亮度遠低於 Bloom 閾值的 70%）。
 import * as THREE from 'three';
 import type { BossVisualStyle } from '@/boss/BossVisuals';
+import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
 import { FROST_VEIN_ID } from '@/boss/frostVein';
 
 export interface BossSkin {
@@ -12,6 +13,8 @@ export interface BossSkin {
   armor: number;
   /** 顯示冰刺。 */
   spikes: boolean;
+  /** 顯示外掛的鑄錠（M5-04b；省略 = 不顯示）。 */
+  ingots?: boolean;
 }
 
 export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
@@ -21,6 +24,14 @@ export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
     trim: 0x6d8596,
     armor: 0x7f9cad,
     spikes: true,
+  },
+  [CAST_COLOSSUS_ID]: {
+    style: { glowColor: 0xff4a1c, enrageColor: 0xff1f3a, armorColor: 0xffc7a0, shieldColor: 0xff9466, barrierColor: 0xff7a4a },
+    body: 0x4a4541,
+    trim: 0x9a938b,
+    armor: 0xb9b3aa,
+    spikes: false,
+    ingots: true,
   },
 };
 

@@ -342,6 +342,8 @@ export const NIGHT_LOOK: LookProfile = {
     // 冷卻核心（M5-04a）的白色隔熱牆與結霜面，同樣的處理。
     frostPanel: { base: 0.6 },
     iceSheet: { base: 0.6 },
+    // 熔爐工區（M5-04b）的白色機台板。
+    forgePanel: { base: 0.6 },
   },
 };
 

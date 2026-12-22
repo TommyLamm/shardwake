@@ -7,6 +7,7 @@ import type { ArcZonesAttack, BossAttackDef, BossAttackKind, BossChannel, BossDe
 import { BossScheduler } from '@/boss/BossScheduler';
 import { ArcField, LaserWallField, MissileSwarm, blastDamage, type ArcFloor, type HazardPlayer, type WallClip, type WorldRay } from '@/boss/hazards';
 import { IcefallField, RingWaveField } from '@/boss/frostHazards';
+import { BurstField, HammerField, PourField } from '@/boss/castHazards';
 import type { BossRecords } from '@/boss/records';
 import { clampTierIndex, difficultyTier } from '@/ai/difficulty';
 import type { DamageInfo, Damageable } from '@/combat/Damage';
@@ -131,6 +132,10 @@ export class BossSystem implements GameSystem {
   /** 霜環與落冰（M5-04a「霜脈」）。 */
   readonly rings = new RingWaveField();
   readonly icefall = new IcefallField();
+  /** 交替澆注、鍛擊與爐心爆燃（M5-04b「鑄核巨像」）。 */
+  readonly pour = new PourField(() => this.arcs.floor);
+  readonly hammer = new HammerField();
+  readonly burst = new BurstField();
   /** 換競技場的次數（BossVisuals 依此重新擺放屏障與電弧平面）。 */
   arenaVersion = 0;
   readonly config: BossSystemConfig;
@@ -153,7 +158,7 @@ export class BossSystem implements GameSystem {
   /** 玩家身體中心（每步更新；外觀的鎖定線用）。 */
   readonly aim = v3();
   /** 監看。 */
-  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, falls: 0, victories: 0, fails: 0 };
+  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, pourHits: 0, hammerHits: 0, burstHits: 0, falls: 0, victories: 0, fails: 0 };
   /** 目前的攻擊預警（HUD 顯示）：名稱、提示、剩餘時間。 */
   readonly warning = { active: false, name: '', hint: '', remaining: 0, color: 0xffffff };
   private readonly rng: Rng;
@@ -553,7 +558,7 @@ export class BossSystem implements GameSystem {
     const pick = this.scheduler.update(this.now, {
       enraged: boss.enraged,
       channelOpen: (ch) => !exposed || core.openChannels.includes(ch),
-      canUse: (a) => (a.kind === 'summon' ? this.guardsAlive < a.maxAlive && this.summon === null : true),
+      canUse: (a) => (a.kind === 'summon' ? this.guardsAlive < a.maxAlive && this.summon === null : (a.kind !== 'heatBurst' && a.kind !== 'hammerfall') || !exposed),
     });
     if (pick) this.startAttack(pick);
   }
@@ -599,6 +604,16 @@ export class BossSystem implements GameSystem {
       }
       case 'icefall':
         this.icefall.start(a, boss.damageMult, boss.enraged ? this.def.enrage.extraMissiles : 0);
+        break;
+      case 'pourLanes':
+        this.pour.start(a, this.rng.chance(0.5) ? 'x' : 'z', this.rng.chance(0.5) ? 1 : 0, boss.damageMult, boss.enraged ? this.def.enrage.extraWalls : 0);
+        break;
+      case 'hammerfall':
+        this.hammer.start(a, boss.damageMult, boss.enraged ? this.def.enrage.extraMissiles : 0);
+        break;
+      case 'heatBurst':
+        boss.setAnchor(boss.position.x, boss.position.z);
+        this.burst.start(a, boss.getCenter(this.tmp), boss.damageMult);
         break;
       case 'summon':
         this.startSummon(a, a.count, true);
@@ -727,6 +742,7 @@ export class BossSystem implements GameSystem {
       }
       if (!this.icefall.busy && this.scheduler.channels.projectile.current?.kind === 'icefall') this.finishChannel('projectile');
     }
+    this.stepCast(dt, hp);
     // 投射物（飛彈齊射、能量彈）。
     const pr = this.projectile;
     if (pr) {
@@ -795,8 +811,42 @@ export class BossSystem implements GameSystem {
     }
   }
 
-  private emitImpact(at: Readonly<Vec3Like>): void {
-    const a = this.def.attacks.find((x) => x.kind === 'icefall');
+  /** 鑄核巨像的攻擊（M5-04b）：每一拍、每一擊、放出熱浪各發一次 fire。 */
+  private stepCast(dt: number, hp: HazardPlayer | null): void {
+    if (this.pour.busy) {
+      const h = this.pour.step(dt, hp);
+      if (this.pour.started >= 0) this.emitAttackByKind('pourLanes', 'fire');
+      if (h) {
+        this.stats.pourHits++;
+        this.damagePlayer(h.damage, h.point, h.from, 'pour', 'splash');
+      }
+      if (!this.pour.busy && this.scheduler.channels.field.current?.kind === 'pourLanes') this.finishChannel('field');
+    }
+    if (this.hammer.busy) {
+      const h = this.hammer.step(dt, hp, this.options.arena.floorY);
+      if (this.hammer.impact) this.emitImpact(this.hammer.pos, 'hammerfall');
+      if (h) {
+        this.stats.hammerHits++;
+        this.damagePlayer(h.damage, h.point, h.from, 'hammer', 'splash');
+      }
+      if (!this.hammer.busy && this.scheduler.channels.field.current?.kind === 'hammerfall') this.finishChannel('field');
+    }
+    if (this.burst.busy) {
+      const h = this.burst.step(dt, hp, this.boss.getCenter(this.tmp), this.ray);
+      if (this.burst.released) this.emitAttackByKind('heatBurst', 'fire');
+      if (h) {
+        this.stats.burstHits++;
+        this.damagePlayer(h.damage, h.point, h.from, 'burst', 'splash');
+      }
+      if (!this.burst.busy) {
+        this.boss.setAnchor(null);
+        if (this.scheduler.channels.field.current?.kind === 'heatBurst') this.finishChannel('field');
+      }
+    }
+  }
+
+  private emitImpact(at: Readonly<Vec3Like>, kind: BossAttackKind = 'icefall'): void {
+    const a = this.def.attacks.find((x) => x.kind === kind);
     if (!a) return;
     const ev = this.evAttack;
     ev.id = this.def.id;
@@ -961,7 +1011,7 @@ export class BossSystem implements GameSystem {
     info.kind = damageKind;
     info.shotId = 0;
     info.distance = dist;
-    info.element = kind === 'arc' || kind === 'ring' || kind === 'icefall' ? (this.def.element ?? 'arc') : null;
+    info.element = kind === 'arc' || kind === 'ring' || kind === 'icefall' || kind === 'pour' || kind === 'hammer' || kind === 'burst' ? (this.def.element ?? 'arc') : null;
     info.layer = null;
     const out = target.applyDamage(info);
     info.isKill = out.killed;
@@ -976,6 +1026,9 @@ export class BossSystem implements GameSystem {
     this.arcs.stop();
     this.rings.stop();
     this.icefall.stop();
+    this.pour.stop();
+    this.hammer.stop();
+    this.burst.stop();
     this.boss.setAnchor(null);
     this.projectile = null;
     this.summon = null;

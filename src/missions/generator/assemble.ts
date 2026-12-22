@@ -16,6 +16,7 @@ import {
 } from '@/world/rooms/RoomFormat';
 import { biomeOf } from '@/world/rooms/biomes';
 import { transformIce, transformVent, type IceZone, type VentMarker } from '@/hazards/roomHazards';
+import { collectForgeHazards, type BeltZone, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
 import type { MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
 import type { MissionArena } from '@/world/levels/BossArena';
@@ -27,6 +28,10 @@ export interface MissionLevelData extends LevelData {
   /** M5-04a：結冰地面與液氮噴口（世界座標；沒有的生態區省略）。 */
   iceZones?: IceZone[];
   vents?: VentMarker[];
+  /** M5-04b：熔融地面、輸送帶與液壓機。 */
+  moltenZones?: MoltenZone[];
+  belts?: BeltZone[];
+  presses?: PressMarker[];
 }
 
 export interface AssembleOptions {
@@ -50,6 +55,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   const trainLines: TrainLine[] = [];
   const iceZones: IceZone[] = [];
   const vents: VentMarker[] = [];
+  const forge = { moltenZones: [] as MoltenZone[], belts: [] as BeltZone[], presses: [] as PressMarker[] };
   const sealedBy = new Map<number, string[]>();
   for (const s of layout.sealed) (sealedBy.get(s.room) ?? sealedBy.set(s.room, []).get(s.room)!).push(s.connector);
   let lowest = Infinity;
@@ -78,6 +84,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
     for (const z of m.iceZones ?? []) iceZones.push(transformIce(z, r.transform, prefix));
     for (const v of m.vents ?? []) vents.push(transformVent(v, r.transform, prefix));
+    collectForgeHazards(m, r.transform, prefix, forge);
     lowest = Math.min(lowest, r.transform.pos[1] + Math.min(0, ...m.floorLevels));
   }
   for (const h of content.hidden) primitives.push(...h.primitives);
@@ -119,6 +126,9 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   };
   if (iceZones.length > 0) data.iceZones = iceZones;
   if (vents.length > 0) data.vents = vents;
+  if (forge.moltenZones.length > 0) data.moltenZones = forge.moltenZones;
+  if (forge.belts.length > 0) data.belts = forge.belts;
+  if (forge.presses.length > 0) data.presses = forge.presses;
   const biome = biomeOf(lib.biome);
   if (biome && o.backdrop !== false) {
     const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] });

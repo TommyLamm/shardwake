@@ -851,6 +851,7 @@ export const ZH_TW = {
   'terminal.mission.depart': '出發',
   'terminal.mission.biome.skyCity': '晴空市區',
   'terminal.mission.biome.coolantCore': '冷卻核心',
+  'terminal.mission.biome.forgeWorks': '熔爐工區',
   'mission.kind.exterminate': '殲滅',
   'mission.kind.uplink': '上傳防守',
   'mission.kind.cores': '回收晶核',
@@ -880,6 +881,7 @@ export const ZH_TW = {
   // M5-04a：各生態區的 Boss 名稱（{boss}）。
   'mission.boss.skyCity': '守門者',
   'mission.boss.coolantCore': '霜脈',
+  'mission.boss.forgeWorks': '鑄核巨像',
   'mission.obj.boss': '擊敗{boss}',
   'mission.obj.bossLocked': '擊敗{boss}（大門未開）',
   'mission.obj.extract': '前往撤離點 {pct}%',

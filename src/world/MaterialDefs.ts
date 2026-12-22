@@ -384,6 +384,63 @@ const iceSheet: ConcretePattern = {
   seed: 139,
 };
 
+/** 熔爐工區（M5-04b）的白色機台板：大塊橫板、明顯的接縫與螺栓，編號較多。 */
+const forgePanel: PanelPattern = {
+  ...floorPanel,
+  panelW: 2.5,
+  panelH: 1.25,
+  seamWidth: 0.045,
+  gridMeters: 0,
+  base: 0.85,
+  variation: 0.035,
+  noise: 0.03,
+  boltInset: 0.12,
+  boltRadius: 0.026,
+  glowWidth: 0.035,
+  seamGlow: 0,
+  seamDark: 0.5,
+  bump: 1.3,
+  roughPanel: 0.8,
+  seed: 151,
+  stencilChance: 0.16,
+  stencilHeight: 0.12,
+  stencilLevel: 0.4,
+};
+
+/** 熔爐工區的耐火地磚：淺暖灰、1.25 m 格線，保留 5 m 發光線（速度感）。 */
+const forgeFloor: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.8,
+  variation: 0.05,
+  noise: 0.04,
+  pores: 0.25,
+  jointSpacing: 1.25,
+  jointWidth: 0.025,
+  crack: 0.3,
+  gridMeters: 0,
+  glowWidth: 0.05,
+  glowAlbedo: 0.35,
+  seed: 157,
+};
+
+/** 熔融表面：整面都是發光遮罩（glowWidth 大於半格），流動由材質的 glowFlow 做。 */
+const moltenSheet: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.7,
+  variation: 0.12,
+  noise: 0.06,
+  pores: 0,
+  jointSpacing: 5,
+  jointWidth: 0.004,
+  crack: 0.9,
+  crackWidth: 0.03,
+  gridMeters: 0,
+  glowWidth: 12,
+  glowAlbedo: 1,
+  bump: 1,
+  seed: 163,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -403,6 +460,9 @@ export const PATTERNS = {
   frostPanel,
   coolFloor,
   iceSheet,
+  forgePanel,
+  forgeFloor,
+  moltenSheet,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -684,6 +744,50 @@ export const LEVEL_MATERIALS = {
   coolFrost: { label: '結霜', color: 0xdae3ea, surface: 'concrete', pattern: 'iceSheet', roughness: 0.95, metalness: 0 },
   coolIce: { label: '冰面', color: 0x8fc4e0, surface: 'glass', pattern: 'iceSheet', roughness: 0.55, metalness: 0.05, wear: 0, grime: 0 },
   coolAccent: { label: '橘色塗裝（冷卻核心）', color: 0xe08a3c, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
+  // ── 熔爐工區（M5-04b）：暖白機台、石墨結構。與市區材質一一對應（FORGE_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
+  // 熔融（forgeMolten、glowMolten）是偏紅的深橘並緩慢流動，和弱點的暖橘色（#ff8a1a）分開。──
+  forgeFloor: { label: '耐火地磚', color: 0xd9d6d1, surface: 'concrete', pattern: 'forgeFloor', roughness: 0.85, metalness: 0.05, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.1, grime: 0.12, grimeHeight: 0.35, grimeColor: 0x9a8f86 },
+  forgeDeck: { label: '工作平台', color: 0xe0dedb, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.12, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.12, grime: 0.08, grimeColor: 0x9a8f86 },
+  forgeWall: {
+    label: '機台牆',
+    color: 0xe4e2df,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'forgePanel',
+    roughness: 0.85,
+    metalness: 0.2,
+    wear: 0.08,
+    grime: 0.14,
+    grimeHeight: 1.4,
+    grimeColor: 0xa3968b,
+    variation: 0.05,
+    variationMeters: 10,
+  },
+  forgeWallFar: { label: '遠景廠房', color: 0xdcd8d3, surface: 'metal', pattern: 'forgePanel', roughness: 0.9, metalness: 0.2, wear: 0, grime: 0, castShadow: false },
+  forgeRunWall: {
+    label: '跑牆面板（熔爐工區）',
+    color: 0xdcdfe2,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'wallPanel',
+    roughness: 0.6,
+    metalness: 0.2,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.3,
+    grime: 0.06,
+    grimeColor: 0x9a8f86,
+  },
+  forgeTrim: { label: '機台結構', color: 0x565b63, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.35, wearWidth: 0.03, wearColor: 0xb0aca6 },
+  forgeTrimFar: { label: '遠景結構', color: 0x62666d, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xb0aca6, castShadow: false },
+  forgeMachine: { label: '白色機殼', color: 0xe5e4e2, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.25, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.16, grime: 0.12, grimeHeight: 0.8, grimeColor: 0xa3968b },
+  forgeGlass: { label: '隔熱觀察窗', color: 0xf4e6d6, surface: 'glass', kind: 'glass', opacity: 0.22, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
+  forgeBasin: { label: '槽底耐火磚', color: 0xb9aea4, surface: 'concrete', pattern: 'forgeFloor', roughness: 0.85, metalness: 0.05 },
+  forgeCurb: { label: '基座', color: 0xd3cfc9, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.16, grimeHeight: 0.35, grimeColor: 0x9a8f86 },
+  forgeSlag: { label: '爐渣', color: 0x6f6862, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
+  forgeAccent: { label: '橘色塗裝（熔爐工區）', color: 0xd9743a, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
+  forgeBelt: { label: '輸送帶', color: 0x4a4e55, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.2 },
+  forgeMolten: { label: '熔融表面', color: 0x6a2412, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff3f10, emissiveIntensity: 9, wear: 0, grime: 0, castShadow: false, glowFlow: 0.22, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
+  glowMolten: { label: '發光條・熔融', color: 0xff5220, surface: 'metal', kind: 'glow', emissiveIntensity: 6.6 },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 

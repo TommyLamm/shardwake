@@ -158,6 +158,9 @@ import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms'
 import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { setupHazards } from '@/hazards/setup';
+import { setupForgeHazards } from '@/hazards/forgeSetup';
+import { FORGE_LOOK } from '@/world/looks/forgeLook';
+import { bindForgePanel } from '@/world/rooms/forgeWorks/panel';
 import { bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS } from '@/world/rooms/skyCity';
@@ -1013,6 +1016,20 @@ async function boot(ui: BootUi): Promise<void> {
     telegraphHooks: enemies.telegraphHooks,
     play: (id, at) => void audio.play(id, { position: at }),
   });
+  // ── 熔爐工區的機關（M5-04b）：熔融地面、輸送帶與液壓機 ──
+  const forgeHazards = setupForgeHazards({
+    game,
+    bus,
+    panel,
+    physics,
+    scene,
+    materials: library,
+    player,
+    health,
+    levelData: () => currentDataLevel()?.data,
+    telegraphHooks: enemies.telegraphHooks,
+    play: (id, at) => void audio.play(id, { position: at }),
+  });
   // ── 手雷與超載（M5-02）────────────────────────────────
   support = setupSupport({
     game,
@@ -1029,7 +1046,7 @@ async function boot(ui: BootUi): Promise<void> {
     modules: loot.backpack,
     weaponLevel: () => loot.backpack.equipped[weapons.activeSlot]?.itemLevel ?? 1,
     getSelf: () => health,
-    world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets, hazardHandles.vents],
+    world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets, hazardHandles.vents, forgeHazards],
     telegraphHooks: enemies.telegraphHooks,
     camera: cameraRig,
     pulseAberration: (strength, duration) => postfx.pulseAberration(strength, duration),
@@ -1381,6 +1398,7 @@ async function boot(ui: BootUi): Promise<void> {
     return biome?.look ?? 'daylight';
   };
   look.register(COOLANT_LOOK);
+  look.register(FORGE_LOOK);
   if (!look.setProfile(lookFor(level.id))) look.apply();
   bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
   game.addSystem(
@@ -2053,6 +2071,12 @@ async function boot(ui: BootUi): Promise<void> {
       if (look.profileId === COOLANT_LOOK.id) look.setProfile(COOLANT_LOOK.id);
     },
   });
+  bindForgePanel(panel, {
+    onBiomeChange: () => biomeSystem.attach(),
+    onLookChange: () => {
+      if (look.profileId === FORGE_LOOK.id) look.setProfile(FORGE_LOOK.id);
+    },
+  });
   // 調參面板「任務生成器」（M4-04）：種子、產生並前往、批次驗證、生成設定、除錯俯瞰圖（面板開著時顯示）。
   const missionPanel = new MissionPanel({
     panel,
@@ -2276,7 +2300,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ endgame, workshop: { ...workshop, screen: workshopScreen } },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
-        ...{ hazards: { ...hazardHandles, allRoomIds: ALL_ROOM_IDS } },
+        ...{ hazards: { ...hazardHandles, forge: forgeHazards, allRoomIds: ALL_ROOM_IDS } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };

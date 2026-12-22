@@ -5,9 +5,9 @@
 // 時間單位一律為秒、角度為度、距離為公尺。
 import type { DamageInfo, DefenseLayer } from '@/combat/Damage';
 
-/** 攻擊種類：旋轉雷射牆、追蹤飛彈、地面電弧區域、能量彈齊射、召喚護衛；霜環、落冰（M5-04a）。一個 Boss 每種最多一個。 */
-export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon' | 'ringWave' | 'icefall';
-export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon', 'ringWave', 'icefall'];
+/** 攻擊種類：旋轉雷射牆、追蹤飛彈、地面電弧區域、能量彈齊射、召喚護衛；霜環、落冰（M5-04a）；交替澆注、鍛擊、爐心爆燃（M5-04b）。一個 Boss 每種最多一個。 */
+export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon' | 'ringWave' | 'icefall' | 'pourLanes' | 'hammerfall' | 'heatBurst';
+export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon', 'ringWave', 'icefall', 'pourLanes', 'hammerfall', 'heatBurst'];
 
 /**
  * 攻擊頻道：同一個頻道同時只有一個攻擊（預警 → 作用 → 收招）。
@@ -155,7 +155,45 @@ export interface IcefallAttack extends BossAttackBase {
   edgeMult: number;
 }
 
-export type BossAttackDef = LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack | RingWaveAttack | IcefallAttack;
+/** 交替澆注（M5-04b）：地板切成等寬的平行道，奇數道與偶數道輪流澆注。站到還沒輪到的道上，下一拍換邊；空中與高處安全。 */
+export interface PourLanesAttack extends BossAttackBase {
+  kind: 'pourLanes';
+  laneWidth: number;
+  beats: number;
+  /** 兩拍的間隔（s）；下一拍從上一拍開始時就有預警，所以必須 ≥ BOSS_MIN_WARN 且大於 active。 */
+  interval: number;
+  /** 每一拍的澆注時間（s）、傷害間隔（s）與每次傷害。 */
+  active: number;
+  tick: number;
+  damage: number;
+  groundHeight: number;
+}
+
+/** 鍛擊（M5-04b）：每組先砸圓（半徑 radius，fallTime 後），再震外圈（radius–ringRadius，再 ringDelay 後）。先出去、再回來，或跳過外圈。 */
+export interface HammerfallAttack extends BossAttackBase {
+  kind: 'hammerfall';
+  sets: number;
+  setInterval: number;
+  fallTime: number;
+  radius: number;
+  height: number;
+  damage: number;
+  ringDelay: number;
+  ringRadius: number;
+  /** 震波的有效高度（m，必須低於跳躍高度）。 */
+  ringHeight: number;
+  ringDamage: number;
+}
+
+/** 爐心爆燃（M5-04b）：長預警後一次全場熱浪，與爐心之間有掩體就不受傷。晶核暴露期間不使用。 */
+export interface HeatBurstAttack extends BossAttackBase {
+  kind: 'heatBurst';
+  /** 熱浪的顯示時間（s；傷害只在放出的那一步判定）。 */
+  active: number;
+  damage: number;
+}
+
+export type BossAttackDef = PourLanesAttack | HammerfallAttack | HeatBurstAttack | LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack | RingWaveAttack | IcefallAttack;
 
 /** 核心暴露循環（第三階段）：關閉 → 開啟預警 → 暴露 → 關閉中 → 關閉…（s）。 */
 export interface CoreCycleDef {
@@ -307,6 +345,19 @@ export function validateBossDef(def: Readonly<BossDef>, knownEnemies: readonly s
       case 'icefall':
         if (!(a.count >= 1) || !pos(a.interval) || !pos(a.radius) || !pos(a.height)) errors.push(`${a.id}：數量、間隔、半徑、高度必須 > 0`);
         if (!(a.fallTime >= BOSS_MIN_WARN)) errors.push(`${a.id}：落下預警 ${a.fallTime} s 少於 ${BOSS_MIN_WARN} s`);
+        break;
+      case 'pourLanes':
+        if (!(a.beats >= 1) || !pos(a.laneWidth) || !pos(a.active) || !pos(a.tick)) errors.push(`${a.id}：拍數、道寬、澆注時間、傷害間隔必須 > 0`);
+        if (!(a.interval >= BOSS_MIN_WARN) || !(a.interval > a.active)) errors.push(`${a.id}：每拍間隔必須 ≥ ${BOSS_MIN_WARN} s 且大於澆注時間`);
+        break;
+      case 'hammerfall':
+        if (!(a.sets >= 1) || !pos(a.radius) || !pos(a.height) || !pos(a.ringHeight)) errors.push(`${a.id}：組數、半徑、高度必須 > 0`);
+        if (!(a.ringRadius > a.radius)) errors.push(`${a.id}：外圈半徑必須大於圓半徑`);
+        if (!(a.fallTime >= BOSS_MIN_WARN) || !(a.ringDelay >= BOSS_MIN_WARN)) errors.push(`${a.id}：落下與震波的預警必須 ≥ ${BOSS_MIN_WARN} s`);
+        if (!(a.setInterval >= a.fallTime + a.ringDelay)) errors.push(`${a.id}：每組間隔必須 ≥ 落下 + 震波延遲`);
+        break;
+      case 'heatBurst':
+        if (!pos(a.active) || !nonNeg(a.damage)) errors.push(`${a.id}：顯示時間必須 > 0、傷害必須 ≥ 0`);
         break;
       case 'summon':
         if (!(a.count >= 1) || !(a.maxAlive >= 1)) errors.push(`${a.id}：召喚數不合法`);

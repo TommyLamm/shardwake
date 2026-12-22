@@ -333,12 +333,17 @@ export class AudioEventBinder implements GameSystem {
         else if (e.kind === 'arcZones') this.play('boss.arcWarn');
         else if (e.kind === 'volley') this.play('enemy.charge', 0, e.position);
         else if (e.kind === 'ringWave' || e.kind === 'icefall') this.play('boss.frostWarn', 0, e.position);
+        else if (e.kind === 'pourLanes' || e.kind === 'hammerfall') this.play('boss.castWarn', 0, e.position);
+        else if (e.kind === 'heatBurst') this.play('boss.burstWarn', 0, e.position);
         else if (e.kind === 'summon') this.play('encounter.warp', -2, e.position);
       } else if (e.stage === 'fire') {
         if (e.kind === 'laserWalls') this.play('boss.laserFire', 0, e.position);
         else if (e.kind === 'arcZones') this.play('boss.arcActive');
         else if (e.kind === 'ringWave') this.play('boss.frostRing', 0, e.position);
         else if (e.kind === 'icefall') this.play('boss.icefall', 0, e.position);
+        else if (e.kind === 'pourLanes') this.play('boss.pour');
+        else if (e.kind === 'hammerfall') this.play('boss.hammer', 0, e.position);
+        else if (e.kind === 'heatBurst') this.play('boss.burst', 0, e.position);
       }
     });
     on('boss:missile', (e) => {
