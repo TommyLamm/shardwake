@@ -42,12 +42,20 @@ export const ENEMY_DIFFICULTY: EnemyDifficultyConfig = {
     { name: '困難', health: 1.35, damage: 1.2, speed: 1.05, reaction: 0.85, spread: 0.8, levelBonus: 3, eliteChance: 0.12, eliteAffixMin: 1, eliteAffixMax: 2, budget: 1.2, pressure: 1.15 },
     { name: '專家', health: 1.8, damage: 1.45, speed: 1.1, reaction: 0.72, spread: 0.65, levelBonus: 6, eliteChance: 0.2, eliteAffixMin: 1, eliteAffixMax: 2, budget: 1.4, pressure: 1.3 },
     { name: '大師', health: 2.4, damage: 1.75, speed: 1.15, reaction: 0.6, spread: 0.5, levelBonus: 10, eliteChance: 0.3, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.6, pressure: 1.45 },
+    // M5-03：難度 5–10（索引 4–9）。血量 = 物品等級加成的武器傷害成長（1.07^levelBonus）再多一些；傷害配合護盾容量的成長溫和增加；
+    // 敵人數量（budget、pressure）只小幅增加，難度來自精英、血量與傷害，效能不隨難度失控。
+    { name: '夢魘', health: 3.3, damage: 2, speed: 1.17, reaction: 0.57, spread: 0.47, levelBonus: 14, eliteChance: 0.34, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.65, pressure: 1.5 },
+    { name: '深淵', health: 4.5, damage: 2.25, speed: 1.19, reaction: 0.54, spread: 0.44, levelBonus: 18, eliteChance: 0.38, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.7, pressure: 1.54 },
+    { name: '裂隙', health: 6.5, damage: 2.5, speed: 1.21, reaction: 0.51, spread: 0.42, levelBonus: 23, eliteChance: 0.42, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.75, pressure: 1.58 },
+    { name: '湮滅', health: 9.4, damage: 2.75, speed: 1.23, reaction: 0.48, spread: 0.4, levelBonus: 28, eliteChance: 0.46, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.8, pressure: 1.62 },
+    { name: '虛空', health: 14.4, damage: 3, speed: 1.25, reaction: 0.46, spread: 0.38, levelBonus: 34, eliteChance: 0.5, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.85, pressure: 1.66 },
+    { name: '終焉', health: 22, damage: 3.3, speed: 1.27, reaction: 0.44, spread: 0.36, levelBonus: 40, eliteChance: 0.55, eliteAffixMin: 2, eliteAffixMax: 3, budget: 1.9, pressure: 1.7 },
   ],
 };
 
 export const DIFFICULTY_TIER_PANEL: ConfigSchema<DifficultyTier> = {
   name: { label: '名稱', readonly: true },
-  health: { label: '血量倍率', min: 0.1, max: 10, step: 0.05 },
+  health: { label: '血量倍率', min: 0.1, max: 60, step: 0.05 },
   damage: { label: '傷害倍率', min: 0.1, max: 10, step: 0.05 },
   speed: { label: '速度倍率', min: 0.5, max: 2, step: 0.01 },
   reaction: { label: '反應時間倍率', min: 0.1, max: 3, step: 0.01 },
@@ -65,6 +73,12 @@ export function difficultyTier(level: number, cfg: Readonly<EnemyDifficultyConfi
   const n = cfg.tiers.length;
   if (n === 0) return null;
   return cfg.tiers[clampTierIndex(level, n)]!;
+}
+
+/** 介面上的難度：數字（索引 0 → 1）加名稱，例如「2 困難」（M5-03）。 */
+export function difficultyLabel(level: number, cfg: Readonly<EnemyDifficultyConfig> = ENEMY_DIFFICULTY): string {
+  const t = difficultyTier(level, cfg);
+  return t ? `${clampTierIndex(level, cfg.tiers.length) + 1} ${t.name}` : String(level + 1);
 }
 
 /** 難度階級夾到 0..n−1 的整數（NaN → 0）。 */

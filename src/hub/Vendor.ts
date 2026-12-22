@@ -63,12 +63,13 @@ export function vendorSeed(refresh: number, cfg: Readonly<VendorConfig> = VENDOR
 
 /**
  * 生成庫存（純函式：同一個任務次數與設定 → 完全相同的物品）。武器在前、模組在後，各自依稀有度（高到低）排序。
- * 物品的 acquiredAt 為 0（買入時才寫入）。
+ * 物品的 acquiredAt 為 0（買入時才寫入）。levelBonus：最高已解鎖難度的等級加成（M5-03）。
  */
-export function generateStock(refresh: number, cfg: Readonly<VendorConfig> = VENDOR_CONFIG): GearItem[] {
+export function generateStock(refresh: number, cfg: Readonly<VendorConfig> = VENDOR_CONFIG, levelBonus = 0): GearItem[] {
+  const base = Math.round(cfg.level + Math.max(0, cfg.levelFollow) * Math.max(0, levelBonus));
   const rng = new Rng(vendorSeed(refresh, cfg));
   const pickRarity = (): RarityId => rng.weighted(RARITY_IDS, (id) => cfg.rarityWeights[id] ?? 0) ?? 'uncommon';
-  const pickLevel = (): number => Math.max(1, Math.min(50, Math.round(cfg.level) + rng.int(cfg.levelOffsetMin, cfg.levelOffsetMax)));
+  const pickLevel = (): number => Math.max(1, Math.min(50, base + rng.int(cfg.levelOffsetMin, cfg.levelOffsetMax)));
   const weapons: GearItem[] = [];
   const uids = new Set<string>();
   for (let i = 0; i < Math.max(0, Math.floor(cfg.weaponStock)); i++) {
@@ -98,11 +99,14 @@ export function generateStock(refresh: number, cfg: Readonly<VendorConfig> = VEN
 export interface VendorOptions {
   config?: VendorConfig;
   now?: () => number;
+  /** 最高已解鎖難度的等級加成（M5-03；補貨時讀取）。 */
+  levelBonus?: () => number;
 }
 
 export class Vendor {
   readonly config: VendorConfig;
   private readonly now: () => number;
+  private readonly levelBonus: () => number;
   private state: VendorState = { refresh: -1, stock: [], buyback: [] };
   private readonly listeners = new Set<(e: VendorEvent) => void>();
   /** 內容改變的次數（存檔與介面比對用）。 */
@@ -111,6 +115,7 @@ export class Vendor {
   constructor(options: VendorOptions = {}) {
     this.config = options.config ?? VENDOR_CONFIG;
     this.now = options.now ?? (() => Date.now());
+    this.levelBonus = options.levelBonus ?? (() => 0);
   }
 
   get refreshIndex(): number {
@@ -143,7 +148,7 @@ export class Vendor {
     const n = Math.max(0, Math.floor(Number.isFinite(missionCount) ? missionCount : 0));
     if (this.state.refresh === n) return false;
     this.state.refresh = n;
-    this.state.stock = generateStock(n, this.config);
+    this.state.stock = generateStock(n, this.config, this.levelBonus());
     this.changed();
     this.emit({ type: 'refresh', refresh: n });
     return true;

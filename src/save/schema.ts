@@ -45,6 +45,10 @@
 //   同樣是「加欄位」的相容變更，格式仍是 1：舊版本把它當成不認得的頂層欄位原樣保留；沒有 missions 的舊存檔讀成空的紀錄
 //   （第一次開任務終端時從固定的種子序列起點產生種子）。不認得的欄位原樣保留；不是物件時整個欄位原樣保留。
 //   任務進行中的狀態不寫進存檔：任務中重新整理會回到錨點站，已拾取的物品（背包、晶幣）照常保留，沒有完成獎勵。
+// - M5-03 的 endgame（已解鎖的難度數、深潛紀錄、每週挑戰）與物品的 crafts（改造次數）同樣是「加欄位」的相容變更，格式仍是 1：
+//   endgame：{ unlocked, delve: { deepest, deepestTier, dives, extracted, lost }, weekly: { week, bestTime, clears } }。新存檔一定寫出
+//   unlocked: 1；沒有 endgame 的存檔一律是 M5-02 以前的舊存檔，讀成「難度 1–4 已解鎖」（LEGACY_UNLOCKED_TIERS），不會失去原本能選的難度。
+//   舊版本把 endgame 當成不認得的頂層欄位原樣保留；物品的 crafts 會被舊版本丟掉（製作結果保留，只有改造次數歸零）。
 // - 雲端存檔（M5-05）：data ≤ 64 KiB、≤ 32 層、只含有限數字；滿背包（60 件 + 5 欄）約 40 KiB（測試檢查）。
 import { MODULE_ITEM_FORMAT, parseModule, serializeModule, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_SLOT_IDS, moduleSlotRecord, type ModuleSlotId } from '@/gear/ModuleTables';
@@ -150,6 +154,33 @@ export function emptyMissions(): SavedMissions {
   return { completed: 0, failed: 0, abandoned: 0, xp: 0, credits: 0, bestTime: 0, seed: 0, seedState: 0, selection: null, last: null, extra: {} };
 }
 
+/** 終局進度（M5-03）。 */
+export interface SavedEndgame {
+  /** 已解鎖的難度數（1 = 只有難度 1；比目前的難度表大時原樣保留）。 */
+  unlocked: number;
+  delve: {
+    /** 完成過的最深層數（0 = 還沒有）與當時的難度階級（索引）。 */
+    deepest: number;
+    deepestTier: number;
+    /** 下潛次數、撤離次數、失去獎金池的次數。 */
+    dives: number;
+    extracted: number;
+    lost: number;
+    extra: JsonObject;
+  };
+  /** 每週挑戰（null = 沒有紀錄）：UTC 週序號、最佳時間（秒）、完成次數。 */
+  weekly: { week: number; bestTime: number; clears: number; extra: JsonObject } | null;
+  extra: JsonObject;
+}
+
+/** M5-02 以前的存檔（沒有 endgame 欄位）視為已解鎖的難度數。 */
+export const LEGACY_UNLOCKED_TIERS = 4;
+export const DELVE_RECORD_FIELDS = ['deepest', 'deepestTier', 'dives', 'extracted', 'lost'] as const;
+
+export function emptyEndgame(unlocked = 1): SavedEndgame {
+  return { unlocked, delve: { deepest: 0, deepestTier: 0, dives: 0, extracted: 0, lost: 0, extra: {} }, weekly: null, extra: {} };
+}
+
 /** Boss 戰紀錄（M3-04；id → 紀錄）。 */
 export interface BossRecord {
   /** 開始挑戰次數。 */
@@ -193,6 +224,8 @@ export interface SaveData {
   vendor: SavedVendor | null;
   /** 任務紀錄（M4-05；null = 還沒有任務紀錄）。 */
   missions: SavedMissions | null;
+  /** 終局進度（M5-03）。 */
+  endgame: SavedEndgame;
   preserved: SavePreserved;
 }
 
@@ -223,11 +256,12 @@ export function createSaveData(now: number, weaponSlots = 0): SaveData {
     stash: [],
     vendor: null,
     missions: null,
+    endgame: emptyEndgame(),
     preserved: emptyPreserved(),
   };
 }
 
-const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses', 'stash', 'vendor', 'missions']);
+const KNOWN_TOP = new Set(['format', 'savedAt', 'gameVersion', 'profile', 'inventory', 'equipped', 'currencies', 'ammo', 'unlocks', 'progression', 'stats', 'loot', 'bosses', 'stash', 'vendor', 'missions', 'endgame']);
 const KNOWN_PROFILE = new Set(['createdAt', 'playTime']);
 const KNOWN_EQUIPPED = new Set(['weapons', 'activeSlot', 'modules']);
 
@@ -402,6 +436,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
   const stash = parseStash(s.stash, preserved, warnings, itemMigrations, moduleMigrations);
   const vendor = parseVendor(s.vendor, preserved, warnings, itemMigrations, moduleMigrations);
   const missions = parseMissions(s.missions, preserved, warnings);
+  const endgame = parseEndgame(s.endgame, preserved, warnings);
 
   const meta: Partial<SaveMeta> = {};
   if (finite(s.savedAt)) meta.savedAt = s.savedAt;
@@ -423,6 +458,7 @@ export function parseSave(raw: unknown, options: ParseSaveOptions = {}): ParseSa
       stash,
       vendor,
       missions,
+      endgame,
       preserved,
     },
     format,
@@ -470,6 +506,8 @@ export function serializeSave(d: Readonly<SaveData>, meta: SaveMeta, format: num
     ...serializeHub(d),
     // M4-05：任務紀錄（沒有時不寫）。
     ...(d.missions ? { missions: serializeMissions(d.missions) } : {}),
+    // M5-03：終局進度（一定寫出；原本不是物件的內容在有新進度之前原樣保留）。
+    endgame: d.preserved.fields.endgame !== undefined && isUntouchedEndgame(d.endgame) ? d.preserved.fields.endgame : serializeEndgame(d.endgame),
   };
 }
 
@@ -507,6 +545,58 @@ function parseMissions(raw: unknown, preserved: SavePreserved, warnings: string[
   } else if (sel !== undefined && sel !== null) warnings.push('missions.selection 不是物件，已略過');
   if (isJsonObject(raw.last)) out.last = cloneJson(raw.last);
   out.extra = cloneJson(pickUnknown(raw, new Set([...MISSION_RECORD_FIELDS, 'selection', 'last'])));
+  return out;
+}
+
+function isUntouchedEndgame(e: Readonly<SavedEndgame>): boolean {
+  return e.unlocked === LEGACY_UNLOCKED_TIERS && e.weekly === null && DELVE_RECORD_FIELDS.every((k) => e.delve[k] === 0);
+}
+
+function serializeEndgame(e: Readonly<SavedEndgame>): JsonObject {
+  const n = (v: number): number => Math.max(0, Math.round(v));
+  const delve: JsonObject = { ...e.delve.extra };
+  for (const k of DELVE_RECORD_FIELDS) delve[k] = n(e.delve[k]);
+  const out: JsonObject = { ...e.extra, unlocked: Math.max(1, n(e.unlocked)) };
+  // 原本不是物件的 delve 放在 extra：有新紀錄之前原樣寫回。
+  if (e.extra.delve === undefined || DELVE_RECORD_FIELDS.some((k) => e.delve[k] > 0)) out.delve = delve;
+  if (e.weekly) out.weekly = { ...e.weekly.extra, week: n(e.weekly.week), bestTime: Math.round(e.weekly.bestTime * 10) / 10, clears: n(e.weekly.clears) };
+  return out;
+}
+
+/** 解讀 endgame：沒有這個欄位（或無法解讀）= 舊存檔，難度 1–4 已解鎖；不認得的欄位放進 extra。 */
+function parseEndgame(raw: unknown, preserved: SavePreserved, warnings: string[]): SavedEndgame {
+  const out = emptyEndgame(LEGACY_UNLOCKED_TIERS);
+  if (raw === undefined || raw === null) return out;
+  if (!isJsonObject(raw)) {
+    warnings.push('endgame 不是物件，原樣保留');
+    preserved.fields.endgame = cloneJson(raw) as JsonObject;
+    return out;
+  }
+  if (finite(raw.unlocked) && raw.unlocked >= 1) out.unlocked = Math.floor(raw.unlocked);
+  else warnings.push('endgame.unlocked 不是正數，視為舊存檔');
+  if (isJsonObject(raw.delve)) {
+    for (const k of DELVE_RECORD_FIELDS) {
+      const v = raw.delve[k];
+      if (finite(v) && v >= 0) out.delve[k] = Math.floor(v);
+      else if (v !== undefined) warnings.push(`endgame.delve.${k} 不是非負數，已略過`);
+    }
+    out.delve.extra = cloneJson(pickUnknown(raw.delve, new Set(DELVE_RECORD_FIELDS)));
+  }
+  if (isJsonObject(raw.weekly) && finite(raw.weekly.week) && raw.weekly.week >= 0) {
+    const w = raw.weekly;
+    out.weekly = { week: Math.floor(w.week as number), bestTime: nonNeg(w.bestTime, 0), clears: Math.floor(nonNeg(w.clears, 0)), extra: cloneJson(pickUnknown(w, new Set(['week', 'bestTime', 'clears']))) };
+  }
+  const known = new Set(['unlocked', 'delve', 'weekly']);
+  out.extra = cloneJson(pickUnknown(raw, known));
+  // 型別不對的子欄位也原樣保留（有新紀錄時才取代）。
+  if (raw.delve !== undefined && !isJsonObject(raw.delve)) {
+    warnings.push('endgame.delve 不是物件，原樣保留');
+    out.extra.delve = cloneJson(raw.delve) as JsonObject;
+  }
+  if (raw.weekly !== undefined && raw.weekly !== null && out.weekly === null) {
+    warnings.push('endgame.weekly 無法解讀，原樣保留');
+    out.extra.weekly = cloneJson(raw.weekly) as JsonObject;
+  }
   return out;
 }
 

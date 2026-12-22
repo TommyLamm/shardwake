@@ -1,5 +1,6 @@
 // AI 的全域設定（M3-01）：更新分頻、活躍上限、聽覺、警報分享、預警規則、除錯顯示。各敵人的數值在 EnemyDef（ai/EnemyDef.ts）。
 // 全部可在調參面板「AI」調整（不存檔）。
+import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 
 export interface AiConfig {
@@ -85,7 +86,7 @@ export const AI_PANEL: ConfigSchema<AiConfig> = {
   avoidanceQuality: { label: '避障品質', min: 0, max: 3, step: 1 },
   boltCapacity: { label: '投射物池（重新載入生效）', readonly: true },
   ordnanceCapacity: { label: '拋射物池（重新載入生效）', readonly: true },
-  difficulty: { label: '難度（之後生成）', options: { 標準: 0, 困難: 1, 專家: 2, 大師: 3 }, description: '血量、傷害、速度、反應、精準度的倍率（AI/難度）' },
+  difficulty: { label: '難度（之後生成）', options: Object.fromEntries(ENEMY_DIFFICULTY.tiers.map((x, i) => [x.name, i])), description: '血量、傷害、速度、反應、精準度的倍率（AI/難度）' },
 };
 
 /** 除錯顯示（調參面板「AI/除錯顯示」）。 */

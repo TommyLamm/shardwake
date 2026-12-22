@@ -7,8 +7,9 @@
 // - 獎勵：完成時發經驗（任務紀錄）與晶幣（背包）；完成與失敗都算一次任務返回（軍需官補貨），放棄不算。結果確定時立即存檔。
 // - 任務進行中的狀態不存檔：重新整理 → 錨點站（SceneFlow 不寫網址），沒有完成獎勵，已拾取的物品早已存進背包。
 import type { EnemyManager } from '@/ai/EnemyManager';
-import { difficultyTier } from '@/ai/difficulty';
+import { difficultyLabel } from '@/ai/difficulty';
 import { enemyDefById } from '@/ai/enemies/roster';
+import type { Endgame } from '@/endgame/setup';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game, type GameSystem } from '@/core/Game';
@@ -73,7 +74,9 @@ export interface MissionSetupOptions {
   /** 目前的任務地圖（不是任務地圖時 null）。 */
   level(): MissionLevel | null;
   gateMaterial(): THREE.Material;
-  boss: { start(difficulty: number): boolean; stop(): void };
+  boss: { start(difficulty: number, scale?: Readonly<{ health: number; damage: number }>): boolean; stop(): void };
+  /** 難度解鎖、深潛與每週挑戰（M5-03）。 */
+  endgame: Endgame;
   /** 遭遇戰獎勵的掉落（上傳完成時；沿用遭遇戰的 onReward）。 */
   dropReward(def: EncounterDef, at: Readonly<Vec3Like>, difficulty: number): void;
   addCredits(n: number): void;
@@ -98,7 +101,11 @@ export interface MissionHandles {
   config: typeof MISSION_FLOW_CONFIG;
   /** 任務終端出發。 */
   depart(seed: number, sel: MissionSelection): void;
-  /** 重新開始目前的任務（同一個種子與選擇）。 */
+  /** 開始深潛（第 1 層）、繼續下一層、每週挑戰（M5-03）；條件不符時回傳 false。 */
+  departDelve(seed: number, difficulty: number): boolean;
+  continueDelve(): boolean;
+  departWeekly(): boolean;
+  /** 重新開始目前的任務（同一個種子與選擇；深潛從第 1 層重新開始）。 */
   restart(): boolean;
   /** 結算 → 錨點站。 */
   toHub(): void;
@@ -131,7 +138,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   const progress = new MissionProgress();
   o.save.register(missionsParticipant(progress));
   let lastProgressVersion = progress.version;
-  const tierName = (i: number): string => difficultyTier(i)?.name ?? String(i);
+  const tierName = (i: number): string => difficultyLabel(i);
 
   // ── 遭遇戰（房間、上傳防守）──
   let encounterRoom: number | null = null;
@@ -221,7 +228,9 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     },
     setGate: () => undefined,
     startBoss: (difficulty) => {
-      const ok = o.boss.start(difficulty);
+      const layer = flow.run ? o.endgame.layerOf(flow.run) : null;
+      const frenzy = flow.run?.selection.modifiers.includes('frenzy') ? cfg.modifiers.frenzy.damageMult : 1;
+      const ok = o.boss.start(difficulty, { health: layer?.bossHealth ?? 1, damage: (layer?.damage ?? 1) * frenzy });
       if (ok) o.message(t('mission.msg.bossWake'), { key: 'mission', tone: 'warn', duration: 2.5 });
       return ok;
     },
@@ -245,14 +254,20 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     config: cfg,
     onKill: (run, id) => o.xp?.kill(run, id),
     onStage: (run, stage) => o.xp?.stage(run, stage),
+    rewardScale: (run) => o.endgame.layerOf(run)?.reward ?? 1,
     onResult: (run, data) => {
       lastDebrief.data = data;
-      if (data.result === 'success') {
+      // M5-03：解鎖下一級難度；深潛的晶幣先放進獎金池（撤離才發放），一次下潛只算一次任務返回。
+      const dive = o.endgame.settle(run, data);
+      if (data.result === 'success' && !dive) {
         if (data.reward.credits > 0) o.addCredits(data.reward.credits);
       }
-      progress.record(data);
+      progress.record(dive ? { ...data, reward: { ...data.reward, credits: 0 } } : data);
       o.xp?.settle(run, data);
-      if (data.result !== 'abandoned') o.completeMission();
+      if (data.result === 'failed' || (data.result === 'success' && !dive)) o.completeMission();
+      if (dive && data.result !== 'success') progress.finishSeed(o.endgame.delve.rootSeed);
+      // 先標記再寫入：深潛的一層沒有其他存檔觸發，最深層數與解鎖也要當下存檔。
+      o.save.request('mission');
       void o.save.flush('mission');
       console.info(`[shardwake] 任務 ${run.mission.seedText} ${data.result}：${data.stats.time.toFixed(1)} s、擊毀 ${data.stats.kills}、經驗 ${data.reward.xp}、晶幣 ${data.reward.credits}`);
     },
@@ -288,11 +303,18 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
           { stat: 'armor', mul: m.shieldBoost.armorMult },
         ]
       : [];
+    if (!run) return;
+    // M5-03：深潛的層數倍率與深潛修飾詞。
+    const layer = o.endgame.layerOf(run);
+    if (layer) o.enemies.globalMods.push({ stat: 'health', mul: layer.health }, { stat: 'damage', mul: layer.damage });
+    if (mods.includes('frenzy')) o.enemies.globalMods.push({ stat: 'damage', mul: m.frenzy.damageMult }, { stat: 'speed', mul: m.frenzy.speedMult });
+    if (mods.includes('attrition')) run.respawnsLeft = Math.max(Math.min(1, run.respawnsLeft), run.respawnsLeft - Math.round(m.attrition.respawns));
   };
 
   // ── 關卡載入與卸載 ──
   const onLevelLoaded = (): void => {
     const lvl = o.level();
+    o.endgame.levelLoaded(lvl?.mission.seed ?? null);
     if (!lvl) {
       if (flow.state === 'deploy') flow.cancelDeploy();
       return;
@@ -345,6 +367,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   const hudOpts = {
     flow,
     difficultyName: tierName,
+    runLabel: () => (flow.run ? o.endgame.runLabel(flow.run) : ''),
     view: () => (o.player.enabled ? { x: o.player.position.x, y: o.player.position.y, z: o.player.position.z, yaw: o.viewYaw() } : null),
   };
   o.hud.add(new MissionObjectiveWidget(hudOpts));
@@ -368,6 +391,26 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     { title: '放棄任務', onClick: () => void handles.abandon() },
   ]);
 
+  /** 出發：記下選擇、存檔、前往任務地圖。 */
+  const launch = (seed: number, sel: MissionSelection): void => {
+    flow.deploy(seed, sel);
+    void o.save.flush('mission');
+    o.travel(`mission:${seedKey(seed)}`, { force: true });
+  };
+  /** 深潛撤離（只在完成一層之後）：發放獎金池，算一次任務返回。 */
+  const extractDelve = (): boolean => {
+    const root = o.endgame.delve.rootSeed;
+    const bank = o.endgame.extractDelve();
+    if (!bank) return false;
+    progress.finishSeed(root);
+    o.addCredits(bank.credits);
+    progress.addCredits(bank.credits);
+    o.completeMission();
+    o.save.request('delve');
+    void o.save.flush('delve');
+    return true;
+  };
+
   const handles: MissionHandles & GameSystem = {
     name: 'missionFlow',
     order: SystemOrder.world + 5,
@@ -384,36 +427,63 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
         lastProgressVersion = progress.version;
         o.save.request('missions');
       }
+      o.endgame.update();
     },
     depart: (seed, sel) => {
       progress.setSeed(seed);
       progress.setSelection(sel);
-      flow.deploy(seed, sel);
-      void o.save.flush('mission');
-      o.travel(`mission:${seedKey(seed)}`, { force: true });
+      o.endgame.reset();
+      launch(seed, sel);
+    },
+    departDelve: (seed, difficulty) => {
+      const layer = o.endgame.startDelve(seed, difficulty);
+      if (!layer) return false;
+      progress.setSeed(seed);
+      launch(layer.seed, layer.selection);
+      return true;
+    },
+    continueDelve: () => {
+      const layer = o.endgame.delve.next();
+      if (!layer) return false;
+      launch(layer.seed, layer.selection);
+      return true;
+    },
+    departWeekly: () => {
+      const w = o.endgame.startWeekly();
+      if (!w) return false;
+      launch(w.seed, w.selection);
+      return true;
     },
     restart: () => {
       const run = flow.run;
       const lvl = o.level();
       if (!lvl) return false;
       const sel = run ? cloneSelection(run.selection) : cloneSelection(progress.selection);
+      extractDelve();
       if (run && flow.inProgress) {
         // 重新開始 = 放棄這一次（不顯示結算）。
         quiet = true;
         flow.abandon();
         quiet = false;
       }
+      const again = o.endgame.restartDelve();
+      if (again) {
+        launch(again.seed, again.selection);
+        return true;
+      }
       flow.deploy(lvl.mission.seed, sel);
       o.travel(`mission:${seedKey(lvl.mission.seed)}`, { force: true });
       return true;
     },
     toHub: () => {
+      extractDelve();
       flow.end();
       o.travel('hub');
     },
     abandon: () => flow.abandon(),
     abandonQuietly: () => {
       if (!flow.inProgress) {
+        extractDelve();
         flow.end();
         return false;
       }

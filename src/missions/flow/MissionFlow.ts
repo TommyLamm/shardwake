@@ -207,6 +207,8 @@ export interface MissionFlowOptions {
   onStage?: (run: MissionRun, stage: 'primary' | 'boss') => void;
   /** 任務中由玩家擊毀一個敵人（M5-01：擊毀經驗）。 */
   onKill?: (run: MissionRun, enemyId: string) => void;
+  /** 獎勵的額外倍率（M5-03 深潛的層數；省略 = 1）。 */
+  rewardScale?: (run: MissionRun) => number;
   /** 進入結算（顯示畫面）。 */
   onDebrief?: (run: MissionRun, data: DebriefData) => void;
 }
@@ -592,7 +594,7 @@ export class MissionFlow {
     run.reason = reason;
     run.endTimer = 0;
     const s = run.stats;
-    const reward = computeReward(run.selection, { result, kills: s.kills, respawnsUsed: s.respawnsUsed, bossDefeated: s.bossDefeated }, this.cfg);
+    const reward = computeReward(run.selection, { result, kills: s.kills, respawnsUsed: s.respawnsUsed, bossDefeated: s.bossDefeated, depthMult: this.o.rewardScale?.(run) ?? 1 }, this.cfg);
     run.debrief = {
       result,
       reason,

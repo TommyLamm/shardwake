@@ -161,6 +161,9 @@ import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { StashScreen } from '@/ui/stash/StashScreen';
 import { VendorScreen } from '@/ui/vendor/VendorScreen';
 import { setupProgression } from '@/progression/setup';
+import { setupEndgame, type Endgame } from '@/endgame/setup';
+import { setupWorkshop } from '@/crafting/setup';
+import { WorkshopScreen } from '@/ui/workshop/WorkshopScreen';
 import { weaponModsFrom } from '@/progression/SkillSystem';
 import { SkillScreen } from '@/ui/skills/SkillScreen';
 import './style.css';
@@ -169,6 +172,7 @@ import './ui/menu.css';
 import './ui/inventory/inventory.css';
 import './ui/skills/skills.css';
 import './ui/hub/hub.css';
+import './ui/workshop/workshop.css';
 
 interface BootUi {
   app: HTMLElement;
@@ -1536,9 +1540,11 @@ async function boot(ui: BootUi): Promise<void> {
       const here = sceneFlow.here;
       const room = roomOfTarget(here) !== null;
       const mission = missionOfTarget(here) !== null;
+      // M5-03：深潛途中離開或重來會失去獎金池，按鈕上寫明。
+      const dive = mission && endgame.delve.state === 'layer';
       return {
-        travel: here === 'hub' ? t('menu.travelTraining') : here === 'training' || room || mission ? t('menu.travelHub') : null,
-        restart: here === 'hub' ? t('menu.restartHub') : room ? t('menu.restartRoom') : mission ? t('menu.restartMission') : t('menu.restartTraining'),
+        travel: dive ? t('menu.travelHubDelve') : here === 'hub' ? t('menu.travelTraining') : here === 'training' || room || mission ? t('menu.travelHub') : null,
+        restart: here === 'hub' ? t('menu.restartHub') : room ? t('menu.restartRoom') : dive ? t('menu.restartDelve') : mission ? t('menu.restartMission') : t('menu.restartTraining'),
         timeTrial: here !== 'hub' && !room && !mission,
         abandon: mission && Boolean(missionHandles?.flow.inProgress),
       };
@@ -1658,6 +1664,24 @@ async function boot(ui: BootUi): Promise<void> {
   // 關閉流程與背包相同。場景切換（錨點站 ↔ 訓練室）由 SceneFlow 負責：載入畫面、存檔、卸載與重建、出生點、預熱。
   const openHubScreen = (screen: HubScreen): boolean => (game.mode === 'playing' ? game.pause(screen) : false);
   const closeHubScreen = (screen: HubScreen, relock: boolean): void => closeScreenFor(screen, relock);
+  // M5-03：難度解鎖、深潛、每週挑戰（endgame/）；軍需官的庫存等級與工坊的強化上限也讀解鎖進度，所以在錨點站之前建立。
+  const endgame: Endgame = setupEndgame({
+    panel,
+    save: saveSystem,
+    addShards: (n) => void loot.backpack.addShards(n),
+    baseLevel: () => TRAINING_LOOT_CONFIG.level,
+    message: (text, opts) => hudMessages.push(text, opts),
+  });
+  const workshop = setupWorkshop({
+    inventory: loot.inventory,
+    weapons,
+    toDef: toWeaponDef,
+    gear: gearHandles.gear,
+    stats: loot.itemStats,
+    save: saveSystem,
+    unlocked: () => endgame.progress.unlocked,
+    panel,
+  });
   let travelTo = (_target: TravelTarget, _spawnId?: string, _opts?: { force?: boolean }): void => {};
   const hubHandles = setupHub({
     game,
@@ -1671,6 +1695,7 @@ async function boot(ui: BootUi): Promise<void> {
     openScreen: openHubScreen,
     travel: (target, spawnId) => travelTo(target, spawnId),
     keyLabel: (action) => bindings.labelFor(action),
+    unlockedTiers: () => endgame.progress.unlocked,
     message: (text, opts) => hudMessages.push(text, opts),
   });
   const vendorScreen = menu.register(
@@ -1695,6 +1720,16 @@ async function boot(ui: BootUi): Promise<void> {
       toPause: () => closeHubScreen('stash', false),
     }),
   ) as StashScreen;
+  const workshopScreen = menu.register(
+    new WorkshopScreen({
+      workshop,
+      inventory: loot.inventory,
+      stats: loot.itemStats,
+      bindings,
+      close: () => closeHubScreen('workshop', true),
+      toPause: () => closeHubScreen('workshop', false),
+    }),
+  ) as WorkshopScreen;
   const terminalScreen = menu.register(
     new TerminalScreen({
       bindings,
@@ -1710,7 +1745,25 @@ async function boot(ui: BootUi): Promise<void> {
       record: () => missionHandles!.progress,
       depart: (seed, sel) => {
         closeHubScreen('terminal', true);
-        missionHandles!.depart(seed, sel);
+        missionHandles!.depart(seed, endgame.progress.clampSelection(sel));
+      },
+      endgame: {
+        unlocked: () => endgame.progress.unlocked,
+        delveOpen: endgame.delveOpen,
+        delveTiers: () => endgame.config.delve.unlockTiers,
+        delveRecord: () => endgame.progress.delve,
+        departDelve: (seed, difficulty) => {
+          if (!endgame.delveOpen()) return;
+          closeHubScreen('terminal', true);
+          missionHandles!.departDelve(seed, difficulty);
+        },
+        weekly: endgame.weekly,
+        weeklyRecord: () => endgame.progress.weekly,
+        departWeekly: () => {
+          if (!endgame.weeklyOpen()) return;
+          closeHubScreen('terminal', true);
+          missionHandles!.departWeekly();
+        },
       },
       toTraining: () => {
         closeHubScreen('terminal', true);
@@ -1825,6 +1878,7 @@ async function boot(ui: BootUi): Promise<void> {
     go();
   };
   missionHandles = setupMissionFlow({
+    endgame,
     game,
     bus,
     panel,
@@ -1842,7 +1896,7 @@ async function boot(ui: BootUi): Promise<void> {
     message: (text, opts) => hudMessages.push(text, opts),
     level: () => (levels.current instanceof MissionLevel ? levels.current : null),
     gateMaterial: () => library.material('hazard'),
-    boss: { start: (d) => bossHandles.start(d), stop: () => bossHandles.stop() },
+    boss: { start: (d, scale) => bossHandles.start(d, scale), stop: () => bossHandles.stop() },
     dropReward: (def, at, difficulty) => {
       const tier = ENEMY_DIFFICULTY.tiers[difficulty];
       for (let i = 0; i < def.rewards.rolls; i++) loot.spawner.drop(def.rewards.source, at, { difficulty, level: TRAINING_LOOT_CONFIG.level + (tier?.levelBonus ?? 0) });
@@ -1859,6 +1913,8 @@ async function boot(ui: BootUi): Promise<void> {
       data: () => missionHandles?.debrief() ?? null,
       difficultyName: (i) => missionHandles?.difficultyName(i) ?? String(i),
       progress: () => progressionHandles.debrief(),
+      endgame: () => endgame.outcome(),
+      continueDelve: () => leaveDebrief(() => missionHandles?.continueDelve()),
       toHub: () => leaveDebrief(() => missionHandles?.toHub()),
       retry: () => leaveDebrief(() => missionHandles?.restart()),
     }),
@@ -2127,6 +2183,7 @@ async function boot(ui: BootUi): Promise<void> {
             startEncounter: startMissionEncounter,
           },
         },
+        ...{ endgame, workshop: { ...workshop, screen: workshopScreen } },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },

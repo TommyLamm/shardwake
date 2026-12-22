@@ -5,7 +5,7 @@
 // - 每個敵人的交戰時間 = 血量 ÷ 武器的有效 DPS + 移動與瞄準；手雷在交戰時間內回充，實際丟出其中的 grenadeUse。
 // - 一枚手雷平均打到 grenadeTargets 個敵人（依爆炸或拉扯半徑 ÷ 6 m 調整，至少 1 個），每個受到平均距離衰減後的傷害（不超過血量）；狀態與控場效果不計入傷害。
 // - 超載：武器傷害與手雷傷害（× grenadeMult）充能；武器超頻的傷害 = 生效期間多出的射速與省下的換彈時間；軌道打擊依命中數計算。
-import { difficultyScale, unitScale } from '@/ai/difficulty';
+import { ENEMY_DIFFICULTY, difficultyScale, unitScale } from '@/ai/difficulty';
 import { BULWARK } from '@/ai/enemies/bulwark';
 import { HOUND } from '@/ai/enemies/hound';
 import { LONGSIGHT } from '@/ai/enemies/longsight';
@@ -32,7 +32,8 @@ export const SUPPORT_MODEL = {
 };
 
 const ROSTER = [SENTINEL, LONGSIGHT, HOUND, STINGER, WEAVER, BULWARK];
-const DIFFICULTY_NAMES = ['標準', '困難', '專家', '大師'];
+/** M5-02 的表只列難度 1–4；M5-03 的高難度列見 src/endgame/balance.ts。 */
+const DIFFICULTY_NAMES = ENEMY_DIFFICULTY.tiers.slice(0, 4).map((x) => x.name);
 
 export interface SupportRow {
   /** 每場可用與丟出的手雷、超載次數。 */

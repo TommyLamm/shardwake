@@ -8,7 +8,8 @@ export type ObjectiveKind = 'exterminate' | 'uplink' | 'cores' | 'assassinate' |
 export const OBJECTIVE_KINDS: readonly ObjectiveKind[] = ['exterminate', 'uplink', 'cores', 'assassinate', 'boss'];
 
 /** 修飾詞：提高難度與獎勵。 */
-export type ModifierId = 'lowGravity' | 'eliteSurge' | 'shieldBoost' | 'timeLimit';
+export type ModifierId = 'lowGravity' | 'eliteSurge' | 'shieldBoost' | 'timeLimit' | 'frenzy' | 'attrition';
+/** 任務終端可選的修飾詞（frenzy、attrition 只出現在深潛，M5-03）。 */
 export const MODIFIER_IDS: readonly ModifierId[] = ['lowGravity', 'eliteSurge', 'shieldBoost', 'timeLimit'];
 
 export interface ModifierConfig {
@@ -19,6 +20,10 @@ export interface ModifierConfig {
   shieldBoost: { rewardBonus: number; shieldMult: number; armorMult: number };
   /** 限時：超過時間任務失敗。 */
   timeLimit: { rewardBonus: number; seconds: number };
+  /** 狂熱（深潛）：敵人傷害與速度倍率。 */
+  frenzy: { rewardBonus: number; damageMult: number; speedMult: number };
+  /** 耗竭（深潛）：重生次數減少（至少保留 1 次）。 */
+  attrition: { rewardBonus: number; respawns: number };
 }
 
 export interface RewardConfig {
@@ -35,7 +40,7 @@ export interface RewardConfig {
   minLifeFactor: number;
   /** 目標類型的倍率。 */
   objective: Record<ObjectiveKind, number>;
-  /** 難度階級的倍率（標準、困難、專家、大師）。 */
+  /** 難度階級的倍率（與 ENEMY_DIFFICULTY.tiers 同順序；M5-03 擴充到 10 階）。 */
   difficulty: number[];
 }
 
@@ -116,6 +121,8 @@ export const MISSION_FLOW_CONFIG: MissionFlowConfig = {
     eliteSurge: { rewardBonus: 0.25, lastWaveElites: 2, otherWaveElites: 1 },
     shieldBoost: { rewardBonus: 0.2, shieldMult: 1.75, armorMult: 1.3 },
     timeLimit: { rewardBonus: 0.3, seconds: 900 },
+    frenzy: { rewardBonus: 0.2, damageMult: 1.15, speedMult: 1.1 },
+    attrition: { rewardBonus: 0.15, respawns: 1 },
   },
   rewards: {
     baseXp: 600,
@@ -126,7 +133,7 @@ export const MISSION_FLOW_CONFIG: MissionFlowConfig = {
     perRespawnPenalty: 0.1,
     minLifeFactor: 0.7,
     objective: { exterminate: 1.1, uplink: 1.15, cores: 1.15, assassinate: 1.05, boss: 0.8 },
-    difficulty: [1, 1.5, 2.2, 3.2],
+    difficulty: [1, 1.5, 2.2, 3.2, 4.2, 5.3, 6.5, 7.8, 9.2, 10.8],
   },
 };
 

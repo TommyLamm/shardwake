@@ -97,6 +97,15 @@ export class Backpack {
     return v;
   }
 
+  /** 花費碎片（M5-03 製作）；不夠時回傳 false、不扣。 */
+  spendShards(n: number): boolean {
+    const v = Math.max(0, Math.round(n));
+    if (v > this.shards) return false;
+    this.shards -= v;
+    if (v > 0) this.version++;
+    return true;
+  }
+
   /** 欄位裡的物品（武器 id 不符時視為沒有）。 */
   equippedAt(slot: number, weaponId: string | null | undefined): ItemInstance | null {
     const it = this.equipped[slot] ?? null;

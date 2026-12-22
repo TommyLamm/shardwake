@@ -111,7 +111,8 @@ export function tierWeight(tier: 1 | 2 | 3, level: number, rarity: RarityId, cfg
   return tier === 1 ? w : w * (cfg.rarityTierBonus[rarity] ?? 1);
 }
 
-function pickTier(level: number, rarity: RarityId, u: number, cfg: Readonly<AffixConfig>): 1 | 2 | 3 {
+/** 依等級與稀有度抽詞綴等級（u：0–1；M5-03 的重鑄也用）。 */
+export function pickTier(level: number, rarity: RarityId, u: number, cfg: Readonly<AffixConfig>): 1 | 2 | 3 {
   const w = ([1, 2, 3] as const).map((t) => Math.max(0, tierWeight(t, level, rarity, cfg)));
   const total = w.reduce((s, x) => s + x, 0);
   if (!(total > 0)) return 1;

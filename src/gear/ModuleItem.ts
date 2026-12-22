@@ -3,7 +3,7 @@
 // 序列化帶 format（模組物品自己的格式號；存檔的逐版遷移見 save/migrations.ts 的 MODULE_ITEM_MIGRATIONS）。
 //
 // 背包裡的物品是 GearItem = 武器（ItemInstance，kind 'weapon'）| 模組（ModuleItem，kind 'module'）。
-import type { ItemInstance } from '@/loot/ItemInstance';
+import { isCraftCount, type ItemInstance } from '@/loot/ItemInstance';
 import { isRarityId, type RarityId } from '@/loot/tables/rarity';
 import { isModuleSlotId, type ModuleSlotId } from '@/gear/ModuleTables';
 
@@ -34,6 +34,8 @@ export interface ModuleItem {
   acquiredAt: number;
   /** 類型（M5-02：手雷種類、超載核心種類；其他模組省略）。不認得的 id 原樣保留，效果用該欄的預設類型。 */
   variant?: string;
+  /** 改造次數（M5-03 工坊；0 時省略）。 */
+  crafts?: number;
 }
 
 /** 背包裡的任何物品。 */
@@ -65,6 +67,7 @@ export function serializeModule(item: Readonly<ModuleItem>): SerializedModule {
     junk: item.junk,
     acquiredAt: item.acquiredAt,
     ...(item.variant !== undefined ? { variant: item.variant } : {}),
+    ...(isCraftCount(item.crafts) ? { crafts: item.crafts } : {}),
   };
 }
 

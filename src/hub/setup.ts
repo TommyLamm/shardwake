@@ -1,6 +1,7 @@
 // 錨點站接線（M4-02）：倉庫與軍需官（存檔參與者）、站內的全息終端（任務終端、軍需官、倉庫、工坊、外觀台、訓練室入口）、
 // 訓練場出生平台旁的「返回錨點站」終端、動態裝飾、站內靶場的擺放與調參面板「錨點站」。
 // 介面畫面（ui/vendor、ui/stash、ui/hub/TerminalScreen）與場景切換流程（SceneFlow）由 main.ts 註冊，這裡透過回呼開啟。
+import { difficultyTier } from '@/ai/difficulty';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game } from '@/core/Game';
@@ -35,7 +36,7 @@ export const HUB_TARGET_LAYOUT: TargetLayout = {
 /** 訓練場出生平台旁的「返回錨點站」終端（腳底、yaw°：0 = 螢幕朝 +Z，面向出生點）。 */
 export const TRAINING_RETURN_TERMINAL = { pos: [-4.2, 0.3, 58.4] as const, yaw: 15 };
 
-export type HubScreen = 'vendor' | 'stash' | 'terminal';
+export type HubScreen = 'vendor' | 'stash' | 'terminal' | 'workshop';
 
 export interface HubSetupOptions {
   game: Game;
@@ -52,6 +53,8 @@ export interface HubSetupOptions {
   /** 前往（長按終端）。 */
   travel(target: TravelTarget, spawnId?: string): void;
   keyLabel(action: 'interact'): string;
+  /** 已解鎖的難度數（軍需官的庫存等級；M5-03）。 */
+  unlockedTiers(): number;
   message: (text: string, opts?: MessageOptions) => void;
 }
 
@@ -67,7 +70,7 @@ export interface HubHandles {
 
 export function setupHub(o: HubSetupOptions): HubHandles {
   const stash = new Stash(STASH_CONFIG);
-  const vendor = new Vendor({ config: VENDOR_CONFIG, now: () => Date.now() });
+  const vendor = new Vendor({ config: VENDOR_CONFIG, now: () => Date.now(), levelBonus: () => difficultyTier(o.unlockedTiers() - 1)?.levelBonus ?? 0 });
   o.save.register(hubParticipant(stash, vendor));
   const returns = (): number => missionReturns(o.save.data);
   const refreshVendor = (): void => void vendor.refresh(returns());
@@ -100,7 +103,7 @@ export function setupHub(o: HubSetupOptions): HubHandles {
       yaw: S.workshop.yaw,
       holdTime: null,
       prompt: () => ({ press: t('hub.prompt.workshop') }),
-      onPress: () => o.message(t('hub.msg.workshop'), { key: 'hub', duration: 3 }),
+      onPress: () => void o.openScreen('workshop'),
     },
     {
       pos: S.cosmetics.pos,
@@ -187,7 +190,8 @@ export function setupHub(o: HubSetupOptions): HubHandles {
   o.panel.bindConfig('錨點站/軍需官', VENDOR_CONFIG, {
     weaponStock: { label: '武器庫存', min: 0, max: 30, step: 1, description: '每次補貨的武器數（改了按「重新生成庫存」）' },
     moduleStock: { label: '模組庫存', min: 0, max: 12, step: 1 },
-    level: { label: '庫存等級', min: 1, max: 50, step: 1, description: 'M5-01 之前的固定站內等級' },
+    level: { label: '庫存等級', min: 1, max: 50, step: 1, description: '難度 1 的站內等級（改了按「重新生成庫存」）' },
+    levelFollow: { label: '跟隨解鎖難度', min: 0, max: 1, step: 0.05, description: '庫存等級 + 最高已解鎖難度的等級加成 × 比例' },
     levelOffsetMin: { label: '等級偏移下限', min: -10, max: 0, step: 1 },
     levelOffsetMax: { label: '等級偏移上限', min: 0, max: 10, step: 1 },
     perLevel: { label: '每級價格加成', min: 0, max: 0.5, step: 0.01, description: '價格 × (1 + 加成 × (等級 − 1))' },
