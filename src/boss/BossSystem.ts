@@ -8,6 +8,7 @@ import { BossScheduler } from '@/boss/BossScheduler';
 import { ArcField, LaserWallField, MissileSwarm, blastDamage, type ArcFloor, type HazardPlayer, type WallClip, type WorldRay } from '@/boss/hazards';
 import { IcefallField, RingWaveField } from '@/boss/frostHazards';
 import { BurstField, HammerField, PourField } from '@/boss/castHazards';
+import { SproutAttacks, type SproutPort } from '@/boss/sproutHazards';
 import type { BossRecords } from '@/boss/records';
 import { clampTierIndex, difficultyTier } from '@/ai/difficulty';
 import type { DamageInfo, Damageable } from '@/combat/Damage';
@@ -136,6 +137,8 @@ export class BossSystem implements GameSystem {
   readonly pour = new PourField(() => this.arcs.floor);
   readonly hammer = new HammerField();
   readonly burst = new BurstField();
+  /** 根列與花區（M5-04c「萌芽主機」）。 */
+  readonly sprout = new SproutAttacks();
   /** 換競技場的次數（BossVisuals 依此重新擺放屏障與電弧平面）。 */
   arenaVersion = 0;
   readonly config: BossSystemConfig;
@@ -158,7 +161,7 @@ export class BossSystem implements GameSystem {
   /** 玩家身體中心（每步更新；外觀的鎖定線用）。 */
   readonly aim = v3();
   /** 監看。 */
-  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, pourHits: 0, hammerHits: 0, burstHits: 0, falls: 0, victories: 0, fails: 0 };
+  readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, pourHits: 0, hammerHits: 0, burstHits: 0, sproutHits: 0, falls: 0, victories: 0, fails: 0 };
   /** 目前的攻擊預警（HUD 顯示）：名稱、提示、剩餘時間。 */
   readonly warning = { active: false, name: '', hint: '', remaining: 0, color: 0xffffff };
   private readonly rng: Rng;
@@ -615,6 +618,10 @@ export class BossSystem implements GameSystem {
         boss.setAnchor(boss.position.x, boss.position.z);
         this.burst.start(a, boss.getCenter(this.tmp), boss.damageMult);
         break;
+      case 'rootLanes':
+      case 'bloomField':
+        this.sprout.start(a, this.arcs.floor, this.rng, boss.damageMult, boss.enraged ? this.def.enrage : null);
+        break;
       case 'summon':
         this.startSummon(a, a.count, true);
         break;
@@ -743,6 +750,8 @@ export class BossSystem implements GameSystem {
       if (!this.icefall.busy && this.scheduler.channels.projectile.current?.kind === 'icefall') this.finishChannel('projectile');
     }
     this.stepCast(dt, hp);
+    // 根列與花區（M5-04c）。
+    if (this.sprout.busy) this.sprout.step(dt, hp, this.rng, this.sproutPort);
     // 投射物（飛彈齊射、能量彈）。
     const pr = this.projectile;
     if (pr) {
@@ -844,6 +853,18 @@ export class BossSystem implements GameSystem {
       }
     }
   }
+
+  /** 根列與花區的回呼（M5-04c）。 */
+  private readonly sproutPort: SproutPort = {
+    hit: (kind, h) => {
+      this.stats.sproutHits++;
+      this.damagePlayer(h.damage, h.point, h.from, kind, 'splash');
+    },
+    impact: (kind, at) => this.emitImpact(at, kind),
+    done: (kind) => {
+      if (this.scheduler.channels.field.current?.kind === kind) this.finishChannel('field');
+    },
+  };
 
   private emitImpact(at: Readonly<Vec3Like>, kind: BossAttackKind = 'icefall'): void {
     const a = this.def.attacks.find((x) => x.kind === kind);
@@ -1011,7 +1032,7 @@ export class BossSystem implements GameSystem {
     info.kind = damageKind;
     info.shotId = 0;
     info.distance = dist;
-    info.element = kind === 'arc' || kind === 'ring' || kind === 'icefall' || kind === 'pour' || kind === 'hammer' || kind === 'burst' ? (this.def.element ?? 'arc') : null;
+    info.element = kind === 'arc' || kind === 'ring' || kind === 'icefall' || kind === 'pour' || kind === 'hammer' || kind === 'burst' || kind === 'bloom' ? (this.def.element ?? 'arc') : null;
     info.layer = null;
     const out = target.applyDamage(info);
     info.isKill = out.killed;
@@ -1029,6 +1050,7 @@ export class BossSystem implements GameSystem {
     this.pour.stop();
     this.hammer.stop();
     this.burst.stop();
+    this.sprout.stop();
     this.boss.setAnchor(null);
     this.projectile = null;
     this.summon = null;

@@ -423,6 +423,8 @@ describe('介面 × 冷卻核心', () => {
 
   it('結算：依生態區顯示 Boss 名稱，拾取清單同時有稀有度形狀與名稱', () => {
     stubDom();
+    const BOSS_NAMES: Record<string, string> = { skyCity: '守門者', coolantCore: '霜脈', forgeWorks: '鑄核巨像', domeGarden: '萌芽主機' };
+    expect(BIOME_IDS).toEqual(Object.keys(BOSS_NAMES));
     for (const biome of BIOME_IDS) {
       const selection: MissionSelection = { ...DEFAULT_SELECTION, biome };
       const data: DebriefData = {
@@ -437,7 +439,7 @@ describe('介面 × 冷卻核心', () => {
       const screen = new DebriefScreen({ data: () => data, difficultyName: () => '標準', toHub: () => {}, retry: () => {} });
       const root = screen.build({} as Menu) as unknown as El;
       screen.onShow();
-      expect(root.textContent).toContain(biome === 'coolantCore' ? '霜脈' : '守門者');
+      expect(root.textContent).toContain(BOSS_NAMES[biome]);
       expect(root.textContent).not.toContain('{boss}');
       const items = root.all().filter((e) => e.classList.contains('sw-debrief-item'));
       expect(items.map((e) => e.textContent)).toEqual(['測試步槍', '彈藥']);

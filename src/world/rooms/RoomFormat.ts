@@ -30,6 +30,7 @@ import {
 import type { MaterialTable } from '@/world/MaterialDefs';
 import { validateRoomHazards, type IceZone, type VentMarker } from '@/hazards/roomHazards';
 import { validateForgeHazards, type BeltZone, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
+import { validateGardenHazards, type MoverMarker, type SporeCloud, type VineMarker } from '@/hazards/gardenHazards';
 
 // ── 型別 ───────────────────────────────────────────────
 
@@ -138,6 +139,10 @@ export interface RoomModule extends LevelData {
   moltenZones?: readonly MoltenZone[];
   belts?: readonly BeltZone[];
   presses?: readonly PressMarker[];
+  /** 彈射藤蔓、孢子霧、移動平台（M5-04c）。 */
+  vines?: readonly VineMarker[];
+  sporeClouds?: readonly SporeCloud[];
+  movers?: readonly MoverMarker[];
 }
 
 // ── 設定（調參面板「房間模組/規格」可調；改了之後重新產生模組）──────────────
@@ -527,6 +532,7 @@ export function validateRoomModule(m: RoomModule, options: RoomValidationOptions
   }
   errors.push(...validateRoomHazards(m, min, max, eps));
   errors.push(...validateForgeHazards(m, min, max, eps));
+  errors.push(...validateGardenHazards(m, min, max, eps));
   for (const l of m.labels) markerIn('看板', l.text, l.pos);
   for (const s of m.spawnPoints) markerIn('出生點', s.id, s.pos);
   for (const c of m.checkpoints) markerIn('檢查點', c.id, c.pos);

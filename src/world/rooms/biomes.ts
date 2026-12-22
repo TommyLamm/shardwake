@@ -6,6 +6,8 @@ import { COOLANT_AMBIENCE, COOLANT_TRAINS } from '@/world/rooms/coolantCore/ambi
 import { COOLANT_BACKDROP, coolantBackdrop } from '@/world/rooms/coolantCore/backdrop';
 import { FORGE_AMBIENCE, FORGE_TRAINS } from '@/world/rooms/forgeWorks/ambience';
 import { FORGE_BACKDROP, forgeBackdrop } from '@/world/rooms/forgeWorks/backdrop';
+import { GARDEN_AMBIENCE, GARDEN_TRAINS } from '@/world/rooms/domeGarden/ambience';
+import { GARDEN_BACKDROP, gardenBackdrop } from '@/world/rooms/domeGarden/backdrop';
 import { SKY_CITY_BACKDROP, skyCityBackdrop } from '@/world/rooms/skyCity/backdrop';
 
 export interface BiomeAmbienceConfig {
@@ -116,10 +118,22 @@ export const FORGE_BIOME: BiomeDef = {
   backdrop: (area) => forgeBackdrop(area, FORGE_BACKDROP),
 };
 
+export const GARDEN_BIOME: BiomeDef = {
+  id: 'domeGarden',
+  label: '穹頂花園',
+  look: 'domeGarden',
+  ambience: GARDEN_AMBIENCE,
+  trains: GARDEN_TRAINS,
+  sounds: { wind: 'amb.garden.breeze', train: 'amb.garden.tram', chime: 'amb.garden.bird', announce: 'amb.garden.sprinkler' },
+  trainMaterials: { body: 'gardenDeck', band: 'glowCyan' },
+  backdrop: (area) => gardenBackdrop(area, GARDEN_BACKDROP),
+};
+
 export const BIOMES: Readonly<Record<string, BiomeDef>> = {
   skyCity: SKY_CITY_BIOME,
   coolantCore: COOLANT_BIOME,
   forgeWorks: FORGE_BIOME,
+  domeGarden: GARDEN_BIOME,
 };
 
 /** 已登記、可以選擇的生態區（任務終端的順序）。 */

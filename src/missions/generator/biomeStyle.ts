@@ -6,6 +6,7 @@ import type { LevelPrimitive } from '@/world/LevelData';
 import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import { COOLANT_MATERIAL_MAP } from '@/world/rooms/coolantCore/kit';
 import { FORGE_MATERIAL_MAP } from '@/world/rooms/forgeWorks/kit';
+import { GARDEN_MATERIAL_MAP } from '@/world/rooms/domeGarden/kit';
 
 interface BiomeStyle {
   materials: Readonly<Partial<Record<string, string>>>;
@@ -20,6 +21,10 @@ export const BIOME_STYLES: Readonly<Partial<Record<string, BiomeStyle>>> = {
   forgeWorks: {
     materials: { ...FORGE_MATERIAL_MAP, wall: 'forgeWall', arena: 'forgeFloor', tower: 'forgeRunWall', platform: 'forgeDeck' },
     arenaName: '鑄核競技場',
+  },
+  domeGarden: {
+    materials: { ...GARDEN_MATERIAL_MAP, wall: 'gardenWall', arena: 'gardenFloor', tower: 'gardenRunWall', platform: 'gardenDeck' },
+    arenaName: '萌芽競技場',
   },
 };
 

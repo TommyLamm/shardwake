@@ -344,6 +344,8 @@ export const NIGHT_LOOK: LookProfile = {
     iceSheet: { base: 0.6 },
     // 熔爐工區（M5-04b）的白色機台板。
     forgePanel: { base: 0.6 },
+    // 穹頂花園（M5-04c）的暖白牆板。
+    gardenPanel: { base: 0.6 },
   },
 };
 

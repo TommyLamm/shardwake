@@ -91,7 +91,13 @@ export interface PlayerState {
 }
 
 /** 空中能力重置的原因。 */
-export type AirResetReason = 'land' | 'wallRun' | 'grapple' | 'respawn';
+export type AirResetReason = 'land' | 'wallRun' | 'grapple' | 'respawn' | 'launch';
+
+/** 會移動的地面（M5-04c 移動平台）：這一步的位移與速度（世界座標）。 */
+export interface MovingGround {
+  readonly delta: Vec3Like;
+  readonly velocity: Vec3Like;
+}
 
 /** 玩家相關設定（Settings 的子集）。 */
 export interface PlayerSettings {
@@ -249,6 +255,14 @@ export class PlayerController implements GameSystem {
   /** 輸送帶（M5-04b）：腳底位置 → 帶速（m/s，世界水平；不在帶上 null）。只在地面與滑鏟時加進位移，不改 velocity。 */
   beltQuery: ((x: number, y: number, z: number) => { x: number; z: number } | null) | null = null;
   belt: { x: number; z: number } | null = null;
+  /** 移動平台（M5-04c）：腳下的碰撞體 → 平台（不是平台時 null）。沒有設定時完全不影響移動。 */
+  groundCarrier: ((colliderHandle: number) => MovingGround | null) | null = null;
+  /** 目前站著的移動平台。velocity 在平台上是相對平台的速度；離開時加上平台速度一次、站上時扣掉一次。 */
+  carrier: MovingGround | null = null;
+  /** 這一步地面探測打到的平台。 */
+  private probedCarrier: MovingGround | null = null;
+  /** 等待套用的彈射速度（launch）。 */
+  private pendingLaunch: { x: number; y: number; z: number } | null = null;
   groundDistance = Number.POSITIVE_INFINITY;
   surface: SurfaceType | null = null;
   /** 在地面狀態的步數（落地免摩擦用）。 */
@@ -426,6 +440,8 @@ export class PlayerController implements GameSystem {
     this.state.previousPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
     this.pendingImpulse.x = this.pendingImpulse.y = this.pendingImpulse.z = 0;
+    this.carrier = null;
+    this.pendingLaunch = null;
     this.grounded = false;
     this.coyoteAvailable = false;
     this.jumpBuffer.clear();
@@ -484,6 +500,8 @@ export class PlayerController implements GameSystem {
     this.state.previousPosition.copy(this.position);
     this.velocity.set(s.vel[0], s.vel[1], s.vel[2]);
     this.pendingImpulse.x = this.pendingImpulse.y = this.pendingImpulse.z = 0;
+    this.carrier = null;
+    this.pendingLaunch = null;
     this.gravityThisStep = 0;
     this.footstepAccum = 0;
     this.jumpBuffer.clear();
@@ -571,6 +589,7 @@ export class PlayerController implements GameSystem {
     const s = this.state;
     s.previousPosition.copy(this.position);
     s.previousEyeHeight = s.eyeHeight;
+    if (this.carrier) this.rideCarrier(this.carrier);
     this.jumpedThisStep = false;
     this.wallJumpedThisStep = false;
     this.gravityThisStep = 0;
@@ -584,11 +603,13 @@ export class PlayerController implements GameSystem {
     this.machine.evaluate('pre');
     this.machine.step(dt);
     this.applyPendingImpulse();
+    if (this.pendingLaunch) this.applyLaunch();
     const wasGrounded = this.grounded;
     const fallSpeed = Math.max(0, -this.velocity.y);
     this.preMoveVelocity.copy(this.velocity);
     const moved = this.move(dt);
     this.probeGround();
+    if (this.groundCarrier) this.updateCarrier();
     this.updateWallSensing();
     if (this.grounded && !wasGrounded) {
       // 攀爬結束時站上邊緣不算落地（不發落地事件，攀爬有自己的事件）。
@@ -631,6 +652,51 @@ export class PlayerController implements GameSystem {
     this.pendingImpulse.x += dv.x;
     this.pendingImpulse.y += dv.y;
     this.pendingImpulse.z += dv.z;
+  }
+
+  /**
+   * 彈射（M5-04c 彈射藤蔓）：下一步以速度 v 離地（取代目前速度），並重設二段跳與 Dash；之後就是一般的空中移動。
+   */
+  launch(v: Readonly<Vec3Like>): void {
+    this.pendingLaunch = { x: v.x, y: v.y, z: v.z };
+  }
+
+  private applyLaunch(): void {
+    const l = this.pendingLaunch!;
+    this.pendingLaunch = null;
+    this.velocity.set(l.x, l.y, l.z);
+    this.carrier = null;
+    this.jumpedThisStep = true;
+    this.coyoteAvailable = false;
+    this.grounded = false;
+    this.abilities.dash.refill();
+    this.resetAirAbilities('launch');
+  }
+
+  /** 站在移動平台上：先跟著平台移動這一步的位移。 */
+  private rideCarrier(c: MovingGround): void {
+    this.position.x += c.delta.x;
+    this.position.y += c.delta.y;
+    this.position.z += c.delta.z;
+    this.syncColliderToFeet();
+  }
+
+  /** 站上平台：速度改成相對平台；離開平台（走出、跳起）：加回平台速度（往下的不加，跳躍高度不會變低）。 */
+  private updateCarrier(): void {
+    const next = this.grounded ? this.probedCarrier : null;
+    const prev = this.carrier;
+    if (next === prev) return;
+    const v = this.velocity;
+    if (prev) {
+      v.x += prev.velocity.x;
+      v.z += prev.velocity.z;
+      if (!this.grounded) v.y += Math.max(0, prev.velocity.y);
+    }
+    if (next) {
+      v.x -= next.velocity.x;
+      v.z -= next.velocity.z;
+    }
+    this.carrier = next;
   }
 
   /** 是否符合衝刺條件（站姿、方向在正前方錐形內、沒開火或開鏡；手動模式要按住衝刺鍵）。 */
@@ -1330,6 +1396,7 @@ export class PlayerController implements GameSystem {
       this.groundNormal.copy(UP);
       this.surface = null;
     }
+    if (this.groundCarrier) this.probedCarrier = hit ? this.groundCarrier(hit.collider.handle) : this.grounded ? this.carrier : null;
     this.ice = this.grounded && this.iceQuery ? this.iceQuery(this.position.x, this.position.y, this.position.z) : null;
     this.belt = this.grounded && this.beltQuery ? this.beltQuery(this.position.x, this.position.y, this.position.z) : null;
   }

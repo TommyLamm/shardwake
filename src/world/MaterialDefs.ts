@@ -441,6 +441,64 @@ const moltenSheet: ConcretePattern = {
   seed: 163,
 };
 
+/** 穹頂花園（M5-04c）的溫室牆板：寬橫板、淺接縫，少量標語。 */
+const gardenPanel: PanelPattern = {
+  ...floorPanel,
+  panelW: 5,
+  panelH: 1.25,
+  seamWidth: 0.03,
+  gridMeters: 0,
+  base: 0.86,
+  variation: 0.05,
+  noise: 0.03,
+  boltInset: 0.08,
+  boltRadius: 0.014,
+  glowWidth: 0.03,
+  seamGlow: 0.04,
+  seamDark: 0.45,
+  bump: 1.2,
+  roughPanel: 0.8,
+  seed: 149,
+  stencilChance: 0.08,
+  stencilHeight: 0.09,
+  stencilLevel: 0.4,
+};
+
+/** 穹頂花園的步道石磚：1.25 m 石板、明顯的縫（長苔的樣子），保留 5 m 發光線（速度感）。 */
+const gardenPaver: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.8,
+  variation: 0.07,
+  noise: 0.04,
+  pores: 0.3,
+  jointSpacing: 1.25,
+  jointWidth: 0.05,
+  crack: 0.2,
+  gridMeters: 0,
+  glowWidth: 0.05,
+  glowAlbedo: 0.35,
+  seed: 151,
+};
+
+/** 葉面：沒有接縫與發光線，明暗斑駁、細葉脈（葉、草地、樹皮共用，靠底色區分）。 */
+const leafField: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.78,
+  variation: 0.16,
+  noise: 0.12,
+  pores: 0.8,
+  jointSpacing: 5,
+  jointWidth: 0.004,
+  crack: 0.8,
+  crackWidth: 0.01,
+  gridMeters: 0,
+  glowWidth: 0,
+  bump: 1.6,
+  roughPanel: 0.9,
+  roughSeam: 1,
+  seed: 157,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -463,6 +521,9 @@ export const PATTERNS = {
   forgePanel,
   forgeFloor,
   moltenSheet,
+  gardenPanel,
+  gardenPaver,
+  leafField,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -788,6 +849,52 @@ export const LEVEL_MATERIALS = {
   forgeBelt: { label: '輸送帶', color: 0x4a4e55, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.2 },
   forgeMolten: { label: '熔融表面', color: 0x6a2412, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff3f10, emissiveIntensity: 9, wear: 0, grime: 0, castShadow: false, glowFlow: 0.22, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
   glowMolten: { label: '發光條・熔融', color: 0xff5220, surface: 'metal', kind: 'glow', emissiveIntensity: 6.6 },
+  // ── 穹頂花園（M5-04c）：暖白溫室與綠葉。與市區材質一一對應（GARDEN_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
+  // 葉色是中間調：比敵人的石墨機體亮很多（輪廓看得出來），也遠低於發光弱點（tests/dome-garden.test.ts）。──
+  gardenFloor: { label: '花園步道', color: 0xd8d6c8, surface: 'concrete', pattern: 'gardenPaver', roughness: 0.85, metalness: 0.05, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.08, grime: 0.12, grimeHeight: 0.3, grimeColor: 0x8d9a72 },
+  gardenDeck: { label: '溫室平台', color: 0xe0e2d8, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.12, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.1, grime: 0.06, grimeColor: 0x8d9a72 },
+  gardenWall: {
+    label: '溫室牆',
+    color: 0xdfe5dc,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'gardenPanel',
+    roughness: 0.8,
+    metalness: 0.15,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.1,
+    wear: 0.05,
+    grime: 0.14,
+    grimeHeight: 1.8,
+    grimeColor: 0x86a070,
+    variation: 0.05,
+    variationMeters: 10,
+  },
+  gardenWallFar: { label: '遠景溫室', color: 0xdbe3dc, surface: 'metal', pattern: 'gardenPanel', roughness: 0.9, metalness: 0.15, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0, grime: 0, castShadow: false },
+  gardenRunWall: {
+    label: '跑牆面板（穹頂花園）',
+    color: 0xd2e2d8,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'wallPanel',
+    roughness: 0.6,
+    metalness: 0.2,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.3,
+    grime: 0.05,
+    grimeColor: 0x8d9a72,
+  },
+  gardenTrim: { label: '穹頂骨架', color: 0x5d6a66, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xb2bcb4 },
+  gardenTrimFar: { label: '遠景骨架', color: 0x8b9a94, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xb2bcb4, castShadow: false },
+  gardenGlass: { label: '穹頂玻璃', color: 0xd6f2ea, surface: 'glass', kind: 'glass', opacity: 0.18, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
+  gardenPool: { label: '水道底', color: 0xa8d8cc, surface: 'concrete', pattern: 'gardenPaver', roughness: 0.6, metalness: 0.05, grime: 0, wear: 0 },
+  gardenWater: { label: '灌溉水', color: 0x68c8c4, surface: 'glass', kind: 'glass', opacity: 0.4, roughness: 0.4, metalness: 0.05, envIntensity: 1.3 },
+  gardenPlanter: { label: '植栽槽', color: 0xd9cfbe, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.2, grimeHeight: 0.35, grimeColor: 0x8d9a72 },
+  gardenLeaf: { label: '葉', color: 0x74a863, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
+  gardenLeafLight: { label: '嫩葉', color: 0xa9c877, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
+  gardenBark: { label: '樹皮', color: 0xa48d72, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
+  gardenBloom: { label: '花瓣', color: 0xe6bccb, surface: 'concrete', pattern: 'leafField', roughness: 0.9, metalness: 0 },
+  gardenAccent: { label: '橘色塗裝（穹頂花園）', color: 0xe08c44, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 
