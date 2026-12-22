@@ -36,6 +36,8 @@ const quality = opt('quality', 'high');
 const combatSeconds = Number(opt('combat', 70));
 const bossSeconds = Number(opt('boss', 25));
 const warmup = Number(opt('warmup', 5));
+// 從第幾輪開始（0 起算；決定生態區、目標與難度）：重現某一輪的問題用。
+const first = Number(opt('first', 0));
 const jsonOut = opt('json', null);
 const shotsDir = opt('shots', null);
 const dist = resolve(root, 'dist');
@@ -226,8 +228,19 @@ const mission = (biome, kind, difficulty) => `
   soak.pickUp(8);
   soak.stage = '${biome} 撤離';
   const e = run.plan.extract;
-  sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
-  await until(() => sw.game.pauseReason === 'debrief' && menu() === 'debrief', 15000, '結算畫面');
+  const toExtract = () => sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+  toExtract();
+  // 撤離要在範圍內站滿時間：被殘留的攻擊或機關推出去時走回來（真人也會），並記錄次數與位置。
+  const extractEnd = performance.now() + 30000;
+  while (!(sw.game.pauseReason === 'debrief' && menu() === 'debrief')) {
+    const q = sw.player.position, off = Math.hypot(q.x - e[0], q.z - e[2]);
+    if (performance.now() > extractEnd) throw new Error('逾時：結算畫面 ' + JSON.stringify({ state: f.state, mode: sw.game.mode, pause: sw.game.pauseReason, menu: menu(), progress: run.extractProgress, off: +off.toFixed(1), dy: +(q.y - e[1]).toFixed(1), alive: sw.health.alive, pushed: soak.pushed }));
+    if (f.state === 'extract' && (off > 3 || Math.abs(q.y - e[1]) > 2.5)) {
+      (soak.pushed ??= []).push('${biome} ' + off.toFixed(1) + '/' + (q.y - e[1]).toFixed(1));
+      toExtract();
+    }
+    await wait(100);
+  }
   await wait(800);
   document.querySelector('.sw-debrief-hub').click();
   soak.stage = '回到錨點站';
@@ -235,7 +248,7 @@ const mission = (biome, kind, difficulty) => `
   soak.stage = '錨點站';
   soak.tidy(24);
   await wait(300);
-  return { picked: soak.picked, kills: soak.kills, waves: soak.waves, shots: soak.shots };
+  return { picked: soak.picked, kills: soak.kills, waves: soak.waves, shots: soak.shots, pushed: (soak.pushed ?? []).splice(0) };
 `;
 
 const server = await serveDir(dist);
@@ -305,7 +318,7 @@ try {
     }
   })();
   try {
-    for (let n = 0; elapsed() < minutes; n++) {
+    for (let n = first; n === first || elapsed() < minutes; n++) {
       const biome = BIOMES[n % BIOMES.length];
       const kind = KINDS[n % KINDS.length];
       const difficulty = n % 6;
@@ -323,6 +336,7 @@ try {
       samples.push(s);
       cycles.push({ n, biome, kind, difficulty, seconds: +((Date.now() - start) / 1000).toFixed(1), ...counts });
       console.log(`第 ${n + 1} 輪 ${biome}／${kind}（${cycles.at(-1).seconds} 秒，累計擊毀 ${counts.kills}、波次 ${counts.waves}、開火 ${counts.shots}、拾取 ${counts.picked}）→ 錨點站：堆積 ${s.heapMiB} MiB、幾何 ${s.geometries}、貼圖 ${s.textures}（${s.textureMiB}/${s.budgetMiB} MiB）、程式 ${s.programs}、碰撞體 ${s.colliders}、DOM ${s.domNodes}、監聽 ${s.listeners}、音訊 ${s.audioNodes}、物件 ${s.sceneObjects}`);
+      if (counts.pushed.length > 0) console.log(`  撤離時被推出範圍 ${counts.pushed.length} 次（水平／垂直偏移 m）：${counts.pushed.slice(0, 6).join('、')}`);
       const errs = errors();
       if (errs.length > 0) throw new Error(`主控台錯誤：${errs.slice(0, 5).join('；')}`);
       if (!s.within) throw new Error(`程序貼圖超過預算 ${s.textureMiB} > ${s.budgetMiB} MiB`);
