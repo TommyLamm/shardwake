@@ -48,6 +48,9 @@
 //               批次驗證 200 個種子；調參面板的俯瞰圖；#mission= 格式錯誤時改用錨點站、不出錯。有 --shots 時存下 M4-04-*.png。
 //   coolant     M5-04a：任務終端選「冷卻核心」→ 重新整理後選擇仍在 → 出發（色調檔、生態區、冰面、噴口、霜脈）→ 站上冰面、噴口傷害 → Boss「霜脈」
 //               霜環、永凍領域、落冰、冰晶散射 → 擊毀 → 撤離 → 結算 → 錨點站：資源回到基準、晴空市區的地圖沒有機關。有 --shots 時存下 M5-04a-*.png。
+//   garden      M5-04c：任務終端選「穹頂花園」→ 重新整理後選擇仍在 → 出發（色調檔、生態區、三種機關）→ 藤蔓彈到落點、孢子霧累積後受傷、
+//               站在移動平台上跟著移動 → Boss「萌芽主機」根列、花區、花粉 → 擊毀 → 撤離 → 結算 → 錨點站：資源回到基準、
+//               晴空市區的地圖沒有機關。有 --shots 時存下 M5-04c-*.png。
 //   support     M5-02：按住 G 預覽 → 放開投擲（引爆位置與預覽一致）、切武器取消、5 種手雷、三種超載核心（X）、暫停／死亡／重設還原、
 //               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
 //   refresh     M4-05：錨點站任務終端出發 → 任務中拾取武器與晶幣 → 重新整理：回到錨點站、背包與晶幣保留、沒有完成獎勵、
@@ -2413,7 +2416,7 @@ try {
       await page.evaluate(`window.__shardwake.save.deleteSave()`);
       await page.close();
       const problems = [];
-      if (pick.biomes.join() !== 'skyCity,coolantCore' || pick.pressed !== 'true' || pick.sel.biome !== 'coolantCore') problems.push(`終端 ${JSON.stringify(pick)}`);
+      if (pick.biomes.slice(0, 2).join() !== 'skyCity,coolantCore' || pick.pressed !== 'true' || pick.sel.biome !== 'coolantCore') problems.push(`終端 ${JSON.stringify(pick)}`);
       if (kept.biome !== 'coolantCore' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
       if (start.biome !== 'coolantCore' || start.look !== 'coolantCore' || start.active !== 'coolantCore' || !start.nav || !start.modules || start.ice === 0 || start.vents === 0 || !start.obj.includes('霜脈')) problems.push(`出發 ${JSON.stringify(start)}`);
       if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
@@ -2426,6 +2429,172 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       return `任務終端選冷卻核心（重新整理後保留）→ 出發：冰面 ${start.ice}、噴口 ${start.vents}，貼圖 ${inMission.texMiB} MiB → 冰面與噴口生效 → 霜脈 4 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
+    });
+
+    await scenario('garden', async () => {
+      // M5-04c：任務終端選穹頂花園 → 重新整理後選擇仍在 → 出發 → 色調檔、機關、變體 → 藤蔓、孢子霧、移動平台 → Boss「萌芽主機」各攻擊 →
+      // 擊毀 → 撤離 → 結算 → 錨點站（資源回到基準）→ 晴空市區的地圖不受影響。
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      const boot = async () => {
+        await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+        if ((await page.evaluate(bootState)) !== 'ready') throw new Error(`啟動失敗：${realErrors(page).join('；')}`);
+      };
+      const shot = async (name) => {
+        if (shotsDir) saveShot(name, quantizePng(await page.screenshot(), 256));
+      };
+      const stats = async () => {
+        await page.send('HeapProfiler.collectGarbage').catch(() => {});
+        return page.evaluate(`(() => { const sw = window.__shardwake; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), within: ls.withinBudget, programs: sw.renderer.info.programs.length }; })()`);
+      };
+      await boot();
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      const pick = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        const biomes = [...document.querySelectorAll('.sw-term-chip[data-biome]')].map((b) => b.dataset.biome);
+        document.querySelector('.sw-term-chip[data-biome="domeGarden"]').click();
+        document.querySelector('.sw-term-chip[data-kind="boss"]').click();
+        await wait(300);
+        sw.save.flush('test');
+        return { biomes, pressed: document.querySelector('.sw-term-chip[data-biome="domeGarden"]').getAttribute('aria-pressed'), sel: sw.missionFlow.progress.selection };
+      })()`);
+      await shot('M5-04c-terminal.png');
+      await page.evaluate(`location.reload()`).catch(() => {});
+      await sleep(500);
+      await boot();
+      const kept = await page.evaluate(`window.__shardwake.missionFlow.progress.selection`);
+      const base = await stats();
+      const start = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.menuActions.start();
+        await until(() => sw.game.mode === 'playing', 5000, '開始遊玩');
+        sw.health.config.invulnerable = true;
+        sw.ai.AI_CONFIG.lootDrops = false;
+        sw.missionFlow.config.autoEncounters = false;
+        sw.hub.openScreen('terminal');
+        await until(() => document.documentElement.dataset.swMenu === 'terminal', 3000, '任務終端');
+        document.querySelector('[data-action="depart"]').click();
+        await until(() => !sw.hub.flow.busy && sw.missions.current() && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing', 60000, '抵達任務地圖');
+        await wait(800);
+        const m = sw.missions.current();
+        return { biome: m.biome, look: sw.look.profileId, active: sw.rooms.biome.active?.id ?? null, nav: sw.nav.report?.ok ?? false, vines: sw.hazards.vines.count, spores: sw.hazards.spores.clouds.length, movers: sw.hazards.movers.movers.length,
+          variants: /pollenStinger|thornHound/.test(JSON.stringify(m.content.encounters)), modules: m.layout.rooms.every((x) => x.moduleId.startsWith('dome-')), obj: document.querySelector('.sw-mobj')?.textContent ?? '' };
+      })()`);
+      await shot('M5-04c-entry.png');
+      const inMission = await stats();
+      // 藤蔓：站上墊子後落在標示的落點；孢子霧：待到累積滿會受傷；移動平台：站著不動會跟著移動。
+      const hazard = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const d = sw.missions.current().data;
+        const v = d.vines[0];
+        const n0 = sw.hazards.vines.stats.launches;
+        sw.player.teleport({ x: v.pos[0], y: v.pos[1] + 0.05, z: v.pos[2] }, 0, 0);
+        await until(() => sw.hazards.vines.stats.launches > n0, 3000, '藤蔓彈射');
+        await wait(200);
+        await until(() => sw.player.grounded, 5000, '落地');
+        const p = sw.player.position;
+        const off = Math.hypot(p.x - v.target[0], p.z - v.target[2]) + Math.abs(p.y - v.target[1]);
+        const c = d.sporeClouds[0];
+        let spores = 0;
+        const un = sw.bus.on('combat:damage', (e) => { if (e.weaponId === 'hazard:spores') spores++; });
+        sw.player.teleport({ x: c.pos[0], y: c.pos[1] + 0.05, z: c.pos[2] }, 0, 0);
+        await until(() => spores > 0, 8000, '孢子傷害');
+        un?.();
+        return { off: +off.toFixed(2), spores, exposure: sw.hazards.spores.exposure };
+      })()`);
+      await shot('M5-04c-spores.png');
+      const ride = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const m = sw.hazards.movers.movers[0];
+        if (!m) return { none: true };
+        sw.player.teleport({ x: m.current.x, y: m.current.y + 0.05, z: m.current.z }, 0, 0);
+        await wait(500);
+        const p = sw.player.position;
+        const o = [p.x - m.current.x, p.z - m.current.z];
+        const a = [p.x, p.y, p.z];
+        let moved = 0, worst = 0;
+        const end = performance.now() + 12000;
+        while (performance.now() < end && moved < 3) {
+          await wait(50);
+          moved = Math.hypot(p.x - a[0], p.y - a[1], p.z - a[2]);
+          worst = Math.max(worst, Math.hypot(p.x - m.current.x - o[0], p.z - m.current.z - o[1]));
+        }
+        return { moved: +moved.toFixed(2), worst: +worst.toFixed(3), on: sw.player.carrier !== null };
+      })()`);
+      await shot('M5-04c-mover.png');
+      const boss = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const run = sw.missionFlow.flow.run;
+        await until(() => run.gateOpen, 3000, '閘門打開');
+        const g = run.plan.arena.geometry;
+        const cp = run.plan.arena.checkpoint;
+        sw.player.teleport({ x: cp.pos[0], y: cp.pos[1], z: cp.pos[2] }, cp.yaw * Math.PI / 180, 0);
+        await wait(300);
+        const fx = cp.pos[0] + (g.center[0] - cp.pos[0]) * 0.35, fz = cp.pos[2] + (g.center[1] - cp.pos[2]) * 0.35;
+        const yaw = Math.atan2(-(g.center[0] - fx), -(g.center[1] - fz));
+        sw.player.teleport({ x: fx, y: g.floorY + 0.1, z: fz }, yaw, 0);
+        sw.input.view.set(yaw, 0.12);
+        await until(() => run.bossActive && sw.boss.system.active, 8000, 'Boss 甦醒');
+        sw.boss.system.config.passive = true;
+        await until(() => sw.boss.system.boss.state === 'fight', 15000, 'Boss 開場結束');
+        return { id: sw.boss.def.id, hud: document.querySelector('.sw-boss')?.textContent ?? '' };
+      })()`);
+      const casts = [];
+      for (const [id, wait] of [['rootLanes', 1750], ['bloomField', 1900], ['pollen', 1500]]) {
+        await page.evaluate(`window.__shardwake.boss.castAttack('${id}')`);
+        await sleep(wait);
+        casts.push(await page.evaluate(`(() => { const s = window.__shardwake.boss.system; return { id: '${id}', roots: s.sprout.roots.stage, bloom: s.sprout.bloom.stage, volley: s.projectile !== null || s.stats.boltsFired > 0 }; })()`));
+        await shot(`M5-04c-${id}.png`);
+        await sleep(8000);
+      }
+      const done = await page.evaluate(`(async () => {
+        ${MISSION_WAIT}
+        const sw = window.__shardwake;
+        const f = sw.missionFlow.flow, run = f.run;
+        sw.boss.system.config.passive = false;
+        sw.boss.killBoss();
+        await until(() => run.stageKind === 'extract' && f.state === 'extract', 15000, '撤離階段');
+        const e = run.plan.extract;
+        sw.player.teleport({ x: e[0], y: e[1] + 0.1, z: e[2] }, 0, 0);
+        await until(() => sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief', 10000, '結算畫面');
+        await wait(300);
+        const text = document.querySelector('.sw-debrief')?.textContent ?? document.body.textContent;
+        const r = { result: sw.missionFlow.debrief().result, named: text.includes('穹頂花園') && text.includes('萌芽主機'), kills: sw.boss.records.peek('sproutMind')?.kills ?? 0 };
+        document.querySelector('.sw-debrief-hub').click();
+        await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'playing', 60000, '回到錨點站');
+        await wait(400);
+        const a = sw.missions.generate(0x1a2b3c4d);
+        return { ...r, sky: a.biome === 'skyCity' && a.data.vines === undefined && a.data.movers === undefined, vines: sw.hazards.vines.count, movers: sw.hazards.movers.movers.length, hook: sw.player.groundCarrier !== null, sel: sw.missionFlow.progress.selection.biome };
+      })()`);
+      const back = await stats();
+      const errs = realErrors(page);
+      await page.evaluate(`window.__shardwake.save.deleteSave()`);
+      await page.close();
+      const problems = [];
+      if (!pick.biomes.includes('domeGarden') || pick.pressed !== 'true' || pick.sel.biome !== 'domeGarden') problems.push(`終端 ${JSON.stringify(pick)}`);
+      if (kept.biome !== 'domeGarden' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
+      if (start.biome !== 'domeGarden' || start.look !== 'domeGarden' || start.active !== 'domeGarden' || !start.nav || !start.modules || start.vines === 0 || start.spores === 0 || !start.obj.includes('萌芽主機')) problems.push(`出發 ${JSON.stringify(start)}`);
+      if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
+      if (hazard.off > 1 || hazard.spores === 0) problems.push(`機關 ${JSON.stringify(hazard)}`);
+      if (!ride.none && (!ride.on || ride.moved < 1 || ride.worst > 0.15)) problems.push(`移動平台 ${JSON.stringify(ride)}`);
+      if (boss.id !== 'sproutMind' || !boss.hud.includes('萌芽主機')) problems.push(`Boss ${JSON.stringify(boss)}`);
+      if (casts[0].roots !== 'active' || casts[1].bloom !== 'active' || !casts[2].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
+      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vines !== 0 || done.movers !== 0 || done.hook || done.sel !== 'domeGarden') problems.push(`結算 ${JSON.stringify(done)}`);
+      if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
+      if (back.programs > inMission.programs) problems.push(`著色器程式增加 ${inMission.programs} → ${back.programs}`);
+      if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
+      if (problems.length) throw new Error(problems.join('、'));
+      return `任務終端選穹頂花園（重新整理後保留）→ 出發：藤蔓 ${start.vines}、孢子霧 ${start.spores}、平台 ${start.movers}，貼圖 ${inMission.texMiB} MiB → 三種機關生效 → 萌芽主機 3 種攻擊 → 擊毀 → 結算 → 錨點站，資源回到基準`;
     });
 
     await scenario('skills', async () => {
