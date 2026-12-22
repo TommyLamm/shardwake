@@ -10,6 +10,7 @@ import { BossVisuals, BOSS_VISUAL_PANEL, type GlowScaleSource } from '@/boss/Bos
 import { rollBossLoot } from '@/boss/balance';
 import { BossRecords } from '@/boss/records';
 import { GATEKEEPER } from '@/boss/gatekeeper';
+import { bindFrostVeinPanel } from '@/boss/frostPanel';
 import type { Damageable } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
@@ -65,6 +66,8 @@ export interface BossSetupOptions {
   explode: (point: Readonly<Vec3Like>, radius: number) => void;
   shake: (point: Readonly<Vec3Like> | null, amount: number, radius: number) => void;
   def?: BossDef;
+  /** 目前關卡的 Boss（M5-04a：依生態區；省略 = def）。開始挑戰與載入關卡時換過去。 */
+  getDef?: () => BossDef;
 }
 
 export function setupBoss(o: BossSetupOptions) {
@@ -112,6 +115,7 @@ export function setupBoss(o: BossSetupOptions) {
     },
     onVictory: (ctx) => {
       // M2-03 的 boss 來源：3–5 把武器、保證史詩、等級 +2；另外擲傳說與專屬原型。
+      const def = ctx.def;
       const level = o.lootLevel() + ctx.levelBonus;
       for (let i = 0; i < def.loot.rolls; i++) o.drop('boss', ctx.position, { difficulty: ctx.difficulty, level });
       const roll = rollBossLoot(def, lootRng);
@@ -192,6 +196,9 @@ export function setupBoss(o: BossSetupOptions) {
     const b = system.boss;
     view.active = system.state === 'active';
     if (!view.active) return view;
+    view.name = system.def.name;
+    view.latin = system.def.latin;
+    view.phases = system.def.phases.length;
     view.difficulty = tierName(system.difficulty);
     view.phase = b.phaseIndex;
     view.phaseName = b.phase.name;
@@ -218,10 +225,12 @@ export function setupBoss(o: BossSetupOptions) {
   // ── 選擇與流程 ──
   const sel = { difficulty: 0 };
   const tierName = (i: number): string => difficultyTier(i)?.name ?? String(i);
+  const syncDef = (): void => system.setDef(o.getDef?.() ?? def);
   const start = (difficulty = sel.difficulty): boolean => {
     const arena = o.getArena();
     if (!arena) return false;
     system.setArena(arena);
+    syncDef();
     BOSS_SYSTEM_CONFIG.difficulty = difficulty;
     return system.start(difficulty);
   };
@@ -239,22 +248,25 @@ export function setupBoss(o: BossSetupOptions) {
   });
   bus.on('boss:phase', (e) => {
     if (e.stage === 'transition') {
-      o.shake(e.position, def.transition.trauma, 80);
+      o.shake(e.position, system.def.transition.trauma, 80);
       o.explode(e.position, 3.5);
     } else if (e.phase > 0) o.message(t('boss.msg.phase', { name: e.name }), { key: 'boss', tone: 'warn', duration: 3 });
   });
-  bus.on('boss:enrage', () => o.message(t('boss.msg.enrage', { name: def.name }), { key: 'boss', tone: 'warn', duration: 3 }));
+  bus.on('boss:enrage', () => o.message(t('boss.msg.enrage', { name: system.def.name }), { key: 'boss', tone: 'warn', duration: 3 }));
   bus.on('boss:defeated', (e) => o.shake(e.position, 0.5, 80));
   bus.on('boss:missile', (e) => {
     if (e.stage !== 'blast') return;
     o.explode(e.position, e.radius * 0.5);
     o.shake(e.position, e.hitPlayer ? 0.45 : 0.22, e.radius * 5);
   });
+  bus.on('boss:attack', (e) => {
+    if (e.kind === 'icefall' && e.stage === 'fire') o.shake(e.position, 0.18, 14);
+  });
   bus.on('boss:end', (e) => {
     if (e.result === 'victory') {
-      o.message(t(e.best ? 'boss.msg.best' : 'boss.msg.victory', { name: def.name, time: formatBossTime(e.time) }), { key: 'boss', tone: 'good', duration: 6 });
+      o.message(t(e.best ? 'boss.msg.best' : 'boss.msg.victory', { name: system.def.name, time: formatBossTime(e.time) }), { key: 'boss', tone: 'good', duration: 6 });
     } else if (e.result === 'failed') {
-      o.message(t('boss.msg.failed', { phase: def.phases[e.phase]?.name ?? '' }), { key: 'boss', tone: 'warn', duration: 5 });
+      o.message(t('boss.msg.failed', { phase: system.def.phases[e.phase]?.name ?? '' }), { key: 'boss', tone: 'warn', duration: 5 });
     } else o.message(t('boss.msg.stopped'), { key: 'boss', duration: 2 });
   });
 
@@ -263,7 +275,10 @@ export function setupBoss(o: BossSetupOptions) {
   o.scene.add(terminals.root);
   const applyTerminals = (): void => {
     const arena = o.getArena();
-    if (arena) system.setArena(arena);
+    if (arena) {
+      system.setArena(arena);
+      syncDef();
+    }
     if (!arena || !(o.terminalEnabled?.() ?? true)) {
       terminals.set([]);
       return;
@@ -275,11 +290,11 @@ export function setupBoss(o: BossSetupOptions) {
         yaw: spec.yaw,
         holdTime: 0.6,
         prompt: () => {
-          const r = records.peek(def.id);
+          const r = records.peek(system.def.id);
           const rec = r && r.kills > 0 ? `  ${t('boss.terminal.record', { kills: r.kills, best: formatBossTime(r.bestTime) })}` : '';
           return {
             press: `${t('boss.terminal.difficulty', { difficulty: tierName(sel.difficulty) })}${rec}`,
-            hold: system.active ? t('boss.terminal.stop') : t('boss.terminal.start', { name: def.name, difficulty: tierName(sel.difficulty) }),
+            hold: system.active ? t('boss.terminal.stop') : t('boss.terminal.start', { name: system.def.name, difficulty: tierName(sel.difficulty) }),
           };
         },
         onPress: () => {
@@ -440,6 +455,8 @@ export function setupBoss(o: BossSetupOptions) {
   });
   panel.bindConfig('Boss/外觀', visuals.style, BOSS_VISUAL_PANEL);
 
+  bindFrostVeinPanel(panel, (id) => castAttack(id));
+
   // 監看。
   const m = { state: '', phase: '', core: '', hp: '', attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contact: 0, falls: 0, guards: 0, record: '' };
   panel.bindConfig('Boss/監看', m, {
@@ -474,7 +491,7 @@ export function setupBoss(o: BossSetupOptions) {
       m.contact = s.contactHits;
       m.falls = s.falls;
       m.guards = system.guardsAlive;
-      const r = records.peek(def.id);
+      const r = records.peek(system.def.id);
       m.record = r ? `挑戰 ${r.attempts}・擊敗 ${r.kills}・最快 ${r.bestTime > 0 ? formatBossTime(r.bestTime) : '—'}` : '—';
     },
   });
@@ -492,19 +509,19 @@ export function setupBoss(o: BossSetupOptions) {
     if (b.state !== 'fight') return;
     b.defense.shield = 0;
     b.defense.armor = 0;
-    b.enterPhase(def.phases.length - 1);
+    b.enterPhase(system.def.phases.length - 1);
     b.hull = 0.5;
     b.applyDamage(killInfo());
   };
   const castAttack = (id: string): void => {
-    const a = def.attacks.find((x) => x.id === id);
+    const a = system.def.attacks.find((x) => x.id === id);
     if (!a || system.boss.state !== 'fight') return;
     const ch = system.scheduler.channels[a.channel];
     if (ch.current) return;
     system.startAttack(a);
   };
 
-  return { system, visuals, records, terminals, select: sel, start, stop, cycleDifficulty, forceCore, killBoss, castAttack, lastLoot, def };
+  return { system, visuals, records, terminals, select: sel, start, stop, cycleDifficulty, forceCore, killBoss, castAttack, lastLoot, get def() { return system.def; } };
 }
 
 function killInfo() {

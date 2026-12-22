@@ -15,7 +15,7 @@
 // - 死亡：每個任務 respawns 次重生（在最後到達的檢查點；Boss 戰中在競技場入口），用完再死 = 失敗。
 //   死亡時進行中的房間遭遇戰停止（房間回到未清除，再進去重新開始）、上傳暫停（進度保留）、攜帶的晶核回到原位、刺殺目標移除（再進房間重新出現）。
 // - 結算：完成才有經驗與晶幣（rewards.ts）；失敗與放棄沒有完成獎勵，任務中拾取的物品與晶幣照常保留。
-import type { StringKey } from '@/i18n';
+import { t, type StringKey } from '@/i18n';
 import type { Vec3Like } from '@/physics/Physics';
 import type { Checkpoint, Vec3Tuple } from '@/world/LevelData';
 import type { Mission } from '@/missions/generator';
@@ -242,7 +242,7 @@ export class MissionFlow {
 
   /** 任務地圖載入完成：開始任務。 */
   arrive(mission: Mission, plan: MissionPlan, selection?: MissionSelection): MissionRun {
-    const sel = cloneSelection(selection ?? this.pending?.selection ?? { biome: 'skyCity', difficulty: mission.difficulty, objective: plan.objective, modifiers: [] });
+    const sel = cloneSelection(selection ?? this.pending?.selection ?? { biome: mission.biome, difficulty: mission.difficulty, objective: plan.objective, modifiers: [] });
     this.pending = null;
     const run = new MissionRun(mission, plan, sel, this.cfg);
     this.run = run;
@@ -649,7 +649,7 @@ export class MissionFlow {
         if (run.objective === 'cores') extra.carried = run.carried;
         lines.push({ key, params: extra, done, active });
       } else if (st === 'boss') {
-        lines.push({ key: run.gateOpen ? 'mission.obj.boss' : 'mission.obj.bossLocked', params: {}, done, active });
+        lines.push({ key: run.gateOpen ? 'mission.obj.boss' : 'mission.obj.bossLocked', params: { boss: t(`mission.boss.${run.mission.biome}` as StringKey) }, done, active });
       } else {
         lines.push({ key: 'mission.obj.extract', params: { pct: Math.floor((run.extractProgress / Math.max(1e-3, this.cfg.extractHold)) * 100) }, done, active });
       }

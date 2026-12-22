@@ -14,7 +14,7 @@ import { ROOM_KIT_CONFIG, dirVector, validateRoomModule, type RoomModule } from 
 import { RoomLevel } from '@/world/rooms/RoomLevel';
 import { SKY_CITY_AMBIENCE, SKY_CITY_TRAINS } from '@/world/rooms/biomes';
 import { SKY_CITY_BACKDROP } from '@/world/rooms/skyCity/backdrop';
-import { SKY_CITY_PARAMS, SKY_CITY_ROOMS, SKY_CITY_ROOM_IDS, isSkyCityRoom, type SkyCityRoomId } from '@/world/rooms/skyCity';
+import { ALL_ROOM_IDS, buildBiomeRoom, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
 
 export const ROOM_HASH_KEY = 'room';
 
@@ -36,7 +36,7 @@ export function hashValue(hash: string, key: string): string | null {
 }
 
 export interface RoomPreviewState {
-  room: SkyCityRoomId;
+  room: string;
   seals: boolean;
   backdrop: boolean;
 }
@@ -53,12 +53,12 @@ export interface RoomOverlayConfig {
 export const ROOM_OVERLAY: RoomOverlayConfig = { bounds: true, connectors: true, markers: true, labels: true };
 
 /** 依目前設定產生模組（每次都重新產生，面板改了設定就生效）。 */
-export function buildRoom(id: SkyCityRoomId): RoomModule {
-  return SKY_CITY_ROOMS[id](ROOM_KIT_CONFIG);
+export function buildRoom(id: string): RoomModule {
+  return buildBiomeRoom(id, ROOM_KIT_CONFIG);
 }
 
 /** 預覽關卡（模組 + 封口 + 遠景）。 */
-export function createRoomLevel(id: SkyCityRoomId, state: Pick<RoomPreviewState, 'seals' | 'backdrop'> = ROOM_PREVIEW): RoomLevel {
+export function createRoomLevel(id: string, state: Pick<RoomPreviewState, 'seals' | 'backdrop'> = ROOM_PREVIEW): RoomLevel {
   return new RoomLevel(buildRoom(id), { seals: state.seals, backdrop: state.backdrop });
 }
 
@@ -203,7 +203,7 @@ export interface RoomPanelOptions {
   levels: LevelManager;
   bus: EventBus<GameEvents>;
   /** 切換到模組預覽（SceneFlow 的 'room:<id>'）。 */
-  travel: (id: SkyCityRoomId) => void;
+  travel: (id: string) => void;
   /** 目前導航網格的生成報告。 */
   navReport: () => { ok: boolean; ms: number; navTriangles: number } | null;
   /** 列車與環境音設定改了之後（BiomeSystem.attach）。 */
@@ -224,8 +224,8 @@ export class RoomPanel implements GameSystem {
 
   constructor(private readonly o: RoomPanelOptions) {
     const { panel } = o;
-    const options: Record<string, SkyCityRoomId> = {};
-    for (const id of SKY_CITY_ROOM_IDS) options[`${SKY_CITY_PARAMS[id].name}（${id}）`] = id;
+    const options: Record<string, string> = {};
+    for (const id of ALL_ROOM_IDS) options[`${roomParams(id)!.name}（${id}）`] = id;
     panel.bindConfig(
       '房間模組/預覽',
       ROOM_PREVIEW,
@@ -268,7 +268,7 @@ export class RoomPanel implements GameSystem {
       flyMax: { label: '飛行高度・高（m）', min: 2, max: 24, step: 0.5 },
     }, {
       onChange: () => {
-        const p = SKY_CITY_PARAMS[ROOM_PREVIEW.room];
+        const p = roomParams(ROOM_PREVIEW.room)!;
         p.encounterBudget = this.edit.encounterBudget;
         p.flyHeight = [Math.min(this.edit.flyMin, this.edit.flyMax), Math.max(this.edit.flyMin, this.edit.flyMax)];
       },
@@ -352,7 +352,7 @@ export class RoomPanel implements GameSystem {
   }
 
   private syncEdit(): void {
-    const p = SKY_CITY_PARAMS[ROOM_PREVIEW.room];
+    const p = roomParams(ROOM_PREVIEW.room)!;
     this.edit.encounterBudget = p.encounterBudget;
     this.edit.flyMin = p.flyHeight[0];
     this.edit.flyMax = p.flyHeight[1];
@@ -360,8 +360,8 @@ export class RoomPanel implements GameSystem {
   }
 
   private step(d: number): void {
-    const i = SKY_CITY_ROOM_IDS.indexOf(ROOM_PREVIEW.room);
-    ROOM_PREVIEW.room = SKY_CITY_ROOM_IDS[(i + d + SKY_CITY_ROOM_IDS.length) % SKY_CITY_ROOM_IDS.length]!;
+    const i = ALL_ROOM_IDS.indexOf(ROOM_PREVIEW.room);
+    ROOM_PREVIEW.room = ALL_ROOM_IDS[(i + d + ALL_ROOM_IDS.length) % ALL_ROOM_IDS.length]!;
     this.syncEdit();
     this.o.travel(ROOM_PREVIEW.room);
   }
@@ -369,7 +369,7 @@ export class RoomPanel implements GameSystem {
   private onLoaded(): void {
     const level = this.o.levels.current;
     this.current = level instanceof RoomLevel ? level.module : null;
-    if (this.current && isSkyCityRoom(this.current.id) && ROOM_PREVIEW.room !== this.current.id) {
+    if (this.current && isBiomeRoom(this.current.id) && ROOM_PREVIEW.room !== this.current.id) {
       ROOM_PREVIEW.room = this.current.id;
       this.syncEdit();
     }
@@ -413,9 +413,9 @@ export class RoomPanel implements GameSystem {
 
   validateAll(): Record<string, string[]> {
     const out: Record<string, string[]> = {};
-    for (const id of SKY_CITY_ROOM_IDS) out[id] = validateRoomModule(buildRoom(id), { materials: LEVEL_MATERIAL_TABLE });
+    for (const id of ALL_ROOM_IDS) out[id] = validateRoomModule(buildRoom(id), { materials: LEVEL_MATERIAL_TABLE });
     const bad = Object.entries(out).filter(([, e]) => e.length > 0);
-    if (bad.length === 0) console.info(`[shardwake] ${SKY_CITY_ROOM_IDS.length} 個模組全部通過驗證`);
+    if (bad.length === 0) console.info(`[shardwake] ${ALL_ROOM_IDS.length} 個模組全部通過驗證`);
     else console.warn(`[shardwake] 模組驗證失敗：\n${bad.map(([id, e]) => `${id}：${e.join('；')}`).join('\n')}`);
     return out;
   }

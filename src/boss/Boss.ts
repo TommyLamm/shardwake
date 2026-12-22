@@ -83,7 +83,7 @@ const V2 = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class Boss implements Damageable {
-  readonly id: string;
+  id: string;
   readonly defense = new DefensePools(0, 0);
   hull = 1;
   maxHull = 1;
@@ -194,6 +194,14 @@ export class Boss implements Damageable {
     this.status = null;
     const s = this.stats;
     s.damageTaken = s.coreDamage = s.weakDamage = s.hits = s.immuneHits = 0;
+  }
+
+  /** 換成另一個 Boss（M5-04a；機體尺寸與受擊範圍共用 BOSS_SHAPE）。只在待機時呼叫。 */
+  setDef(def: BossDef): void {
+    this.def = def;
+    this.id = `boss:${def.id}`;
+    this.resetStats(1, 1);
+    this.placeIdle();
   }
 
   /** 回到待機（不在場上：受擊範圍關閉）。 */

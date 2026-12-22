@@ -96,6 +96,7 @@ export class BiomeSystem implements GameSystem {
   private band: THREE.InstancedMesh | null = null;
   private time = 0;
   private wind: ReturnType<BiomeAudio['loop']> | null = null;
+  private windId = '';
   private chimeIn = 0;
   private announceIn = 0;
   private readonly rng = new Rng(0xb10e);
@@ -139,15 +140,15 @@ export class BiomeSystem implements GameSystem {
       if (length < 1 || line.cars < 1) continue;
       dir.divideScalar(length);
       const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), dir.clone().negate(), up));
-      const emitter = this.o.audio ? this.o.audio.loop('amb.city.train', { spatial: true }) : null;
+      const emitter = this.o.audio ? this.o.audio.loop(biome.sounds.train, { spatial: true }) : null;
       this.lines.push({ line, length, dir, quat, first: total, emitter });
       total += line.cars;
     }
     this.stats.lines = this.lines.length;
     this.stats.cars = total;
     if (total > 0) {
-      const body = new THREE.InstancedMesh(carGeometry(cfg.carWidth, cfg.carHeight, cfg.carLength, 0), this.o.material('cityTrain', this.owner), total);
-      const band = new THREE.InstancedMesh(carGeometry(cfg.carWidth + 0.06, 0.42, cfg.carLength - 1.2, cfg.carHeight * 0.12), this.o.material('glowCyan', this.owner), total);
+      const body = new THREE.InstancedMesh(carGeometry(cfg.carWidth, cfg.carHeight, cfg.carLength, 0), this.o.material(biome.trainMaterials.body, this.owner), total);
+      const band = new THREE.InstancedMesh(carGeometry(cfg.carWidth + 0.06, 0.42, cfg.carLength - 1.2, cfg.carHeight * 0.12), this.o.material(biome.trainMaterials.band, this.owner), total);
       for (const mesh of [body, band]) {
         mesh.name = mesh === body ? 'biome:trains' : 'biome:train-windows';
         mesh.frustumCulled = false;
@@ -163,7 +164,13 @@ export class BiomeSystem implements GameSystem {
     // 環境音。
     const amb = biome.ambience;
     if (this.o.audio) {
-      this.wind ??= this.o.audio.loop('amb.city.wind');
+      // 換生態區：停掉上一區的循環底噪。
+      if (this.wind && this.windId !== biome.sounds.wind) {
+        this.wind.stop();
+        this.wind = null;
+      }
+      this.wind ??= this.o.audio.loop(biome.sounds.wind);
+      this.windId = biome.sounds.wind;
       this.wind.set(amb.windGain);
     }
     this.chimeIn = this.rng.range(amb.chimeMin * 0.3, amb.chimeMax * 0.6);
@@ -266,11 +273,11 @@ export class BiomeSystem implements GameSystem {
     };
     if (this.chimeIn <= 0) {
       this.chimeIn = this.rng.range(amb.chimeMin, Math.max(amb.chimeMin, amb.chimeMax));
-      if (audio.play('amb.city.chime', { position: at(), gainDb: amb.chimeGainDb })) this.stats.chimes++;
+      if (biome.sounds.chime && audio.play(biome.sounds.chime, { position: at(), gainDb: amb.chimeGainDb })) this.stats.chimes++;
     }
     if (this.announceIn <= 0) {
       this.announceIn = this.rng.range(amb.announceMin, Math.max(amb.announceMin, amb.announceMax));
-      if (audio.play('amb.city.pa', { position: at(), gainDb: amb.announceGainDb })) this.stats.announcements++;
+      if (biome.sounds.announce && audio.play(biome.sounds.announce, { position: at(), gainDb: amb.announceGainDb })) this.stats.announcements++;
     }
   }
 

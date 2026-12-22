@@ -339,6 +339,9 @@ export const NIGHT_LOOK: LookProfile = {
     stationPanel: { base: 0.55, variation: 0.06, seamWidth: 0.035, glowAlbedo: 1, seamDark: 0.55 },
     // 晴空市區（M4-03）的白色帷幕牆在夜間換成深色窗間牆（與錨點站相同的處理）。
     cityFacade: { base: 0.55, spandrel: 0.4 },
+    // 冷卻核心（M5-04a）的白色隔熱牆與結霜面，同樣的處理。
+    frostPanel: { base: 0.6 },
+    iceSheet: { base: 0.6 },
   },
 };
 

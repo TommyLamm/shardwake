@@ -324,6 +324,66 @@ const poolTile: PanelPattern = {
   stencilChance: 0,
 };
 
+/** 冷卻核心（M5-04a）的隔熱牆板：長直板、細接縫、表面結霜的不均勻（variation 與 noise 較高），少量警示標語。 */
+const frostPanel: PanelPattern = {
+  ...floorPanel,
+  panelW: 1.25,
+  panelH: 5,
+  seamWidth: 0.035,
+  gridMeters: 0,
+  base: 0.84,
+  variation: 0.05,
+  noise: 0.05,
+  boltInset: 0.1,
+  boltRadius: 0.018,
+  glowWidth: 0.035,
+  seamGlow: 0.05,
+  seamDark: 0.45,
+  bump: 1.2,
+  roughPanel: 0.85,
+  seed: 131,
+  stencilChance: 0.1,
+  stencilHeight: 0.1,
+  stencilLevel: 0.4,
+};
+
+/** 冷卻核心的隔熱地磚：2.5 m 大磚、細格線，保留 5 m 青色發光線（速度感）。 */
+const coolFloor: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.8,
+  variation: 0.05,
+  noise: 0.04,
+  pores: 0.1,
+  jointSpacing: 2.5,
+  jointWidth: 0.03,
+  crack: 0.15,
+  gridMeters: 1.25,
+  gridWidth: 0.02,
+  gridLevel: -0.12,
+  glowWidth: 0.05,
+  glowAlbedo: 0.35,
+  seed: 137,
+};
+
+/** 冰面：沒有接縫與發光線，裂紋多而細。 */
+const iceSheet: ConcretePattern = {
+  ...concreteSlab,
+  base: 0.84,
+  variation: 0.08,
+  noise: 0.03,
+  pores: 0,
+  jointSpacing: 5,
+  jointWidth: 0.004,
+  crack: 0.95,
+  crackWidth: 0.012,
+  gridMeters: 0,
+  glowWidth: 0,
+  bump: 0.8,
+  roughPanel: 0.7,
+  roughSeam: 0.9,
+  seed: 139,
+};
+
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
   floorPanel,
@@ -340,6 +400,9 @@ export const PATTERNS = {
   cityFacade,
   cityPaving,
   poolTile,
+  frostPanel,
+  coolFloor,
+  iceSheet,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -576,6 +639,51 @@ export const LEVEL_MATERIALS = {
   cityPlanter: { label: '花台', color: 0xd9d5cd, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.25, grimeHeight: 0.35 },
   cityFoliage: { label: '綠籬', color: 0x5d9468, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
   cityAccent: { label: '橘色塗裝', color: 0xe8843c, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
+  // ── 冷卻核心（M5-04a）：白與冰藍、結霜表面。與市區材質一一對應（COOLANT_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
+  // 亮度定標同上：底色 ≤ #e6ebf0；冰面與玻璃粗糙度 ≥ 0.4。──
+  coolFloor: { label: '隔熱地磚', color: 0xccd9e2, surface: 'concrete', pattern: 'coolFloor', roughness: 0.85, metalness: 0.05, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.08, grime: 0.06, grimeHeight: 0.3, grimeColor: 0x8fa6b4 },
+  coolDeck: { label: '檢修平台', color: 0xd6e2ea, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.12, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0.1, grime: 0.05, grimeColor: 0x8fa6b4 },
+  coolWall: {
+    label: '隔熱牆',
+    color: 0xd8e6ef,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'frostPanel',
+    roughness: 0.85,
+    metalness: 0.2,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.1,
+    wear: 0.05,
+    grime: 0.1,
+    grimeHeight: 1.6,
+    grimeColor: 0x9fc3d6,
+    variation: 0.06,
+    variationMeters: 10,
+  },
+  coolWallFar: { label: '遠景冷卻塔', color: 0xd2e0ea, surface: 'metal', pattern: 'frostPanel', roughness: 0.9, metalness: 0.2, emissive: 0x39e6ff, emissiveIntensity: 1, wear: 0, grime: 0, castShadow: false },
+  coolRunWall: {
+    label: '跑牆面板（冷卻核心）',
+    color: 0xc6dcea,
+    surface: 'metal',
+    wallRunnable: true,
+    pattern: 'wallPanel',
+    roughness: 0.6,
+    metalness: 0.2,
+    emissive: 0x39e6ff,
+    emissiveIntensity: 1.3,
+    grime: 0.05,
+    grimeColor: 0x8fa6b4,
+  },
+  coolTrim: { label: '管線結構', color: 0x4c6070, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b8c4 },
+  coolTrimFar: { label: '遠景管線', color: 0x566b7c, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b8c4, castShadow: false },
+  coolTank: { label: '冷卻槽', color: 0xd4e4ee, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.3, emissive: 0x39e6ff, emissiveIntensity: 1.2, wear: 0.1, grime: 0.12, grimeHeight: 1.2, grimeColor: 0xa9cbdc },
+  coolGlass: { label: '隔熱玻璃', color: 0xc6ecfb, surface: 'glass', kind: 'glass', opacity: 0.22, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
+  coolBasin: { label: '槽底', color: 0x9fd2e2, surface: 'concrete', pattern: 'coolFloor', roughness: 0.6, metalness: 0.05, grime: 0, wear: 0 },
+  coolLiquid: { label: '冷卻液', color: 0x5fc4e0, surface: 'glass', kind: 'glass', opacity: 0.42, roughness: 0.4, metalness: 0.05, envIntensity: 1.3 },
+  coolCurb: { label: '基座', color: 0xc9d4dc, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.12, grimeHeight: 0.35, grimeColor: 0x9fb6c4 },
+  coolFrost: { label: '結霜', color: 0xdae3ea, surface: 'concrete', pattern: 'iceSheet', roughness: 0.95, metalness: 0 },
+  coolIce: { label: '冰面', color: 0x8fc4e0, surface: 'glass', pattern: 'iceSheet', roughness: 0.55, metalness: 0.05, wear: 0, grime: 0 },
+  coolAccent: { label: '橘色塗裝（冷卻核心）', color: 0xe08a3c, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 

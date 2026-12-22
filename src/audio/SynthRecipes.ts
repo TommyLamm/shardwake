@@ -1513,6 +1513,71 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -9, variants: 3, spatial: true, minInterval: 4 },
   ),
 
+  // 冷卻核心（M5-04a）：機組低鳴（循環）、冷卻液流動（空間循環音，跟著液艙）、冰裂、遠處洩壓；噴口的預警與噴發。
+  'amb.coolant.hum': sound(
+    'ambient',
+    recipe(
+      2.0,
+      [
+        tone('sine', 55, { gain: 0.8, partials: [2, 3], amFreq: 1, amDepth: 0.15 }),
+        noise('brown', { gain: 0.55, filter: { type: 'lowpass', freq: 260, lfoFreq: 0.5, lfoDepth: 0.25 } }),
+        noise('white', { gain: 0.06, filter: { type: 'bandpass', freq: 3200, q: 1.5, lfoFreq: 0.5, lfoDepth: 0.4 } }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -18 },
+  ),
+  'amb.coolant.flow': sound(
+    'ambient',
+    recipe(
+      1.5,
+      [
+        noise('pink', { gain: 0.8, filter: { type: 'bandpass', freq: 520, q: 0.9, lfoFreq: 2, lfoDepth: 0.35 } }),
+        noise('brown', { gain: 0.5, filter: { type: 'lowpass', freq: 420 }, amFreq: 4, amDepth: 0.3 }),
+      ],
+      { loop: true },
+    ),
+    { gainDb: -6, spatial: true },
+  ),
+  'amb.coolant.crack': sound(
+    'ambient',
+    recipe(0.7, [click(2600, 0.02, 0.8), ring(1240, 0.3, 0.35, [2.3, 3.7], 0.25), noise('white', { gain: 0.25, delay: 0.05, env: { decay: 0.12 }, filter: { type: 'highpass', freq: 3000 } })], {
+      vary: { pitch: 0.25, time: 0.15 },
+    }),
+    { gainDb: -11, variants: 3, spatial: true, minInterval: 1.5 },
+  ),
+  'amb.coolant.vent': sound(
+    'ambient',
+    recipe(1.1, [noise('white', { gain: 0.6, env: { attack: 0.08, hold: 0.35, decay: 0.55 }, filter: { type: 'bandpass', freq: 1500, freqEnd: 900, sweep: 0.4, q: 0.8 } })], { vary: { filter: 0.15 } }),
+    { gainDb: -14, variants: 3, spatial: true, minInterval: 3 },
+  ),
+  'hazard.ventWarn': sound(
+    'ambient',
+    recipe(0.7, [noise('white', { gain: 0.5, env: { attack: 0.5, decay: 0.15 }, filter: { type: 'bandpass', freq: 900, freqEnd: 3200, sweep: 0.4, q: 2 } }), tone('sine', 620, { freqEnd: 980, glide: 0.4, gain: 0.3, env: { attack: 0.3, decay: 0.3 } })]),
+    { gainDb: -9, variants: 3, spatial: true, minInterval: 0.1 },
+  ),
+  'hazard.ventJet': sound(
+    'ambient',
+    recipe(1.4, [noise('white', { gain: 0.9, env: { attack: 0.02, hold: 0.9, decay: 0.45 }, filter: { type: 'bandpass', freq: 2200, q: 0.6 } }), noise('brown', { gain: 0.5, env: { attack: 0.02, hold: 0.8, decay: 0.4 }, filter: { type: 'lowpass', freq: 500 } })]),
+    { gainDb: -5, variants: 3, spatial: true, minInterval: 0.1 },
+  ),
+  // Boss「霜脈」（M5-04a）：霜環、冰錐與永凍領域。
+  'boss.frostWarn': sound(
+    'enemy',
+    recipe(1.0, [tone('triangle', 330, { freqEnd: 990, glide: 0.6, gain: 0.5, env: { attack: 0.6, decay: 0.35 } }), noise('white', { gain: 0.25, env: { attack: 0.7, decay: 0.25 }, filter: { type: 'highpass', freq: 3500 } })]),
+    { gainDb: -5, variants: 3, spatial: true, priority: 80, minInterval: 0.2 },
+  ),
+  'boss.frostRing': sound(
+    'enemy',
+    recipe(1.0, [thud(90, 0.25, 1), noise('white', { gain: 0.5, env: { attack: 0.01, decay: 0.6 }, filter: { type: 'bandpass', freq: 2600, freqEnd: 900, sweep: 0.4, q: 0.7 } }), ring(1480, 0.5, 0.25, [1.5, 2.7], 0.2)]),
+    { gainDb: -3, variants: 3, spatial: true, priority: 80, minInterval: 0.15 },
+  ),
+  'boss.icefall': sound(
+    'enemy',
+    recipe(0.6, [thud(140, 0.16, 0.9), click(3000, 0.03, 0.8), ring(2100, 0.3, 0.4, [1.7, 2.9], 0.3)], { vary: { pitch: 0.15 } }),
+    { gainDb: -4, variants: 3, spatial: true, priority: 75, minInterval: 0.05 },
+  ),
+
   // ── 介面（M1-14 的選單使用）──
   'ui.hover': sound('ui', recipe(0.06, [tone('sine', 1800, { gain: 0.5, env: { decay: 0.03 } })]), {
     variants: 3,

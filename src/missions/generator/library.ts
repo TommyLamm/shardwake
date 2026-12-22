@@ -14,7 +14,7 @@ import {
   type RoomModule,
 } from '@/world/rooms/RoomFormat';
 import { ROOM_KINDS } from '@/world/rooms/RoomFormat';
-import { buildSkyCityRooms } from '@/world/rooms/skyCity';
+import { buildBiomeRooms } from '@/world/rooms/biomeRooms';
 import { MISSION_GEN_CONFIG, type MissionGenConfig } from '@/missions/generator/config';
 
 /** 隱藏平台候選（local）：平台頂面中心、需要的抓鉤點。 */
@@ -153,21 +153,27 @@ export function buildRoomLibrary(modules: readonly RoomModule[], cfg: MissionGen
   };
 }
 
-let cached: { key: string; lib: RoomLibrary } | null = null;
+const cached = new Map<string, { key: string; lib: RoomLibrary }>();
 
 function libraryKey(cfg: MissionGenConfig, kit: RoomKitConfig): string {
   return JSON.stringify([kit, cfg.secretMinRise, cfg.secretJumpRadius, cfg.secretDropMin, cfg.secretDropMax]);
 }
 
-/** 晴空市區的模組庫（快取；房間模組或隱藏平台的設定改了會自動重建，模組設定表改了用 invalidateRoomLibrary）。 */
-export function skyCityLibrary(cfg: MissionGenConfig = MISSION_GEN_CONFIG, kit: RoomKitConfig = ROOM_KIT_CONFIG): RoomLibrary {
+/** 生態區的模組庫（每區各自快取；房間模組或隱藏平台的設定改了會自動重建，模組設定表改了用 invalidateRoomLibrary）。 */
+export function biomeLibrary(biome: string, cfg: MissionGenConfig = MISSION_GEN_CONFIG, kit: RoomKitConfig = ROOM_KIT_CONFIG): RoomLibrary {
   const key = libraryKey(cfg, kit);
-  if (cached && cached.key === key) return cached.lib;
-  const lib = buildRoomLibrary(buildSkyCityRooms(kit), cfg, kit);
-  cached = { key, lib };
+  const hit = cached.get(biome);
+  if (hit && hit.key === key) return hit.lib;
+  const lib = buildRoomLibrary(buildBiomeRooms(biome, kit), cfg, kit);
+  cached.set(biome, { key, lib });
   return lib;
 }
 
+/** 晴空市區的模組庫。 */
+export function skyCityLibrary(cfg: MissionGenConfig = MISSION_GEN_CONFIG, kit: RoomKitConfig = ROOM_KIT_CONFIG): RoomLibrary {
+  return biomeLibrary('skyCity', cfg, kit);
+}
+
 export function invalidateRoomLibrary(): void {
-  cached = null;
+  cached.clear();
 }

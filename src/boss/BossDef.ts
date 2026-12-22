@@ -3,11 +3,11 @@
 //
 // 座標慣例：Boss 的「位置」是機體中心（懸浮點）；攻擊的角度、半徑都以競技場中心或 Boss 正下方的地面為原點（xz 平面）。
 // 時間單位一律為秒、角度為度、距離為公尺。
-import type { DefenseLayer } from '@/combat/Damage';
+import type { DamageInfo, DefenseLayer } from '@/combat/Damage';
 
-/** 攻擊種類：旋轉雷射牆、追蹤飛彈、地面電弧區域、能量彈齊射、召喚護衛。 */
-export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon';
-export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon'];
+/** 攻擊種類：旋轉雷射牆、追蹤飛彈、地面電弧區域、能量彈齊射、召喚護衛；霜環、落冰（M5-04a）。一個 Boss 每種最多一個。 */
+export type BossAttackKind = 'laserWalls' | 'missiles' | 'arcZones' | 'volley' | 'summon' | 'ringWave' | 'icefall';
+export const BOSS_ATTACK_KINDS: readonly BossAttackKind[] = ['laserWalls', 'missiles', 'arcZones', 'volley', 'summon', 'ringWave', 'icefall'];
 
 /**
  * 攻擊頻道：同一個頻道同時只有一個攻擊（預警 → 作用 → 收招）。
@@ -126,7 +126,36 @@ export interface SummonAttack extends BossAttackBase {
   maxAlive: number;
 }
 
-export type BossAttackDef = LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack;
+/** 霜環（M5-04a）：從 Boss 正下方往外擴散的低矮環，一道接一道。跳過（高度 < 跳躍高度）或 Dash 穿過；高處安全。 */
+export interface RingWaveAttack extends BossAttackBase {
+  kind: 'ringWave';
+  rings: number;
+  /** 兩道環的間隔（s，要大於一次跳躍的滯空時間）與擴散速度（m/s，要明顯快於衝刺）。 */
+  interval: number;
+  speed: number;
+  height: number;
+  thickness: number;
+  innerRadius: number;
+  maxRadius: number;
+  damage: number;
+}
+
+/** 落冰（M5-04a）：每根冰柱鎖定玩家當下的位置，fallTime 後落下。離開範圍圈就閃得掉。 */
+export interface IcefallAttack extends BossAttackBase {
+  kind: 'icefall';
+  count: number;
+  interval: number;
+  /** 每根的預警（s；範圍圈出現到落地，≥ BOSS_MIN_WARN）。 */
+  fallTime: number;
+  radius: number;
+  /** 落點偏移的上限（m）與有效高度（m，腳底離落點這麼高就打不到）。 */
+  scatter: number;
+  height: number;
+  damage: number;
+  edgeMult: number;
+}
+
+export type BossAttackDef = LaserWallsAttack | MissilesAttack | ArcZonesAttack | VolleyAttack | SummonAttack | RingWaveAttack | IcefallAttack;
 
 /** 核心暴露循環（第三階段）：關閉 → 開啟預警 → 暴露 → 關閉中 → 關閉…（s）。 */
 export interface CoreCycleDef {
@@ -193,6 +222,8 @@ export interface BossDef {
   name: string;
   /** 英文代號（HUD 副標）。 */
   latin: string;
+  /** 場地攻擊的元素（受擊畫面用；省略 = 電弧）。 */
+  element?: DamageInfo['element'];
   /** 防禦層（標準難度；難度倍率乘在上面）。 */
   defense: { shield: number; armor: number; hull: number };
   phases: BossPhaseDef[];
@@ -268,6 +299,14 @@ export function validateBossDef(def: Readonly<BossDef>, knownEnemies: readonly s
         break;
       case 'volley':
         if (!(a.bursts >= 1) || !(a.perBurst >= 1) || !pos(a.speed)) errors.push(`${a.id}：輪數、每輪發數、速度不合法`);
+        break;
+      case 'ringWave':
+        if (!(a.rings >= 1) || !pos(a.speed) || !pos(a.interval) || !pos(a.height) || !pos(a.thickness)) errors.push(`${a.id}：環數、速度、間隔、高度、厚度必須 > 0`);
+        if (!(a.maxRadius > a.innerRadius)) errors.push(`${a.id}：最大半徑必須大於起始半徑`);
+        break;
+      case 'icefall':
+        if (!(a.count >= 1) || !pos(a.interval) || !pos(a.radius) || !pos(a.height)) errors.push(`${a.id}：數量、間隔、半徑、高度必須 > 0`);
+        if (!(a.fallTime >= BOSS_MIN_WARN)) errors.push(`${a.id}：落下預警 ${a.fallTime} s 少於 ${BOSS_MIN_WARN} s`);
         break;
       case 'summon':
         if (!(a.count >= 1) || !(a.maxAlive >= 1)) errors.push(`${a.id}：召喚數不合法`);

@@ -65,6 +65,9 @@ export const ENEMY_THREAT: Record<string, number> = {
   weaver: 3.5,
   bulwark: 6,
   'weaver-turret': 1,
+  // M5-04a 冷卻核心的變體：與原型相同。
+  frostMite: 0.7,
+  frostSentinel: 2,
 };
 
 /** 威脅值（沒有登記的 = 2）。 */

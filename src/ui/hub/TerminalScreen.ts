@@ -10,6 +10,7 @@ import { button } from '@/ui/menu/parts';
 import { MODIFIER_IDS, OBJECTIVE_KINDS, type MissionFlowConfig, type MissionSelection, type ModifierId } from '@/missions/flow/config';
 import type { RewardBreakdown } from '@/missions/flow/rewards';
 import { formatSeed, parseSeed } from '@/missions/generator/seed';
+import { BIOME_IDS } from '@/world/rooms/biomes';
 
 export interface TerminalRecord {
   completed: number;
@@ -53,6 +54,7 @@ export class TerminalScreen implements MenuScreen {
   private shownStamp = 0;
   private sel!: MissionSelection;
   private diffRow!: HTMLElement;
+  private readonly biomeBtns = new Map<string, HTMLButtonElement>();
   private readonly kindBtns = new Map<string, HTMLButtonElement>();
   private readonly modBtns = new Map<ModifierId, HTMLButtonElement>();
   private diffBtns: HTMLButtonElement[] = [];
@@ -100,14 +102,19 @@ export class TerminalScreen implements MenuScreen {
     this.rewardMult = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num' }));
     this.departBtn = button(t('terminal.mission.depart'), () => this.depart(), { variant: 'primary', sound: 'none', class: 'sw-hub-term-go', autofocus: true });
     this.departBtn.dataset.action = 'depart';
-    const biome = chip(t('terminal.mission.biome.skyCity'), () => undefined, 'is-active');
-    biome.setAttribute('aria-pressed', 'true');
+    const biomeRow = h('div', { class: 'sw-term-row' });
+    for (const id of BIOME_IDS) {
+      const b = chip(t(`terminal.mission.biome.${id}` as StringKey), () => this.patch({ biome: id }));
+      b.dataset.biome = id;
+      this.biomeBtns.set(id, b);
+      biomeRow.append(b);
+    }
     const field = (label: StringKey, ...content: (HTMLElement | null)[]): HTMLElement =>
       h('div', { class: 'sw-term-field' }, [h('span', { class: 'sw-term-label', text: t(label) }), ...content]);
     this.root = h('section', { class: 'sw-panel sw-hub-term sw-term-mission' }, [
       h('header', { class: 'sw-inv-head' }, [h('h2', { class: 'sw-screen-title', text: t('terminal.mission.title') }), this.closeBtn]),
       h('div', { class: 'sw-hub-term-body' }, [
-        field('terminal.mission.biome', h('div', { class: 'sw-term-row' }, [biome])),
+        field('terminal.mission.biome', biomeRow),
         field('terminal.mission.difficulty', this.diffRow),
         field('terminal.mission.objective', kindRow, this.kindDesc.el as HTMLElement),
         field('terminal.mission.modifiers', modRow),
@@ -191,6 +198,10 @@ export class TerminalScreen implements MenuScreen {
       b.classList.toggle('is-active', i === s.difficulty);
       b.setAttribute('aria-pressed', String(i === s.difficulty));
     });
+    for (const [id, b] of this.biomeBtns) {
+      b.classList.toggle('is-active', id === s.biome);
+      b.setAttribute('aria-pressed', String(id === s.biome));
+    }
     for (const [k, b] of this.kindBtns) {
       b.classList.toggle('is-active', k === s.objective);
       b.setAttribute('aria-pressed', String(k === s.objective));
@@ -209,8 +220,9 @@ export class TerminalScreen implements MenuScreen {
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    this.kindDesc.set(t(`mission.kindDesc.${s.objective}` as StringKey));
-    this.flow.set(t('terminal.mission.flow', { objective: t(`mission.kind.${s.objective}` as StringKey), respawns: Math.round(cfg.respawns) }));
+    const boss = t(`mission.boss.${s.biome}` as StringKey);
+    this.kindDesc.set(t(`mission.kindDesc.${s.objective}` as StringKey, { boss }));
+    this.flow.set(t('terminal.mission.flow', { objective: t(`mission.kind.${s.objective}` as StringKey), respawns: Math.round(cfg.respawns), boss }));
     const est = this.o.estimate(s);
     this.rewardValue.set(t('terminal.mission.rewardValue', { xp: est.xp, credits: est.credits }));
     this.rewardMult.set(t('terminal.mission.rewardMult', { objective: est.objectiveMult.toFixed(2), difficulty: est.difficultyMult.toFixed(2), modifier: est.modifierMult.toFixed(2) }));

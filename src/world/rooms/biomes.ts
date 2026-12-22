@@ -2,6 +2,8 @@
 // 數值（遠景、列車、環境音的音量與間隔）都在設定物件裡，調參面板「房間模組/遠景」「房間模組/環境音」可調。
 import type { LevelLabel, LevelPrimitive } from '@/world/LevelData';
 import type { TrainLine } from '@/world/rooms/RoomFormat';
+import { COOLANT_AMBIENCE, COOLANT_TRAINS } from '@/world/rooms/coolantCore/ambience';
+import { COOLANT_BACKDROP, coolantBackdrop } from '@/world/rooms/coolantCore/backdrop';
 import { SKY_CITY_BACKDROP, skyCityBackdrop } from '@/world/rooms/skyCity/backdrop';
 
 export interface BiomeAmbienceConfig {
@@ -31,6 +33,19 @@ export interface TrainConfig {
   headway: number;
 }
 
+/** 生態區 ID（M5-04 起固定，寫進存檔）。forgeWorks、domeGarden 在 M5-04b、M5-04c 登記；登記之前不出現在介面上。 */
+export type BiomeId = 'skyCity' | 'coolantCore' | 'forgeWorks' | 'domeGarden';
+
+export const DEFAULT_BIOME: BiomeId = 'skyCity';
+
+/** 環境音 id（SOUND_DEFS；null = 不播放）：循環底噪、列車循環、兩種隨機的一次性音效。 */
+export interface BiomeSounds {
+  wind: string;
+  train: string;
+  chime: string | null;
+  announce: string | null;
+}
+
 export interface BiomeDef {
   id: string;
   label: string;
@@ -38,6 +53,9 @@ export interface BiomeDef {
   look: string;
   ambience: BiomeAmbienceConfig;
   trains: TrainConfig;
+  sounds: BiomeSounds;
+  /** 列車的車身與車窗材質 id。 */
+  trainMaterials: { body: string; band: string };
   /** 遠景（範圍 = 關卡的水平範圍）。 */
   backdrop(area: { min: [number, number]; max: [number, number] }): { primitives: LevelPrimitive[]; labels: LevelLabel[]; trainLines: TrainLine[] };
 }
@@ -69,13 +87,34 @@ export const SKY_CITY_BIOME: BiomeDef = {
   look: 'skyCity',
   ambience: SKY_CITY_AMBIENCE,
   trains: SKY_CITY_TRAINS,
+  sounds: { wind: 'amb.city.wind', train: 'amb.city.train', chime: 'amb.city.chime', announce: 'amb.city.pa' },
+  trainMaterials: { body: 'cityTrain', band: 'glowCyan' },
   backdrop: (area) => skyCityBackdrop(area, SKY_CITY_BACKDROP),
+};
+
+export const COOLANT_BIOME: BiomeDef = {
+  id: 'coolantCore',
+  label: '冷卻核心',
+  look: 'coolantCore',
+  ambience: COOLANT_AMBIENCE,
+  trains: COOLANT_TRAINS,
+  sounds: { wind: 'amb.coolant.hum', train: 'amb.coolant.flow', chime: 'amb.coolant.crack', announce: 'amb.coolant.vent' },
+  trainMaterials: { body: 'coolTank', band: 'glowCyan' },
+  backdrop: (area) => coolantBackdrop(area, COOLANT_BACKDROP),
 };
 
 export const BIOMES: Readonly<Record<string, BiomeDef>> = {
   skyCity: SKY_CITY_BIOME,
+  coolantCore: COOLANT_BIOME,
 };
 
+/** 已登記、可以選擇的生態區（任務終端的順序）。 */
+export const BIOME_IDS: readonly string[] = Object.keys(BIOMES);
+
+export function isBiome(id: unknown): id is string {
+  return typeof id === 'string' && Object.hasOwn(BIOMES, id);
+}
+
 export function biomeOf(id: string | undefined | null): BiomeDef | null {
-  return id ? (BIOMES[id] ?? null) : null;
+  return isBiome(id) ? BIOMES[id]! : null;
 }

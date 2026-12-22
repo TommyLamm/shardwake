@@ -40,7 +40,8 @@ export class BossScheduler {
   private readonly pool: { attack: BossAttackDef; weight: number }[] = [];
 
   constructor(
-    readonly def: Readonly<BossDef>,
+    /** Boss 定義（M5-04a：BossSystem.setDef 換掉）。 */
+    public def: Readonly<BossDef>,
     private readonly rng: Rng,
   ) {}
 
