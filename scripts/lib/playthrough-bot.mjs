@@ -20,7 +20,7 @@ export function installPlaythroughBot(opts) {
       /** 沒有進展超過這麼多秒就記錄卡住。 */
       stuckSeconds: 12,
       /** 同一個目標卡住幾次後放棄。 */
-      maxStuck: 8,
+      maxStuck: 25,
       seed: 1,
       timeLimit: 2400,
     },
@@ -1051,7 +1051,8 @@ export function installPlaythroughBot(opts) {
       S.spot = s.p;
       S.spotDanger = s.danger;
       const it = ammoLow || !reserveOk || sw.health.state.health < 50 ? lootGoal() : null;
-      if (it && bossDanger(V(it.pos), false) < 3) S.spot = V(it.pos);
+      // 高台上的補給盒從地面拿不到，不要站在台下等。
+      if (it && V(it.pos).y < A.g.floorY + 2 && bossDanger(V(it.pos), false) < 3) S.spot = V(it.pos);
     }
     // 被擠在角落（好幾秒沒移動）：先往場中央走一段。
     if (!S.anchor || h2(f, S.anchor.p) > 1.5) S.anchor = { p: V(f), t: S.t };
