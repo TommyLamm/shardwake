@@ -15,7 +15,7 @@ import { trainLinesOf } from '@/world/rooms/RoomLevel';
 
 export interface BiomeAudio {
   play(id: string, opts?: { position?: { x: number; y: number; z: number }; gainDb?: number }): boolean;
-  loop(id: string, opts?: { spatial?: boolean }): { set(gain: number, rate?: number): void; setPosition(x: number, y: number, z: number): void; stop(): void };
+  loop(id: string, opts?: { spatial?: boolean }): { set(gain: number, rate?: number): void; setPosition(x: number, y: number, z: number): void; release(): void };
 }
 
 export interface BiomeSystemOptions {
@@ -166,7 +166,7 @@ export class BiomeSystem implements GameSystem {
     if (this.o.audio) {
       // 換生態區：停掉上一區的循環底噪。
       if (this.wind && this.windId !== biome.sounds.wind) {
-        this.wind.stop();
+        this.wind.release();
         this.wind = null;
       }
       this.wind ??= this.o.audio.loop(biome.sounds.wind);
@@ -179,7 +179,7 @@ export class BiomeSystem implements GameSystem {
   }
 
   detach(): void {
-    for (const l of this.lines) l.emitter?.stop();
+    for (const l of this.lines) l.emitter?.release();
     this.lines = [];
     for (const mesh of [this.body, this.band]) {
       if (!mesh) continue;

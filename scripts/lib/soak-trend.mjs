@@ -62,9 +62,11 @@ export const LIMITS = {
   colliders: { abs: 2, rel: 0.01 },
   bodies: { abs: 2, rel: 0.01 },
   sceneObjects: { abs: 8, rel: 0.02 },
-  domNodes: { abs: 60, rel: 0.03 },
-  listeners: { abs: 10, rel: 0.02 },
+  // #debug 的調參面板有十多萬個節點、五萬多個監聽，用比例會蓋掉真正的洩漏：只用絕對值。
+  domNodes: { abs: 200, rel: 0 },
+  listeners: { abs: 30, rel: 0 },
   audioNodes: { abs: 12, rel: 0.05 },
+  audioLoops: { abs: 2, rel: 0 },
   saveKiB: { abs: 6, rel: 0.1 },
 };
 

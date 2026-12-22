@@ -250,6 +250,31 @@ describe('DebugPanel.bindButtons', () => {
     expect(folder.buttons).toHaveLength(3);
     expect(() => panel.bindButtons('', [])).toThrow();
   });
+
+  it('換關卡重建按鈕：支援 hidden／title 的按鈕（Tweakpane）重複使用，不會越建越多（M5-08 記憶體測試）', async () => {
+    const { pane, panel } = makePanel();
+    await panel.open();
+    const first = panel.bindButtons('關卡/傳送', []);
+    first.dispose();
+    const folder = pane.find('關卡/傳送')!;
+    const add = folder.addButton.bind(folder);
+    folder.addButton = (params) => Object.assign(add(params), { title: params.title, hidden: false });
+    const old = vi.fn();
+    let binding = panel.bindButtons('關卡/傳送', [{ title: 'A', onClick: old }, { title: 'B', onClick: old }]);
+    const clicks: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      binding.dispose();
+      binding = panel.bindButtons('關卡/傳送', ['C', 'D', 'E'].map((title) => ({ title: title + i, onClick: () => clicks.push(title + i) })));
+    }
+    const shown = folder.buttons as unknown as { title: string; hidden: boolean; click(): void }[];
+    expect(shown).toHaveLength(3);
+    expect(shown.map((b) => [b.title, b.hidden])).toEqual([['C9', false], ['D9', false], ['E9', false]]);
+    for (const b of shown) b.click();
+    expect(clicks).toEqual(['C9', 'D9', 'E9']);
+    expect(old).not.toHaveBeenCalled();
+    binding.dispose();
+    expect(shown.every((b) => b.hidden)).toBe(true);
+  });
 });
 
 describe('FrameTimeSampler', () => {

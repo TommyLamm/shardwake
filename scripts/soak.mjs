@@ -266,8 +266,8 @@ try {
       let objects = 0;
       sw.scene.traverse(() => objects++);
       return { level: sw.levels.current?.id ?? null, stage: window.__soak?.stage ?? null, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs.length, materials: sw.library.all().length,
-        textureMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, colliders: sw.physics.world.colliders.len(), bodies: sw.physics.world.bodies.len(), sceneObjects: objects,
-        enemies: sw.enemies.count, ground: sw.loot.spawner.items.length, bag: sw.loot.backpack.count, saveKiB: +(sw.save.status.bytes / 1024).toFixed(1), audio: sw.audio.status };
+        textureMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, elements: document.querySelectorAll('*').length, panelElements: document.querySelectorAll('[class*="tp-"]').length, colliders: sw.physics.world.colliders.len(), bodies: sw.physics.world.bodies.len(), sceneObjects: objects,
+        enemies: sw.enemies.count, ground: sw.loot.spawner.items.length, bag: sw.loot.backpack.count, audioLoops: sw.audio.loopHandles.length, saveKiB: +(sw.save.status.bytes / 1024).toFixed(1), audio: sw.audio.status };
     })()`);
     return { minute: +elapsed().toFixed(2), where, heapMiB: +(m.JSHeapUsedSize / 1048576).toFixed(2), domNodes: m.Nodes, listeners: m.JSEventListeners, audioNodes: m.AudioHandlers, documents: m.Documents, ...p };
   };

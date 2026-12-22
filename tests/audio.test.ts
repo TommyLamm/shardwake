@@ -632,6 +632,31 @@ describe('AudioEngine', () => {
     expect(u).toEqual({ x: 0, y: 1, z: 0 });
   });
 
+  it('循環音 release()：淡出停止後斷開節點並從引擎移除；沒有播放過或音訊未解鎖也不會累積（M5-08 記憶體測試）', () => {
+    const { engine, ctx } = makeEngine();
+    for (let i = 0; i < 20; i++) engine.loop('wind', { spatial: true }).release();
+    expect(engine.loopHandles.length).toBeLessThanOrEqual(1);
+    engine.unlock();
+    engine.update();
+    expect(engine.loopHandles).toHaveLength(0);
+    const keep = engine.loop('wind');
+    for (let i = 0; i < 10; i++) {
+      const train = engine.loop('jet', { spatial: true });
+      train.set(1);
+      engine.update();
+      expect(train.active).toBe(true);
+      train.release();
+      train.set(1); // 釋放後無效
+      expect(train.target).toBe(0);
+      engine.update();
+      expect(train.active).toBe(true); // 還在淡出
+      ctx!.currentTime += engine.config.playback.loopIdleStop + 0.05;
+      engine.update();
+      expect(train.active).toBe(false);
+    }
+    expect(engine.loopHandles).toEqual([keep]);
+  });
+
   it('循環音：set(1) 建立循環音源並淡入，set(0) 淡出，閒置一段時間後才停止音源', () => {
     const { engine, ctx } = makeEngine();
     engine.unlock();
@@ -708,6 +733,9 @@ class FakeSink implements AudioSink {
       },
       setPosition(x: number, y: number, z: number) {
         this.pos = [x, y, z];
+      },
+      release() {
+        this.stop();
       },
       stop() {
         this.gain = 0;
