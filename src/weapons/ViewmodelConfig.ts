@@ -162,6 +162,8 @@ export interface ViewmodelConfig {
   /** viewmodel 場景點光源的最大亮度與距離（m）。 */
   flashLightIntensity: number;
   flashLightDistance: number;
+  /** 開鏡時槍口閃光的大小倍率（M6-02：不蓋住瞄具）。 */
+  adsFlashScale: number;
   /** viewmodel 場景的半球光與方向光倍率（顏色與方向取自世界燈光）。 */
   hemiScale: number;
   sunScale: number;
@@ -180,7 +182,7 @@ export const VIEWMODEL_CONFIG: ViewmodelConfig = {
   hipBeam: [0.17, -0.19, -0.34],
   hipLmg: [0.18, -0.21, -0.32],
   eyeReliefIron: 0.2,
-  eyeReliefReflex: 0.2,
+  eyeReliefReflex: 0.17,
   eyeReliefScope: 0.1,
   adsEase: 1,
   adsMotionMult: 0.18,
@@ -271,6 +273,7 @@ export const VIEWMODEL_CONFIG: ViewmodelConfig = {
 
   flashLightIntensity: 3,
   flashLightDistance: 1.5,
+  adsFlashScale: 0.45,
   hemiScale: 1,
   sunScale: 0.8,
 };
@@ -386,6 +389,7 @@ export const VIEWMODEL_PANEL: readonly { folder: string; schema: ConfigSchema<Vi
       scopeFade: { label: '遮罩淡入', min: 0.001, max: 0.5, step: 0.005 },
       flashLightIntensity: { label: '槍模閃光亮度', min: 0, max: 30, step: 0.1 },
       flashLightDistance: { label: '槍模閃光距離 m', min: 0.1, max: 10, step: 0.1 },
+      adsFlashScale: { label: '開鏡閃光大小倍率', min: 0, max: 1, step: 0.05 },
       hemiScale: { label: '槍模半球光倍率', min: 0, max: 3, step: 0.05 },
       sunScale: { label: '槍模方向光倍率', min: 0, max: 3, step: 0.05 },
     },

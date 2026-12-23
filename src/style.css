@@ -188,7 +188,7 @@ body {
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 43vmin, rgb(0 0 0 / 97%) calc(43vmin + 2px));
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 42.6vmin, rgb(4 5 6 / 88%) 43vmin, #040506 46vmin);
 }
 
 .sw-scope[hidden] {
@@ -203,49 +203,59 @@ body {
   height: 86vmin;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  box-shadow: inset 0 0 6vmin rgb(0 10 20 / 75%);
+  box-shadow:
+    inset 0 0 7vmin rgb(6 9 12 / 80%),
+    inset 0 0 0.8vmin rgb(150 190 210 / 22%),
+    0 0 0 0.5vmin #15181b,
+    0 0 0 0.65vmin rgb(190 198 204 / 16%);
 }
 
-.sw-scope-lens > i {
+.sw-scope-reticle {
   position: absolute;
-  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: rgb(10 12 14 / 88%);
 }
 
-.sw-scope-h {
-  left: 0;
-  right: 0;
-  top: calc(50% - 1px);
-  height: 2px;
-  background: linear-gradient(90deg, rgb(0 0 0 / 90%) 0 38%, transparent 38% 47%, rgb(20 30 36 / 85%) 47% 53%, transparent 53% 62%, rgb(0 0 0 / 90%) 62%);
+.sw-scope-thick {
+  stroke-width: 0.7;
 }
 
-.sw-scope-v {
-  top: 0;
-  bottom: 0;
-  left: calc(50% - 1px);
-  width: 2px;
-  background: linear-gradient(180deg, rgb(0 0 0 / 90%) 0 38%, transparent 38% 47%, rgb(20 30 36 / 85%) 47% 53%, transparent 53% 62%, rgb(0 0 0 / 90%) 62%);
+.sw-scope-thin {
+  stroke-width: 0.17;
 }
 
-.sw-scope-ring {
-  left: 50%;
-  top: 50%;
-  width: 18vmin;
-  height: 18vmin;
-  transform: translate(-50%, -50%);
-  border: 1px solid rgb(127 240 255 / 35%);
-  border-radius: 50%;
+.sw-scope-drop {
+  stroke: rgb(255 92 60 / 85%);
+  stroke-width: 0.2;
 }
 
 .sw-scope-dot {
-  left: 50%;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: #7ff0ff;
-  box-shadow: 0 0 6px #7ff0ff;
+  fill: #ff5c3c;
+  stroke: rgb(10 12 14 / 60%);
+  stroke-width: 0.12;
+}
+
+/* 瞄具倍率（M6-02）：準星右下方。 */
+.sw-zoom {
+  position: absolute;
+  left: calc(50% + 15vmin);
+  top: calc(50% + 11vmin);
+  z-index: 5;
+  pointer-events: none;
+  font-size: clamp(13px, 2.1vmin, 24px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #f1efe9;
+  text-shadow:
+    0 0 3px rgb(0 0 0 / 85%),
+    0 1px 2px rgb(0 0 0 / 70%);
+}
+
+.sw-zoom[hidden] {
+  display: none;
 }
 
 /* 命中標記（M1-12；M1-14 起掛在 HUD 的全畫面層）：畫面中心的 X，臂長 --sw-hm-len、間隙 --sw-hm-gap。 */

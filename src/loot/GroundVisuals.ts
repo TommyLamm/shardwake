@@ -14,7 +14,7 @@ import { weaponModelKey, type WeaponModelFactory } from '@/weapons/WeaponModelFa
 import type { WeaponModelDef } from '@/weapons/WeaponDef';
 
 /** 每個幾何槽位預留的頂點數（低細節槍模預算 1,500 個三角形；實測最多約 870 個 = 2,610 個頂點）。 */
-export const GEOMETRY_SLOT_VERTICES = 3072;
+export const GEOMETRY_SLOT_VERTICES = 4096;
 
 export interface GroundVisualsConfig {
   /** 地面武器的放大倍率（實際比例的槍放在地上偏小，放大一點比較好認）。 */

@@ -645,9 +645,16 @@ async function boot(ui: BootUi): Promise<void> {
     },
   });
   game.addSystem(crosshair);
+  const scopeInfo = { scope: 0, ads: 0, zoom: 1 };
   const scopeOverlay = new ScopeOverlay({
     container: app,
-    getAmount: () => (player.enabled && game.mode !== 'title' ? viewmodel.state.scope : 0),
+    getInfo: () => {
+      const on = player.enabled && game.mode !== 'title';
+      scopeInfo.scope = on ? viewmodel.state.scope : 0;
+      scopeInfo.ads = on ? viewmodel.state.ads : 0;
+      scopeInfo.zoom = weapons.zoom;
+      return scopeInfo;
+    },
   });
   game.addSystem(scopeOverlay);
   // ── 靶標與戰鬥回饋（M1-12）────────────────────────────

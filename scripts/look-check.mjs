@@ -58,6 +58,12 @@ const VIEWS = {
   fire: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.5, 'fire']], settle: 0.55, fx: true },
   drones: { zone: 'arena', yaw: 0, pitch: 9, script: [[0, 1.4, 'fire']], settle: 1.45, fx: true, drones: true },
   explosion: { zone: 'arena', yaw: 0, pitch: -12, script: [[0, 0.05, 'weapon5'], [0.9, 1.0, 'fire']], settle: 1.3, fx: true },
+  // M6-02：開鏡（靶場；五個預設欄位）。
+  ads1: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.05, 'weapon1'], [1.1, 9, 'ads']], settle: 1.8, fx: true },
+  ads2: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.05, 'weapon2'], [1.1, 9, 'ads']], settle: 1.8, fx: true },
+  ads3: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.05, 'weapon3'], [1.1, 9, 'ads']], settle: 1.8, fx: true },
+  ads4: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.05, 'weapon4'], [1.1, 9, 'ads']], settle: 1.8, fx: true },
+  ads5: { zone: 'range', yaw: 0, pitch: -1, script: [[0, 0.05, 'weapon5'], [1.1, 9, 'ads']], settle: 1.8, fx: true },
   speed: { zone: 'spawn', yaw: 0, pitch: 0, speedLines: 1 },
   grapple: { zone: 'tower-top', anchor: 1, script: [[0, 0.6, 'grapple']], settle: 0.3, fx: true },
   // M4-02：錨點站（level: 'hub' → 先以場景切換流程換到錨點站；沒有指定 --profiles 時用關卡自己的「錨點站」色調檔）。
@@ -119,7 +125,7 @@ const PLACE = (v) => String.raw`(() => {
   sw.input.view.set(yaw, pitch);
   sw.input.setFrameSource(null);
   if (v.script) {
-    const ACT = { fire: 9, grapple: 8, weapon1: 14, weapon5: 18 };
+    const ACT = { grapple: 8, fire: 9, ads: 10, weapon1: 14, weapon2: 15, weapon3: 16, weapon4: 17, weapon5: 18 };
     let step = 0;
     let prev = 0;
     const hz = sw.game.loop.config.hz;

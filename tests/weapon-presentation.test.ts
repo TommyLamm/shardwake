@@ -42,7 +42,7 @@ import {
 } from '@/weapons/viewmodelMath';
 import { validateWeaponDef, zoomedFov, type WeaponDef } from '@/weapons/WeaponDef';
 import type { WeaponPlayer } from '@/weapons/WeaponManager';
-import { MODEL_STYLES, WeaponModelFactory, layoutWeaponModel, lookRotation, weaponModelKey } from '@/weapons/WeaponModelFactory';
+import { MODEL_BUDGET, MODEL_STYLES, WeaponModelFactory, layoutWeaponModel, lookRotation, weaponModelKey } from '@/weapons/WeaponModelFactory';
 import { WEAPON_FIELDS, writeWeaponField } from '@/weapons/WeaponPanel';
 import { WeaponSim, addWall } from './helpers/weaponSim';
 
@@ -85,8 +85,10 @@ describe('WeaponModelFactory：程序槍模', () => {
       expect(L.receiverRear).toBeCloseTo(L.receiverFront + def.model.bodyLength, 9);
       expect(names.includes('stock') || names.includes('stockTop')).toBe(def.model.stock);
       expect(names.includes('scopeTube')).toBe(def.model.optic === 'scope');
-      expect(names.includes('reflexDot')).toBe(def.model.optic === 'reflex');
-      if (def.model.optic === 'none') expect(names).toContain('frontDot');
+      // M6-02：每種原型都有自己的瞄具（狙擊鏡以外都有分劃鏡片）。
+      expect(def.model.optic).not.toBe('none');
+      expect(names.includes('reflexGlass')).toBe(def.model.optic === 'reflex');
+      expect(L.reticle !== null).toBe(def.model.optic === 'reflex');
       const detachable = ['box', 'curved', 'drum', 'cell'].includes(def.model.magazine) && def.model.vents !== true;
       expect(L.magazine !== null, def.id).toBe(detachable);
       // 瞄具在機匣上方、槍口後方。
@@ -97,7 +99,7 @@ describe('WeaponModelFactory：程序槍模', () => {
     expect(shotgun.parts.filter((p) => p.group === 'pump').length).toBeGreaterThan(0);
   });
 
-  it('合併靜態部件、共用材質：每把槍最多 9 個網格，5 把槍共用同色材質；發光材質每把一份', () => {
+  it('合併靜態部件、共用材質：每把槍的網格數在預算內，5 把槍共用同色材質；發光材質每把一份', () => {
     const f = new WeaponModelFactory();
     const models = defaultLoadout().map((d) => f.create(d.model));
     for (const m of models) {
@@ -105,12 +107,12 @@ describe('WeaponModelFactory：程序槍模', () => {
       m.root.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) meshes++;
       });
-      expect(meshes).toBeLessThanOrEqual(9);
+      expect(meshes).toBeLessThanOrEqual(MODEL_BUDGET.fullMeshes);
       expect(m.magazine === null).toBe(m.layout.magazine === null);
     }
     // 共用材質數 < 5 把 × 每把的材質種類。
-    expect(f.materials.size).toBeLessThan(5 * 5);
-    // suit／dark／dot 為所有槍共用。
+    expect(f.materials.size).toBeLessThan(5 * 6);
+    // suit／dark／metal 等為所有槍共用。
     const suit = [...f.materials.keys()].filter((k) => k.startsWith('suit:'));
     expect(suit).toHaveLength(1);
     expect(new Set(models.map((m) => m.glowMaterial)).size).toBe(5);

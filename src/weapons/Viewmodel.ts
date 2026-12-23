@@ -222,6 +222,7 @@ export class Viewmodel implements GameSystem {
   private spinAngle = 0;
   private flashStart = Number.NEGATIVE_INFINITY;
   private flashTime = 0.05;
+  private flashSize = 0.16;
   /** 排程中的後座衝量（開火的模擬時間戳；固定容量）。 */
   private readonly kicks: KickEvent[] = Array.from({ length: 16 }, () => ({
     time: 0,
@@ -376,7 +377,7 @@ export class Viewmodel implements GameSystem {
     this.flashBase.set(style.flashColor);
     this.flash.material.rotation = this.rng.range(0, Math.PI * 2);
     const s = style.flashSize * this.rng.range(0.8, 1.2);
-    this.flash.scale.set(s, s, s);
+    this.flashSize = s;
     this.flashLight.color.set(style.flashColor);
   }
 
@@ -731,6 +732,8 @@ export class Viewmodel implements GameSystem {
     this.flash.visible = fl > 0;
     if (fl > 0) {
       const style = this.fxStyle(def);
+      // 開鏡時縮小槍口閃光，不蓋住瞄具（M6-02）。
+      this.flash.scale.setScalar(this.flashSize * lerp(1, cfg.adsFlashScale, ads));
       this.flash.material.color.copy(this.flashBase).multiplyScalar(style.flashIntensity * fl);
       this.flash.position.copy(model.muzzle).z -= style.flashSize * 0.3;
     }

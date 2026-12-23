@@ -74,7 +74,8 @@ export const CROSSHAIR_CONFIG: CrosshairConfig = {
   dotSize: 3,
   minGap: 3,
   opacity: 0.9,
-  adsOpacity: 0.45,
+  // 開鏡後由瞄具的分劃接手（M6-02）。
+  adsOpacity: 0,
   outline: true,
 };
 

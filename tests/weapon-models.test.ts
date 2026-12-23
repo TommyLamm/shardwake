@@ -73,7 +73,7 @@ describe('M2-01 槍模：輪廓', () => {
     expect(pairs).toEqual([]);
     const names = (id: string) => layoutWeaponModel(ALL_ARCHETYPES.find((d) => d.id === id)!.model).parts.map((p) => p.name);
     expect(names('scatter_shotgun')).toEqual(expect.arrayContaining(['tube', 'pump']));
-    expect(names('hand_cannon')).toEqual(expect.arrayContaining(['hammer', 'magFlute0']));
+    expect(names('hand_cannon')).toEqual(expect.arrayContaining(['hammer', 'magFlute0', 'topRib']));
     expect(names('rail_sniper')).toEqual(expect.arrayContaining(['railTop', 'railBottom', 'bipod1', 'scopeTube']));
     expect(names('plasma_launcher')).toEqual(expect.arrayContaining(['launchTube', 'shoulderRest']));
     expect(names('smg')).toEqual(expect.arrayContaining(['shroud', 'stockTop']));
@@ -124,7 +124,7 @@ describe('M2-01 槍模：輪廓', () => {
 });
 
 describe('M2-01 槍模：預算與低細節', () => {
-  it('驗收：9 原型 × 5 廠商 × 6 稀有度：full ≤ 9 個網格、≤ 8,000 個三角形；low 1 個網格、≤ 1,500 個三角形', () => {
+  it('驗收：9 原型 × 5 廠商 × 6 稀有度：full 與 low 的網格與三角形都在 MODEL_BUDGET 內', () => {
     const f = new WeaponModelFactory();
     const over: string[] = [];
     let maxFull = 0;

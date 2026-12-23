@@ -60,7 +60,7 @@ export const MANUFACTURERS: Record<ManufacturerId, ManufacturerDef> = {
     english: 'CYROS',
     tendency: '精準',
     feature: '爆頭倍率高、開鏡快',
-    colors: { body: '#c3ccd6', accent: '#2a3542' },
+    colors: { body: '#c1c5c7', accent: '#35475a' },
     style: 'cyros',
     mods: [
       { path: 'damage.critMult', mul: 1.2 },
@@ -79,7 +79,7 @@ export const MANUFACTURERS: Record<ManufacturerId, ManufacturerDef> = {
     english: 'ANVILCORE',
     tendency: '重火力',
     feature: '高傷害、低射速、穿甲、後座重',
-    colors: { body: '#3a3d42', accent: '#d8962a' },
+    colors: { body: '#5a5d5f', accent: '#b8802e' },
     style: 'anvilcore',
     mods: [
       { path: 'damage.base', mul: 1.25 },
@@ -103,7 +103,7 @@ export const MANUFACTURERS: Record<ManufacturerId, ManufacturerDef> = {
     english: 'PULSE',
     tendency: '能量',
     feature: '用過熱取代彈匣、常帶元素',
-    colors: { body: '#2a2740', accent: '#8b6cff' },
+    colors: { body: '#565a70', accent: '#8478c4' },
     style: 'pulse',
     mods: [{ path: 'damage.base', mul: 0.97 }],
     heat: { capacityMult: 1.5, minShots: 8, coolRate: 0.5, coolDelay: 0.3, overheatMult: 1.1, ventMult: 0.8 },
@@ -117,7 +117,7 @@ export const MANUFACTURERS: Record<ManufacturerId, ManufacturerDef> = {
     english: 'SCRAPWORKS',
     tendency: '量大',
     feature: '大彈匣、便宜、隨機怪癖',
-    colors: { body: '#4a4637', accent: '#c46a2a' },
+    colors: { body: '#77705b', accent: '#a85a30' },
     style: 'scrapworks',
     mods: [
       { path: 'ammo.mag', mul: 1.5 },
@@ -141,7 +141,7 @@ export const MANUFACTURERS: Record<ManufacturerId, ManufacturerDef> = {
     english: 'UMBRA',
     tendency: '機動',
     feature: '移動、空中、滑鏟時有加成',
-    colors: { body: '#1d1c24', accent: '#5b4a78' },
+    colors: { body: '#3a3a42', accent: '#7a5a6e' },
     style: 'umbra',
     mods: [
       { path: 'spread.moveMult', mul: 0.85 },
