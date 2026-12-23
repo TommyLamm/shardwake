@@ -1,4 +1,5 @@
-// 產生正式封面 public/cover.png（M1-16，npm run cover）：以本機 Chrome／Edge 的 headless 模式開 dist/ 的 #cover，
+// 注意：目前的正式封面是 docs/screenshots/M5-08-cover-boss.png（由 make-cover-drafts.mjs 產生）；執行這支而不給輸出路徑會把它覆寫成訓練場的畫面。
+// 產生訓練場取景的封面，預設寫到 public/cover.png（M1-16，npm run cover）：以本機 Chrome／Edge 的 headless 模式開 dist/ 的 #cover，
 // 等封面模式取景並凍結後呼叫 window.__shardwakeCover.capture()，寫出 800 × 500 的 PNG（≤ 5 MiB）。
 // 需要先 npm run build（封面取景數值在 src/tools/cover.ts 的 COVER_CONFIG）。不下載任何瀏覽器；只結束自己啟動的程序。
 // 用法：npm run build && npm run cover -- [輸出路徑，預設 public/cover.png] [--browser chrome|edge]

@@ -82,7 +82,7 @@
 
 - `public/game.json`：`description`（509 字）與 `instructions`（552 字）改成目前的實際內容；按鍵取自 `src/input/Bindings.ts` 與 `GamepadConfig.ts` 的預設值，加入手雷、超載、背包、比較、技能樹、互動與手把。`tags` 檢查後不變（7 個）。`version` 沒有改。
 - 遊戲內：標題副題由「訓練場・手感原型」改成「高速移動・科幻刷寶射擊」；操作說明加上任務流程與手把兩則，訓練室的兩則移到最後並註明地點；背包的「M1 原型武器」改成「預設武器」（與原型稀有度區分），刪除沒有使用的「尚未開放（M2-06）」。
-- 封面候選（800 × 500，`node scripts/make-cover-drafts.mjs`，沿用封面模式的疊字與 2 倍超取樣）：`docs/screenshots/M5-08-cover-plaza.png`（天穹廣場：監序機、傳說與原型光柱、原型步槍）與 `M5-08-cover-boss.png`（熔爐工區的鑄核巨像齊射熔珠、原型光束槍）。兩張都看過，沒有 HUD 或破圖；**`public/cover.png` 沒有替換，由使用者選擇**。plaza 內容較多，boss 主體較明顯、縮小後較好認。
+- 封面候選（800 × 500，`node scripts/make-cover-drafts.mjs`，沿用封面模式的疊字與 2 倍超取樣）：`docs/screenshots/M5-08-cover-plaza.png`（天穹廣場：監序機、傳說與原型光柱、原型步槍）與 `M5-08-cover-boss.png`（熔爐工區的鑄核巨像齊射熔珠、原型光束槍）。兩張都看過，沒有 HUD 或破圖；**`public/cover.png` 沒有替換，由使用者選擇**。plaza 內容較多，boss 主體較明顯、縮小後較好認。**2026-12-23 使用者選定 Boss 那張，已複製為正式封面 `public/cover.png`。**
 - 未驗證：以平台的 `game:validate` 驗證新的 `game.json`（只跑過本專案的檢查與測試）；平台頁面上的換行與顯示。
 
 ### 平衡總表（2026-12-23）
