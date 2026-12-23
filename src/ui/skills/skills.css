@@ -5,9 +5,7 @@
 }
 
 .sw-menu[data-root='skills'] .sw-menu-backdrop {
-  background:
-    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
-    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  background: linear-gradient(rgb(34 35 40 / 92%), rgb(16 17 20 / 95%));
 }
 
 .sw-inv-skills {
@@ -32,7 +30,7 @@
 }
 
 .sw-skills-points {
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
   font-size: calc(18px * var(--u));
 }
 
@@ -59,11 +57,7 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
-  background:
-    linear-gradient(rgb(57 230 255 / 4%) 1px, transparent 1px) 0 0 / 100% 48px,
-    linear-gradient(90deg, rgb(57 230 255 / 4%) 1px, transparent 1px) 0 0 / 48px 100%,
-    rgb(5 11 19 / 55%);
-  border: 1px solid var(--sw-line);
+  background: rgb(0 0 0 / 22%);
 }
 
 .sw-skills-view.is-dragging,
@@ -86,7 +80,7 @@
 
 .sw-skills-line {
   fill: none;
-  stroke: rgb(169 195 202 / 35%);
+  stroke: rgb(198 191 176 / 35%);
   stroke-width: 2;
 }
 
@@ -97,17 +91,17 @@
 
 .sw-skills-world [data-tree='swift'],
 .sw-skills-detail [data-tree='swift'] {
-  --tree: #39e6ff;
+  --tree: #93c7cf;
 }
 
 .sw-skills-world [data-tree='guns'],
 .sw-skills-detail [data-tree='guns'] {
-  --tree: #ffb14a;
+  --tree: #e3a866;
 }
 
 .sw-skills-world [data-tree='tech'],
 .sw-skills-detail [data-tree='tech'] {
-  --tree: #c79bff;
+  --tree: #c3aee0;
 }
 
 .sw-skills-tree {
@@ -122,9 +116,9 @@
 }
 
 .sw-skills-treename {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
+  font-size: 26px;
+  font-weight: 300;
+  letter-spacing: 0.24em;
 }
 
 .sw-skills-treecount {
@@ -143,15 +137,14 @@
   padding: 4px;
   font: inherit;
   color: var(--inv-text);
-  background: #0c1722;
-  border: 2px solid rgb(169 195 202 / 45%);
-  border-radius: 4px;
+  background: #26272c;
+  border: 1px solid rgb(236 230 216 / 34%);
   cursor: pointer;
 }
 
 .sw-skill-name {
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -163,9 +156,9 @@
 }
 
 .sw-skill[data-state='locked'] {
-  color: #93a9b0;
-  background: #0a121b;
-  border-style: dashed;
+  color: #a39d90;
+  background: #15161a;
+  border-color: rgb(236 230 216 / 16%);
 }
 
 .sw-skill[data-state='owned'] {
@@ -173,23 +166,24 @@
 }
 
 .sw-skill[data-state='max'] {
-  color: #05080d;
+  color: #0c0d10;
   background: var(--tree);
   border-color: var(--tree);
 }
 
 .sw-skill[data-state='max'] .sw-skill-rank {
-  color: #05080d;
+  color: #0c0d10;
 }
 
 .sw-skill.is-buyable {
-  border-color: var(--tree);
-  box-shadow: 0 0 10px -2px var(--tree);
+  border-color: var(--sw-ink);
+  border-width: 2px;
+  background: #35353a;
 }
 
 .sw-skill.is-capstone {
   border-radius: 18px;
-  border-width: 3px;
+  border-width: 2px;
 }
 
 .sw-skill:hover {
@@ -214,7 +208,7 @@
   min-width: calc(32px * var(--u));
   padding: calc(4px * var(--u)) calc(10px * var(--u));
   font-size: calc(13px * var(--u));
-  background: rgb(5 11 19 / 88%);
+  background: rgb(18 19 23 / 88%);
 }
 
 .sw-skills-detail {
@@ -247,8 +241,10 @@
 }
 
 .sw-skills-d-name {
-  color: var(--inv-text);
-  font-size: calc(22px * var(--u));
+  color: var(--sw-ink);
+  font-size: calc(28px * var(--u));
+  font-weight: 300;
+  letter-spacing: 0.04em;
 }
 
 .sw-skills-d-rank,
@@ -319,8 +315,8 @@
 
 .sw-skills .sw-btn:disabled {
   color: var(--inv-dim);
-  background: rgb(169 195 202 / 12%);
-  border-color: rgb(169 195 202 / 35%);
+  background: rgb(198 191 176 / 12%);
+  border-color: rgb(198 191 176 / 35%);
   cursor: default;
 }
 
@@ -339,29 +335,27 @@
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: calc(3px * var(--s)) calc(10px * var(--s));
-  width: calc(300px * var(--s));
-  margin-bottom: calc(6px * var(--s));
-  padding-top: calc(5px * var(--s));
-  padding-bottom: calc(5px * var(--s));
-  font-size: calc(12px * var(--s));
+  padding-top: calc(9px * var(--s));
+  padding-bottom: calc(3px * var(--s));
+  font-size: calc(13px * var(--s));
 }
 
 .sw-level-track {
-  height: calc(5px * var(--s));
+  height: calc(3px * var(--s));
   overflow: hidden;
-  background: rgb(255 255 255 / 14%);
+  background: rgb(236 230 216 / 18%);
 }
 
 .sw-level-track i {
   display: block;
   height: 100%;
-  background: #ffd36b;
+  background: var(--sw-accent);
   transform-origin: 0 50%;
 }
 
 .sw-level-points {
   grid-column: 1 / -1;
-  color: #ffd36b;
+  color: var(--sw-accent);
 }
 
 .sw-level.is-up {
@@ -370,11 +364,11 @@
 
 @keyframes sw-level-up {
   0% {
-    box-shadow: inset 0 0 0 100px rgb(255 211 107 / 75%);
+    box-shadow: inset 0 0 0 100px rgb(227 191 120 / 75%);
   }
 
   100% {
-    box-shadow: inset 0 0 0 100px rgb(255 211 107 / 0%);
+    box-shadow: inset 0 0 0 100px rgb(227 191 120 / 0%);
   }
 }
 
@@ -394,5 +388,5 @@
 }
 
 .sw-debrief-level.is-up {
-  color: #ffd36b;
+  color: var(--sw-accent);
 }

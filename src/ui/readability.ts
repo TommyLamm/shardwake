@@ -12,7 +12,7 @@ export interface HudPalette {
   messageAlpha: number;
   /** 描邊（text-shadow／drop-shadow）的顏色與不透明度。 */
   outline: { rgb: Rgb; alpha: number };
-  /** HUD 文字色：一般文字與數字、次要標籤、強調（青）、警示（橘）、危險（紅）、良好（綠）。 */
+  /** HUD 文字色：一般文字與數字、次要標籤、強調（黃銅）、警示（橘）、危險（紅）、良好（綠）。 */
   text: string;
   dim: string;
   accent: string;
@@ -22,15 +22,15 @@ export interface HudPalette {
 }
 
 export const HUD_PALETTE: HudPalette = {
-  panel: { rgb: [4, 10, 18], alphaFrom: 0.84, alphaTo: 0.76 },
-  messageAlpha: 0.8,
+  panel: { rgb: [15, 16, 20], alphaFrom: 0.84, alphaTo: 0.8 },
+  messageAlpha: 0.82,
   outline: { rgb: [0, 0, 0], alpha: 0.9 },
-  text: '#e4f2f5',
-  dim: '#aac4cb',
-  accent: '#39e6ff',
-  warn: '#ffb14a',
-  danger: '#ff96a0',
-  good: '#6dffb0',
+  text: '#f3eee3',
+  dim: '#c6bfb0',
+  accent: '#e3bf78',
+  warn: '#f2b45e',
+  danger: '#ff9f92',
+  good: '#a6dc9a',
 };
 
 /** CSS 顏色 #rrggbb → [r, g, b]（0–255）。 */

@@ -171,7 +171,7 @@ describe('HUD 與戰鬥回饋的可讀性', () => {
     expect(contrastRatio(parseHex('#39e6ff'), parseHex('#39e6ff'))).toBeCloseTo(1, 5);
     const vars = hudCssVariables();
     expect(vars['--sw-hud-outline']).toContain('rgb(0 0 0');
-    expect(vars['--sw-hud-bg']).toBe('rgb(4 10 18 / 84%)');
+    expect(vars['--sw-hud-bg']).toBe('rgb(15 16 20 / 84%)');
     expect(() => parseHex('red')).toThrow();
   });
 });

@@ -10,16 +10,16 @@ import type { CompareCell } from '@/ui/inventory/itemStats';
 /** 背包介面的配色：面板底板與文字色（對比度以「底板疊在純白上」計算，主要文字 ≥ 4.5:1，測試檢查）。 */
 export const INVENTORY_PALETTE = {
   /** 與選單面板相同的底板（menu.css --sw-panel-bg）。 */
-  panel: [5, 11, 19] as Rgb,
+  panel: [18, 19, 23] as Rgb,
   panelAlpha: 0.9,
   /** 格子的底色（疊在面板上）。 */
-  tile: [12, 24, 36] as Rgb,
-  text: '#e4f2f5',
-  dim: '#a9c3ca',
-  good: '#6dffb0',
-  bad: '#ff96a0',
-  accent: '#39e6ff',
-  warn: '#ffb14a',
+  tile: [30, 31, 36] as Rgb,
+  text: '#f3eee3',
+  dim: '#c6bfb0',
+  good: '#a6dc9a',
+  bad: '#ff9f92',
+  accent: '#e3bf78',
+  warn: '#f2b45e',
 };
 
 const WHITE: Rgb = [255, 255, 255];

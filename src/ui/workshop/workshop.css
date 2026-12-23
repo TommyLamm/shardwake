@@ -1,9 +1,7 @@
 /* 工坊、難度解鎖、深潛與每週挑戰的樣式（M5-03）。版面沿用錨點站（ui/hub/hub.css）與背包（ui/inventory/inventory.css）。 */
 
 .sw-menu[data-root='workshop'] .sw-menu-backdrop {
-  background:
-    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
-    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  background: linear-gradient(rgb(34 35 40 / 92%), rgb(16 17 20 / 95%));
 }
 
 .sw-menu[data-root='workshop'] .sw-menu-stage {
@@ -82,7 +80,8 @@
 
 /* 任務終端：未解鎖的難度、深潛與每週挑戰 */
 .sw-term-chip.is-locked {
-  border-style: dashed;
+  color: var(--inv-dim);
+  background: none;
 }
 
 .sw-term-delve-note,
@@ -122,13 +121,13 @@
 .sw-debrief-eg.is-head,
 .sw-debrief-eg.is-bank {
   font-weight: 600;
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
 }
 
 .sw-debrief-eg.is-good {
-  color: #6dffb0;
+  color: #a6dc9a;
 }
 
 .sw-debrief-eg.is-warn {
-  color: #ffb14a;
+  color: #f2b45e;
 }

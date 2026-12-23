@@ -1,12 +1,17 @@
 /* 不載入外部 CDN 或網路字型；只使用系統字型。 */
 :root {
   color-scheme: dark;
-  --sw-bg: #05080d;
-  --sw-cyan: #39e6ff;
-  --sw-text: #cfe8ee;
+  /* 介面配色（M6-05）：象牙白文字、炭灰底板、黃銅強調。選取與聚焦用象牙白外框，黃銅只給等級、經驗與重點數值。 */
+  --sw-bg: #0c0d10;
+  --sw-ink: #f6f2e9;
+  --sw-ink-dark: #14151a;
+  --sw-accent: #e3bf78;
+  --sw-text: #ece7db;
   /* 等寬字型沒有中文字：明列中文黑體，否則瀏覽器會退回 monospace 對應的細明體（M5-08；Firefox 與 Chrome 都發生）。 */
   --sw-font-mono: ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'Noto Sans Mono', 'DejaVu Sans Mono', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', monospace;
-  --sw-font-ui: system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  /* 標題用細體、數字用 DIN 類的系統字型（Windows：Bahnschrift；macOS：DIN Alternate），沒有就退回介面字型。 */
+  --sw-font-num: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --sw-font-ui: 'Segoe UI', system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
 }
 
 html,
@@ -41,9 +46,9 @@ body {
   padding: 4px 8px;
   font: 12px/1.4 var(--sw-font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--sw-cyan);
-  background: rgb(5 8 13 / 70%);
-  border: 1px solid rgb(57 230 255 / 40%);
+  color: var(--sw-accent);
+  background: rgb(12 13 16 / 70%);
+  border: 1px solid rgb(236 230 216 / 40%);
   z-index: 6;
   pointer-events: none;
   user-select: none;
@@ -68,8 +73,8 @@ body {
   text-align: center;
   white-space: pre-line;
   color: var(--sw-text);
-  background: rgb(5 8 13 / 70%);
-  border: 1px solid rgb(57 230 255 / 40%);
+  background: rgb(12 13 16 / 70%);
+  border: 1px solid rgb(236 230 216 / 40%);
   pointer-events: none;
   user-select: none;
 }
@@ -95,7 +100,7 @@ body {
   --sw-ch-th: 2px;
   --sw-ch-len: 8px;
   --sw-ch-dot: 3px;
-  --sw-ch-color: #e8fbff;
+  --sw-ch-color: #f6f2e9;
   position: absolute;
   left: 50%;
   top: 50%;
@@ -409,8 +414,8 @@ body {
   max-height: calc(100% - 32px);
   padding: 12px 14px;
   z-index: 30;
-  background: rgb(8 12 18 / 94%);
-  border: 1px solid rgb(57 230 255 / 45%);
+  background: rgb(20 21 25 / 94%);
+  border: 1px solid rgb(236 230 216 / 45%);
   box-shadow: 0 8px 32px rgb(0 0 0 / 50%);
 }
 
@@ -424,7 +429,7 @@ body {
 .sw-tools-section h3 {
   margin: 10px 0 6px;
   font-size: 12px;
-  color: rgb(57 230 255);
+  color: rgb(236 230 216);
 }
 
 .sw-tools-row {
@@ -442,21 +447,21 @@ body {
   padding: 4px 6px;
   font: inherit;
   color: inherit;
-  background: rgb(20 28 38);
-  border: 1px solid rgb(120 160 180 / 40%);
+  background: rgb(28 29 34);
+  border: 1px solid rgb(198 191 176 / 40%);
 }
 
 .sw-tools-btn {
   padding: 4px 10px;
   font: inherit;
   color: inherit;
-  background: rgb(30 44 58);
-  border: 1px solid rgb(57 230 255 / 35%);
+  background: rgb(44 45 50);
+  border: 1px solid rgb(236 230 216 / 35%);
   cursor: pointer;
 }
 
 .sw-tools-btn:hover {
-  background: rgb(40 64 82);
+  background: rgb(62 62 66);
 }
 
 .sw-tools-text {
@@ -467,19 +472,19 @@ body {
   padding: 6px;
   font: 11px/1.35 var(--sw-font-mono);
   color: inherit;
-  background: rgb(14 20 28);
-  border: 1px solid rgb(120 160 180 / 40%);
+  background: rgb(22 23 27);
+  border: 1px solid rgb(198 191 176 / 40%);
   resize: vertical;
 }
 
 .sw-tools-status {
   flex: 1;
   margin: 0;
-  color: rgb(207 232 238 / 80%);
+  color: rgb(236 231 219 / 80%);
 }
 
 .sw-tools-download {
-  color: rgb(57 230 255);
+  color: rgb(236 230 216);
 }
 
 /* 錯誤畫面（M1-16）：蓋住整個遊戲，置中的面板；z-index 高於選單與調參面板。 */
@@ -492,7 +497,7 @@ body {
   justify-content: center;
   padding: 24px;
   box-sizing: border-box;
-  background: rgb(3 5 9 / 92%);
+  background: rgb(12 13 16 / 92%);
   color: var(--sw-text);
   font: 15px/1.6 var(--sw-font-ui);
 }
@@ -507,9 +512,8 @@ body {
   max-height: 100%;
   overflow: auto;
   padding: 24px 28px;
-  background: rgb(10 16 24 / 96%);
+  background: rgb(20 21 25 / 96%);
   border: 1px solid rgb(255 106 42 / 55%);
-  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
 }
 
 .sw-error-title {
@@ -526,7 +530,7 @@ body {
 .sw-error-note {
   margin: 0 0 10px;
   font-size: 13px;
-  color: rgb(207 232 238 / 70%);
+  color: rgb(236 231 219 / 70%);
 }
 
 .sw-error-stage[hidden],
@@ -541,7 +545,7 @@ body {
 
 .sw-error-summary {
   cursor: pointer;
-  color: rgb(57 230 255 / 85%);
+  color: rgb(236 230 216 / 85%);
 }
 
 .sw-error-detail {
@@ -553,7 +557,7 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
   background: rgb(0 0 0 / 40%);
-  border: 1px solid rgb(120 160 180 / 25%);
+  border: 1px solid rgb(198 191 176 / 25%);
 }
 
 .sw-error-actions {
@@ -565,16 +569,16 @@ body {
 .sw-error-retry {
   padding: 8px 28px;
   font: 600 15px/1.4 var(--sw-font-ui);
-  color: #05080d;
-  background: var(--sw-cyan);
+  color: #0c0d10;
+  background: var(--sw-accent);
   border: 0;
   cursor: pointer;
 }
 
 .sw-error-retry:hover,
 .sw-error-retry:focus-visible {
-  background: #8af1ff;
-  outline: 2px solid #e8fbff;
+  background: #ffffff;
+  outline: 2px solid #f6f2e9;
   outline-offset: 2px;
 }
 /* #cover 封面模式（M1-16）：遊戲容器固定為輸出尺寸（由 CoverMode 設定 width／height），隱藏 HUD 以外的畫面層。 */
@@ -586,7 +590,7 @@ body {
 
 .sw-cover-mode #app {
   flex: none;
-  outline: 1px solid rgb(57 230 255 / 25%);
+  outline: 1px solid rgb(236 230 216 / 25%);
 }
 
 .sw-cover-mode .sw-dmgfx,
@@ -604,8 +608,8 @@ body {
   z-index: 50;
   padding: 8px 20px;
   font: 600 14px/1.4 var(--sw-font-ui);
-  color: #05080d;
-  background: var(--sw-cyan);
+  color: #0c0d10;
+  background: var(--sw-accent);
   border: 0;
   cursor: pointer;
 }

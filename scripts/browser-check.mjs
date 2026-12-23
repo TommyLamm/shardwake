@@ -12,7 +12,7 @@
 //               設定頁「存檔」顯示已存檔；主存檔被截斷後重新整理改用備份；刪除存檔後回到原型武器。
 //   inventory   M2-05：拾取 → 物品卡按住比較鍵的詳細數值 → 開背包（暫停、選單根畫面 inventory）→ 點格子比較、按住比較鍵看擊殺時間
 //               → 雙擊裝備 → 鎖定、右鍵標記垃圾、分解、一鍵分解垃圾 → 背包鍵關閉回到遊玩 → 重新整理後背包、武器欄、旗標與碎片一致；
-//               Esc 回到暫停選單；60 件時開啟 < 50 ms。全部用滑鼠事件（click／dblclick／contextmenu）操作。
+//               Esc 直接回到遊玩（M6-01）；60 件時開啟 < 50 ms。全部用滑鼠事件（click／dblclick／contextmenu）操作。
 //               （M4-02 起格子只算背包畫面的：軍需官與倉庫畫面也用 .sw-inv-tile，且會在閒置時預先排版。）
 //               有 --shots 時存下 M2-05-*.png。
 //   gear        M2-06：地上的推進器模組（額外 Dash）→ 準星指向顯示模組卡（含「裝備後」預覽）→ 長按 E 裝備 → Dash 充能 2 → 3、
@@ -955,14 +955,13 @@ try {
         return { detailAfterUp, equipped, before, afterEquip, lockedOk, junkCount, protoJunk, rareGone, shards0, shards1, epicArmed, label, armedLabel, shards2, count: bp.count, toggleDetail, filtered, tiles: document.querySelectorAll('.sw-inv:not(.sw-hub) .sw-inv-tile').length };
       })()`);
       if (shotsDir) saveShot('M2-05-inventory.png', quantizePng(await page.screenshot(), 256));
-      // 5. Esc → 暫停選單；再開背包；背包鍵關閉 → 回到遊玩（#nolock 直接繼續）。
+      // 5. Esc → 直接回到遊玩（M6-01）；再開背包；背包鍵關閉 → 回到遊玩（#nolock 直接繼續）。
       const closing = await page.evaluate(`(async () => {
         const sw = window.__shardwake;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }));
         await wait(80);
         const esc = { mode: sw.game.mode, reason: sw.game.pauseReason, menu: document.documentElement.dataset.swMenu };
-        sw.menuActions.resume();
         await wait(80);
         const resumed = sw.game.mode;
         // 用按鍵開啟（輸入系統的背包動作）與關閉。
@@ -1019,7 +1018,7 @@ try {
       if (!cmp.selected || !cmp.compare.includes('武器欄 1') || !cmp.deltas.some((d) => /[▲▼]/.test(d)) || !cmp.detail || cmp.ttkRows < 6 || cmp.mode !== 'paused') problems.push(`比較異常 ${JSON.stringify(cmp)}`);
       if (ops.detailAfterUp || !ops.equipped || ops.afterEquip !== ops.before - 1 || !ops.lockedOk || ops.junkCount !== 4 || ops.protoJunk || !ops.rareGone || !(ops.shards1 > ops.shards0) || !ops.epicArmed || !ops.armedLabel.startsWith('再按一次') || !(ops.shards2 > ops.shards1) || ops.count !== ops.afterEquip - 5 || !ops.toggleDetail || ops.filtered !== 1 || ops.tiles !== ops.count)
         problems.push(`背包操作異常 ${JSON.stringify(ops)}`);
-      if (closing.esc.mode !== 'paused' || closing.esc.reason !== 'user' || closing.esc.menu !== 'pause' || closing.resumed !== 'playing' || closing.viaKey.mode !== 'paused' || closing.viaKey.menu !== 'inventory' || closing.closed !== 'playing' || closing.menu !== 'none' || !closing.prevented)
+      if (closing.esc.mode !== 'playing' || closing.esc.menu !== 'none' || closing.resumed !== 'playing' || closing.viaKey.mode !== 'paused' || closing.viaKey.menu !== 'inventory' || closing.closed !== 'playing' || closing.menu !== 'none' || !closing.prevented)
         problems.push(`開關背包異常 ${JSON.stringify(closing)}`);
       if (before !== after) problems.push(`重新整理後不一致：${before} ≠ ${after}`);
       if (big.count !== 60 || big.tiles !== 60 || Math.max(...big.times) >= 50) problems.push(`60 件開啟異常 ${JSON.stringify(big)}`);
@@ -1027,7 +1026,7 @@ try {
       if (errs.length) problems.push(`主控台錯誤：${errs.join('；')}`);
       if (problems.length) throw new Error(problems.join('、'));
       const b = JSON.parse(before);
-      return `物品卡詳細 ${card.rows} 列；背包 ${opened.tiles} 件開啟 ${opened.ms.toFixed(1)} ms；比較「${cmp.compare}」${cmp.deltas.join(' ')}；雙擊裝備、鎖定、垃圾 ${ops.junkCount} 件、分解 → 碎片 ${ops.shards2}；Esc → 暫停選單；Tab 開關；重新整理後 ${b.items.length} 件與旗標一致；60 件開啟 ${big.times.map((x) => x.toFixed(1)).join('／')} ms（內部 ${big.internal.toFixed(1)} ms）`;
+      return `物品卡詳細 ${card.rows} 列；背包 ${opened.tiles} 件開啟 ${opened.ms.toFixed(1)} ms；比較「${cmp.compare}」${cmp.deltas.join(' ')}；雙擊裝備、鎖定、垃圾 ${ops.junkCount} 件、分解 → 碎片 ${ops.shards2}；Esc → 直接回到遊玩；Tab 開關；重新整理後 ${b.items.length} 件與旗標一致；60 件開啟 ${big.times.map((x) => x.toFixed(1)).join('／')} ms（內部 ${big.internal.toFixed(1)} ms）`;
     });
 
     await scenario('gear', async () => {
@@ -2453,7 +2452,8 @@ try {
       if (!hazard.onIce || hazard.events === 0) problems.push(`機關 ${JSON.stringify(hazard)}`);
       if (boss.id !== 'frostVein' || !boss.hud.includes('霜脈')) problems.push(`Boss ${JSON.stringify(boss)}`);
       if (casts[0].rings !== 'active' || casts[1].arcs !== 'active' || casts[2].ice !== 'active' || !casts[3].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
-      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vents !== 0 || done.ice || done.sel !== 'coolantCore') problems.push(`結算 ${JSON.stringify(done)}`);
+      // 成功後終端自動換到下一個生態區（M6-04）。
+      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vents !== 0 || done.ice || done.sel !== 'forgeWorks') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
       // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
       if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
@@ -2609,7 +2609,7 @@ try {
       if (!(hazard.count['hazard:molten'] > 0) || (hazard.moved !== null && hazard.moved < 0.3) || (hazard.gap !== null && (!(hazard.count['hazard:press'] > 0) || hazard.gap < -0.02))) problems.push(`機關 ${JSON.stringify(hazard)}`);
       if (boss.id !== 'castColossus' || !boss.hud.includes('鑄核巨像')) problems.push(`Boss ${JSON.stringify(boss)}`);
       if (casts[0].pour !== 'active' || casts[1].hammer !== 'active' || casts[2].burst !== 'warn' || !casts[3].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
-      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.hazards !== 0 || done.sel !== 'forgeWorks') problems.push(`結算 ${JSON.stringify(done)}`);
+      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.hazards !== 0 || done.sel !== 'domeGarden') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
       // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
       if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
@@ -2776,7 +2776,7 @@ try {
       if (!ride.none && (!ride.on || ride.moved < 1 || ride.worst > 0.15)) problems.push(`移動平台 ${JSON.stringify(ride)}`);
       if (boss.id !== 'sproutMind' || !boss.hud.includes('萌芽主機')) problems.push(`Boss ${JSON.stringify(boss)}`);
       if (casts[0].roots !== 'active' || casts[1].bloom !== 'active' || !casts[2].volley) problems.push(`Boss 攻擊 ${JSON.stringify(casts)}`);
-      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vines !== 0 || done.movers !== 0 || done.hook || done.sel !== 'domeGarden') problems.push(`結算 ${JSON.stringify(done)}`);
+      if (done.result !== 'success' || !done.named || done.kills !== 1 || !done.sky || done.vines !== 0 || done.movers !== 0 || done.hook || done.sel !== 'skyCity') problems.push(`結算 ${JSON.stringify(done)}`);
       if (!['colliders', 'tex', 'mats'].every((k) => back[k] === base[k])) problems.push(`資源沒有回到基準 ${JSON.stringify({ base, back })}`);
       // 錨點站自己的看板著色器在任務中會卸載：和出發前的錨點站（或任務中較多時）比。
       if (back.programs > Math.max(base.programs, inMission.programs)) problems.push(`著色器程式增加 ${base.programs}／${inMission.programs} → ${back.programs}`);
@@ -2787,7 +2787,7 @@ try {
 
     await scenario('skills', async () => {
       // M5-01：任務中即時經驗 → 放棄後保留 → 升級提示與 HUD → 按 N 開技能樹 → 真的滑鼠縮放、拖曳、點選與習得（數值立即改變）→
-      // 重新整理後保留 → 重置（確認、扣晶幣、數值回到原值）→ 小視窗仍可操作 → Esc 回暫停選單。
+      // 重新整理後保留 → 重置（確認、扣晶幣、數值回到原值）→ 小視窗仍可操作 → Esc 直接回到遊玩。
       const page = await browser.newPage(`${server.url}#debug&nolock`);
       const boot = async () => {
         await page.waitFor(`!window.__swMark && ['ready','error'].includes(${bootState})`, { timeout: 90000 });
@@ -2914,7 +2914,7 @@ try {
       const after = await page.evaluate(`(() => { const sw = window.__shardwake; const p = sw.progression.progression; return { snap: JSON.stringify(p.snapshot()), stats: ${stats}, credits: sw.loot.backpack.credits }; })()`);
       const norm = (o) => JSON.stringify([Object.entries(JSON.parse(o.snap).ranks).sort(), JSON.parse(o.snap).level, JSON.parse(o.snap).xp, o.stats, o.credits]);
       if (norm(before) !== norm(after)) throw new Error(`重新整理後不一致 ${JSON.stringify({ before, after })}`);
-      // 從背包切到技能樹 → 重置（第一次點擊只要求確認）→ Esc 回暫停選單。
+      // 從背包切到技能樹 → 重置（第一次點擊只要求確認）→ Esc 直接回到遊玩。
       await page.evaluate(`(async () => { ${MISSION_WAIT} const sw = window.__shardwake; sw.panel.close(); sw.menuActions.start(); await until(() => sw.game.mode === 'playing', 5000, '開始遊玩'); sw.game.pause('inventory'); await wait(400); })()`);
       await click('.sw-inv-skills');
       await sleep(300);
@@ -2929,9 +2929,9 @@ try {
       const errs = realErrors(page);
       await page.evaluate(`window.__shardwake.save.deleteSave()`);
       await page.close();
-      if (esc.menu !== 'pause' || esc.mode !== 'paused') throw new Error(`Esc 沒有回到暫停選單 ${JSON.stringify(esc)}`);
+      if (esc.menu !== 'none' || esc.mode !== 'playing') throw new Error(`Esc 沒有直接回到遊玩（M6-01） ${JSON.stringify(esc)}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
-      return `任務主要目標 +150 經驗、放棄後保留 → +9000 經驗升到 ${up.level} 級（HUD 與訊息）→ N 開啟、滾輪縮放 ${v1.zoom.toFixed(2)}、拖曳 90×30、滑鼠與鍵盤習得（護盾 ${s0.shield} → ${s1.shield}、元素 ×${s2.power.toFixed(2)}）→ 4 種視窗尺寸版面正常 → 關閉（${closed.mode}${closed.reason ? '・' + closed.reason : ''}）→ 重新整理保留 → 重置 −${cost} 晶幣、數值完全回到原值 → Esc 回暫停選單`;
+      return `任務主要目標 +150 經驗、放棄後保留 → +9000 經驗升到 ${up.level} 級（HUD 與訊息）→ N 開啟、滾輪縮放 ${v1.zoom.toFixed(2)}、拖曳 90×30、滑鼠與鍵盤習得（護盾 ${s0.shield} → ${s1.shield}、元素 ×${s2.power.toFixed(2)}）→ 4 種視窗尺寸版面正常 → 關閉（${closed.mode}${closed.reason ? '・' + closed.reason : ''}）→ 重新整理保留 → 重置 −${cost} 晶幣、數值完全回到原值 → Esc 直接回到遊玩`;
     });
     await scenario('support', async () => {
       // M5-02：按住 G 預覽 → 放開投擲 → 引爆位置與預覽一致；切武器取消；5 種手雷；按 X 啟動三種核心（緩流下敵人變慢、玩家正常；

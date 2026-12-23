@@ -1,11 +1,9 @@
 /* 背包與物品介面（M2-05）：沿用選單的面板、按鈕與尺寸（--u = --sw-ui-scale）。
-   文字色（對比度 ≥ 4.5:1，見 itemView.ts INVENTORY_PALETTE 與測試）：主要 #e4f2f5、次要 #a9c3ca、較好 #6dffb0、較差 #ff96a0。
+   文字色（對比度 ≥ 4.5:1，見 itemView.ts INVENTORY_PALETTE 與測試）：主要 #f3eee3、次要 #c6bfb0、較好 #a6dc9a、較差 #ff9f92。
    稀有度：格子左緣與外框用原色（--r），文字用 readableTint 調亮的色（--rt）；另有形狀標記與文字（普／精／稀／史／傳／原）。 */
 
 .sw-menu[data-root='inventory'] .sw-menu-backdrop {
-  background:
-    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 45%), rgb(5 8 13 / 80%) 80%),
-    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  background: linear-gradient(rgb(34 35 40 / 92%), rgb(16 17 20 / 95%));
 }
 
 .sw-menu[data-root='inventory'] .sw-menu-stage {
@@ -13,16 +11,18 @@
 }
 
 .sw-inv {
-  --inv-text: #e4f2f5;
-  --inv-dim: #a9c3ca;
-  --inv-good: #6dffb0;
-  --inv-bad: #ff96a0;
+  --inv-text: #f3eee3;
+  --inv-dim: #c6bfb0;
+  --inv-good: #a6dc9a;
+  --inv-bad: #ff9f92;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(calc(1240px * var(--u)), 100%);
-  height: min(calc(760px * var(--u)), 100%);
-  padding: calc(12px * var(--u)) calc(16px * var(--u));
-  gap: calc(8px * var(--u));
+  width: min(calc(1280px * var(--u)), 100%);
+  height: min(calc(800px * var(--u)), 100%);
+  padding: calc(8px * var(--u)) calc(16px * var(--u));
+  gap: calc(10px * var(--u));
+  background: none;
+  border: 0;
   color: var(--inv-text);
   font-size: calc(13px * var(--u));
 }
@@ -31,9 +31,13 @@
 .sw-inv-head {
   display: flex;
   align-items: center;
-  gap: calc(18px * var(--u));
-  padding-bottom: calc(6px * var(--u));
+  gap: calc(20px * var(--u));
+  padding-bottom: calc(8px * var(--u));
   border-bottom: 1px solid var(--sw-line);
+}
+
+.sw-inv-head .sw-screen-title {
+  font-size: calc(34px * var(--u));
 }
 
 .sw-inv-cap,
@@ -65,6 +69,20 @@
   margin-left: auto;
 }
 
+.sw-inv-close.sw-btn-primary {
+  color: var(--sw-text);
+  background: none;
+  border-color: var(--sw-line);
+  font-weight: 400;
+}
+
+.sw-inv-close.sw-btn-primary:hover,
+.sw-inv-close.sw-btn-primary:focus-visible {
+  color: #fff;
+  background: rgb(236 230 216 / 20%);
+  border-color: var(--sw-line-strong);
+}
+
 /* ── 本體三欄 ───────────────────────────────────────── */
 .sw-inv-body {
   display: grid;
@@ -75,10 +93,12 @@
 
 .sw-inv-h {
   margin: calc(4px * var(--u)) 0 calc(2px * var(--u));
+  padding-bottom: calc(3px * var(--u));
   font-size: calc(12px * var(--u));
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: var(--sw-cyan);
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  color: var(--inv-dim);
+  border-bottom: 1px solid var(--sw-line);
 }
 
 .sw-inv-tip {
@@ -98,25 +118,24 @@
 }
 
 .sw-inv-slot {
-  --r: #5d7682;
+  --r: #6d695f;
   --rt: var(--inv-text);
   display: grid;
   grid-template-columns: calc(26px * var(--u)) minmax(0, 1fr);
   grid-template-rows: auto auto;
-  column-gap: calc(6px * var(--u));
+  column-gap: calc(8px * var(--u));
   align-items: center;
-  padding: calc(5px * var(--u)) calc(8px * var(--u));
+  padding: calc(6px * var(--u)) calc(8px * var(--u)) calc(6px * var(--u)) 0;
   text-align: left;
-  border: 1px solid var(--sw-line);
-  border-left: calc(4px * var(--u)) solid var(--r);
-  background: rgb(12 24 36 / 70%);
+  border: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--r) 46%, #1e1f24) calc(28px * var(--u)), rgb(236 230 216 / 7%) calc(28px * var(--u)));
   color: var(--inv-text);
 }
 
 .sw-inv-slot-key {
   grid-row: 1 / 3;
-  font-size: calc(15px * var(--u));
-  color: var(--inv-dim);
+  font-size: calc(16px * var(--u));
+  color: #fff;
   text-align: center;
 }
 
@@ -128,7 +147,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--rt);
+  color: var(--inv-text);
   font-weight: 600;
 }
 
@@ -141,32 +160,28 @@
 }
 
 .sw-inv-slot.is-target {
-  border-color: var(--sw-cyan);
-  border-left-color: var(--r);
-  background: rgb(57 230 255 / 12%);
-  box-shadow: inset 0 0 0 1px var(--sw-cyan);
+  outline: calc(2px * var(--u)) solid var(--sw-ink);
+  outline-offset: calc(-2px * var(--u));
 }
 
 .sw-inv-slot.is-target .sw-inv-slot-key {
-  color: var(--sw-cyan);
+  color: #fff;
 }
 
 .sw-inv-slot.is-active-slot .sw-inv-slot-key::after {
   content: '•';
   display: block;
   line-height: 0.6;
-  color: var(--sw-cyan);
+  color: var(--sw-ink);
 }
 
 .sw-inv-slot.is-selected {
-  outline: 1px dashed var(--inv-text);
+  outline: 1px solid var(--inv-text);
   outline-offset: -3px;
 }
 
 .sw-inv-slot.is-locked {
   opacity: 0.75;
-  border-style: dashed;
-  border-left-style: solid;
   cursor: not-allowed;
 }
 
@@ -176,8 +191,7 @@
 
 /* M2-06 模組欄：空欄用虛線框（可以點選，顯示裝備提示）。 */
 .sw-inv-mslot:not([data-rarity]) {
-  border-style: dashed;
-  border-left-style: solid;
+  box-shadow: inset 0 0 0 1px rgb(236 230 216 / 12%);
 }
 
 .sw-inv-mslot:not([data-rarity]) .sw-inv-slot-name {
@@ -186,7 +200,7 @@
 
 /* M2-06 模組格子：類型文字用強調色，與武器區分。 */
 .sw-inv-tile.is-module .sw-inv-tile-type {
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
 }
 
 .sw-inv-d-preview .sw-cmp-value {
@@ -229,7 +243,6 @@
 }
 
 .sw-inv-chip {
-  --cut-b: 0px;
   display: inline-flex;
   align-items: center;
   gap: calc(4px * var(--u));
@@ -241,8 +254,8 @@
 
 .sw-inv-chip.is-on {
   color: var(--inv-text);
-  border-color: var(--r);
-  background: rgb(255 255 255 / 8%);
+  border-color: rgb(236 230 216 / 34%);
+  background: rgb(236 230 216 / 10%);
   box-shadow: inset 0 calc(-2px * var(--u)) 0 var(--r);
 }
 
@@ -258,7 +271,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: calc(4px * var(--u));
-  scrollbar-color: rgb(57 230 255 / 35%) transparent;
+  scrollbar-color: rgb(236 230 216 / 35%) transparent;
   scrollbar-width: thin;
 }
 
@@ -271,50 +284,49 @@
 
 .sw-inv-tile {
   --r: #d6dde6;
-  --rt: #e4f2f5;
+  --rt: #f3eee3;
   position: relative;
   display: grid;
   grid-template-rows: auto auto auto auto;
   gap: calc(1px * var(--u));
-  min-height: calc(74px * var(--u));
+  min-height: calc(76px * var(--u));
   /* 捲動區外的格子不做版面與繪製（60 件開啟 < 50 ms）。 */
   content-visibility: auto;
-  contain-intrinsic-size: auto calc(74px * var(--u));
-  padding: calc(4px * var(--u)) calc(6px * var(--u)) calc(4px * var(--u)) calc(9px * var(--u));
+  contain-intrinsic-size: auto calc(76px * var(--u));
+  padding: calc(5px * var(--u)) calc(8px * var(--u));
   font: inherit;
   font-size: calc(12px * var(--u));
   text-align: left;
   color: var(--inv-text);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--r) 16%, rgb(12 24 36)) 0%, rgb(12 24 36) 70%);
-  border: 1px solid color-mix(in srgb, var(--r) 55%, transparent);
-  border-left: calc(4px * var(--u)) solid var(--r);
+  /* 稀有度整格上色（M6-05）：上緣原色、底色混入深灰，白字對比度 ≥ 4.5:1。 */
+  background: linear-gradient(160deg, color-mix(in srgb, var(--r) 32%, #1a1b20), color-mix(in srgb, var(--r) 17%, #1a1b20));
+  border: 0;
+  border-top: calc(3px * var(--u)) solid var(--r);
   cursor: pointer;
 }
 
 .sw-inv-tile:hover,
 .sw-inv-tile:focus-visible {
-  border-color: var(--r);
-  outline: none;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--r) 26%, rgb(12 24 36)) 0%, rgb(16 30 44) 70%);
+  outline: 1px solid var(--sw-ink);
+  outline-offset: calc(-3px * var(--u));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--r) 34%, #24252a), color-mix(in srgb, var(--r) 24%, #24252a));
 }
 
 .sw-inv-tile.is-selected {
-  box-shadow:
-    0 0 0 calc(2px * var(--u)) var(--sw-cyan),
-    inset 0 0 calc(14px * var(--u)) rgb(57 230 255 / 18%);
+  box-shadow: inset 0 0 0 calc(2px * var(--u)) var(--sw-ink);
 }
 
 .sw-inv-tile-top {
   display: flex;
   align-items: center;
   gap: calc(4px * var(--u));
-  color: var(--rt);
+  color: #fff;
   font-size: calc(11px * var(--u));
 }
 
 .sw-inv-tile-lv {
   margin-left: auto;
-  color: var(--inv-dim);
+  color: var(--inv-text);
 }
 
 .sw-inv-tile-name {
@@ -322,11 +334,11 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: 600;
-  color: var(--rt);
+  color: #fff;
 }
 
 .sw-inv-tile-type {
-  color: var(--inv-dim);
+  color: #e6dfd0;
   font-size: calc(11px * var(--u));
 }
 
@@ -340,7 +352,7 @@
 .sw-inv-tile-dps::before {
   content: 'DPS';
   font-size: calc(10px * var(--u));
-  color: var(--inv-dim);
+  color: #e6dfd0;
 }
 
 .sw-inv-tile[data-cmp='up'] .sw-inv-tile-cmp {
@@ -367,7 +379,7 @@
 }
 
 .sw-inv-flag.is-lock {
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
 }
 
 .sw-inv-flag.is-junk {
@@ -375,9 +387,9 @@
 }
 
 .sw-inv-flag.is-new {
-  color: #021015;
-  background: var(--inv-good);
-  border-color: var(--inv-good);
+  color: var(--sw-ink-dark);
+  background: var(--sw-ink);
+  border-color: var(--sw-ink);
 }
 
 .sw-inv-tile:has(.is-junk) {
@@ -435,27 +447,34 @@
 
 /* 右：物品詳細 */
 .sw-inv-detail {
-  --r: #8fa3ad;
+  --r: #9a9487;
   display: flex;
   flex-direction: column;
   gap: calc(6px * var(--u));
   min-height: 0;
-  padding-left: calc(12px * var(--u));
-  border-left: 1px solid var(--sw-line);
 }
 
 .sw-inv-d-body {
-  --r: #8fa3ad;
+  --r: #9a9487;
   display: flex;
   flex-direction: column;
-  gap: calc(3px * var(--u));
+  gap: calc(4px * var(--u));
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-left: calc(10px * var(--u));
-  padding-right: calc(4px * var(--u));
-  box-shadow: inset calc(4px * var(--u)) 0 0 var(--r);
+  padding: 0 calc(12px * var(--u)) calc(10px * var(--u));
+  background: rgb(12 13 16 / 62%);
   scrollbar-width: thin;
+}
+
+.sw-inv-d-body .sw-item-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1px * var(--u));
+  margin: 0 calc(-12px * var(--u)) calc(4px * var(--u));
+  padding: calc(8px * var(--u)) calc(12px * var(--u)) calc(9px * var(--u));
+  background: color-mix(in srgb, var(--r) 34%, #16171b);
+  border-top: calc(3px * var(--u)) solid var(--r);
 }
 
 .sw-inv-d-empty {
@@ -476,9 +495,10 @@
 }
 
 .sw-inv-d-name {
-  font-size: calc(18px * var(--u));
-  font-weight: 700;
-  line-height: 1.25;
+  font-size: calc(22px * var(--u));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
 }
 
 .sw-inv-d-sub,
@@ -491,7 +511,7 @@
 
 .sw-inv-d-flags {
   font-size: calc(11px * var(--u));
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
 }
 
 .sw-inv-d-flags:empty {
@@ -514,7 +534,7 @@
 }
 
 .sw-inv-detail-toggle.is-on {
-  color: var(--sw-cyan);
+  color: var(--sw-accent);
   border-color: var(--sw-line-strong);
 }
 
@@ -567,7 +587,7 @@
 }
 
 .sw-btn.is-armed {
-  color: #1a0306;
+  color: #1c0b08;
   background: var(--sw-danger);
   border-color: var(--sw-danger);
 }
@@ -620,7 +640,7 @@
   bottom: calc(-2px * var(--u));
   width: calc(2px * var(--u));
   margin-left: calc(-1px * var(--u));
-  background: var(--sw-cyan);
+  background: var(--sw-accent);
   display: none;
 }
 

@@ -64,9 +64,7 @@ export class ModuleCard implements HudWidget {
     this.affixList = h('ul', { class: 'sw-card-affixes' });
     const compareEl = h('div', { class: 'sw-card-compare' });
     this.root = h('div', { class: 'sw-card sw-card-module sw-hud-panel' }, [
-      this.rarityEl,
-      this.nameEl,
-      subEl,
+      h('div', { class: 'sw-item-head' }, [this.rarityEl, this.nameEl, subEl]),
       this.stats.root,
       previewWrap,
       this.affixList,

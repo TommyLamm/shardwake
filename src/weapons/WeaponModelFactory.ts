@@ -141,8 +141,8 @@ export function glowIntensityFor(color: THREE.ColorRepresentation, style: Readon
 const SURFACES: Partial<Record<ModelMaterialKey, { roughness: number; metalness: number; finish?: ObjectFinishId; wear: number; scratches: number }>> = {
   body: { roughness: 0.5, metalness: 0.5, finish: 'gunBody', wear: 0.6, scratches: 1 },
   accent: { roughness: 0.4, metalness: 0.6, finish: 'gunBody', wear: 0.75, scratches: 1 },
-  metal: { roughness: 0.42, metalness: 0.6, finish: 'gunBody', wear: 0.9, scratches: 1 },
-  trim: { roughness: 0.28, metalness: 0.8, finish: 'gunBody', wear: 0.2, scratches: 0.3 },
+  metal: { roughness: 0.54, metalness: 0.6, finish: 'gunBody', wear: 0.9, scratches: 1 },
+  trim: { roughness: 0.5, metalness: 0.8, finish: 'gunBody', wear: 0.2, scratches: 0.3 },
   dark: { roughness: 0.62, metalness: 0.1, finish: 'gunBody', wear: 0.12, scratches: 0.12 },
   grip: { roughness: 0.82, metalness: 0.05, finish: 'gunGrip', wear: 0.15, scratches: 0.1 },
   suit: { roughness: 0.88, metalness: 0, finish: 'gunGrip', wear: 0, scratches: 0 },

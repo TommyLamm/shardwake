@@ -8,14 +8,14 @@
     <title>碎晶航跡 SHARDWAKE</title>
     <style>
       /* 靜態載入畫面（M1-16）：JS 與 CSS 還沒載入前就顯示，避免白畫面；main.ts 完成啟動後移除。 */
-      html, body { margin: 0; height: 100%; background: #05080d; color: #cfe8ee; }
-      .sw-boot { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-        font: 15px/1.6 system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif; text-align: center; padding: 24px; }
-      .sw-boot-title { font-size: 28px; letter-spacing: 0.2em; color: #39e6ff; }
-      .sw-boot-stage { color: rgb(207 232 238 / 75%); }
-      .sw-boot-slow { max-width: 480px; color: #ff9a5a; }
+      html, body { margin: 0; height: 100%; background: #0c0d10; color: #ece7db; }
+      .sw-boot { position: fixed; inset: 0; z-index: 90; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 12px;
+        font: 15px/1.6 'Segoe UI', system-ui, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif; text-align: left; padding: 48px; background: linear-gradient(200deg, #34353a, #17181c 55%, #0e0f12); }
+      .sw-boot-title { font-size: 40px; font-weight: 300; line-height: 1.2; letter-spacing: 0.1em; color: #f6f2e9; }
+      .sw-boot-stage { color: #c6bfb0; }
+      .sw-boot-slow { max-width: 480px; color: #f2b45e; }
       .sw-boot-slow[hidden] { display: none; }
-      .sw-boot-slow button { margin-top: 10px; padding: 6px 24px; font: inherit; color: #05080d; background: #39e6ff; border: 0; cursor: pointer; }
+      .sw-boot-slow button { margin-top: 10px; padding: 8px 28px; font: inherit; color: #14151a; background: #e9e3d6; border: 0; cursor: pointer; }
     </style>
     <script>
       // 載入看門狗（M1-16）：遊戲檔案下載失敗時顯示提示與「重試」，不留白畫面。

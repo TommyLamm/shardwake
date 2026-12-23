@@ -120,9 +120,7 @@ export class ItemCard implements HudWidget {
     this.detail = new CompareTable('sw-cmp sw-card-detail');
     const hintEl = h('div', { class: 'sw-card-hint' });
     this.root = h('div', { class: 'sw-card sw-hud-panel' }, [
-      this.rarityEl,
-      this.nameEl,
-      subEl,
+      h('div', { class: 'sw-item-head' }, [this.rarityEl, this.nameEl, subEl]),
       stats,
       this.detail.root,
       this.elementEl,

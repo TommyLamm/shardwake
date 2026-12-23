@@ -2,9 +2,7 @@
    文字色沿用 INVENTORY_PALETTE（對比度 ≥ 4.5:1）；價格用主要文字色，買不起的格子整體降低不透明度（仍保留文字對比）。 */
 
 .sw-menu:is([data-root='vendor'], [data-root='stash'], [data-root='terminal']) .sw-menu-backdrop {
-  background:
-    radial-gradient(ellipse at 50% 45%, rgb(5 8 13 / 40%), rgb(5 8 13 / 78%) 80%),
-    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  background: linear-gradient(rgb(34 35 40 / 92%), rgb(16 17 20 / 95%));
 }
 
 .sw-menu:is([data-root='vendor'], [data-root='stash']) .sw-menu-stage {
@@ -72,8 +70,8 @@
 }
 
 .sw-hub-scroll.is-dropping {
-  border-color: var(--sw-cyan);
-  background: rgb(57 230 255 / 6%);
+  border-color: var(--sw-accent);
+  background: rgb(236 230 216 / 6%);
 }
 
 .sw-hub-grid {
@@ -121,19 +119,19 @@
 }
 
 .sw-hub-multi.is-on {
-  color: #05080d;
-  background: var(--sw-cyan);
+  color: var(--sw-ink-dark);
+  background: #e9e3d6;
 }
 
 /* 任務終端 */
 .sw-hub-term {
-  --inv-text: #e4f2f5;
-  --inv-dim: #a9c3ca;
+  --inv-text: #f3eee3;
+  --inv-dim: #c6bfb0;
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--u));
   width: min(calc(620px * var(--u)), 100%);
-  padding: calc(14px * var(--u)) calc(18px * var(--u)) calc(18px * var(--u));
+  padding: calc(14px * var(--u)) calc(22px * var(--u)) calc(20px * var(--u));
   color: var(--inv-text);
   font-size: calc(14px * var(--u));
 }
@@ -169,14 +167,29 @@
   inset: 0;
   z-index: 30;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background:
-    radial-gradient(ellipse at 50% 55%, rgb(14 30 44 / 92%), rgb(4 7 11 / 98%) 75%),
-    repeating-linear-gradient(0deg, rgb(57 230 255 / 3%) 0 1px, transparent 1px 4px);
+  align-items: flex-end;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  padding: calc(64px * var(--sw-ui-scale, 1));
+  background: linear-gradient(200deg, #34353a, #17181c 55%, #0e0f12);
   opacity: 0;
   transition: opacity var(--sw-load-fade) ease;
   pointer-events: none;
+}
+
+/* 碎晶徽記（與標題畫面相同的兩層菱形）。 */
+.sw-load::before {
+  content: '';
+  position: absolute;
+  top: 46%;
+  right: 9%;
+  width: 42vmin;
+  height: 42vmin;
+  border: 1px solid rgb(227 191 120 / 45%);
+  outline: 1px solid rgb(236 230 216 / 12%);
+  outline-offset: 3.4vmin;
+  box-shadow: inset 0 0 0 7vmin rgb(236 230 216 / 3%);
+  transform: translateY(-50%) rotate(45deg);
 }
 
 .sw-load.is-on {
@@ -189,34 +202,37 @@
 }
 
 .sw-load-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: calc(12px * var(--sw-ui-scale, 1));
-  width: min(calc(560px * var(--sw-ui-scale, 1)), 86%);
-  color: #e4f2f5;
-  text-align: center;
+  width: min(calc(980px * var(--sw-ui-scale, 1)), 100%);
+  color: var(--sw-ink);
+  text-align: left;
 }
 
 .sw-load-title {
-  font-size: calc(26px * var(--sw-ui-scale, 1));
-  letter-spacing: 0.18em;
-  color: #39e6ff;
+  max-width: 100%;
+  font-size: calc(40px * var(--sw-ui-scale, 1));
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  color: var(--sw-ink);
 }
 
 .sw-load-bar {
   position: relative;
-  width: 100%;
-  height: calc(6px * var(--sw-ui-scale, 1));
+  width: min(calc(560px * var(--sw-ui-scale, 1)), 100%);
+  height: calc(3px * var(--sw-ui-scale, 1));
   overflow: hidden;
-  background: rgb(57 230 255 / 14%);
-  border: 1px solid rgb(57 230 255 / 35%);
+  background: rgb(236 230 216 / 18%);
 }
 
 .sw-load-fill {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #39e6ff, #9ff4ff);
+  background: var(--sw-ink);
   transform-origin: left center;
   transform: scaleX(0);
   transition: transform 0.12s linear;
@@ -225,7 +241,7 @@
 .sw-load-stage {
   min-height: 1.6em;
   font-size: calc(14px * var(--sw-ui-scale, 1));
-  color: #a9c3ca;
+  color: #c6bfb0;
 }
 
 .sw-load-tip {
@@ -233,14 +249,16 @@
   max-width: 100%;
   font-size: calc(13px * var(--sw-ui-scale, 1));
   line-height: 1.7;
-  color: #cfe3e8;
+  color: #dcd5c6;
 }
 
 /* ── 任務終端的選擇（M4-05）─────────────────────────────── */
 .sw-term-mission {
-  width: min(calc(720px * var(--u)), 100%);
+  width: min(calc(980px * var(--u)), 100%);
   max-height: calc(100vh - 40px * var(--u));
   overflow-y: auto;
+  background: none;
+  border: 0;
 }
 
 .sw-term-field {
@@ -250,9 +268,11 @@
 
 .sw-term-label {
   margin: 0;
-  font-size: calc(11px * var(--u));
-  letter-spacing: 0.16em;
+  padding-bottom: calc(3px * var(--u));
+  font-size: calc(12px * var(--u));
+  letter-spacing: 0.18em;
   color: var(--inv-dim);
+  border-bottom: 1px solid var(--sw-line);
 }
 
 .sw-term-row {
@@ -268,14 +288,14 @@
 }
 
 .sw-term-chip.is-active {
-  color: #021015;
-  background: var(--sw-cyan);
-  border-color: var(--sw-cyan);
+  color: var(--sw-ink-dark);
+  background: #e9e3d6;
+  border-color: #e9e3d6;
 }
 
 .sw-term-mod.is-active {
-  background: #ffb14a;
-  border-color: #ffb14a;
+  background: var(--sw-accent);
+  border-color: var(--sw-accent);
 }
 
 .sw-term-seed {
@@ -290,19 +310,19 @@
 }
 
 .sw-term-seed:focus-visible {
-  outline: 1px solid var(--sw-cyan);
+  outline: 1px solid var(--sw-accent);
 }
 
 .sw-term-seed-note {
   font-size: calc(12px * var(--u));
-  color: #ffb14a;
+  color: #f2b45e;
 }
 
 .sw-term-reward {
   margin: 0;
-  font-size: calc(18px * var(--u));
-  font-weight: 600;
-  color: var(--sw-cyan);
+  font-size: calc(20px * var(--u));
+  font-weight: 400;
+  color: var(--sw-accent);
 }
 
 .sw-term-actions {
@@ -328,20 +348,20 @@
 }
 
 .sw-debrief[data-result='success'] .sw-debrief-title {
-  color: #6dffb0;
+  color: #a6dc9a;
 }
 
 .sw-debrief[data-result='failed'] .sw-debrief-title {
-  color: #ff96a0;
+  color: #ff9f92;
 }
 
 .sw-debrief[data-result='abandoned'] .sw-debrief-title {
-  color: #ffb14a;
+  color: #f2b45e;
 }
 
 .sw-debrief-reason {
   margin: 0;
-  color: #ff96a0;
+  color: #ff9f92;
 }
 
 .sw-debrief-reason:empty {
@@ -399,8 +419,10 @@
 }
 
 .sw-debrief-big strong {
-  font-size: calc(26px * var(--u));
-  color: var(--sw-cyan);
+  font-family: var(--sw-font-num);
+  font-size: calc(38px * var(--u));
+  font-weight: 300;
+  color: var(--sw-accent);
 }
 
 .sw-debrief-none {

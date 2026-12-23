@@ -254,9 +254,7 @@ export class GearDetail {
     this.quirk = h('div', { class: 'sw-inv-d-quirk' });
     this.emptyEl = h('div', { class: 'sw-inv-d-empty', text: emptyText });
     this.body = h('div', { class: 'sw-inv-d-body' }, [
-      this.rarity,
-      this.name,
-      this.sub.el as HTMLElement,
+      h('div', { class: 'sw-item-head' }, [this.rarity, this.name, this.sub.el as HTMLElement]),
       this.flags.el as HTMLElement,
       this.price.el as HTMLElement,
       this.compare.el as HTMLElement,

@@ -344,9 +344,7 @@ export class InventoryScreen implements MenuScreen {
     }, { variant: 'ghost', class: 'sw-inv-detail-toggle' });
     this.detailEmpty = h('div', { class: 'sw-inv-d-empty', text: t('inv.detail.empty') });
     this.detail = h('div', { class: 'sw-inv-d-body' }, [
-      this.dRarity,
-      this.dName,
-      this.dSub.el as HTMLElement,
+      h('div', { class: 'sw-item-head' }, [this.dRarity, this.dName, this.dSub.el as HTMLElement]),
       this.dFlags.el as HTMLElement,
       this.dCompare.el as HTMLElement,
       this.dStats.root,
@@ -934,7 +932,7 @@ export class InventoryScreen implements MenuScreen {
       ...(item && rarity ? [rarityMark(item.rarity), ` ${rarity.name} · Lv ${item.itemLevel}`] : [t('inv.protoTitle')]),
     );
     this.dName.textContent = item ? item.name : (def?.name ?? '');
-    this.detail.style.setProperty('--r', item ? RARITIES[item.rarity].color : '#8fa3ad');
+    this.detail.style.setProperty('--r', item ? RARITIES[item.rarity].color : '#9a9487');
     const type = item ? WEAPON_TYPES[item.archetype].name : (WEAPON_TYPES[stats.def.archetype as keyof typeof WEAPON_TYPES]?.name ?? stats.def.archetype);
     this.dSub.set(item ? `${type} · ${MANUFACTURERS[item.manufacturer].name}` : type);
     const flags: string[] = [];
@@ -1028,7 +1026,7 @@ export class InventoryScreen implements MenuScreen {
     this.dName.style.color = tint;
     this.dRarity.replaceChildren(...(item ? [rarityMark(item.rarity), ` ${RARITIES[item.rarity].name} · Lv ${item.itemLevel}`] : [t('inv.module.emptyTitle')]));
     this.dName.textContent = item ? item.name : type.name;
-    this.detail.style.setProperty('--r', item ? RARITIES[item.rarity].color : '#8fa3ad');
+    this.detail.style.setProperty('--r', item ? RARITIES[item.rarity].color : '#9a9487');
     this.dSub.set(`${type.name} · ${type.description}`);
     const flags: string[] = [];
     if (inSlot) flags.push(t('inv.inModuleSlot', { slot: type.name }));
