@@ -663,12 +663,15 @@ try {
         sw.settings.set('trainingInfiniteAmmo', true);
         return { got, hud, left: sw.loot.spawner.items.length };
       })()`);
+      const multiDraw = await page.evaluate(`window.__shardwake.renderer.extensions.has('WEBGL_multi_draw')`);
       const programs1 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
       const loopErrors = await page.evaluate(`window.__shardwake.frameGuard.errors`);
       const errs = realErrors(page);
       await page.close();
       const problems = [];
-      if (calls1 - calls0 > 10) problems.push(`50 個掉落物 draw call ${calls0} → ${calls1}`);
+      // M5-08：沒有 WEBGL_multi_draw 的瀏覽器（Firefox）由 Three.js 逐件繪製 BatchedMesh，每件在主畫面與陰影各一次。
+      const callLimit = multiDraw ? 10 : 10 + 50 * 2;
+      if (calls1 - calls0 > callLimit) problems.push(`50 個掉落物 draw call ${calls0} → ${calls1}`);
       if (settle.flying || settle.bad || settle.n < 40) problems.push(`掉落物位置異常 ${JSON.stringify(settle)}`);
       if (pick.focused !== 'loot' || !pick.inRange || !pick.card || !pick.prompt) problems.push(`物品卡／提示沒有出現 ${JSON.stringify(pick)}`);
       if (pick.tapped !== 1 || !pick.removed) problems.push(`點按 E 沒有放入背包 ${JSON.stringify(pick)}`);
@@ -1598,6 +1601,9 @@ try {
         b.system.boss.forcePhaseClear();
         const deadline = performance.now() + 10000;
         while (!(b.system.boss.phaseIndex === 2 && b.system.boss.state === 'fight') && performance.now() < deadline) await wait(50);
+        // M5-08：第一次進入第三階段時說明怎麼上高台。
+        await wait(200);
+        const tip = document.body.innerText.split('\\n').find((l) => l.includes('勾柱頂')) ?? null;
         b.forceCore();
         const d2 = performance.now() + 4000;
         while (b.system.boss.core !== 'open' && performance.now() < d2) await wait(50);
@@ -1610,7 +1616,7 @@ try {
         const dist = Math.hypot(bp.x - pl[0], bp.z - pl[1]);
         sw.input.view.set(yaw, Math.atan2(bp.y + 0.6 - eye, dist));
         await wait(500);
-        return { phase: b.system.boss.phaseIndex, core: b.system.boss.core, exposed: b.system.boss.weakExposed, armorVisible: b.system.boss.defense.armor };
+        return { tip, phase: b.system.boss.phaseIndex, core: b.system.boss.core, exposed: b.system.boss.weakExposed, armorVisible: b.system.boss.defense.armor };
       })()`);
       if (shotsDir) saveShot('M3-04-core.png', await page.screenshot());
       // 6. 玩家死亡 → 挑戰失敗、在入口重生、Boss 重置、屏障打開。
@@ -1666,6 +1672,7 @@ try {
       if (ev.missiles.launch < 6) problems.push(`飛彈發射 ${ev.missiles.launch}`);
       if (!['active', 'warn'].includes(p2b.arcs)) problems.push(`電弧 ${JSON.stringify(p2b)}`);
       if (p3.phase !== 2 || p3.core !== 'open' || !p3.exposed) problems.push(`第三階段晶核 ${JSON.stringify(p3)}`);
+      if (!p3.tip) problems.push('第三階段沒有上高台的提示');
       if (!fail.alive || fail.dist > 3 || fail.state === 'active' || fail.barrier || fail.guards !== 0) problems.push(`失敗重生 ${JSON.stringify(fail)}`);
       if (!ev.ends.some((e) => e.result === 'failed')) problems.push(`沒有 boss:end failed（${JSON.stringify(ev.ends.map((e) => e.result))}、${JSON.stringify(fail)}）`);
       if (win.state !== 'victory' || !ev.ends.some((e) => e.result === 'victory')) problems.push(`沒有擊敗 ${JSON.stringify(win)}`);

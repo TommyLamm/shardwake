@@ -13,6 +13,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export class UnsupportedError extends Error {}
 
 const PREFS = {
+  // 直接開 .json 時用純文字顯示：內建的 JSON 檢視器會換掉頁面內容，情境 upgrade 就不能從那一頁放入存檔再進入遊戲。
+  'devtools.jsonview.enabled': false,
   // 首次執行、預設瀏覽器、更新、遙測、背景連線全部關閉。
   'browser.shell.checkDefaultBrowser': false,
   'browser.aboutwelcome.enabled': false,

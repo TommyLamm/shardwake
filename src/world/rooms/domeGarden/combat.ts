@@ -78,7 +78,8 @@ export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   k.grapple('south', 3, 10, 12, k.H - 0.2);
   k.bed('bed-1', 9, -15.5, 12.4, -14, 0.8, 'S');
   k.bed('bed-2', -3.5, 11, -1.8, 14, 0.8, 'W');
-  k.cover('cv-1', -10.5, -8, 2, 1, 1.1, 'S', 4.5);
+  // 靠牆放：擺在步道中央時兩側各剩 1.5 m，導航網格被切成兩段，北段的敵人下不來。
+  k.cover('cv-1', -12, -8, 2, 1, 1.1, 'S', 4.5);
   k.tree('tree-se', 11.2, 15.4, { h: 5.5, r: 1.5, material: 'gardenLeafLight' });
   k.fern(-5.8, -15.8, 0.9, 0.8).fern(11.5, 9, 0.8, 0.8).fern(-6.5, 15.5, 0.9, 0.8);
   k.hang(0, -16.6, 9, 15, 11, 0.3, 12);

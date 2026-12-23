@@ -48,5 +48,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // 限制平行數：開滿時 audio／music 測試的 CPU 時間與逾時門檻會因互搶核心而誤報（M5-08，6 核 12 緒）；3 個反而較快。
+    maxWorkers: 3,
   },
 });

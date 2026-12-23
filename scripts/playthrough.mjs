@@ -7,6 +7,8 @@
 //        --runs 每項：生態區:種子（十六進位）:難度（1 起算）:目標（exterminate／uplink／cores／assassinate／boss）
 //        [--json out.json]（預設 artifacts/playthrough/result.json）[--budget 280]（整批的真實時間上限，秒；到了就不再開始下一輪）
 //        [--shots 資料夾]（卡住與結束時截圖）[--verbose]（每 10 秒模擬時間印一次狀態）[--bot-seed 1][--aim-noise 0.7]
+//        [--gear 10:rare]（等級:稀有度：出發前把五個武器欄換成同類型的這個等級與稀有度的武器、每個模組欄裝一件，
+//          都由遊戲的物品生成器以固定種子產生；省略 = 起始裝備）[--time-limit 2400]（每輪的模擬時間上限，秒）
 //        [--dev-boss [--dev-p3]]（開發用：直接從 Boss 大門前開始；--dev-p3 再跳到第三階段；這種結果標成 dev，不算完整通關）
 // 結束碼：全部完成 0；有任務失敗、卡住或逾時 1。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -36,7 +38,14 @@ const runs = opt('runs', 'skyCity:A001:1:exterminate')
 const jsonOut = resolve(root, opt('json', 'artifacts/playthrough/result.json'));
 const shots = opt('shots', null);
 const budget = Number(opt('budget', 280)) * 1000;
-const botOpts = { seed: Number(opt('bot-seed', 1)), aimNoise: Number(opt('aim-noise', 0.7)) };
+const gear = (() => {
+  const g = opt('gear', null);
+  if (!g) return null;
+  const [level, rarity = 'rare'] = g.split(':');
+  return { level: Number(level), rarity };
+})();
+const timeLimit = Number(opt('time-limit', 2400));
+const botOpts = { timeLimit: timeLimit + 120, seed: Number(opt('bot-seed', 1)), aimNoise: Number(opt('aim-noise', 0.7)) };
 const verbose = flag('verbose');
 const started = Date.now();
 if (shots) mkdirSync(resolve(root, shots), { recursive: true });
@@ -68,6 +77,9 @@ async function playOne(r, index) {
     await page.evaluate(`(() => { const sw = window.__shardwake; sw.settings.update({ quality: 'low' }); sw.panel.close(); sw.menuActions.start(); })()`);
     await until(`window.__shardwake.game.mode === 'playing'`, 10000);
     await page.evaluate(`(${installPlaythroughBot.toString()})(${JSON.stringify(botOpts)})`);
+    // 終端開啟時才產生難度按鈕，所以要在走過去之前解鎖。
+    if (r.difficulty > 1) await page.evaluate(`window.__shardwake.endgame.progress.unlock(${r.difficulty})`);
+    if (gear) out.gear = await page.evaluate(equipGear(gear));
     // 1. 錨點站：走到任務終端按互動鍵。
     await page.evaluate(`window.__bot.hold(true)`);
     const hub = await driveUntil(page, r, out, shot, (s) => s.mode !== 'playing', 90);
@@ -78,7 +90,6 @@ async function playOne(r, index) {
     const picked = await page.evaluate(`(async () => {
       const sw = window.__shardwake;
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      if (${r.difficulty} > 1) { sw.endgame.progress.unlock(${r.difficulty - 1}); await wait(100); }
       const click = (sel) => { const el = document.querySelector(sel); if (!el) throw new Error('找不到 ' + sel); el.click(); };
       click('.sw-term-chip[data-biome="${r.biome}"], [data-biome="${r.biome}"]');
       click('.sw-term-chip[data-difficulty="${r.difficulty - 1}"]');
@@ -99,7 +110,7 @@ async function playOne(r, index) {
     if (flag('dev-boss')) await page.evaluate(DEV_BOSS);
     if (verbose) console.log(`  出發：${JSON.stringify(out.mission)}`);
     // 3. 任務 → 結算。
-    const end = await driveUntil(page, r, out, shot, (s) => s.flow === 'debrief' || s.flow === 'idle', 2400);
+    const end = await driveUntil(page, r, out, shot, (s) => s.flow === 'debrief' || s.flow === 'idle', timeLimit);
     out.end = end;
     await shot('end');
     const data = await page.evaluate(`(() => { const r = window.__shardwake.missionFlow.flow.run; return { stats: { ...r.stats, pickups: r.stats.pickups.length }, debrief: r.debrief ? { result: r.debrief.result, reason: r.debrief.reason, xp: r.debrief.reward.xp, credits: r.debrief.reward.credits } : null, bot: window.__bot.R }; })()`);
@@ -155,6 +166,26 @@ async function driveUntil(page, r, out, shot, cond, simLimit) {
   }
 }
 
+/** 換上一套指定等級的裝備：武器類型與起始裝備相同、詞綴隨機但種子固定；放進背包再用背包的「裝備」換上，和玩家的操作走同一個函式。 */
+const equipGear = ({ level, rarity }) => `(() => {
+  const sw = window.__shardwake, inv = sw.loot.inventory, names = [];
+  const need = (r, what) => { if (!r || r.ok === false) throw new Error('裝備失敗：' + what + ' ' + JSON.stringify(r)); };
+  sw.weapons.slots.forEach((w, i) => {
+    if (!w) return;
+    // 不用過熱式（脈衝實驗室）：它沒有備彈，其他武器打空後就不會觸發緊急補給，機器人又不會換位置，只能在高台上拿霰彈槍打遠處。
+    let item, seed = 7000 + i;
+    do { item = sw.loot.generate({ level: ${level}, rarity: ${JSON.stringify(rarity)}, archetype: w.def.archetype ?? w.def.id, seed }); seed += 10; } while (sw.loot.toWeaponDef(item).ammo.type === 'heat');
+    need(sw.loot.takeWeapon(item, false) && inv.equip(item.uid, i), item.name);
+    names.push(item.name);
+  });
+  for (const slot of Object.keys(sw.loot.backpack.modules)) {
+    const m = sw.gear.generateModule({ level: ${level}, rarity: ${JSON.stringify(rarity)}, slot, seed: 7100 });
+    need(sw.loot.takeModule(m, false) && inv.equipModule(m.uid), m.name);
+    names.push(m.name);
+  }
+  return { level: ${level}, rarity: ${JSON.stringify(rarity)}, names };
+})()`;
+
 // 開發用：主要目標直接完成並站到 Boss 大門前（只用來快速除錯 Boss 戰的行為）。
 const DEV_BOSS = `(() => {
   const DEV_P3 = ${flag('dev-p3')};
@@ -168,7 +199,7 @@ const DEV_BOSS = `(() => {
   sw.player.teleport({ x: d[0] + ((d[0] - c[0]) / l) * 3, y: d[1] + 0.1, z: d[2] + ((d[2] - c[2]) / l) * 3 }, 0);
 })()`;
 
-const min = (s) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '-');
+const min = (s) => (s > 0 ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '-');
 function row(o) {
   const b = o.bot ?? {};
   const pct = (a, n) => (n > 0 ? `${Math.round((a / n) * 100)}%` : '-');
@@ -201,7 +232,7 @@ try {
     if (o.result !== 'success' || !o.backToHub) failed = true;
     console.log(`  ${o.result}${o.error ? `：${o.error}` : ''}　任務 ${min(o.stats?.time ?? 0)}　Boss ${min(o.stats?.bossTime ?? 0)}　真實時間 ${o.wall}s`);
     mkdirSync(dirname(jsonOut), { recursive: true });
-    writeFileSync(jsonOut, JSON.stringify({ date: new Date().toISOString(), botOpts, results }, null, 1));
+    writeFileSync(jsonOut, JSON.stringify({ date: new Date().toISOString(), botOpts, gear, results }, null, 1));
   }
 } finally {
   await browser.close();

@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AMMO_SUPPLY_CONFIG, AmmoSupply, outOfAmmo, type SupplyWeapon } from '@/loot/AmmoSupply';
+import { bossForBiome } from '@/boss/bosses';
 import { GATEKEEPER } from '@/boss/gatekeeper';
+import { HighGroundTip } from '@/boss/highGroundTip';
+import { BossRecords } from '@/boss/records';
+import { Bindings } from '@/input/Bindings';
+import { GamepadBindings } from '@/input/GamepadBindings';
 import { AMMO_CONFIG, ammoCostOf, weaponPoolOf, type AmmoPoolId } from '@/weapons/AmmoPools';
 import { defaultLoadout } from '@/weapons/archetypes';
 import { Physics } from '@/physics/Physics';
@@ -118,5 +123,47 @@ describe('M5-08 自動試玩：Boss 第三階段的高台', () => {
       expect(Math.max(Math.abs(p.x - px), Math.abs(p.z - pz))).toBeLessThan(3.5);
       sim.dispose();
     });
+  });
+});
+
+describe('M5-08 第三階段上高台的提示', () => {
+  const setup = () => {
+    const records = new BossRecords();
+    const bindings = new Bindings();
+    return { records, bindings, tip: new HighGroundTip(records, (a) => bindings.labelFor(a)) };
+  };
+
+  it('四個 Boss 都在晶核階段提示一次；前兩個階段與之後再進入都不提示', () => {
+    for (const biome of ['skyCity', 'coolantCore', 'forgeWorks', 'domeGarden']) {
+      const { tip, bindings } = setup();
+      const def = bossForBiome(biome);
+      const core = def.phases.findIndex((p) => p.weak === 'core');
+      expect(core, biome).toBeGreaterThan(0);
+      for (let i = 0; i < core; i++) expect(tip.phaseStarted(def, i)).toBeNull();
+      const text = tip.phaseStarted(def, core);
+      expect(text).toContain(bindings.labelFor('grapple'));
+      expect(text).toContain(bindings.labelFor('jump'));
+      expect(tip.phaseStarted(def, core)).toBeNull();
+    }
+  });
+
+  it('按鍵名稱跟著目前的裝置（手把）', () => {
+    const { tip, bindings } = setup();
+    const pad = new GamepadBindings();
+    bindings.labelOverride = (a) => pad.labelFor(a, 'xbox');
+    const text = tip.phaseStarted(GATEKEEPER, 2);
+    expect(text).toContain(pad.labelFor('grapple', 'xbox'));
+    expect(text).toContain(pad.labelFor('jump', 'xbox'));
+    expect(text).not.toContain('Space');
+  });
+
+  it('擊敗過 Boss 的玩家不提示；只挑戰過、沒有擊敗的照常提示', () => {
+    const a = setup();
+    a.records.attempt('gatekeeper');
+    a.records.victory('gatekeeper', 300, 0, 1);
+    expect(a.tip.phaseStarted(GATEKEEPER, 2)).toBeNull();
+    const b = setup();
+    b.records.attempt('gatekeeper');
+    expect(b.tip.phaseStarted(GATEKEEPER, 2)).not.toBeNull();
   });
 });

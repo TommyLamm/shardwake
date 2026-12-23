@@ -392,6 +392,39 @@ describe('任務狀態機（MissionFlow）', () => {
     expect(r.results[0]!.reason).toBe('time');
   });
 
+  it('撤離不會卡住（M5-08）：站到一半被推出範圍、掉進坑裡或死亡重生，回到範圍內都能完成', () => {
+    for (const away of ['pushed', 'fell', 'died'] as const) {
+      const r = rig(9);
+      start(r, sel('boss'));
+      const run = r.flow.run!;
+      r.onFloor.v = true;
+      for (let i = 0; i < 200 && !run.bossActive; i++) r.flow.step(1 / 60);
+      r.flow.bossEnded('victory', 95);
+      const e = run.plan.extract;
+      const hold = (s: number): void => {
+        for (let i = 0; i < s * 60; i++) r.flow.step(1 / 60);
+      };
+      moveTo(r, e);
+      hold(r.flow.cfg.extractHold - 0.5);
+      expect(r.flow.state).toBe('extract');
+      if (away === 'pushed') moveTo(r, [e[0] + r.flow.cfg.extractRadius + 2, e[1], e[2]]);
+      if (away === 'fell') moveTo(r, r.flow.fallRespawnPoint({ x: e[0], y: e[1] - 8, z: e[2] })!.pos);
+      if (away === 'died') {
+        r.player.alive = false;
+        r.flow.playerDied();
+        hold(2);
+        r.player.alive = true;
+        moveTo(r, r.flow.respawnPoint()!.pos);
+      }
+      hold(away === 'pushed' ? 30 : 0);
+      expect(r.flow.state, away).toBe('extract');
+      moveTo(r, e);
+      hold(r.flow.cfg.extractHold + r.flow.cfg.debriefDelay + 0.5);
+      expect(r.flow.state, away).toBe('debrief');
+      expect(r.results[0]!.result).toBe('success');
+    }
+  });
+
   it('除錯：略過主要目標時只剩 Boss 與撤離', () => {
     const c = cfg();
     c.debugSkipPrimary = true;

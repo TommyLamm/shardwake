@@ -61,7 +61,7 @@
 | [M5-05](docs/plans/M5-05-playroom-sdk.md) | Playroom SDK：排行榜與雲端存檔 | M2-04、M5-03 | 完成（管理預覽與真實帳號未驗證） |
 | [M5-06](docs/plans/M5-06-music-audio.md) | 音樂與混音 | M3-03 | 完成 |
 | [M5-07](docs/plans/M5-07-gamepad-accessibility.md) | 手把與無障礙 | M1 | 完成 |
-| [M5-08](docs/plans/M5-08-release-v1.md) | v1.0.0 驗收與上架 | M5 其餘計畫 | 進行中（不涉及發布的準備工作；升版、發布與上架待授權） |
+| [M5-08](docs/plans/M5-08-release-v1.md) | v1.0.0 驗收與上架 | M5 其餘計畫 | 進行中（不涉及發布的工作已完成，待授權與真人試玩；見[驗收紀錄](docs/acceptance-v1.0.0.md)） |
 
 ## 可並行的工作
 

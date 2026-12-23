@@ -172,7 +172,7 @@ describe('冷卻核心地圖生成', () => {
 
 /** 提交 1ec811a（加入多生態區之前）的 [layout, content, data, arena] 雜湊。 */
 const SKY_CITY_GOLDEN: Record<number, string[]> = {
-  1: ['2f58baf84fb8f50f', '88e115026474127d', '507bb6703537c4da', '01cf2941ae39f302'],
+  1: ['2f58baf84fb8f50f', '88e115026474127d', '3c8fbc7ed7ea5169', '01cf2941ae39f302'],
   2: ['bd643dc7530b2596', '6032319fecc3eaff', '302f048250bca46b', '3566fe43ef3a9fa8'],
   7: ['6cb8a1033e7a6054', '0b72f426f213e560', 'd7f7f75a513830e9', '5208ded2589670e6'],
   42: ['54a25f376cee00e9', '367392fc01709651', '3a1e4eadb35ea746', 'a5039d1aa79493e9'],
@@ -189,7 +189,8 @@ describe('晴空市區不變', () => {
       expect([sha(m.layout), sha(m.content), sha(m.data), sha(m.arena)], m.seedText).toEqual(SKY_CITY_GOLDEN[seed]);
       expect(m.biome).toBe('skyCity');
     }
-    expect(sha(buildSkyCityRooms())).toBe('95f63e7615366d48');
+    // M5-08：刻意移動玻璃峽谷的兩條跳下連結（落點原本在平台底下），晴空市區的模組與種子 1 的 LevelData 雜湊因此更新；逐欄比對只有這兩條連結不同。
+    expect(sha(buildSkyCityRooms())).toBe('9af57c89a96299e1');
   });
 });
 const DT = 1 / 120;

@@ -654,6 +654,7 @@ export const ZH_TW = {
   'boss.hud.layer.hull': '機體',
   'boss.msg.start': '挑戰開始：{name}（{difficulty}・第 {attempt} 次）',
   'boss.msg.phase': '{name}',
+  'boss.msg.highGround': '從高台打晶核：按 {grapple} 勾柱頂，快到頂時按 {jump} 脫鉤，甩上柱後的高台',
   'boss.msg.enrage': '{name}進入狂暴！',
   'boss.msg.victory': '擊敗 {name}！用時 {time}',
   'boss.msg.best': '擊敗 {name}！用時 {time}（新紀錄）',

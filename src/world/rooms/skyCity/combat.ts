@@ -212,8 +212,9 @@ export function cityCanyon(cfg?: RoomKitConfig): RoomModule {
   k.railing('rail-e', 'z', -10, 24, 14.05, 6);
   for (const z of [-26, -16, -6, 4, 14, 24]) k.cyl(null, 'cityTrim', -14.5, z, 0.6, 0, 5.4, undefined, 12);
   for (const z of [-20, -10, 0, 10, 20]) k.cyl(null, 'cityTrim', 14.5, z, 0.6, 0, 5.4, undefined, 12);
-  k.link('drop-w', [-14.5, 6, 12], [-12, 0, 12], false);
-  k.link('drop-e', [14.5, 6, -12], [12, 0, -12], false);
+  // 避開 landing-w／e（z 10～16、−16～−10），落點才不會在平台底下。
+  k.link('drop-w', [-14.5, 6, 8], [-12, 0, 8], false);
+  k.link('drop-e', [14.5, 6, -8], [12, 0, -8], false);
   k.bridge('bridge-low', 'x', -14, 14, -4, 6, 3.2);
   k.terrace('ledge-w', -21, 10, -17, 18, 12, { thickness: 0.5, edges: ['E'] });
   k.terrace('ledge-e', 17, 10, 21, 18, 12, { thickness: 0.5, edges: ['W'] });

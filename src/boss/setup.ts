@@ -8,6 +8,7 @@ import type { BossDef } from '@/boss/BossDef';
 import { BossSystem, BOSS_SYSTEM_CONFIG, type BossArenaGeometry, type BossPlayerPort } from '@/boss/BossSystem';
 import { BossVisuals, BOSS_VISUAL_PANEL, type GlowScaleSource } from '@/boss/BossVisuals';
 import { rollBossLoot } from '@/boss/balance';
+import { HIGH_GROUND_TIP, HighGroundTip } from '@/boss/highGroundTip';
 import { BossRecords } from '@/boss/records';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { bindFrostVeinPanel } from '@/boss/frostPanel';
@@ -70,6 +71,8 @@ export interface BossSetupOptions {
   def?: BossDef;
   /** 目前關卡的 Boss（M5-04a：依生態區；省略 = def）。開始挑戰與載入關卡時換過去。 */
   getDef?: () => BossDef;
+  /** 目前裝置的按鍵名稱（上高台的提示用）。 */
+  keyLabel: (action: 'grapple' | 'jump') => string;
 }
 
 export function setupBoss(o: BossSetupOptions) {
@@ -248,11 +251,16 @@ export function setupBoss(o: BossSetupOptions) {
   bus.on('boss:start', (e) => {
     o.message(t('boss.msg.start', { name: e.name, difficulty: tierName(e.difficulty), attempt: e.attempt }), { key: 'boss', tone: 'warn', duration: 3.5 });
   });
+  const highGroundTip = new HighGroundTip(records, o.keyLabel);
   bus.on('boss:phase', (e) => {
     if (e.stage === 'transition') {
       o.shake(e.position, system.def.transition.trauma, 80);
       o.explode(e.position, 3.5);
-    } else if (e.phase > 0) o.message(t('boss.msg.phase', { name: e.name }), { key: 'boss', tone: 'warn', duration: 3 });
+    } else if (e.phase > 0) {
+      o.message(t('boss.msg.phase', { name: e.name }), { key: 'boss', tone: 'warn', duration: 3 });
+      const tip = highGroundTip.phaseStarted(system.def, e.phase);
+      if (tip) o.message(tip, { key: 'bossTip', duration: HIGH_GROUND_TIP.duration });
+    }
   });
   bus.on('boss:enrage', () => o.message(t('boss.msg.enrage', { name: system.def.name }), { key: 'boss', tone: 'warn', duration: 3 }));
   bus.on('boss:defeated', (e) => o.shake(e.position, 0.5, 80));

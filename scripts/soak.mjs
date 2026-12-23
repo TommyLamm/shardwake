@@ -343,6 +343,9 @@ try {
     }
   } catch (err) {
     failure = `${await page.evaluate(`window.__soak?.stage ?? ''`).catch(() => '頁面沒有回應')}：${err?.message ?? err}`;
+    // 逾時常常是別的錯誤造成的（遊戲迴圈停止、WebGL 中斷）：一起記下來。
+    const errs = errors();
+    if (errs.length > 0) failure += `；主控台錯誤：${errs.slice(0, 5).join('；')}`;
     if (shotsDir) {
       mkdirSync(resolve(root, shotsDir), { recursive: true });
       await page.screenshot().then((b) => writeFileSync(resolve(root, shotsDir, 'soak-failure.png'), b)).catch(() => {});

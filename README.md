@@ -13,6 +13,7 @@
 - [總計畫與進度](PLAN.md)
 - [設計總覽](docs/design.md)
 - [詳細計畫](docs/plans/)（每份計畫末尾的「實作紀錄」有實際數值、驗證結果與未驗證項目）
+- [v1.0.0 驗收紀錄與真人試玩清單](docs/acceptance-v1.0.0.md)
 - [開發規範（AGENTS.md）](AGENTS.md)
 
 ## 遊戲簡介
@@ -126,13 +127,15 @@ npm run build         # 型別檢查後建置成平台成品到 dist/
 npm run check:dist    # 快速檢查成品格式（正式驗證用平台 game:validate，見 M1-17）
 npm run preview       # 以 Vite 預覽 dist/
 npm run sim           # 平台模擬頁：http://localhost:4173/ 以跨來源 sandbox iframe 載入 dist/
-npm run check:browser # 本機 Chrome／Edge headless 煙霧測試（需先 build；-- --browser edge）
+npm run check:browser # 本機 Chrome／Edge headless 煙霧測試（需先 build；-- --browser edge 或 firefox；-- --only boss,hub 只跑指定情境）
 npm run perf          # 效能探針：戰鬥＋高速移動腳本的 frame time、draw call、GC 與記憶體配置（需先 build）
 npm run cover         # 擷取訓練場取景的封面，會覆寫 public/cover.png；目前的正式封面是 Boss 戰那張（scripts/make-cover-drafts.mjs 產生），不要直接執行，請加輸出路徑：npm run cover -- <檔案>
 npm run look          # 畫面巡檢：代表性視角截圖、draw call／著色器程式數與亮度定標實測（需先 build）
 npm run textures      # 貼圖探針：載入時間與長任務、各畫質的貼圖數／估計記憶體／生成時間、Worker 與主執行緒結果是否相同（需先 build）
 npm run gallery       # 槍模展示截圖：開 #gallery 存 docs/screenshots/M2-01-*.png，並檢查換稀有度色不增加著色器程式（需先 build）
 npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 src/debug/demo-clip.json
+node scripts/playthrough.mjs --runs "domeGarden:A001:1:exterminate"  # 自動試玩：機器人從錨點站打到結算（需先 build）
+node scripts/soak.mjs --minutes 60                                   # 長時間記憶體測試（需先 build）
 ```
 
 每份計畫完成前必須通過 `npm run typecheck`、`npm test`、`npm run build`、`npm run check:dist`。
@@ -140,6 +143,11 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 - **平台模擬頁**：遊戲來源是 `http://127.0.0.1:4174/games/shardwake/<version>/`（另有 `/preview/...` 入口），可切換一般／填滿視窗（沉浸）／原生全螢幕、調整 iframe 尺寸。埠號被占用時設定 `SIM_PLATFORM_PORT`、`SIM_GAME_PORT`。
 - **headless 腳本**（`check:browser`、`perf`、`cover`）只使用本機已安裝的 Chrome 或 Edge（`--browser edge`；路徑可用環境變數 `SW_CHROME`／`SW_EDGE` 指定），以獨立的暫存使用者資料夾啟動、使用實體 GPU（ANGLE D3D11），結束時只關閉自己啟動的程序。不需要也不會下載 Playwright／Puppeteer 的瀏覽器。
 - **`npm run check:browser`** 實測：直接開啟並開始遊玩、生成 9 種原型（含 PULSE 過熱式）裝備後開火與熱量條、切換後著色器程式數不增加（`loot`；加 `--shots <資料夾>` 存新原型的遊戲內截圖）、防禦層假人的元素與狀態（`elements`）、地上 50 個掉落物的 draw call 增量與著色器程式數、掉落物靜止位置、物品卡與提示、點按／長按 E 拾取與裝備、寶箱、彈藥盒補充（`drops`；`--shots` 存 `M2-03-*.png`）、拾取與裝備後重新整理背包與武器欄一致、主存檔損毀改用備份、設定頁「存檔」的匯出／二次確認刪除／匯入（`save`；`--shots` 存 `M2-04-save-page.png`）、背包：物品卡按住 Z、開背包暫停、比較、雙擊裝備、鎖定／垃圾／分解、Esc 與 Tab 開關、重新整理一致、60 件開啟 < 50 ms（`inventory`；`--shots` 存 `M2-05-*.png`）、AI：導航網格生成時間與跳躍連結、9 個測試敵人交戰、預警與投射物、全部擊毀、著色器程式數不增加、除錯顯示（`ai`；`--shots` 存 `M3-01-*.png`）、敵人陣容：7 種排成一列、全陣容 + 混戰 18 個敵人交戰，地面／蓄力／雷射預警、手雷火箭、跳撲、俯衝、護盾編織、部署砲台、能量盾擋下都有發生，全部擊毀、著色器程式數不增加（`roster`；`--shots` 存 `M3-02-*.png`）、遭遇戰與精英：4 個精英的色環、反射護盾、名牌與詞綴標籤、遭遇戰終端的互動提示、突擊波次（困難）的傳送與空投預警、3 波、強度事件、HUD 面板、全部擊毀、著色器程式數不增加（`encounter`；`--shots` 存 `M3-03-*.png`）、Boss：終端提示、開場、HUD 血條、雷射牆、追蹤飛彈、地面電弧、三個階段的轉換、晶核循環、死亡後在入口重生並重置、再挑戰擊敗後掉落與戰鬥紀錄存檔、著色器程式數不增加（`boss`；`--shots` 存 `M3-04-*.png`）、裝備模組：地上的推進器模組卡與「裝備後」預覽、長按 E 裝備後 Dash 2 → 3 與 HUD 3 格、背包模組欄、重新整理後仍在（`gear`；`--shots` 存 `M2-06-*.png`）、手雷與超載：按住預覽與引爆位置一致、5 種手雷、三種核心、暫停與死亡還原、重新整理後裝備仍在（`support`；`--shots` 存 `M5-02-*.png`）、難度解鎖、深潛兩層撤離、工坊三種操作與重新整理後保留（`endgame`；`--shots` 存 `M5-03-*.png`）、`#cover` 封面模式、`#demo` 連招、平台模擬頁跨來源 iframe 內的 `#demo`、開關背包與 AI（`crossOriginIsolated` = false 時導航網格與敵人）、儲存不可用（含存檔狀態「目前無法存檔」時拾取與匯出照常）、WebGL context lost 與恢復、執行中連續例外、停用 WebGL、WebAssembly 被封鎖、遊戲檔案下載失敗（`--only boot,demo` 只跑部分）。
+- **自動試玩**（`scripts/playthrough.mjs`，M5-08）：機器人只用正常輸入玩完一輪，不傳送、不無敵。
+  - `--runs 生態區:種子:難度:目標`，可用逗號接多輪。生態區 `skyCity`、`coolantCore`、`forgeWorks`、`domeGarden`；目標 `exterminate`、`uplink`、`cores`、`assassinate`、`boss`。
+  - `--gear 10:rare`：出發前換上等級 10 的稀有裝備（遊戲自己的生成器產生）。省略就是起始裝備，Boss 會打很久，常常打不完。
+  - `--budget`（整批真實時間上限，秒）、`--time-limit`（每輪模擬時間上限，秒）、`--shots <資料夾>`、`--json <檔案>`。
+- **記憶體測試**（`scripts/soak.mjs`，M5-08）：`--minutes 60`、`--quality high|medium|low`、`--combat`（每輪交戰秒數）、`--json <檔案>`。結束碼 0 通過、1 持續成長或出錯、2 樣本太少。
 - **`npm run look`** 選項：`--profiles daylight,night`（色調檔）、`--qualities high,low`、`--views spawn,wallrun,range,arena,towertop,overview,pit`（預設另含錨點站 5 個與晴空市區 11 個視角 `cityentry,citystreet,cityfountain,cityplaza,cityplazaterrace,citypool,citycanyon,citystation,cityatrium,cityvault,cityskyline`；另有特效視角 `fire,drones,explosion,speed,grapple`，需明確指定）、`--calibrate`（每個視角量兩次：發光倍率 0 且隱藏天空時超過 Bloom 閾值的像素比例與最亮值、以及正常畫面）、`--shots <資料夾>`、`--prefix`、`--quantize`（256 色 PNG，文件用）、`--tonemap agx|neutral`（比較色調映射）、`--json <輸出>`、`--width/--height`、`--dist`。新內容（槍模、掉落物、敵人、場景）上線前用 `--calibrate` 確認受光表面沒有超過 Bloom 閾值。
 - **`npm run perf`** 選項：`--seconds 30`（rAF 量測秒數）、`--frames 600`（同步吞吐量畫面數；0 = 略過）、`--matrix`（高畫質下個別關閉陰影／Bloom、降低渲染比例的成本拆解）、`--vsync`（保留瀏覽器幀率限制）、`--panel`（量測時保持調參面板開啟）、`--drops 50`（量測前在戰區放 N 把地面武器，M2-03）、`--enemies 30`（AI 測試區維持 N 個 7 種混合的正式敵人，M3-02；加 `--test-enemies` 改用 M3-01 測試敵人）、`--encounter siege --difficulty 3`（在 AI 測試區跑遭遇戰，結束後換種子重新開始，M3-03）、`--boss --difficulty 3`（Boss 競技場的守門者第三階段 + 狂暴，攻擊連續施放、Boss 不會死，M3-04）、`--hub`（錨點站，M4-02）、`--room city-plaza`（房間模組預覽，可加 `--encounter`，M4-03）、`--support`（手雷連發與三種超載輪流，與 `--enemies 30` 一起用，M5-02）、`--mission 1A2B-3C4D`（生成的任務地圖，可加 `--encounter`，在第一個大型戰鬥區開打，M4-04；加 `--objective uplink --difficulty 9 --delve 50` 量最高難度的深潛第 50 層，M5-03）、`--width/--height`、`--dist`、`--json <輸出>`。不限幀率時 rAF 的長畫面主要是 GPU 佇列滿造成的等待（見 M1-16 實作紀錄），判讀 GPU 能力看同步吞吐量。
 
@@ -256,6 +264,8 @@ npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 
 載入時（與切換畫質時）預先編譯所有材質與特效的著色器並上傳貼圖，主控台印出「著色器預熱」的材質、貼圖與程式數；之後第一次看到各區、第一次開火與切槍都不會再編譯著色器。M4-01 起程序貼圖在 Web Worker（最多 4 個）生成，Worker 不可用時退回主執行緒分批生成（每段 ≤ 8 ms）；預熱先發出全部著色器的平行編譯、編譯期間暫停畫面（保留上一個畫面），貼圖分批上傳。所有環境、槍模與敵人的表面材質共用同一個著色器程式（細節層開關是 uniform）。
 
 ## 試玩清單
+
+**先看 [v1.0.0 驗收紀錄的真人試玩清單](docs/acceptance-v1.0.0.md#四真人試玩清單)**：19 項，依重要性排列，前 5 項是發布前必做。下面是各系統的細節版，做到那一項時再對照。
 
 v0.1 交付前請在有實體 GPU 的桌面瀏覽器（Chrome 或 Edge，建議 GTX 1650 等級、1080p、高畫質）實際遊玩並記錄結果；M1-16 只能用 headless 自動化驗證功能（見計畫的實作紀錄）。
 

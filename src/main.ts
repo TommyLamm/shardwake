@@ -975,6 +975,7 @@ async function boot(ui: BootUi): Promise<void> {
   // 訓練場東側的競技場：入口內側的 Boss 終端開始挑戰；勝利掉落走 M2-03 的 boss 來源；戰鬥紀錄存在存檔的 bosses 欄位。
   const bossHandles = setupBoss({
     getDef: () => bossForBiome(currentDataLevel()?.data.biome),
+    keyLabel: (action) => bindings.labelFor(action),
     game,
     bus,
     panel,
