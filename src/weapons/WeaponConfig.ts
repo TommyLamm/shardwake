@@ -39,10 +39,19 @@ export interface WeaponSystemConfig {
   fireCancelsReloadAfterAmmoPoint: boolean;
   /** 手動衝刺模式按下衝刺鍵時取消換彈（自動衝刺不取消，見實作紀錄）。 */
   sprintCancelsReload: boolean;
+  /**
+   * 開火後多久才恢復自動衝刺（s）：至少 sprintResumeMin，慢速武器延長到下一發可以射擊，最多 sprintResumeMax。
+   * 沒有這段時間的話，每次點擊放開後立刻回到衝刺，下一發又要先等 sprintToFire。
+   */
+  sprintResumeMin: number;
+  sprintResumeMax: number;
   /** 壓槍吸收：玩家朝後座反方向轉動的量先抵掉後座偏移，回正只回正剩下的部分。 */
   recoilCompensation: boolean;
   /** 開鏡過渡的平滑（0 = 線性；1 = smoothstep）。只影響 FOV 縮放與靈敏度換算，不影響散布內插。 */
   adsZoomEase: number;
+  /** 開鏡中用滾輪調整倍率：從武器的基本倍率到上限分成幾格，以及畫面跟上的速度（1/s）。 */
+  zoomSteps: number;
+  zoomRate: number;
 }
 
 export const WEAPON_SYSTEM_CONFIG: WeaponSystemConfig = {
@@ -63,8 +72,12 @@ export const WEAPON_SYSTEM_CONFIG: WeaponSystemConfig = {
   autoReload: true,
   fireCancelsReloadAfterAmmoPoint: true,
   sprintCancelsReload: true,
+  sprintResumeMin: 0.35,
+  sprintResumeMax: 0.9,
   recoilCompensation: true,
   adsZoomEase: 1,
+  zoomSteps: 4,
+  zoomRate: 14,
 };
 
 export function defaultWeaponSystemConfig(): WeaponSystemConfig {
@@ -96,8 +109,12 @@ export const WEAPON_SYSTEM_PANEL: readonly { folder: string; schema: ConfigSchem
       autoReload: { label: '空倉自動換彈' },
       fireCancelsReloadAfterAmmoPoint: { label: '補彈後開火取消換彈' },
       sprintCancelsReload: { label: '手動衝刺取消換彈', description: '只在手動衝刺模式按下衝刺鍵時取消；自動衝刺不取消' },
+      sprintResumeMin: { label: '開火後恢復衝刺（最短）s', min: 0, max: 2, step: 0.05 },
+      sprintResumeMax: { label: '開火後恢復衝刺（最長）s', min: 0, max: 2, step: 0.05 },
       recoilCompensation: { label: '壓槍吸收後座', description: '玩家朝反方向轉動時先抵掉後座偏移，回正不會把壓槍的量再拉回去' },
       adsZoomEase: { label: '開鏡縮放平滑', min: 0, max: 1, step: 0.05 },
+      zoomSteps: { label: '滾輪倍率格數', min: 1, max: 10, step: 1 },
+      zoomRate: { label: '滾輪倍率跟上速度 1/s', min: 1, max: 40, step: 1 },
     },
   },
 ];

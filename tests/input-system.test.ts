@@ -142,8 +142,10 @@ describe('InputSystem + Game', () => {
     expect(isHeld(seen.at(-1)!, 'fire')).toBe(false);
   });
 
-  it('滾輪：累積到一格才切換，鎖定中 preventDefault', () => {
+  it('滾輪：累積到一格才觸發，鎖定中 preventDefault；wheelHandler 用掉的不觸發綁定', () => {
     const { game, input, seen, frame } = setup();
+    input.bindings.bind('weaponNext', 0, 'WheelDown');
+    input.bindings.bind('weaponPrev', 0, 'WheelUp');
     game.start();
     const small = { deltaY: 20, preventDefault: vi.fn() };
     input.handleWheel(small);
@@ -155,6 +157,13 @@ describe('InputSystem + Game', () => {
     expect(seen.filter((f) => wasPressed(f, 'weaponNext'))).toHaveLength(1);
     input.handleWheel({ deltaY: -3, deltaMode: 1, preventDefault: vi.fn() }); // 3 行 = 120 px
     frame();
+    expect(seen.filter((f) => wasPressed(f, 'weaponPrev'))).toHaveLength(1);
+    const steps: number[] = [];
+    input.wheelHandler = (s) => (steps.push(s), true);
+    input.handleWheel({ deltaY: -120, preventDefault: vi.fn() });
+    input.handleWheel({ deltaY: 120, preventDefault: vi.fn() });
+    frame();
+    expect(steps).toEqual([1, -1]);
     expect(seen.filter((f) => wasPressed(f, 'weaponPrev'))).toHaveLength(1);
   });
 
@@ -477,7 +486,7 @@ describe('選單狀態提示（M1-14 取代 StartOverlay）', () => {
     expect(rows['移動']).toBe('W A S D');
     expect(rows['蹲下／滑鏟']).toBe('C');
     expect(rows['暫停選單']).toBe('Esc');
-    expect(rows['切換武器']).toBe('1–5 滾輪下 Q');
+    expect(rows['切換武器']).toBe('1–5 Q');
     b.bind('crouch', 0, 'KeyJ');
     expect(Object.fromEntries(controlsRows(b))['蹲下／滑鏟']).toBe('J');
   });

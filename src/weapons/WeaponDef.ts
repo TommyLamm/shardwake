@@ -187,11 +187,15 @@ export interface HandlingDef {
   swapOut: number;
   adsTime: number;
   adsZoom: number;
+  /** 開鏡中用滾輪能再放大幾倍（上限 = adsZoom × zoomRange；省略為 DEFAULT_ZOOM_RANGE，1 = 不能調整）。 */
+  zoomRange?: number;
   /** 衝刺中按開火：先在這段時間內退出衝刺才射擊（s）。 */
   sprintToFire: number;
   /** 開鏡時的地面移動速度倍率（依開鏡進度內插）。 */
   adsMoveSpeedMult: number;
 }
+
+export const DEFAULT_ZOOM_RANGE = 1.8;
 
 /** 手感（給 M1-11 的 viewmodel 與鏡頭）。 */
 export interface FeelDef {

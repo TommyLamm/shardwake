@@ -24,7 +24,7 @@ import type { Damageable, ElementId, Hitbox } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
-import { DEG2RAD, RAD2DEG, clamp, clamp01, lerp, moveTowards, wrapAngle } from '@/core/math';
+import { DEG2RAD, RAD2DEG, clamp, clamp01, damp, lerp, moveTowards, wrapAngle } from '@/core/math';
 import { Rng } from '@/core/Rng';
 import type { HoldToggle } from '@/core/Settings';
 import { isHeld, wasPressed, type InputFrame } from '@/input/InputFrame';
@@ -34,7 +34,7 @@ import type { Ballistics, ShotContext } from '@/weapons/Ballistics';
 import { createPerkPlayerState, resetLiveStats, type PerkActions, type PerkPlayerState } from '@/weapons/perks';
 import { Weapon, createWeaponMods, type PerkEnv, type ReloadEndReason, type ReloadKind, type ReserveSource, type WeaponListener, type WeaponMods } from '@/weapons/Weapon';
 import { WEAPON_SYSTEM_CONFIG, type WeaponSystemConfig } from '@/weapons/WeaponConfig';
-import { adsSensitivityRatio, zoomedFov, type WeaponDef, type WeaponElementDef, type WeaponPerkRef } from '@/weapons/WeaponDef';
+import { DEFAULT_ZOOM_RANGE, adsSensitivityRatio, zoomedFov, type WeaponDef, type WeaponElementDef, type WeaponPerkRef } from '@/weapons/WeaponDef';
 import { RecoilState, adsEase, aimDirection, baseSpread, sampleSpreadOffset } from '@/weapons/weaponMath';
 
 export const WEAPON_SLOTS = 5;
@@ -207,6 +207,9 @@ const _target = { x: 0, y: 0, z: 0 };
 const _neg = { x: 0, y: 0, z: 0 };
 const _up = { x: 0, y: 1, z: 0 };
 const _feet = { x: 0, y: 0, z: 0 };
+const NO_HOLD = {};
+/** 退出衝刺後多擋一小段時間（s）：射擊時間剛好落在步邊界時，不會在開火之前又回到衝刺。 */
+const SPRINT_EXIT_MARGIN = 0.05;
 
 export class WeaponManager implements GameSystem {
   readonly name = 'weapons';
@@ -233,6 +236,11 @@ export class WeaponManager implements GameSystem {
   private pendingSlot = -1;
   /** 最近一次衝刺的步結束時間 + sprintToFire：在這之前不能射擊。 */
   sprintReadyTime = Number.NEGATIVE_INFINITY;
+  /** 開火（或衝刺中按下開火）之後，到這個時間才恢復自動衝刺。 */
+  sprintBlockUntil = Number.NEGATIVE_INFINITY;
+  /** 開鏡的滾輪倍率（上一步與這一步，插值用）：1 = 武器的基本倍率。 */
+  private zoomScale = 1;
+  private previousZoomScale = 1;
   /** 切槍、近戰結束的時間（同一步內結束後可以接著射擊）。 */
   private swapDoneTime = Number.NEGATIVE_INFINITY;
   private meleeDoneTime = Number.NEGATIVE_INFINITY;
@@ -428,6 +436,32 @@ export class WeaponManager implements GameSystem {
     return w ? lerp(1, w.def.handling.adsMoveSpeedMult, this.ads) : 1;
   }
 
+  /** 開火前後不自動衝刺（PlayerController 的 isSprintBlocked）。 */
+  get blocksSprint(): boolean {
+    return this.time < this.sprintBlockUntil;
+  }
+
+  /** 目前武器開鏡完成時的放大倍率（含滾輪調整的目標值）；沒有武器時為 1。 */
+  get zoom(): number {
+    const w = this.active;
+    return w ? w.def.handling.adsZoom * this.zoomTarget(w) : 1;
+  }
+
+  /** 開鏡中用滾輪調整倍率：steps 為正 = 放大。不在開鏡中回傳 false（滾輪交給按鍵綁定）。倍率記在每把武器上。 */
+  adjustZoom(steps: number): boolean {
+    const w = this.active;
+    if (!w || this.adsTarget !== 1 || !Number.isFinite(steps)) return false;
+    const max = Math.max(1, Math.round(this.config.zoomSteps));
+    w.zoomStep = clamp(w.zoomStep + Math.trunc(steps), 0, max);
+    return true;
+  }
+
+  private zoomTarget(w: Weapon): number {
+    const range = Math.max(1, w.def.handling.zoomRange ?? DEFAULT_ZOOM_RANGE);
+    const n = Math.max(1, Math.round(this.config.zoomSteps));
+    return range ** (Math.min(n, w.zoomStep) / n);
+  }
+
   get phase(): WeaponPhase {
     return this.state.phase;
   }
@@ -545,9 +579,12 @@ export class WeaponManager implements GameSystem {
     this.refreshMods();
     this.updateLiveStats(t0);
 
-    // 2. 衝刺轉射擊、手動衝刺鍵。
+    // 2. 衝刺轉射擊、手動衝刺鍵。衝刺中按下開火：這次點擊保留到退出衝刺，期間不恢復衝刺。
     const weapon0 = this.active;
-    if (player.isSprinting() && moveState === 'ground') {
+    const firePressed = wasPressed(f, 'fire');
+    const leavingSprint = firePressed && this.sprintReadyTime > t0;
+    if (leavingSprint) this.sprintBlockUntil = Math.max(this.sprintBlockUntil, this.sprintReadyTime + SPRINT_EXIT_MARGIN);
+    if (!firePressed && t0 >= this.sprintBlockUntil && player.isSprinting() && moveState === 'ground') {
       this.sprintReadyTime = t1 + (weapon0?.def.handling.sprintToFire ?? 0);
     }
     if (settings && !settings.autoSprint && wasPressed(f, 'sprint')) {
@@ -586,6 +623,11 @@ export class WeaponManager implements GameSystem {
     }
     const adsTime = (this.active?.def.handling.adsTime ?? 0.2) * (this.active?.liveStats.adsTimeMult ?? 1);
     this.ads = adsTime > 0 ? moveTowards(this.ads, this.adsTarget, dt / adsTime) : this.adsTarget;
+    // 完全沒開鏡時直接換成目前武器的倍率，開鏡中才平滑過渡。
+    this.previousZoomScale = this.zoomScale;
+    const zoomTo = this.active ? this.zoomTarget(this.active) : 1;
+    this.zoomScale = this.ads <= 0 ? zoomTo : damp(this.zoomScale, zoomTo, this.config.zoomRate, dt);
+    if (this.ads <= 0) this.previousZoomScale = this.zoomScale;
 
     // 投射物（這一步新開火的投射物在生成時自己推進剩下的時間）。
     this.options.ballistics?.step(dt);
@@ -601,7 +643,8 @@ export class WeaponManager implements GameSystem {
         t0,
         dt,
         fireHeld: isHeld(f, 'fire'),
-        firePressed: wasPressed(f, 'fire'),
+        firePressed,
+        ...(leavingSprint ? { holdPressUntil: this.sprintReadyTime } : NO_HOLD),
         reloadPressed: wasPressed(f, 'reload'),
         readyTime,
         canReload: !this.swap.active && !this.melee.active,
@@ -621,7 +664,7 @@ export class WeaponManager implements GameSystem {
     this.renderAds = lerp(this.previousAds, this.ads, a);
     const w = this.active;
     const eased = adsEase(this.renderAds, this.config.adsZoomEase);
-    const zoom = w ? lerp(1, w.def.handling.adsZoom, eased) : 1;
+    const zoom = w ? lerp(1, w.def.handling.adsZoom * lerp(this.previousZoomScale, this.zoomScale, a), eased) : 1;
     const cam = this.options.camera;
     if (cam) cam.fovZoom = zoom;
     const mouse = this.options.mouse;
@@ -861,6 +904,8 @@ export class WeaponManager implements GameSystem {
     e.recoilPitch = kick.pitch;
     e.recoilYaw = kick.yaw;
     this.options.bus?.emit('weapon:fire', e);
+    const resume = clamp(weapon.nextShotTime - time + 0.1, this.config.sprintResumeMin, Math.max(this.config.sprintResumeMin, this.config.sprintResumeMax));
+    this.sprintBlockUntil = Math.max(this.sprintBlockUntil, time + resume);
     this.flushActions();
   }
 
@@ -1116,6 +1161,7 @@ export class WeaponManager implements GameSystem {
     this.meleeCooldownUntil = Number.NEGATIVE_INFINITY;
     this.pendingSlot = -1;
     this.sprintReadyTime = Number.NEGATIVE_INFINITY;
+    this.sprintBlockUntil = Number.NEGATIVE_INFINITY;
     this.swapDoneTime = Number.NEGATIVE_INFINITY;
     this.meleeDoneTime = Number.NEGATIVE_INFINITY;
     this.recoil.reset();

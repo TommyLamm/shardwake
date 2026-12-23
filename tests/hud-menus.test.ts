@@ -359,7 +359,8 @@ describe('按鍵重新綁定流程', () => {
     expect(s.input('Mouse4').kind).toBe('bound');
     expect(b.get('jump')).toEqual(['Space', 'Mouse4']);
     s.start('melee', 1);
-    expect(s.input('WheelUp').kind).toBe('conflict'); // 預設是「上一把武器」
+    b.bind('weaponPrev', 0, 'WheelUp');
+    expect(s.input('WheelUp').kind).toBe('conflict');
     s.cancel();
     b.unbind('weaponPrev', 0);
     s.start('melee', 1);

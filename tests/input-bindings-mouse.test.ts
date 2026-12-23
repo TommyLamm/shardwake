@@ -51,7 +51,9 @@ describe('Bindings：預設值', () => {
     expect(b.get('fire')).toEqual(['Mouse0']);
     expect(b.get('ads')).toEqual(['Mouse2']);
     expect(b.get('weaponLast')).toEqual(['KeyQ']);
-    expect(b.get('weaponNext')).toEqual(['WheelDown']);
+    // M6-01：滾輪不再切換武器（開鏡中用來調整倍率）。
+    expect(b.get('weaponNext')).toEqual([]);
+    expect(b.get('weaponPrev')).toEqual([]);
     expect(b.get('pause')).toEqual(['Escape']);
     expect(b.get('debugPanel')).toEqual(['Backquote']);
     expect(b.get('recordToggle')).toEqual(['F8']);
@@ -175,7 +177,7 @@ describe('Bindings：存讀', () => {
     const b = new Bindings({ storage });
     b.bind('jump', 1, 'KeyJ');
     const raw = JSON.parse(backend.data.get(`shardwake:${BINDINGS_KEY}`)!);
-    expect(raw.version).toBe(1);
+    expect(raw.version).toBe(2);
     expect(raw.values.jump).toEqual(['Space', 'KeyJ']);
     const again = new Bindings({ storage: new GameStorage({ backend: () => backend }) });
     expect(again.get('jump')).toEqual(['Space', 'KeyJ']);

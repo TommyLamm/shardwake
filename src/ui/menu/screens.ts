@@ -13,6 +13,8 @@ export interface MenuActions {
   start(): void;
   /** 暫停 → 繼續（重新鎖定滑鼠）。 */
   resume(): void;
+  /** 可以用 Esc 直接繼續（M6-01：滑鼠是遊戲自己解鎖的，不需要使用者手勢就能重新鎖定）。 */
+  canResumeByKey?(): boolean;
   /** 回到最近的檢查點（卡住時），然後繼續。 */
   resetPosition(): void;
   /** 重新開始訓練（出生點、回滿、靶標與 DPS 計重設），然後繼續。 */
@@ -125,6 +127,7 @@ export class PauseScreen implements MenuScreen {
   private trialBtn: HTMLButtonElement | null = null;
   private abandonBtn: HTMLButtonElement | null = null;
   private ctxKey = '';
+  private shownAt = 0;
 
   constructor(private readonly deps: RootScreenDeps) {}
 
@@ -163,6 +166,15 @@ export class PauseScreen implements MenuScreen {
   onShow(): void {
     this.fsError.error = null;
     this.ctxKey = '';
+    this.shownAt = performance.now();
+  }
+
+  /** Esc 開啟的暫停選單再按一次 Esc 就繼續（剛開啟的 0.25 s 內不算，避免同一次按鍵）。 */
+  handleKey(e: KeyboardEvent): boolean {
+    if (e.code !== 'Escape' && e.key !== 'Escape') return false;
+    if (e.repeat || performance.now() - this.shownAt < 250 || !this.deps.actions.canResumeByKey?.()) return false;
+    this.deps.actions.resume();
+    return true;
   }
 
   update(): void {

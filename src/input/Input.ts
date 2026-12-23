@@ -130,6 +130,12 @@ export class InputSystem implements GameSystem {
    */
   private frameSource: ((out: InputFrame) => boolean) | null = null;
 
+  /**
+   * 滾輪先交給這裡（每格呼叫一次；steps 為正 = 往上滾）：回傳 true 表示用掉了，不再觸發按鍵綁定。
+   * M6-01：開鏡中滾輪調整倍率（只影響畫面與滑鼠靈敏度，不進 InputFrame）。
+   */
+  wheelHandler: ((steps: number) => boolean) | null = null;
+
   /** 額外的輸入裝置（M5-07 手把）。 */
   source: InputSource | null = null;
 
@@ -322,6 +328,7 @@ export class InputSystem implements GameSystem {
     if (Math.abs(this.wheelAcc) >= cfg.wheelNotchPx) {
       const code: InputCode = this.wheelAcc > 0 ? WHEEL_DOWN : WHEEL_UP;
       this.wheelAcc = 0;
+      if (this.wheelHandler?.(code === WHEEL_UP ? 1 : -1)) return;
       this.builder.impulse(code);
       this.dispatchImmediate(code);
     }

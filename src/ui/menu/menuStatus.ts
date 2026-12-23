@@ -56,7 +56,7 @@ export const HELP_CONTROLS: readonly { labelKey: StringKey; actions: readonly Ac
   { labelKey: 'help.grapple', actions: ['grapple'] },
   { labelKey: 'help.fireAds', actions: ['fire', 'ads'] },
   { labelKey: 'help.reloadMelee', actions: ['reload', 'melee', 'interact'] },
-  { labelKey: 'help.weapons', actions: ['weapon1', 'weapon5', 'weaponNext', 'weaponLast'] },
+  { labelKey: 'help.weapons', actions: ['weapon1', 'weapon5', 'weaponLast'] },
   { labelKey: 'help.inventory', actions: ['inventory', 'compare'] },
   { labelKey: 'help.support', actions: ['grenade', 'overdrive'] },
   { labelKey: 'help.skills', actions: ['skills'] },
@@ -67,6 +67,7 @@ export const HELP_CONTROLS: readonly { labelKey: StringKey; actions: readonly Ac
 export const HELP_TIPS: readonly StringKey[] = [
   'help.tip.mission',
   'help.tip.sprint',
+  'help.tip.zoom',
   'help.tip.wall',
   'help.tip.air',
   'help.tip.grapple',
@@ -86,7 +87,7 @@ export function controlsRows(bindings: ControlsLabeler): [string, string][] {
   return HELP_CONTROLS.map(({ labelKey, actions }) => {
     if (labelKey === 'help.weapons') {
       const range = `${bindings.labelFor('weapon1')}–${bindings.labelFor('weapon5')}`;
-      return [t(labelKey), [range, bindings.labelFor('weaponNext'), bindings.labelFor('weaponLast')].join(' ')];
+      return [t(labelKey), [range, bindings.labelFor('weaponLast')].join(' ')];
     }
     return [t(labelKey), actions.map((a) => bindings.labelFor(a)).join(' ')];
   });

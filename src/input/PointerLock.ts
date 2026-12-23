@@ -5,7 +5,8 @@
 // - 監聽 pointerlockchange／pointerlockerror；非遊戲主動解除的解鎖（Esc、失焦）回報 intentional = false，
 //   由 LockFlow 通知 Game 暫停。Esc 解鎖由瀏覽器控制；Chrome 解鎖後約 1 秒內無法重新鎖定，
 //   UI 依 inCooldown 提示「點擊繼續」並在失敗時請玩家再點一次。
-// - 不呼叫 navigator.keyboard.lock()。
+// - 全螢幕的 Keyboard Lock 由平台頁負責；沒有嵌入時由 ui/fullscreen.ts 負責。鎖定 Escape 時短按 Esc 不會解除滑鼠鎖定，
+//   而是送到遊戲（暫停動作），由遊戲自己呼叫 exit()，之後不需要使用者手勢就能重新鎖定（relockWithoutGesture）。
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { INPUT_CONFIG, type InputConfig } from '@/input/config';
@@ -48,6 +49,8 @@ export class PointerLock {
   rawInput = false;
   /** 最近一次解除鎖定的時間（毫秒，now()）。 */
   lastUnlockAt = Number.NEGATIVE_INFINITY;
+  /** 最近一次解鎖是遊戲自己呼叫 exit()：瀏覽器允許不經使用者手勢重新鎖定。 */
+  relockWithoutGesture = false;
   /** 最近一次錯誤訊息（成功鎖定後清空）。 */
   lastError: string | null = null;
 
@@ -206,6 +209,7 @@ export class PointerLock {
     } else {
       intentional = this.expectingUnlock;
       this.expectingUnlock = false;
+      this.relockWithoutGesture = intentional;
       this.rawInput = false;
       this.lastUnlockAt = this.now();
     }

@@ -6,8 +6,13 @@
 // M5-05：平台頁可模擬 SDK 的登入、訪客、預覽、失敗與衝突（「SDK 情境」或網址 ?sdk=<情境>，見 scripts/lib/platform-host.mjs；預設 off = 平台不回應）。
 //   換情境後重新載入 iframe 生效；帳號的成績與雲端存檔只存在這個頁面的記憶體。window.__simPlatform 供自動化測試使用。
 // 環境變數：SIM_PLATFORM_PORT、SIM_GAME_PORT、SIM_DIST（預設 dist）。
-import { createServer } from 'node:http';
-import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs';
+// 給其他電腦試玩：SIM_HOST=<本機的區網或 Tailscale IP> SIM_ALLOW=<對方 IP，可用逗號分隔>。只放行 SIM_ALLOW 與本機，其他來源回 403。
+//   一般 HTTP 不是安全環境：瀏覽器停用 Keyboard Lock（短按 Esc 會退出原生全螢幕）、手把與雲端存檔模擬。
+//   SIM_TLS=1 改用 HTTPS（自簽憑證，用 openssl 產生在 artifacts/sim-tls/）：第一次開啟時瀏覽器會警告，選擇繼續後就是安全環境。
+import { execFileSync } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { existsSync, mkdirSync, readFileSync, statSync, createReadStream } from 'node:fs';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +20,27 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = resolve(root, process.env.SIM_DIST ?? 'dist');
 const PLATFORM_PORT = Number(process.env.SIM_PLATFORM_PORT ?? 4173);
 const GAME_PORT = Number(process.env.SIM_GAME_PORT ?? 4174);
-const HOST = '127.0.0.1';
+const HOST = process.env.SIM_HOST ?? '127.0.0.1';
+const TLS = process.env.SIM_TLS === '1';
+const SCHEME = TLS ? 'https' : 'http';
+const PAGE_URL = `${SCHEME}://${HOST === '127.0.0.1' ? 'localhost' : HOST}:${PLATFORM_PORT}/`;
+const ALLOW = new Set(['127.0.0.1', HOST, ...(process.env.SIM_ALLOW ?? '').split(',').map((s) => s.trim()).filter(Boolean)]);
+
+/** 自簽憑證（每個主機位址一份，30 天；過期時重新產生）。私鑰只留在本機的 artifacts/（不進版本控制）。 */
+function tlsOptions() {
+  const dir = join(root, 'artifacts/sim-tls');
+  const key = join(dir, `${HOST}.key`);
+  const cert = join(dir, `${HOST}.crt`);
+  const fresh = existsSync(key) && existsSync(cert) && Date.now() - statSync(cert).mtimeMs < 29 * 86400e3;
+  if (!fresh) {
+    mkdirSync(dir, { recursive: true });
+    const candidates = [process.env.SIM_OPENSSL, 'C:/Program Files/Git/mingw64/bin/openssl.exe', 'C:/Program Files/Git/usr/bin/openssl.exe'].filter((p) => p && existsSync(p));
+    const args = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-keyout', key, '-out', cert, '-subj', '/CN=playroom-sim', '-addext', `subjectAltName=IP:${HOST},IP:127.0.0.1,DNS:localhost`];
+    execFileSync(candidates[0] ?? 'openssl', args, { stdio: 'pipe', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+  }
+  return { key: readFileSync(key), cert: readFileSync(cert) };
+}
+const createServer = TLS ? ((options) => (handler) => createHttpsServer(options, handler))(tlsOptions()) : createHttpServer;
 
 if (!existsSync(join(distDir, 'game.json'))) {
   console.error(`找不到 ${join(distDir, 'game.json')}，請先執行 npm run build`);
@@ -28,7 +53,7 @@ const MOUNTS = {
   games: `/games/${GAME_ID}/${VERSION}/`,
   preview: `/preview/${GAME_ID}/${VERSION}-sim/`,
 };
-const GAME_ORIGIN = `http://${HOST}:${GAME_PORT}`;
+const GAME_ORIGIN = `${SCHEME}://${HOST}:${GAME_PORT}`;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -58,7 +83,17 @@ function send(res, status, body, type = 'text/plain; charset=utf-8') {
   res.end(body);
 }
 
+/** 只放行允許的來源位址；其他的記錄後回 403。 */
+function allowed(req, res) {
+  const from = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+  if (ALLOW.has(from)) return true;
+  console.warn(`[sim] 拒絕 ${from}（不在 SIM_ALLOW）`);
+  send(res, 403, 'Forbidden');
+  return false;
+}
+
 const gameServer = createServer((req, res) => {
+  if (!allowed(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
   let pathname;
   try {
@@ -114,6 +149,7 @@ function platformPage() {
   #stage.fit { width: 100%; height: calc(100vh - 170px); }
   #stage iframe { display: block; width: 100%; height: 100%; border: 0; }
   #exit { display: none; position: absolute; top: 10px; right: 10px; z-index: 2; background: rgb(0 0 0 / 60%); border-color: #5a6678; }
+  #note { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 8px 14px; background: rgb(0 0 0 / 75%); border-radius: 4px; font-size: 14px; pointer-events: none; }
   /* 沉浸模式：填滿網頁視窗，只留遊戲與右上角退出鈕（覆蓋尺寸預設的 inline 寬高）。 */
   #stage.immersive { position: fixed; inset: 0; width: auto !important; height: auto !important; max-width: none; border: 0; z-index: 10; }
   #stage.immersive #exit, #stage:fullscreen #exit { display: block; }
@@ -155,6 +191,7 @@ function platformPage() {
 <main>
   <div id="stage">
     <button id="exit" type="button">退出 ✕</button>
+    <div id="note" hidden>這個網址不能鎖定 Esc，已改用填滿視窗。按 F11 讓瀏覽器全螢幕，短按 Esc 就不會退出。</div>
     <iframe id="game" title="遊戲"
       sandbox="allow-scripts allow-same-origin allow-pointer-lock"
       allow="fullscreen; autoplay; gamepad"></iframe>
@@ -167,6 +204,7 @@ const CFG = ${config};
 const stage = document.getElementById('stage');
 const frame = document.getElementById('game');
 const status = document.getElementById('status');
+const note = document.getElementById('note');
 const mountSel = document.getElementById('mount');
 let mode = 'normal';
 
@@ -189,12 +227,16 @@ async function setMode(next) {
   stage.classList.remove('immersive');
   if (next === 'fullscreen') {
     try {
+      if (!navigator.keyboard?.lock) throw new Error('沒有 Keyboard Lock（一般 HTTP 不是安全環境）');
       await stage.requestFullscreen({ navigationUI: 'hide' });
-      // 與平台相同：頂層以 Keyboard Lock 鎖定 Escape，短按交給遊戲。
-      try { await navigator.keyboard?.lock?.(['Escape']); } catch {}
+      // 與平台相同：頂層以 Keyboard Lock 鎖定 Escape，短按交給遊戲、長按才退出；鎖定失敗時改用沉浸模式。
+      await navigator.keyboard.lock(['Escape']);
     } catch (err) {
       console.warn('原生全螢幕不可用，改用沉浸模式', err);
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
       next = 'immersive';
+      note.hidden = false;
+      setTimeout(() => { note.hidden = true; }, 8000);
     }
   }
   if (next === 'immersive') stage.classList.add('immersive');
@@ -253,7 +295,8 @@ load();
 }
 
 const platformServer = createServer((req, res) => {
-  const { pathname } = new URL(req.url ?? '/', `http://localhost:${PLATFORM_PORT}`);
+  if (!allowed(req, res)) return;
+  const { pathname } = new URL(req.url ?? '/', PAGE_URL);
   if (pathname === '/' || pathname === '/index.html') return send(res, 200, platformPage(), 'text/html; charset=utf-8');
   if (pathname === '/platform-host.mjs') return send(res, 200, readFileSync(join(root, 'scripts/lib/platform-host.mjs'), 'utf8'), MIME['.mjs']);
   return send(res, 404, 'Not Found');
@@ -271,7 +314,7 @@ function listen(server, port, label) {
 
 try {
   await listen(gameServer, GAME_PORT, `遊戲伺服器：${GAME_ORIGIN}${MOUNTS.games}`);
-  await listen(platformServer, PLATFORM_PORT, `平台模擬頁：http://localhost:${PLATFORM_PORT}/`);
+  await listen(platformServer, PLATFORM_PORT, `平台模擬頁：${PAGE_URL}`);
   console.log('按 Ctrl+C 結束。');
 } catch (err) {
   console.error(`無法啟動伺服器：${err.message}（埠號被占用時可設定 SIM_PLATFORM_PORT／SIM_GAME_PORT）`);

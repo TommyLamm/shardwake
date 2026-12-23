@@ -45,6 +45,11 @@ export interface WeaponStepContext {
   reloadPressed: boolean;
   /** 最早可以射擊的時間（衝刺轉射擊、切槍完成、近戰結束）；Infinity = 這一步不能射擊。 */
   readyTime: number;
+  /**
+   * 衝刺中按下開火時，退出衝刺的時間：這次點擊至少保留到這時（扳機緩衝比 sprintToFire 短的半自動、泵動武器，
+   * 否則在移動中點擊會直接失效）。省略 = 只用扳機緩衝。
+   */
+  holdPressUntil?: number;
   /** 可以開始換彈（切槍、近戰中為 false）。 */
   canReload: boolean;
   /** 這一步的基礎散布（度，已含開鏡、移動、空中）。 */
@@ -149,6 +154,8 @@ export class Weapon {
   lastShotTime = Number.NEGATIVE_INFINITY;
   /** 扳機緩衝到期時間。 */
   bufferUntil = Number.NEGATIVE_INFINITY;
+  /** 衝刺中按下的開火還在等退出衝刺（換彈的「開火中斷」延到那時判定）。 */
+  private pressWaiting = false;
   /** 連發：這一輪剩下的發數與開始時間。 */
   burstLeft = 0;
   burstStart = 0;
@@ -156,6 +163,8 @@ export class Weapon {
   bloom = 0;
   bloomTime = 0;
   shotsFired = 0;
+  /** 開鏡的滾輪倍率格數（0 = 基本倍率；WeaponManager.adjustZoom）。 */
+  zoomStep = 0;
   readonly reload: ReloadState = {
     active: false,
     kind: 'tactical',
@@ -600,18 +609,21 @@ export class Weapon {
     const t0 = ctx.t0;
     const t1 = t0 + ctx.dt;
     if (ctx.firePressed) {
-      this.bufferUntil = t0 + def.fire.triggerBuffer;
+      this.bufferUntil = Math.max(t0 + def.fire.triggerBuffer, ctx.holdPressUntil ?? Number.NEGATIVE_INFINITY);
       this.dryFiredForPress = false;
+      this.pressWaiting = ctx.holdPressUntil !== undefined && ctx.holdPressUntil >= t1;
     }
+    const pressed = ctx.firePressed || (this.pressWaiting && t0 <= this.bufferUntil);
+    if (this.pressWaiting && (ctx.readyTime < t1 || t0 > this.bufferUntil)) this.pressWaiting = false;
     // 換彈中按開火：逐發裝填直接中斷；彈匣式在補彈點之後可以取消剩下的動作。
     // 過熱式：手動散熱（不是過熱）可以被開火中斷。
     const free = this.env.mods?.freeAmmo === true;
-    if (free && this.reload.active && (ctx.firePressed || ctx.fireHeld) && ctx.readyTime < t1) {
+    if (free && this.reload.active && (pressed || ctx.fireHeld) && ctx.readyTime < t1) {
       // 武器超頻：任何換彈與散熱都可以直接開火中斷（已補的彈藥、已散的熱量保留）。
       this.advanceReload(t0);
       if (this.reload.active) this.cancelReload(t0, 'fire');
     }
-    if (this.reload.active && ctx.firePressed && ctx.readyTime < t1) {
+    if (this.reload.active && pressed && ctx.readyTime < t1) {
       this.advanceReload(t0);
       if (this.reload.active) {
         const kind = this.reload.kind;
@@ -793,6 +805,7 @@ export class Weapon {
     this.refill();
     this.nextShotTime = Number.NEGATIVE_INFINITY;
     this.bufferUntil = Number.NEGATIVE_INFINITY;
+    this.pressWaiting = false;
     this.burstLeft = 0;
     this.bloom = 0;
     this.bloomTime = time;
@@ -813,6 +826,7 @@ export class Weapon {
     this.nextShotTime = Number.NEGATIVE_INFINITY;
     this.lastShotTime = Number.NEGATIVE_INFINITY;
     this.bufferUntil = Number.NEGATIVE_INFINITY;
+    this.pressWaiting = false;
     this.burstLeft = 0;
     this.burstStart = 0;
     this.bloom = 0;

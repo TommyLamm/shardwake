@@ -157,6 +157,8 @@ export interface PlayerControllerOptions {
   getAim?: () => { yaw: number; pitch: number };
   /** 地面目標速度（跑、衝刺、蹲走）的倍率，例如開鏡時的 adsMoveSpeedMult（M1-10）；省略時為 1。 */
   getMoveSpeedScale?: () => number;
+  /** 暫時不衝刺（開火前後，WeaponManager.blocksSprint）；省略時只看按鍵。 */
+  isSprintBlocked?: () => boolean;
   /** 玩家數值（M2-06：裝備模組、技能、增益修正能力數值）；省略時 Abilities 自己建立一份（只有基礎值）。 */
   stats?: PlayerStats | null;
 }
@@ -703,6 +705,7 @@ export class PlayerController implements GameSystem {
   isSprinting(): boolean {
     const inp = this.input;
     if (this.crouchTarget || this.wish.len < 1e-3 || inp.fireHeld || inp.adsHeld) return false;
+    if (this.options.isSprintBlocked?.()) return false;
     const auto = this.options.getSettings?.().autoSprint ?? true;
     if (!auto && !inp.sprintHeld) return false;
     return inputAngleFromForward(inp.moveX, inp.moveY) <= this.config.sprintConeDeg * DEG2RAD + 1e-6;

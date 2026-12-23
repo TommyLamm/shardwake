@@ -371,6 +371,7 @@ async function boot(ui: BootUi): Promise<void> {
     setToggle: (action, on) => input.builder.setToggle(action, on),
     getAim: () => aimView,
     getMoveSpeedScale: () => (weaponsRef?.moveSpeedScale ?? 1) * playerStats.get('moveSpeed'),
+    isSprintBlocked: () => weaponsRef?.blocksSprint ?? false,
   });
   const aimView = {
     get yaw(): number {
@@ -564,6 +565,8 @@ async function boot(ui: BootUi): Promise<void> {
   });
   weaponsRef = weapons;
   game.addSystem(weapons);
+  // 開鏡中滾輪調整倍率（M6-01）；沒有開鏡時交給按鍵綁定（預設沒有動作）。
+  input.wheelHandler = (steps) => weapons.adjustZoom(steps);
   // 開火的鏡頭震動與 FOV 衝擊、爆炸震動與色差（viewmodel 後座與特效在下方的 Viewmodel／WeaponFx）。
   bus.on('weapon:fire', ({ weaponId }) => {
     const def = weapons.active?.def;
@@ -1598,6 +1601,7 @@ async function boot(ui: BootUi): Promise<void> {
   const menuActions: MenuActions = {
     start: () => void lockFlow.click(),
     resume: () => void lockFlow.click(),
+    canResumeByKey: () => !lockFlow.useLock || pointerLock.relockWithoutGesture,
     resetPosition: () => {
       if (travelling()) return;
       resetPosition();
@@ -1742,7 +1746,8 @@ async function boot(ui: BootUi): Promise<void> {
   // ── 背包（M2-05）──────────────────────────────────────
   // 開啟：遊玩中按背包鍵 → 以暫停原因 'inventory' 暫停（時間停止、解除滑鼠鎖定、立即存檔），選單根畫面換成背包。
   // 關閉：背包鍵或「關閉並繼續」在使用者操作中請求滑鼠鎖定，成功就繼續遊玩；瀏覽器拒絕（例如剛解除鎖定）時改顯示
-  // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 直接回到暫停選單（Esc 不算可以鎖定滑鼠的操作）。
+  // 一般暫停選單（「點擊繼續」與鎖定失敗的提示），點擊即可繼續。Esc 也走同一條路（M6-01）：滑鼠是遊戲自己解鎖的，
+  // 瀏覽器允許不經使用者手勢重新鎖定；不允許時同樣落到暫停選單。
   const openInventory = (): boolean => (game.mode === 'playing' ? game.pause('inventory') : false);
   // 關閉以自己的根畫面顯示的介面（背包 M2-05；錨點站的軍需官、倉庫、任務終端 M4-02）：同一套重新鎖定流程。
   const closeScreenFor = (reason: 'inventory' | HubScreen | 'debrief' | 'skills', relock: boolean): void => {
@@ -1768,7 +1773,7 @@ async function boot(ui: BootUi): Promise<void> {
       previewModule: (slot, item) => gearHandles.preview(slot, item),
       storage: coverMode ? null : storage,
       close: () => closeInventory(true),
-      toPause: () => closeInventory(false),
+      toPause: () => closeInventory(true),
       toSkills: () => openSkills(),
     }),
   ) as InventoryScreen;
@@ -1808,7 +1813,7 @@ async function boot(ui: BootUi): Promise<void> {
       buy: (id) => progressionHandles.buy(id),
       respec: () => progressionHandles.respec(),
       close: () => closeSkills(true),
-      toPause: () => closeSkills(false),
+      toPause: () => closeSkills(true),
     }),
   ) as SkillScreen;
   input.onAction('skills', () => void openSkills());
@@ -1860,7 +1865,7 @@ async function boot(ui: BootUi): Promise<void> {
       stats: loot.itemStats,
       bindings,
       close: () => closeHubScreen('vendor', true),
-      toPause: () => closeHubScreen('vendor', false),
+      toPause: () => closeHubScreen('vendor', true),
     }),
   ) as VendorScreen;
   const stashScreen = menu.register(
@@ -1871,7 +1876,7 @@ async function boot(ui: BootUi): Promise<void> {
       stats: loot.itemStats,
       bindings,
       close: () => closeHubScreen('stash', true),
-      toPause: () => closeHubScreen('stash', false),
+      toPause: () => closeHubScreen('stash', true),
     }),
   ) as StashScreen;
   const workshopScreen = menu.register(
@@ -1881,7 +1886,7 @@ async function boot(ui: BootUi): Promise<void> {
       stats: loot.itemStats,
       bindings,
       close: () => closeHubScreen('workshop', true),
-      toPause: () => closeHubScreen('workshop', false),
+      toPause: () => closeHubScreen('workshop', true),
     }),
   ) as WorkshopScreen;
   const terminalScreen = menu.register(
@@ -1926,7 +1931,7 @@ async function boot(ui: BootUi): Promise<void> {
         travelTo('training');
       },
       close: () => closeHubScreen('terminal', true),
-      toPause: () => closeHubScreen('terminal', false),
+      toPause: () => closeHubScreen('terminal', true),
     }),
   ) as TerminalScreen;
   const travelName = (target: TravelTarget): string => {

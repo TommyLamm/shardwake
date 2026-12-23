@@ -5,7 +5,7 @@
 // - 每個動作最多 2 組綁定；同一個代碼只能綁一個動作（衝突偵測，可選擇搶過來）。
 // - 拒絕瀏覽器保留鍵（F1、F3、F5、F6、F7、F10、F11、F12）；Escape 只能綁「暫停」
 //   （Pointer Lock 的解鎖由瀏覽器控制）。綁 Ctrl 時回傳警告「Ctrl+W 會關閉分頁」。
-// - 遊戲不呼叫 navigator.keyboard.lock()。
+// - M6-01 起滾輪預設不切換武器（開鏡中用來調整倍率，見 Input.wheelHandler），仍可自行綁定。
 //
 // 存檔（key `shardwake:bindings:v1`）：{ "version": 1, "values": { 動作: [代碼, …] } }
 // 只存與預設不同的動作也可以讀，但寫入時存全部；不認識的動作原樣保留並寫回（預覽版與正式版共用儲存）。
@@ -19,7 +19,8 @@ export type InputCode = string;
 
 export const MAX_BINDINGS_PER_ACTION = 2;
 export const BINDINGS_KEY = 'bindings:v1';
-export const BINDINGS_VERSION = 1;
+/** 2（M6-01）：滾輪不再切換武器；讀到版本 1 時移除「下一把／上一把武器」上的滾輪綁定（當時的預設值）。 */
+export const BINDINGS_VERSION = 2;
 
 /** 瀏覽器保留鍵：不可綁定（說明、搜尋、重新整理、網址列、鍵盤瀏覽、選單、全螢幕、開發者工具）。 */
 export const BROWSER_RESERVED_CODES: ReadonlySet<InputCode> = new Set([
@@ -64,8 +65,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly InputCode[]>> = 
   weapon3: ['Digit3'],
   weapon4: ['Digit4'],
   weapon5: ['Digit5'],
-  weaponNext: [WHEEL_DOWN],
-  weaponPrev: [WHEEL_UP],
+  weaponNext: [],
+  weaponPrev: [],
   weaponLast: ['KeyQ'],
   pause: ['Escape'],
   debugPanel: ['Backquote'],
@@ -227,8 +228,9 @@ export function parseBindings(raw: unknown): ParsedBindings {
     return { map: defaultBindingMap(), extra: {}, version: BINDINGS_VERSION, dirty: raw !== null && raw !== undefined };
   }
   const values = raw.values;
-  const version =
-    typeof raw.version === 'number' && Number.isInteger(raw.version) && raw.version >= 1 ? raw.version : BINDINGS_VERSION;
+  const saved = typeof raw.version === 'number' && Number.isInteger(raw.version) && raw.version >= 1 ? raw.version : BINDINGS_VERSION;
+  const version = Math.max(saved, BINDINGS_VERSION);
+  const dropWheel = saved < 2;
   let dirty = version !== raw.version;
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(values)) if (!isAction(k)) extra[k] = v;
@@ -245,7 +247,7 @@ export function parseBindings(raw: unknown): ParsedBindings {
     }
     const codes: InputCode[] = [];
     for (const code of v) {
-      if (codes.length >= MAX_BINDINGS_PER_ACTION || !isValidCode(code) || validateCode(a, code).error || used.has(code)) {
+      if (codes.length >= MAX_BINDINGS_PER_ACTION || !isValidCode(code) || validateCode(a, code).error || used.has(code) || (dropWheel && isWheelCode(code) && (a === 'weaponNext' || a === 'weaponPrev'))) {
         dirty = true;
         continue;
       }
