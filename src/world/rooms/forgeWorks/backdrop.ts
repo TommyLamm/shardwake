@@ -132,7 +132,7 @@ export function forgeBackdrop(area: { min: [number, number]; max: [number, numbe
     const ex = (alongX ? l : w) / 2;
     const ez = (alongX ? w : l) / 2;
     box('hall', 'forgeWallFar', [p.x - ex, cfg.baseY, p.z - ez], [p.x + ex, top, p.z + ez]);
-    box('band', 'glowCyan', [p.x - ex - 0.1, top - 5, p.z - ez - 0.1], [p.x + ex + 0.1, top - 4.5, p.z + ez + 0.1]);
+    box('band', 'trimBrass', [p.x - ex - 0.1, top - 5, p.z - ez - 0.1], [p.x + ex + 0.1, top - 4.5, p.z + ez + 0.1]);
     const teeth = 4;
     for (let k = 0; k < teeth; k++) {
       const a = -1 + (2 * k + 0.3) / teeth;

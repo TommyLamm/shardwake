@@ -141,7 +141,7 @@ export function hiddenPlatformPrimitives(c: HiddenCandidate, id: string): LevelP
   glow('s', [x, top - 0.12, z + c.half + 0.03], [s + 0.06, 0.08, 0.06]);
   glow('w', [x - c.half - 0.03, top - 0.12, z], [0.06, 0.08, s + 0.06]);
   glow('e', [x + c.half + 0.03, top - 0.12, z], [0.06, 0.08, s + 0.06]);
-  out.push({ id: `${id}-beacon`, type: 'cylinder', material: 'glowMagenta', pos: [x, top - 0.55, z], size: [0.5, 0.3, 0.5], segments: 12, flags: { noCollide: true } });
+  out.push({ id: `${id}-beacon`, type: 'cylinder', material: 'lampWarm', pos: [x, top - 0.55, z], size: [0.5, 0.3, 0.5], segments: 12, flags: { noCollide: true } });
   return out;
 }
 

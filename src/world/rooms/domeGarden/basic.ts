@@ -12,7 +12,7 @@ export function domeEntry(cfg?: RoomKitConfig): RoomModule {
   k.door('e', 'E', -12);
   k.shell();
   k.dome(15);
-  k.terrace('pad', -7, 8, 7, 17, 1.5, { solid: true, edges: ['N', 'W', 'E'], glow: 'glowOrange' });
+  k.terrace('pad', -7, 8, 7, 17, 1.5, { solid: true, edges: ['N', 'W', 'E'], glow: 'trimBrass' });
   k.deco('pad-hazard', 'hazard', [-7, 1.5, 8], [7, 1.52, 8.6]);
   k.ramp('pad-ramp', 'cityTerrace', 0, 6, 6, 1.5, 4, 'S');
   // 西側的賞花步道（4.5 m）與坡道；藤蔓是捷徑。
@@ -24,7 +24,7 @@ export function domeEntry(cfg?: RoomKitConfig): RoomModule {
   k.vine('demo', [-1, 0, -3], [-12.3, 4.5, -1], 1.15);
   // 東牆跑牆面板 → 高處的隱藏平台（7 m）。
   k.runPanel('e', 'E', -7, 10, 1, 7);
-  k.terrace('ledge-e', 12, 8, 15, 12, 7, { thickness: 0.4, edges: ['W'], glow: 'glowOrange' });
+  k.terrace('ledge-e', 12, 8, 15, 12, 7, { thickness: 0.4, edges: ['W'], glow: 'trimBrass' });
   k.loot('secret-ledge', 'secret', [13.5, 7, 10], ['wallrun', 'grapple']);
   k.grapple('pad', 9, 10, 3, k.H - 0.2);
   k.spores('demo', 9.5, 1, 2.4);
@@ -37,10 +37,10 @@ export function domeEntry(cfg?: RoomKitConfig): RoomModule {
   k.fern(13.5, -17, 1.2, 0.9).fern(-13.5, -10, 1, 0.8).fern(11, 14, 1.1, 0.8);
   k.hang(0, 18.4, 11, 17, 12, 0.3, 12);
   k.loot('cache-walk', 'cache', [-12.5, 4.5, 4]);
-  k.sign('穹頂花園', '第一溫室・迎賓廳', [0, 12, -18.85], 0, 3, SIGN.cyan);
-  k.sign('支線 →', '東側苗圃', [14.85, 7.5, -12], -90, 1.1, SIGN.orange);
-  k.sign('彈射藤蔓', '踩上去，落在光圈', [-3.4, 2.4, -4], 45, 0.45, SIGN.magenta);
-  k.sign('孢子區', '久待會受傷', [14.7, 3.4, 1], -90, 0.7, SIGN.orange);
+  k.sign('穹頂花園', '第一溫室・迎賓廳', [0, 12, -18.85], 0, 3, SIGN.main);
+  k.sign('支線 →', '東側苗圃', [14.85, 7.5, -12], -90, 1.1, SIGN.warn);
+  k.sign('彈射藤蔓', '踩上去，落在光圈', [-3.4, 2.4, -4], 45, 0.45, SIGN.accent);
+  k.sign('孢子區', '久待會受傷', [14.7, 3.4, 1], -90, 0.7, SIGN.warn);
   k.zone('pad', '抵達平台', [-7, 1.5, 8], [7, 6, 17], { pos: [0, 1.5, 13], yaw: 0 });
   return k.build({
     name: p.name,
@@ -84,9 +84,9 @@ export function domeArcade(cfg?: RoomKitConfig): RoomModule {
   k.fern(-6, -18.5, 1, 0.8).fern(6, 18.8, 0.9, 0.8).fern(6.2, -11, 0.7, 0.7);
   k.loot('cache-sill', 'cache', [5.5, 9, 4]);
   k.spawn('north', 1, -16).spawn('north', 5, -11.5).spawn('west', -5.5, -10, 3).spawn('south', 3, 6);
-  k.sign('藤蔓拱廊', '第二溫室', [-6.85, 7, 11], 90, 1.4, SIGN.cyan);
-  k.sign('窗台 ↗', undefined, [-6.85, 5.4, -4], 90, 0.6, SIGN.magenta);
-  k.sign('灌溉中', undefined, [0, 15, -20.85], 0, 1.2, SIGN.white);
+  k.sign('藤蔓拱廊', '第二溫室', [-6.85, 7, 11], 90, 1.4, SIGN.main);
+  k.sign('窗台 ↗', undefined, [-6.85, 5.4, -4], 90, 0.6, SIGN.accent);
+  k.sign('灌溉中', undefined, [0, 15, -20.85], 0, 1.2, SIGN.plain);
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -106,7 +106,7 @@ export function domeBend(cfg?: RoomKitConfig): RoomModule {
   k.ramp('deck-ramp', 'cityTerrace', -11.5, -1, 3, 4, 8, 'N');
   k.cyl(null, 'cityTrim', -5.5, -5.5, 0.6, 0, 3.4, undefined, 12);
   k.link('deck-drop', [-6, 4, -7], [-3.5, 0, -7], false);
-  k.terrace('ledge-ne', 8.6, -13, 13, -9.8, 7, { thickness: 0.4, edges: ['W', 'S'], glow: 'glowOrange' });
+  k.terrace('ledge-ne', 8.6, -13, 13, -9.8, 7, { thickness: 0.4, edges: ['W', 'S'], glow: 'trimBrass' });
   k.loot('cache-ledge', 'cache', [11.5, 7, -11.5]);
   k.mover('shuttle', [-3.3, 4, -11.4], [6.9, 7, -11.4], 4);
   k.vine('deck', [-4, 0, 4], [-8.5, 4, -8], 1.1);
@@ -119,8 +119,8 @@ export function domeBend(cfg?: RoomKitConfig): RoomModule {
   k.fern(-12, 11.8, 1, 0.9).fern(-2, 11.5, 0.8, 0.8).fern(-12, -3, 0.8, 0.8, 0);
   k.hang(-9, -12.7, 9, 14, 3.5, 0.2, 8);
   k.spawn('north', 5, -8.5).spawn('north', 10.5, -4.5).spawn('west', -8, 8.5).spawn('west', -11, 9).spawn('deck', -9, -7.5, 4);
-  k.sign('溫室塔 03', '幼苗培育中', [-1.1, 6, 8], -90, 1.4, SIGN.cyan);
-  k.sign('→ 授粉中庭', undefined, [6, 7, -1.1], 180, 1.2, SIGN.white);
+  k.sign('溫室塔 03', '幼苗培育中', [-1.1, 6, 8], -90, 1.4, SIGN.main);
+  k.sign('→ 授粉中庭', undefined, [6, 7, -1.1], 180, 1.2, SIGN.plain);
   k.zone('deck', '苗圃平台', [-13, 4, -13], [-5, 8, -5], { pos: [-9, 4, -7], yaw: 0 });
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 4, 7], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -157,8 +157,8 @@ export function domeCascade(cfg?: RoomKitConfig): RoomModule {
   k.fern(-7.6, 19.6, 1, 0.9).fern(-3.8, -1.2, 0.5, 0.6).fern(3.6, -1, 0.5, 0.6);
   k.hang(-6, 0, 10, 12, 0.6, 16, 14);
   k.spawn('upper', -5, -15.5, 6).spawn('upper', 7.5, -18.5, 6).spawn('lower', -7, 11).spawn('lower', 7, 11);
-  k.sign('階梯水瀑', '循環灌溉・第三溫室', [0, 15, -20.85], 0, 2.2, SIGN.cyan);
-  k.sign('↑ 上層花園', undefined, [-8.7, 10.5, 4], 90, 0.9, SIGN.white);
+  k.sign('階梯水瀑', '循環灌溉・第三溫室', [0, 15, -20.85], 0, 2.2, SIGN.main);
+  k.sign('↑ 上層花園', undefined, [-8.7, 10.5, 4], 90, 0.9, SIGN.plain);
   k.zone('upper', '水瀑平台', [-9, 6, -21], [9, 10, -8], { pos: [0, 6, -18], yaw: 180 });
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 6, 13], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -178,7 +178,7 @@ export function domeSeedvault(cfg?: RoomKitConfig): RoomModule {
   k.loot('chest-main', 'chest', [0, 0.6, -7]);
   k.loot('chest-nw', 'chest', [-8.5, 0, -10.5]);
   k.loot('cache-door', 'cache', [8, 0, 10.5]);
-  k.terrace('ledge-n', -6, -13, 6, -10.5, 8, { thickness: 0.4, edges: ['S'], glow: 'glowOrange' });
+  k.terrace('ledge-n', -6, -13, 6, -10.5, 8, { thickness: 0.4, edges: ['S'], glow: 'trimBrass' });
   k.grapple('ledge', 0, 8.8, -6.5, 10);
   k.runPanel('e', 'E', -10, 8, 1, 8);
   k.loot('secret-ledge', 'secret', [3.5, 8, -11.8], ['grapple', 'wallrun']);
@@ -190,8 +190,8 @@ export function domeSeedvault(cfg?: RoomKitConfig): RoomModule {
   k.fern(-9.5, 3.5, 1, 0.8).fern(4.5, 11.5, 1, 0.8);
   k.hang(0, -3, 7.2, 9.8, 5, 0.3, 8);
   k.spawn('north', -5, -8).spawn('north', 5, -8).spawn('center', -2, -2).spawn('center', 5, 1);
-  k.sign('種子庫', '收藏 41 萬種・恆溫', [10.7, 9.2, -2], -90, 1.2, SIGN.cyan);
-  k.sign('限制區域', '取出種子須經核准', [10.85, 4, 11], -90, 0.7, SIGN.orange);
+  k.sign('種子庫', '收藏 41 萬種・恆溫', [10.7, 9.2, -2], -90, 1.2, SIGN.main);
+  k.sign('限制區域', '取出種子須經核准', [10.85, 4, 11], -90, 0.7, SIGN.warn);
   k.zone('ledge', '北牆高台', [-6, 8, -13], [6, 11, -10.5], { pos: [0, 8, -11.5], yaw: 180 });
   return k.build({ name: p.name, kind: 'loot', tags: ['loot'], floorLevels: [0, 0.6, 6, 8], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -204,7 +204,7 @@ export function domeAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.door('boss', 'N', 0, 3, 'gate');
   k.shell();
   k.dome(19, 8);
-  k.terrace('dais', -14, -19, 14, -8, 3, { solid: true, edges: ['S'], glow: 'glowOrange' });
+  k.terrace('dais', -14, -19, 14, -8, 3, { solid: true, edges: ['S'], glow: 'trimBrass' });
   k.ramp('dais-ramp', 'cityPaving', 0, -5, 12, 3, 6, 'N');
   k.deco('gate-hazard', 'hazard', [-6, 3, -15], [6, 3.02, -13.6]);
   for (const x of [-11.5, 11.5]) for (const z of [0, 9]) k.tree(`tree-${x}-${z}`, x, z, { d: 2, h: 13, r: 3.6, ch: 5, material: z === 0 ? 'gardenLeaf' : 'gardenLeafLight' });
@@ -217,15 +217,15 @@ export function domeAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', 6.5, 13, 2.4, 1, 1.1, 'S');
   k.box('supply-w', 'cityTrim', [-17, 0, 14], [-15, 1.2, 18]);
   k.box('supply-e', 'cityTrim', [15, 0, 14], [17, 1.2, 18]);
-  k.deco(null, 'glowCyan', [-15.02, 1.0, 14], [-14.98, 1.1, 18]);
-  k.deco(null, 'glowCyan', [14.98, 1.0, 14], [15.02, 1.1, 18]);
+  k.deco(null, 'trimBrass', [-15.02, 1.0, 14], [-14.98, 1.1, 18]);
+  k.deco(null, 'trimBrass', [14.98, 1.0, 14], [15.02, 1.1, 18]);
   k.loot('cache-w', 'cache', [-13.5, 0, 16]);
   k.loot('cache-e', 'cache', [13.5, 0, 16]);
   k.fern(-15, -5, 1.4, 1).fern(15, -5, 1.4, 1).fern(-12.5, -17.6, 1.1, 0.9, 3).fern(12.5, -17.6, 1.1, 0.9, 3);
   k.hang(0, -18.6, 14, 20, 13, 0.3, 16);
-  k.sign('前方：萌芽主機', '生長程序失控・高威脅', [0, 15.5, -18.4], 0, 2.6, SIGN.orange);
-  k.sign('補給站', undefined, [-16.6, 3, 16], 90, 0.9, SIGN.cyan);
-  k.sign('補給站', undefined, [16.6, 3, 16], -90, 0.9, SIGN.cyan);
+  k.sign('前方：萌芽主機', '生長程序失控・高威脅', [0, 15.5, -18.4], 0, 2.6, SIGN.warn);
+  k.sign('補給站', undefined, [-16.6, 3, 16], 90, 0.9, SIGN.main);
+  k.sign('補給站', undefined, [16.6, 3, 16], -90, 0.9, SIGN.main);
   k.zone('dais', '閘門平台', [-14, 3, -19], [14, 8, -8], { pos: [0, 3, -10], yaw: 0 });
   return k.build({ name: p.name, kind: 'antechamber', tags: ['boss'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

@@ -24,7 +24,7 @@ import {
   type HoloConfig,
   type HoloUniforms,
 } from '@/world/HoloBoards';
-import type { LevelLabel } from '@/world/LevelData';
+import type { LevelData, LevelLabel } from '@/world/LevelData';
 import {
   DETAIL_PATTERN,
   LEVEL_MATERIALS,
@@ -51,6 +51,8 @@ import {
   type SurfaceUniforms,
   type SurfaceVariant,
 } from '@/world/SurfaceShader';
+import { buildOcclusionVolume, OCCLUSION_CONFIG } from '@/world/OcclusionVolume';
+import { patternTile } from '@/world/patterns';
 import { checkTextureBudget, TEXTURE_CONFIG, TextureCache, type PackedTextures, type TextureConfig, type TextureStats } from '@/world/Textures';
 
 export interface EnvironmentConfig {
@@ -150,6 +152,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   private budgetMiB = 512;
   private time = 0;
   private glowScaleValue = 1;
+  private aoTexture: THREE.Data3DTexture | null = null;
 
   constructor(options: MaterialLibraryOptions = {}) {
     this.table = options.table ?? LEVEL_MATERIALS;
@@ -228,6 +231,35 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     return materialShadowFlags(this.table[id]);
   }
 
+  /** 倒角（M6-03）：實體表面的盒子邊緣倒圓；玻璃、發光條與遠景保持簡單的盒子。 */
+  bevel(id: string): boolean {
+    const def = this.table[id];
+    return (def?.kind ?? 'standard') === 'standard' && def?.castShadow !== false;
+  }
+
+  /** 環境光遮蔽（M6-03）：由關卡的實體幾何算出開闊度體積，寫進表面著色器的共用 uniform。null = 全開。 */
+  occlusion(data: LevelData | null): void {
+    this.aoTexture?.dispose();
+    this.aoTexture = null;
+    const blocks = (id: string): boolean => (this.table[id]?.kind ?? 'standard') === 'standard' && this.table[id]?.castShadow !== false;
+    const v = data ? buildOcclusionVolume(data.primitives, blocks) : null;
+    if (!v) {
+      SURFACE_SHARED.swAo.value.x = 0;
+      return;
+    }
+    const t = new THREE.Data3DTexture(v.data, v.nx, v.ny, v.nz);
+    t.format = THREE.RedFormat;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
+    t.needsUpdate = true;
+    this.aoTexture = t;
+    SURFACE_SHARED.swAoMap.value = t;
+    SURFACE_SHARED.swAoMin.value.set(...v.min);
+    SURFACE_SHARED.swAoInv.value.set(1 / (v.nx * v.cell[0]), 1 / (v.ny * v.cell[1]), 1 / (v.nz * v.cell[2]));
+    SURFACE_SHARED.swAo.value.set(OCCLUSION_CONFIG.strength, OCCLUSION_CONFIG.normalOffset, OCCLUSION_CONFIG.floor, 0);
+  }
+
   /** 共用的不受光發光材質（M1-11 的特效、viewmodel 細節可用）；顏色 × 強度。 */
   glowMaterial(color: number, intensity: number): THREE.MeshBasicMaterial {
     const key = `${color.toString(16)}:${intensity}`;
@@ -287,7 +319,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     s.depthWrite = !s.transparent;
     if (e.tex) {
       e.uniforms ??= createSurfaceUniforms();
-      writeSurfaceUniforms(e.uniforms, resolveFinish(def), { projection: 'mesh', uvMeters: this.uvTileMeters, glowMask: true });
+      writeSurfaceUniforms(e.uniforms, resolveFinish(def), { projection: 'mesh', uvMeters: spec ? patternTile(spec, this.uvTileMeters) : this.uvTileMeters, meshMeters: this.uvTileMeters, glowMask: true });
       applySurfaceShader(s, e.uniforms);
     }
     // 只有貼圖有無或透明改變時才需要 needsUpdate（重新選擇著色器變體）；其他數值是 uniform。
@@ -388,6 +420,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   }
 
   dispose(): void {
+    this.occlusion(null);
     for (const e of this.materials.values()) e.material.dispose();
     for (const g of this.glowMaterials.values()) g.material.dispose();
     this.materials.clear();

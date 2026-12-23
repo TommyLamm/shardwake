@@ -1,6 +1,5 @@
 // M5-04a 冷卻核心：模組驗證與導航網格、多個種子的地圖生成、敵人變體、結冰與噴口規則、色調檔亮度、Boss「霜脈」的閃避證明與通關時間、
 // 生態區選擇的清理與舊存檔相容、晴空市區的結果不變（以加入多生態區之前的提交 1ec811a 產生的雜湊比對）。
-import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STINGER } from '@/ai/enemies/stinger';
 import { ENEMY_VARIANTS } from '@/ai/enemies/frost';
@@ -46,6 +45,7 @@ import { roomLevelData } from '@/world/rooms/RoomLevel';
 import { COOLANT_PARAMS, COOLANT_ROOM_IDS, buildCoolantRooms } from '@/world/rooms/coolantCore';
 import { buildSkyCityRooms } from '@/world/rooms/skyCity';
 import { MovementSim, floorBox } from './helpers/movementSim';
+import { gameplayOnly, MISSION_GOLDEN, missionHashes, ROOM_GOLDEN, sha } from './helpers/missionGolden';
 
 const ROOMS = buildCoolantRooms();
 const SEEDS = [1, 2, 7, 42, 0x1a2b3c4d, 0xdeadbeef];
@@ -170,27 +170,16 @@ describe('冷卻核心地圖生成', () => {
   });
 });
 
-/** 提交 1ec811a（加入多生態區之前）的 [layout, content, data, arena] 雜湊。 */
-const SKY_CITY_GOLDEN: Record<number, string[]> = {
-  1: ['2f58baf84fb8f50f', '88e115026474127d', '3c8fbc7ed7ea5169', '01cf2941ae39f302'],
-  2: ['bd643dc7530b2596', '6032319fecc3eaff', '302f048250bca46b', '3566fe43ef3a9fa8'],
-  7: ['6cb8a1033e7a6054', '0b72f426f213e560', 'd7f7f75a513830e9', '5208ded2589670e6'],
-  42: ['54a25f376cee00e9', '367392fc01709651', '3a1e4eadb35ea746', 'a5039d1aa79493e9'],
-  [0x1a2b3c4d]: ['73522c9e17dca97c', 'fe01534d4a24b29e', '9c571bc90b0b6f3b', 'd6e55dd7a14d214d'],
-  [0xdeadbeef]: ['4a4176c2730f9f3b', '8d0d08a7dcafe6ce', '698b19d59bc59383', '31621433e753ea7d'],
-};
-const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
-
 describe('晴空市區不變', () => {
-  it('版面、遭遇與寶箱、LevelData、競技場與模組的雜湊和 1ec811a 相同（先生成過冷卻核心也一樣）', () => {
+  it('版面、遭遇與寶箱、關卡與競技場的玩法部分固定不變（先生成過冷卻核心也一樣）', () => {
     generateMission(1, { biome: 'coolantCore' });
     for (const seed of SEEDS) {
       const m = generateMission(seed);
-      expect([sha(m.layout), sha(m.content), sha(m.data), sha(m.arena)], m.seedText).toEqual(SKY_CITY_GOLDEN[seed]);
+      expect(missionHashes(m), m.seedText).toEqual(MISSION_GOLDEN.skyCity![seed]);
       expect(m.biome).toBe('skyCity');
     }
-    // M5-08：刻意移動玻璃峽谷的兩條跳下連結（落點原本在平台底下），晴空市區的模組與種子 1 的 LevelData 雜湊因此更新；逐欄比對只有這兩條連結不同。
-    expect(sha(buildSkyCityRooms())).toBe('9af57c89a96299e1');
+    // M6-03 起比對玩法部分（tests/helpers/missionGolden.ts）：美術可以改，碰撞、導航、版面與遭遇不能因為加了別的生態區而變。
+    expect(sha(gameplayOnly(buildSkyCityRooms()))).toBe(ROOM_GOLDEN.skyCity);
   });
 });
 const DT = 1 / 120;

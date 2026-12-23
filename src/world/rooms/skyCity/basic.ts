@@ -14,7 +14,7 @@ export function cityEntry(cfg?: RoomKitConfig): RoomModule {
   k.door('e', 'E', -12);
   k.shell();
   // 降落平台（實心台座，橘色警示邊）與坡道。
-  k.terrace('pad', -7, 8, 7, 17, 1.5, { solid: true, edges: ['N', 'W', 'E'], glow: 'glowOrange' });
+  k.terrace('pad', -7, 8, 7, 17, 1.5, { solid: true, edges: ['N', 'W', 'E'], glow: 'trimBrass' });
   k.deco('pad-hazard', 'hazard', [-7, 1.5, 8], [7, 1.52, 8.6]);
   k.ramp('pad-ramp', 'cityTerrace', 0, 6, 6, 1.5, 4, 'S');
   for (const [x, z] of [
@@ -23,7 +23,9 @@ export function cityEntry(cfg?: RoomKitConfig): RoomModule {
     [-6.4, 8.6],
     [6.4, 8.6],
   ] as const) {
-    k.cyl(null, 'glowOrange', x, z, 0.35, 1.5, 2.1, { noCollide: true }, 12);
+    k.cyl(null, 'trimDark', x, z, 0.16, 1.5, 3.1, { noCollide: true }, 12);
+    k.cyl(null, 'lampWarm', x, z, 0.26, 3.1, 3.42, { noCollide: true }, 12);
+    k.cyl(null, 'trimDark', x, z, 0.44, 3.42, 3.5, { noCollide: true }, 12);
   }
   // 東側步道（4.5 m）與坡道，北端可跳下。
   k.terrace('walk-e', 10, -4, 15, 8, 4.5, { edges: ['W', 'N'] });
@@ -33,26 +35,26 @@ export function cityEntry(cfg?: RoomKitConfig): RoomModule {
   for (const z of [-3, 3]) k.cyl(null, 'cityTrim', 10.6, z, 0.5, 0, 3.9, undefined, 12);
   // 西牆跑牆面板 → 高處的隱藏平台（7 m）。
   k.runPanel('w', 'W', -12, 10, 1, 7);
-  k.terrace('ledge-w', -15, 8, -12, 12, 7, { thickness: 0.4, edges: ['E'], glow: 'glowOrange' });
+  k.terrace('ledge-w', -15, 8, -12, 12, 7, { thickness: 0.4, edges: ['E'], glow: 'trimBrass' });
   k.loot('secret-ledge', 'secret', [-13.5, 7, 10], ['wallrun', 'grapple']);
   k.grapple('pad', -9, 10, 3, k.H - 0.2);
   // 小噴泉、花台、售票亭、懸浮車。
   k.pool('fountain', -12, -2, -4, 6);
   k.cyl('fountain-col', 'cityPlanter', -8, 2, 1.4, 0, 1.4, undefined, 16);
-  k.cyl(null, 'glowCyan', -8, 2, 1.5, 1.35, 1.42, { noCollide: true }, 16);
+  k.cyl(null, 'trimBrass', -8, 2, 1.5, 1.35, 1.42, { noCollide: true }, 16);
   k.planter('pl-1', -13, -12, -10, -8, 0.9, 'E');
   k.planter('pl-2', 4, 4, 8, 6, 0.9, 'N');
   k.box('kiosk', 'cityTrim', [4, 0, -10], [8, 2.6, -7]);
-  k.deco('kiosk-band', 'glowCyan', [3.98, 2.0, -10.02], [8.02, 2.1, -6.98]);
+  k.deco('kiosk-band', 'trimBrass', [3.98, 2.0, -10.02], [8.02, 2.1, -6.98]);
   k.canopy('kiosk-roof', 3, -11, 9, -6, 3);
   k.coverAt(6, -8.5, 4, 3, 'S');
   k.vehicle('car-1', -4, -14, 'x', 'S');
   k.loot('cache-walk', 'cache', [12.5, 4.5, 2]);
   // 看板：北牆上方的大招牌、東門的支線提示、步道上的電台廣告。
-  k.sign('晴空市區', '第三街區・抵達平台', [0, 13, -18.85], 0, 3, SIGN.cyan);
-  k.sign('支線 →', '東側街區', [14.85, 7.5, -12], -90, 1.1, SIGN.orange);
-  k.sign('晴空電台', 'FM 88.6・天氣晴', [14.85, 9, 4], -90, 1.4, SIGN.white);
-  k.sign('LUMA·RA', '航運・碎晶港', [-14.85, 12, -2], 90, 1.8, SIGN.cyan);
+  k.sign('晴空市區', '第三街區・抵達平台', [0, 13, -18.85], 0, 3, SIGN.main);
+  k.sign('支線 →', '東側街區', [14.85, 7.5, -12], -90, 1.1, SIGN.warn);
+  k.sign('晴空電台', 'FM 88.6・天氣晴', [14.85, 9, 4], -90, 1.4, SIGN.plain);
+  k.sign('LUMA·RA', '航運・碎晶港', [-14.85, 12, -2], 90, 1.8, SIGN.main);
   k.zone('pad', '降落平台', [-7, 1.5, 8], [7, 6, 17], { pos: [0, 1.5, 13], yaw: 0 });
   k.zone('walk', '東側步道', [10, 4.5, -4], [15, 8, 8], { pos: [12.5, 4.5, 2], yaw: 0 });
   return k.build({
@@ -97,9 +99,9 @@ export function cityStreet(cfg?: RoomKitConfig): RoomModule {
   k.planter('pl-2', -6.5, -16, -4.5, -12, 0.9, 'E');
   k.cover('cv-1', 5.5, 0, 2, 1, 1.1, 'S', 3);
   k.spawn('north', -1, -16).spawn('north', -5, -9).spawn('east', 5.5, -10, 3).spawn('south', -5, 10);
-  k.sign('天橋街', 'SKYBRIDGE ST.', [6.85, 7, 10], -90, 1.6, SIGN.cyan);
-  k.sign('QELVO', '飲料・冰涼', [-6.85, 12, -12], 90, 1.4, SIGN.magenta);
-  k.sign('注意列車', '軌道淨空 18 m', [0, 16, -20.85], 0, 1.0, SIGN.orange);
+  k.sign('天橋街', 'SKYBRIDGE ST.', [6.85, 7, 10], -90, 1.6, SIGN.main);
+  k.sign('QELVO', '飲料・冰涼', [-6.85, 12, -12], 90, 1.4, SIGN.accent);
+  k.sign('注意列車', '軌道淨空 18 m', [0, 16, -20.85], 0, 1.0, SIGN.warn);
   k.zone('bridge', '天橋', [-5, 9, -6], [5, 12, -2], { pos: [0, 9, -4], yaw: -90 });
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -130,8 +132,8 @@ export function cityBend(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', -8, -9, 1, 2.2, 1.1, 'S');
   k.vehicle('car-1', -5, 10, 'z', 'E');
   k.spawn('north', 6, -6).spawn('north', 10, -11).spawn('west', -8, 6).spawn('west', -11, 9).spawn('mezz', -9, -9, 4);
-  k.sign('拱廊商店街', '←  晴空市集', [-1.1, 6, 6], -90, 1.6, SIGN.cyan);
-  k.sign('碎晶航運', 'SHARDWAKE CARGO', [6, 7, -1.1], 180, 1.5, SIGN.white);
+  k.sign('拱廊商店街', '←  晴空市集', [-1.1, 6, 6], -90, 1.6, SIGN.main);
+  k.sign('碎晶航運', 'SHARDWAKE CARGO', [6, 7, -1.1], 180, 1.5, SIGN.plain);
   k.zone('mezz', '夾層平台', [-13, 4, -13], [-5, 8, -5], { pos: [-9, 4, -9], yaw: 0 });
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 4], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -162,8 +164,8 @@ export function cityRailway(cfg?: RoomKitConfig): RoomModule {
   k.vehicle('car-1', -5, 14, 'z', 'E');
   k.planter('pl-1', 5, 15, 8, 17, 0.9, 'N');
   k.spawn('upper', -5, -15, 6).spawn('upper', 5, -14, 6).spawn('lower', -6, 14).spawn('lower', 6, 12);
-  k.sign('第七環線', '軌道維修區・注意列車', [0, 15, -20.85], 0, 2.4, SIGN.orange);
-  k.sign('↑ 上行月台', undefined, [-8.85, 9, 4], 90, 0.9, SIGN.cyan);
+  k.sign('第七環線', '軌道維修區・注意列車', [0, 15, -20.85], 0, 2.4, SIGN.warn);
+  k.sign('↑ 上行月台', undefined, [-8.85, 9, 4], 90, 0.9, SIGN.main);
   k.zone('upper', '北側平台', [-9, 6, -21], [9, 10, -8], { pos: [0, 6, -12], yaw: 0 });
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -191,7 +193,7 @@ export function cityVault(cfg?: RoomKitConfig): RoomModule {
   k.loot('chest-ne', 'chest', [8.5, 0, -10.5]);
   k.loot('cache-door', 'cache', [-8, 0, 10]);
   // 隱藏點 1：北牆高台（8 m）。
-  k.terrace('ledge-n', -6, -13, 6, -10.5, 8, { thickness: 0.4, edges: ['S'], glow: 'glowOrange' });
+  k.terrace('ledge-n', -6, -13, 6, -10.5, 8, { thickness: 0.4, edges: ['S'], glow: 'trimBrass' });
   k.grapple('ledge', 0, 8.8, -6.5, 10);
   k.runPanel('w', 'W', -10, 8, 1, 8);
   k.loot('secret-ledge', 'secret', [-3.5, 8, -11.8], ['grapple', 'wallrun']);
@@ -200,8 +202,8 @@ export function cityVault(cfg?: RoomKitConfig): RoomModule {
   k.runMark('shed-w', [5.98, 0, 12.5], [5.98, 0, 6.5], 5.5);
   k.loot('secret-shed', 'secret', [8.5, 6, 9.5], ['wallrun', 'grapple']);
   k.spawn('north', -6, -8).spawn('north', 6, -7).spawn('center', -6, 1).spawn('center', 8, 1);
-  k.sign('溫室寶庫', '晶格時代的種子庫', [-10.6, 9.2, -2], 90, 1.4, SIGN.cyan);
-  k.sign('限制區域', '未授權者禁止進入', [-10.85, 4, 10], 90, 0.8, SIGN.orange);
+  k.sign('溫室寶庫', '晶格時代的種子庫', [-10.6, 9.2, -2], 90, 1.4, SIGN.main);
+  k.sign('限制區域', '未授權者禁止進入', [-10.85, 4, 10], 90, 0.8, SIGN.warn);
   k.zone('ledge', '北牆高台', [-6, 8, -13], [6, 11, -10.5], { pos: [0, 8, -11.5], yaw: 180 });
   return k.build({ name: p.name, kind: 'loot', tags: ['loot'], floorLevels: [0, 0.6, 6, 8], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -216,14 +218,14 @@ export function cityAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.door('s', 'S', 0);
   k.door('boss', 'N', 0, 3, 'gate');
   k.shell();
-  k.terrace('dais', -14, -19, 14, -8, 3, { solid: true, edges: ['S'], glow: 'glowOrange' });
+  k.terrace('dais', -14, -19, 14, -8, 3, { solid: true, edges: ['S'], glow: 'trimBrass' });
   k.ramp('dais-ramp', 'cityPaving', 0, -5, 12, 3, 6, 'N');
   k.deco('gate-hazard', 'hazard', [-6, 3, -15], [6, 3.02, -13.6]);
   for (const x of [-9, 9]) {
     for (const z of [-2, 9]) {
       k.box(`pillar-${x}-${z}`, 'cityRunWall', [x - 1, 0, z - 1], [x + 1, 14, z + 1]);
       k.box(`pillar-${x}-${z}-cap`, 'cityTrim', [x - 1.2, 14, z - 1.2], [x + 1.2, 14.8, z + 1.2]);
-      k.deco(null, 'glowOrange', [x - 1.02, 13.2, z - 1.02], [x + 1.02, 13.3, z + 1.02]);
+      k.deco(null, 'trimBrass', [x - 1.04, 13.1, z - 1.04], [x + 1.04, 13.4, z + 1.04]);
     }
   }
   k.runPanel('w', 'W', -16, 16, 1, 10);
@@ -236,13 +238,13 @@ export function cityAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', 5, 6, 2.4, 1, 1.1, 'S');
   k.box('supply-w', 'cityTrim', [-17, 0, 10], [-15, 1.2, 14]);
   k.box('supply-e', 'cityTrim', [15, 0, 10], [17, 1.2, 14]);
-  k.deco(null, 'glowCyan', [-15.02, 1.0, 10], [-14.98, 1.1, 14]);
-  k.deco(null, 'glowCyan', [14.98, 1.0, 10], [15.02, 1.1, 14]);
+  k.deco(null, 'trimBrass', [-15.02, 1.0, 10], [-14.98, 1.1, 14]);
+  k.deco(null, 'trimBrass', [14.98, 1.0, 10], [15.02, 1.1, 14]);
   k.loot('cache-w', 'cache', [-14, 0, 12]);
   k.loot('cache-e', 'cache', [14, 0, 12]);
-  k.sign('前方：守門者', '監序機群・高威脅', [0, 16, -18.85], 0, 3, SIGN.orange);
-  k.sign('補給站', undefined, [-16.6, 3, 12], 90, 0.9, SIGN.cyan);
-  k.sign('補給站', undefined, [16.6, 3, 12], -90, 0.9, SIGN.cyan);
+  k.sign('前方：守門者', '監序機群・高威脅', [0, 16, -18.85], 0, 3, SIGN.warn);
+  k.sign('補給站', undefined, [-16.6, 3, 12], 90, 0.9, SIGN.main);
+  k.sign('補給站', undefined, [16.6, 3, 12], -90, 0.9, SIGN.main);
   k.zone('dais', '閘門平台', [-14, 3, -19], [14, 8, -8], { pos: [0, 3, -10], yaw: 0 });
   return k.build({ name: p.name, kind: 'antechamber', tags: ['boss'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

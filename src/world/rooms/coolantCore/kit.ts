@@ -21,6 +21,7 @@ export const COOLANT_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterial
   cityPlanter: 'coolCurb',
   cityFoliage: 'coolFrost',
   cityAccent: 'coolAccent',
+  trimStone: 'coolTrim',
 };
 
 export type VentDir = ConnectorDir | 'U';
@@ -69,7 +70,7 @@ export class CoolantKit extends RoomKit {
   tank(id: string, x: number, z: number, diameter: number, height: number, y = 0): this {
     this.cyl(id, 'coolTank', x, z, diameter, y, y + height - 0.6, undefined, 28);
     this.cyl(`${id}-crown`, 'coolTrim', x, z, diameter + 0.3, y + height - 0.6, y + height, undefined, 28);
-    this.cyl(null, 'glowCyan', x, z, diameter + 0.06, y + height * 0.62, y + height * 0.62 + 0.12, { noCollide: true }, 28);
+    this.cyl(null, 'trimBrass', x, z, diameter + 0.06, y + height * 0.62, y + height * 0.62 + 0.12, { noCollide: true }, 28);
     this.cyl(null, 'coolFrost', x, z, diameter + 0.12, y, y + 0.3, { noCollide: true }, 28);
     return this;
   }
@@ -80,7 +81,7 @@ export class CoolantKit extends RoomKit {
     const sz = axis === 'x' ? 1.6 : 3.6;
     this.box(id, 'coolTrim', [x - sx / 2, y, z - sz / 2], [x + sx / 2, y + 1.3, z + sz / 2]);
     this.deco(null, 'coolTank', [x - sx / 2 + 0.3, y + 1.3, z - sz / 2 + 0.3], [x + sx / 2 - 0.3, y + 1.6, z + sz / 2 - 0.3]);
-    this.deco(null, 'glowCyan', [x - sx / 2 - 0.02, y + 0.9, z - sz / 2 - 0.02], [x + sx / 2 + 0.02, y + 1.0, z + sz / 2 + 0.02]);
+    this.deco(null, 'trimBrass', [x - sx / 2 - 0.02, y + 0.9, z - sz / 2 - 0.02], [x + sx / 2 + 0.02, y + 1.0, z + sz / 2 + 0.02]);
     this.deco(null, 'coolAccent', [x - sx / 2 - 0.01, y + 0.1, z - sz / 2 - 0.01], [x + sx / 2 + 0.01, y + 0.22, z + sz / 2 + 0.01]);
     if (coverSide) this.coverAt(x, z, sx, sz, coverSide, y);
     return this;
@@ -90,7 +91,7 @@ export class CoolantKit extends RoomKit {
   rack(id: string, x: number, z: number, w: number, d: number, coverSide?: ConnectorDir, y = 0): this {
     this.box(id, 'coolTrim', [x - w / 2, y, z - d / 2], [x + w / 2, y + 2.8, z + d / 2]);
     this.deco(null, 'coolFrost', [x - w / 2 - 0.03, y + 2.6, z - d / 2 - 0.03], [x + w / 2 + 0.03, y + 2.86, z + d / 2 + 0.03]);
-    for (const h of [0.7, 1.4, 2.1]) this.deco(null, 'glowCyan', [x - w / 2 - 0.02, y + h, z - d / 2 - 0.02], [x + w / 2 + 0.02, y + h + 0.05, z + d / 2 + 0.02]);
+    for (const h of [0.7, 1.4, 2.1]) this.deco(null, 'trimBrass', [x - w / 2 - 0.02, y + h, z - d / 2 - 0.02], [x + w / 2 + 0.02, y + h + 0.05, z + d / 2 + 0.02]);
     if (coverSide) this.coverAt(x, z, w, d, coverSide, y);
     return this;
   }

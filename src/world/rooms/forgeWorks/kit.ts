@@ -21,6 +21,7 @@ export const FORGE_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialId
   cityPlanter: 'forgeCurb',
   cityFoliage: 'forgeSlag',
   cityAccent: 'forgeAccent',
+  trimStone: 'forgeTrim',
 };
 
 export class ForgeKit extends RoomKit {

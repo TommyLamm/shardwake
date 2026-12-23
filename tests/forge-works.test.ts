@@ -1,6 +1,5 @@
 // M5-04b 熔爐工區：模組驗證與導航網格（含「不碰熔融也走得通」）、多個種子的地圖生成、熔融／輸送帶／液壓機的規則與閃避證明、色調檔亮度與貼圖預算、
 // 敵人變體、Boss「鑄核巨像」的閃避證明與流程、生態區選擇，以及晴空市區與冷卻核心的結果不變（以本計畫動工前的提交 8149e85 產生的雜湊比對）。
-import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BULWARK } from '@/ai/enemies/bulwark';
 import { HOUND } from '@/ai/enemies/hound';
@@ -50,6 +49,7 @@ import { roomLevelData } from '@/world/rooms/RoomLevel';
 import { buildSkyCityRooms } from '@/world/rooms/skyCity';
 import { checkTextureBudget, estimateTextureMemory, syncGenerator, TextureCache } from '@/world/Textures';
 import { floorBox, MovementSim } from './helpers/movementSim';
+import { gameplayOnly, MISSION_GOLDEN, missionHashes, ROOM_GOLDEN, sha } from './helpers/missionGolden';
 
 const ROOMS = buildForgeRooms();
 const SEEDS = [1, 2, 7, 42, 0x1a2b3c4d, 0xdeadbeef];
@@ -188,40 +188,19 @@ describe('熔爐工區地圖生成', () => {
   });
 });
 
-/** 提交 8149e85（本計畫動工前）的 [layout, content, data, arena] 雜湊。 */
-const GOLDEN: Record<'skyCity' | 'coolantCore', Record<number, string[]>> = {
-  skyCity: {
-    1: ['2f58baf84fb8f50f', '88e115026474127d', '3c8fbc7ed7ea5169', '01cf2941ae39f302'],
-    2: ['bd643dc7530b2596', '6032319fecc3eaff', '302f048250bca46b', '3566fe43ef3a9fa8'],
-    7: ['6cb8a1033e7a6054', '0b72f426f213e560', 'd7f7f75a513830e9', '5208ded2589670e6'],
-    42: ['54a25f376cee00e9', '367392fc01709651', '3a1e4eadb35ea746', 'a5039d1aa79493e9'],
-    [0x1a2b3c4d]: ['73522c9e17dca97c', 'fe01534d4a24b29e', '9c571bc90b0b6f3b', 'd6e55dd7a14d214d'],
-    [0xdeadbeef]: ['4a4176c2730f9f3b', '8d0d08a7dcafe6ce', '698b19d59bc59383', '31621433e753ea7d'],
-  },
-  coolantCore: {
-    1: ['ec757bd7f919b291', 'bec4665880a720ad', '844e522d9e74841d', '37690f1825ba14df'],
-    2: ['620fd84e59b94bcf', 'aa14a4a6a03755ff', '8fd7eb7fcb645749', 'b47f05b6cc30e015'],
-    7: ['dd9eb32b7652bf96', 'ee32c86449084e96', '66d7da63d8ee7eb0', 'de3b6a1a68f1f72e'],
-    42: ['bff8b317414789e8', 'b7fc73d0838353c0', 'bb41e8f33ea9bffe', '8f321975e26c1a5c'],
-    [0x1a2b3c4d]: ['11dd8ab7f52db89c', '1e55795f7815a70c', 'd1fc87b391bb07e1', '9569e54dc2f53d71'],
-    [0xdeadbeef]: ['d5e91b621aec0eaf', '9ed02da4e63546ee', '51f1159fc823a788', '6309e321e72ca6e6'],
-  },
-};
-const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
-
 describe('既有生態區不變', () => {
-  it('晴空市區與冷卻核心的版面、遭遇與寶箱、LevelData、競技場與模組的雜湊和 8149e85 相同（先生成過熔爐工區也一樣）', { timeout: 30_000 }, () => {
+  it('晴空市區與冷卻核心的版面、遭遇與寶箱、關卡與競技場的玩法部分固定不變（先生成過熔爐工區也一樣）', { timeout: 30_000 }, () => {
     generateMission(1, { biome: 'forgeWorks' });
     for (const biome of ['skyCity', 'coolantCore'] as const) {
       for (const seed of SEEDS) {
         const m = generateMission(seed, { biome });
-        expect([sha(m.layout), sha(m.content), sha(m.data), sha(m.arena)], `${biome} ${m.seedText}`).toEqual(GOLDEN[biome][seed]);
+        expect(missionHashes(m), `${biome} ${m.seedText}`).toEqual(MISSION_GOLDEN[biome]![seed]);
         expect(JSON.stringify(m.content)).not.toContain('slag');
       }
     }
-    // M5-08：刻意移動玻璃峽谷的兩條跳下連結（落點原本在平台底下），晴空市區的模組與種子 1 的 LevelData 雜湊因此更新；逐欄比對只有這兩條連結不同。
-    expect(sha(buildSkyCityRooms())).toBe('9af57c89a96299e1');
-    expect(sha(buildCoolantRooms())).toBe('19209965c5df8c16');
+    // M6-03 起比對玩法部分（tests/helpers/missionGolden.ts）：美術可以改，碰撞、導航、版面與遭遇不能因為加了別的生態區而變。
+    expect(sha(gameplayOnly(buildSkyCityRooms()))).toBe(ROOM_GOLDEN.skyCity);
+    expect(sha(gameplayOnly(buildCoolantRooms()))).toBe(ROOM_GOLDEN.coolantCore);
   });
 });
 

@@ -36,8 +36,8 @@ export function forgeStack(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', 7.5, -1).spawn('ground', -5.5, 5).spawn('ledge', -9.5, -8, 4.5).spawn('ledge', 9.5, -8, 9);
   k.spawn('ledge', 9.5, 7, 13.5).spawn('top', -9.5, 9.5, 18);
   k.loot('cache-core', 'cache', [0, 12, 1.2]);
-  k.sign('爐塔螺旋井', '↑ 上層爐台 18 m', [0, 4, 10.6], 180, 1.1, SIGN.orange);
-  k.sign('1200 °C', undefined, [10.85, 22, 0], -90, 2, SIGN.white);
+  k.sign('爐塔螺旋井', '↑ 上層爐台 18 m', [0, 4, 10.6], 180, 1.1, SIGN.warn);
+  k.sign('1200 °C', undefined, [10.85, 22, 0], -90, 2, SIGN.plain);
   k.zone('top', '頂層出口', [-11, 18, 2], [-4, 22, 11], { pos: [-9.5, 18, 9.5], yaw: 90 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 12, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -69,9 +69,9 @@ export function forgeHoist(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', 4, 8).spawn('ground', -3.5, -4).spawn('ledge', 6, -9, 6).spawn('ledge', -6, -9, 6);
   k.spawn('ledge', -4, 10.5, 12).spawn('top', 4, -9, 18);
   k.loot('cache-ledge', 'cache', [-6.4, 12, 10.5]);
-  k.sign('上料升降井', '升降機停用・請走坡道', [0, 9, 12.6], 180, 1.1, SIGN.white);
-  k.sign('爐頂料場', undefined, [0, 28, -12.85], 0, 1.6, SIGN.orange);
-  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.cyan);
+  k.sign('上料升降井', '升降機停用・請走坡道', [0, 9, 12.6], 180, 1.1, SIGN.plain);
+  k.sign('爐頂料場', undefined, [0, 28, -12.85], 0, 1.6, SIGN.warn);
+  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.main);
   k.zone('top', '頂層出口', [-4, 18, -13], [9, 22, -6], { pos: [0, 18, -8], yaw: 0 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

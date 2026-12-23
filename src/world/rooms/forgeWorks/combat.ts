@@ -36,8 +36,8 @@ export function forgeStamping(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-e', 12, 8, 2, 1, 1.1, 'S', 3);
   k.spawn('north', 8, -13).spawn('north', -4, -14).spawn('west', -12, -8, 3).spawn('west', -12, 8, 3);
   k.spawn('east', 12, 6, 3).spawn('center', 9, -2).spawn('center', -8, 3.5).spawn('south', 12, 13.5);
-  k.sign('鍛壓間', '鍛壓機 A／B・交替下壓', [0, 10, -14.85], 0, 2, SIGN.orange);
-  k.sign('壓板下勿停留', undefined, [-14.85, 8, 0], 90, 1.1, SIGN.white);
+  k.sign('鍛壓間', '鍛壓機 A／B・交替下壓', [0, 10, -14.85], 0, 2, SIGN.warn);
+  k.sign('壓板下勿停留', undefined, [-14.85, 8, 0], 90, 1.1, SIGN.plain);
   k.zone('terrace-w', '西平台', [-15, 3, -13], [-9, 7, 12], { pos: [-12, 3, 0], yaw: -90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -57,7 +57,7 @@ export function forgeMolds(cfg?: RoomKitConfig): RoomModule {
   [-11, -3, 5].forEach((z, i) => {
     k.mold(`mold-${i}-a`, 1.5, z, 5, 1.2, 'S');
     k.mold(`mold-${i}-b`, -5.5, z, 4, 1.2, 'N');
-    k.sign(`模具列 ${'ABC'[i]}`, undefined, [1.5, 3.3, z + 0.7], 0, 0.42, i === 1 ? SIGN.cyan : SIGN.orange);
+    k.sign(`模具列 ${'ABC'[i]}`, undefined, [1.5, 3.3, z + 0.7], 0, 0.42, i === 1 ? SIGN.main : SIGN.warn);
   });
   k.molten('lane-n', -2.6, -9.2, 4, -4.8);
   k.belt('lane-s', -7.4, -0.4, 4, 2.6, 'E', 2.6);
@@ -68,8 +68,8 @@ export function forgeMolds(cfg?: RoomKitConfig): RoomModule {
   k.machine('machine-1', -10, -14.5, 'x', 'S');
   k.spawn('north', 4, -14).spawn('north', -5, -14).spawn('east', 10.5, -12, 4.5).spawn('east', 10.5, 4, 4.5);
   k.spawn('west', -10, 7).spawn('west', -10, 13).spawn('center', -5.5, -7);
-  k.sign('鑄模工間', '砂模 12 列・冷卻中', [0, 9, -16.85], 0, 2.2, SIGN.orange);
-  k.sign('↑ 檢修步道', undefined, [12.85, 7.5, -4], -90, 0.9, SIGN.white);
+  k.sign('鑄模工間', '砂模 12 列・冷卻中', [0, 9, -16.85], 0, 2.2, SIGN.warn);
+  k.sign('↑ 檢修步道', undefined, [12.85, 7.5, -4], -90, 0.9, SIGN.plain);
   k.zone('gantry', '檢修步道', [8, 4.5, -16], [13, 8, 7], { pos: [10.5, 4.5, -6], yaw: 0 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -102,8 +102,8 @@ export function forgeGantry(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', -14, -11, 2.4, 1, 1.1, 'S');
   k.spawn('deck', -13, -2, 6).spawn('deck', -6, -6, 6).spawn('lower', -1.5, 8).spawn('lower', -15.6, 10.5).spawn('lower', 3, 6.6);
   k.spawn('east', 15, -5).spawn('east', 9, -11);
-  k.sign('吊車橋廊', '起重 80 t・運轉中', [0, 13, -12.85], 0, 2.2, SIGN.orange);
-  k.sign('↓ 低層熔融', undefined, [-16.85, 9, 6], 90, 0.9, SIGN.orange);
+  k.sign('吊車橋廊', '起重 80 t・運轉中', [0, 13, -12.85], 0, 2.2, SIGN.warn);
+  k.sign('↓ 低層熔融', undefined, [-16.85, 9, 6], 90, 0.9, SIGN.warn);
   k.zone('deck', '吊車橋', [-17, 6, -9], [-2, 10, 1], { pos: [-8, 6, -3], yaw: -90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -159,10 +159,10 @@ export function forgeCrucible(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', 7, -24).spawn('north', -7, -24).spawn('east', 21, -18, 6).spawn('east', 21, 2, 6);
   k.spawn('west', -21, -16, 4).spawn('west', -21, -6, 4).spawn('south', 18, 24).spawn('south', -14, 24);
   k.spawn('center', 14, 0).spawn('center', -14, 2).spawn('center', 0, 10.4).spawn('north', 5.5, -20.5);
-  k.sign('坩堝大廳', '主坩堝・1540 °C', [0, 18, -26.85], 0, 3.2, SIGN.orange);
-  k.sign('塔 A', '預熱', [-13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('塔 B', '精煉', [13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('熔融池間有十字通道', undefined, [-26.85, 8, 10], 90, 0.8, SIGN.cyan);
+  k.sign('坩堝大廳', '主坩堝・1540 °C', [0, 18, -26.85], 0, 3.2, SIGN.warn);
+  k.sign('塔 A', '預熱', [-13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('塔 B', '精煉', [13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('熔融池間有十字通道', undefined, [-26.85, 8, 10], 90, 0.8, SIGN.main);
   k.zone('terrace-e', '東高台', [16, 6, -22], [27, 10, 6], { pos: [21, 6, -8], yaw: 90 });
   k.zone('terrace-w', '西平台', [-27, 4, -22], [-16, 8, -2], { pos: [-21, 4, -8], yaw: -90 });
   k.zone('bridge', '塔間天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
@@ -220,9 +220,9 @@ export function forgeCasting(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', 8, -28.4).spawn('north', -7, -28).spawn('east', 17, -24, 6).spawn('east', 17, 4, 6);
   k.spawn('west', -17, -8, 6).spawn('west', -17, 18, 6).spawn('center', 6, -8).spawn('center', -6, 9);
   k.spawn('center', 0, 6).spawn('ledge', -19, -6, 12).spawn('south', -7, 28.4).spawn('north', -6, -18);
-  k.sign('澆鑄長廊', '第三鑄造線・連鑄段', [0, 18, -30.85], 0, 3, SIGN.orange);
-  k.sign('1540 °C', '出鋼口', [20.85, 16, 14], -90, 2, SIGN.white);
-  k.sign('澆道兩側可通行', undefined, [-20.85, 16, 6], 90, 1.4, SIGN.cyan);
+  k.sign('澆鑄長廊', '第三鑄造線・連鑄段', [0, 18, -30.85], 0, 3, SIGN.warn);
+  k.sign('1540 °C', '出鋼口', [20.85, 16, 14], -90, 2, SIGN.plain);
+  k.sign('澆道兩側可通行', undefined, [-20.85, 16, 6], 90, 1.4, SIGN.main);
   k.zone('balcony-e', '東陽台', [14, 6, -30], [21, 10, 30], { pos: [17.5, 6, -12], yaw: 90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: 90 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
@@ -276,10 +276,10 @@ export function forgeMill(cfg?: RoomKitConfig): RoomModule {
   k.spawn('bench-n', 12, -10, 3).spawn('bench-n', -8, -11, 3).spawn('bench-s', 12, 11, 3).spawn('bench-s', -14, 11, 3);
   k.spawn('trench', 11.5, 0).spawn('trench', -12, 0).spawn('north', 8, -15.6).spawn('mezz', 18, -20, 9);
   k.spawn('mezz', 6, -20, 9).spawn('south', 3.5, 15.4).spawn('south', -19, 16);
-  k.sign('軋鋼廠', '軋機 01・滿載', [-9, 14, -22.85], 0, 2.2, SIGN.orange);
-  k.sign('輸送帶循環運轉', undefined, [0, 11, 22.85], 180, 1.5, SIGN.cyan);
-  k.sign('機台北', undefined, [24.6, 6, -14.8], -90, 0.8, SIGN.white);
-  k.sign('機台南', undefined, [24.6, 6, 17.5], -90, 0.8, SIGN.white);
+  k.sign('軋鋼廠', '軋機 01・滿載', [-9, 14, -22.85], 0, 2.2, SIGN.warn);
+  k.sign('輸送帶循環運轉', undefined, [0, 11, 22.85], 180, 1.5, SIGN.main);
+  k.sign('機台北', undefined, [24.6, 6, -14.8], -90, 0.8, SIGN.plain);
+  k.sign('機台南', undefined, [24.6, 6, 17.5], -90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [0, 9, -23], [25, 13, -17], { pos: [14, 9, -20], yaw: 180 });
   k.zone('bench-s', '南機台', [-18, 3, 6], [21, 7, 14], { pos: [0, 3, 10], yaw: 0 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });

@@ -30,8 +30,8 @@ export function cityAtrium(cfg?: RoomKitConfig): RoomModule {
   // 中央天井：燈柱與中層浮台。
   k.cyl('column', 'cityPlanter', 0, 0, 2.4, 0, 9, undefined, 20);
   k.box('float', 'cityTerrace', [-2.5, 8.6, -2.5], [2.5, 9, 2.5]);
-  k.deco(null, 'glowCyan', [-2.55, 8.75, -2.55], [2.55, 8.85, 2.55]);
-  k.cyl(null, 'glowCyan', 0, 0, 0.5, 9, 30, { noCollide: true }, 12);
+  k.deco(null, 'trimBrass', [-2.55, 8.75, -2.55], [2.55, 8.85, 2.55]);
+  k.cyl(null, 'trimDark', 0, 0, 0.5, 9, 30, { noCollide: true }, 12);
   k.grapple('high', 0, 26, 0, k.H - 0.2);
   k.grapple('ne', 6, 14, -6, k.H - 0.2);
   k.runPanel('w', 'W', -4, 4, 2, 8);
@@ -42,9 +42,9 @@ export function cityAtrium(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -5, -5).spawn('ground', 5, 5).spawn('ledge', 9.5, -8, 4.5).spawn('ledge', -9.5, -8, 9);
   k.spawn('ledge', -9.5, 7, 13.5).spawn('top', 9.5, 9.5, 18);
   k.loot('cache-float', 'cache', [0, 9, 0]);
-  k.sign('中庭', '↑ 第七環線月台 18 m', [0, 4, 10.6], 180, 1.2, SIGN.cyan);
-  k.sign('LUMA·RA', undefined, [-10.85, 22, 0], 90, 2.2, SIGN.cyan);
-  k.sign('晴空電台', 'FM 88.6', [0, 26, -10.85], 0, 1.6, SIGN.magenta);
+  k.sign('中庭', '↑ 第七環線月台 18 m', [0, 4, 10.6], 180, 1.2, SIGN.main);
+  k.sign('LUMA·RA', undefined, [-10.85, 22, 0], 90, 2.2, SIGN.main);
+  k.sign('晴空電台', 'FM 88.6', [0, 26, -10.85], 0, 1.6, SIGN.accent);
   k.zone('top', '頂層出口', [4, 18, 2], [11, 22, 11], { pos: [9.5, 18, 9.5], yaw: -90 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -77,9 +77,9 @@ export function cityWell(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -4, 8).spawn('ground', 4, 6).spawn('ledge', -6, -9, 6).spawn('ledge', 5, -9, 6);
   k.spawn('ledge', -4, 10.5, 12).spawn('top', 4, -9, 18);
   k.loot('cache-ledge', 'cache', [-6, 12, 10.5]);
-  k.sign('塔樓天井', '晴空住宅・東棟', [0, 9, 12.6], 180, 1.4, SIGN.white);
-  k.sign('QELVO', '水務・頂樓水塔', [0, 28, -12.85], 0, 1.8, SIGN.cyan);
-  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.orange);
+  k.sign('塔樓天井', '晴空住宅・東棟', [0, 9, 12.6], 180, 1.4, SIGN.plain);
+  k.sign('QELVO', '水務・頂樓水塔', [0, 28, -12.85], 0, 1.8, SIGN.main);
+  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.warn);
   k.zone('top', '頂層出口', [-4, 18, -13], [9, 22, -6], { pos: [0, 18, -8], yaw: 0 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

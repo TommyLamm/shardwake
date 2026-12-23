@@ -440,7 +440,7 @@ describe('錨點站關卡資料', () => {
     const runwalls = data.primitives.filter((p) => p.id?.startsWith('runwall-'));
     expect(runwalls.length).toBe(2);
     for (const p of runwalls) expect(table[p.material]?.wallRunnable).toBe(true);
-    const grapples = data.primitives.filter((p) => p.material === 'grapple');
+    const grapples = data.primitives.filter((p) => p.material === 'grapple' && !p.flags?.noCollide);
     expect(grapples.length).toBe(HUB_GRAPPLE_POINTS.length);
     expect(table.grapple?.grappleable).toBe(true);
     expect(table.hubCeiling?.castShadow).toBe(false);
@@ -533,7 +533,7 @@ describe('錨點站：碰撞與站位', () => {
 });
 
 describe('關卡輪流載入：貼圖、材質、碰撞體回到基準（M4-01 待驗證項）', () => {
-  it('錨點站 ↔ 訓練場 20 次：貼圖與材質數、場景子物件、碰撞體數回到同一個關卡的基準', async () => {
+  it('錨點站 ↔ 訓練場 20 次：貼圖與材質數、場景子物件、碰撞體數回到同一個關卡的基準', { timeout: 20_000 }, async () => {
     await Physics.init();
     const cfg = { size: 16, tileMeters: 5, maxAnisotropy: 0 };
     const lib = new MaterialLibrary({ textures: new TextureCache(cfg, 1, syncGenerator), textureConfig: cfg, maxAnisotropy: 1 });

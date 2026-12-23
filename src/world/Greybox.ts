@@ -6,7 +6,7 @@
 // 材質表（表面類型、預設旗標、外觀）在 world/MaterialDefs.ts。
 import * as THREE from 'three';
 import { LEVEL_MATERIAL_TABLE, type MaterialTable } from '@/world/MaterialDefs';
-import type { LevelLabel } from '@/world/LevelData';
+import type { LevelData, LevelLabel } from '@/world/LevelData';
 
 export interface GreyboxConfig {
   /** 一張格線貼圖代表幾公尺（粗線間距；也是世界 UV 的尺度）。 */
@@ -165,6 +165,10 @@ export interface LevelVisuals {
   labels?(labels: readonly LevelLabel[]): THREE.Object3D | null;
   /** 材質 id 的陰影旗標（省略時不投射、不接收）。 */
   shadowFlags?(id: string): { cast: boolean; receive: boolean };
+  /** 這個材質的盒子要不要倒角（M6-03；省略時不倒角）。 */
+  bevel?(id: string): boolean;
+  /** 關卡載入時計算環境光遮蔽，卸載時傳 null（M6-03）。 */
+  occlusion?(data: LevelData | null): void;
   /** 格線 UV 的尺度：一張貼圖代表幾公尺。 */
   readonly uvTileMeters: number;
 }

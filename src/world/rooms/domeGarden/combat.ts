@@ -46,8 +46,8 @@ export function domeCourt(cfg?: RoomKitConfig): RoomModule {
   k.hang(0, -14.6, 9.5, 15, 13, 0.3, 14);
   k.spawn('north', -8, -13).spawn('north', 3, -13).spawn('east', 12, -8, 3).spawn('east', 12, 8.5, 3);
   k.spawn('west', -12, 6.6, 3).spawn('center', -9, -3).spawn('center', 7.6, 0).spawn('south', -9, 13.8);
-  k.sign('授粉中庭', '蜂群作業中', [0, 9.6, -14.6], 0, 2, SIGN.cyan);
-  k.sign('噴泉 A', undefined, [14.85, 8, 0], -90, 1.1, SIGN.white);
+  k.sign('授粉中庭', '蜂群作業中', [0, 9.6, -14.6], 0, 2, SIGN.main);
+  k.sign('噴泉 A', undefined, [14.85, 8, 0], -90, 1.1, SIGN.plain);
   k.zone('terrace-e', '東平台', [9, 3, -13], [15, 7, 12], { pos: [12, 3, 0], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -68,7 +68,7 @@ export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   [-12, -4, 4].forEach((z, i) => {
     k.shelf(`shelf-${i}-a`, -1.5, z, 5, 1.3, 'S');
     k.shelf(`shelf-${i}-b`, 5.5, z, 4, 1.3, 'N');
-    k.sign(`育苗列 ${'ABC'[i]}`, undefined, [-1.5, 3.5, z + 0.75], 0, 0.42, i === 1 ? SIGN.orange : SIGN.cyan);
+    k.sign(`育苗列 ${'ABC'[i]}`, undefined, [-1.5, 3.5, z + 0.75], 0, 0.42, i === 1 ? SIGN.warn : SIGN.main);
   });
   k.spores('lane-n', 0.5, -8, 2.3);
   k.spores('lane-s', 4, 0, 2.3);
@@ -85,8 +85,8 @@ export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   k.hang(0, -16.6, 9, 15, 11, 0.3, 12);
   k.spawn('north', -4, -14.8).spawn('north', 5, -14.8).spawn('west', -10.5, -12, 4.5).spawn('west', -10.5, 5.5, 4.5);
   k.spawn('east', 10, 5).spawn('east', 9.5, 12.5).spawn('center', -3.5, -7);
-  k.sign('育苗棚架', '第 12 批・發芽率 99%', [0, 8.6, -16.6], 0, 2, SIGN.cyan);
-  k.sign('↑ 觀察步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.white);
+  k.sign('育苗棚架', '第 12 批・發芽率 99%', [0, 8.6, -16.6], 0, 2, SIGN.main);
+  k.sign('↑ 觀察步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.plain);
   k.zone('gantry', '觀察步道', [-13, 4.5, -16], [-8, 8, 7], { pos: [-10.5, 4.5, -5], yaw: 0 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -125,8 +125,8 @@ export function domeCanopy(cfg?: RoomKitConfig): RoomModule {
   k.hang(9.5, 1.05, 3.4, 5.2, 7, 0.1, 10);
   k.spawn('deck', 14.5, -2, 6).spawn('deck', 6, -2.5, 6).spawn('lower', 8.5, 8.6).spawn('lower', 14, 4).spawn('lower', -3, 6);
   k.spawn('west', -15.5, -5.8).spawn('west', -10, -11);
-  k.sign('林冠步道', '離地 6 m・請扶好', [0, 12, -12.7], 0, 2.2, SIGN.cyan);
-  k.sign('↓ 蕨類低地', undefined, [16.85, 9, 6], -90, 0.9, SIGN.white);
+  k.sign('林冠步道', '離地 6 m・請扶好', [0, 12, -12.7], 0, 2.2, SIGN.main);
+  k.sign('↓ 蕨類低地', undefined, [16.85, 9, 6], -90, 0.9, SIGN.plain);
   k.zone('deck', '林冠步道', [2, 6, -9], [17, 10, 1], { pos: [8, 6, -4], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -144,7 +144,7 @@ export function domeGrove(cfg?: RoomKitConfig): RoomModule {
   // 巨樹：樹幹（可抓鉤的結構環）、樹根花圃。
   k.tree('great', 0, 0, { d: 5, h: 22, r: 8, ch: 7 });
   k.cyl('great-ring', 'cityTrim', 0, 0, 5.8, 11, 11.8, undefined, 24);
-  k.cyl(null, 'glowCyan', 0, 0, 5.86, 11.3, 11.4, { noCollide: true }, 24);
+  k.cyl(null, 'trimBrass', 0, 0, 5.86, 11.3, 11.4, { noCollide: true }, 24);
   k.coverAt(0, 0, 5, 5, 'S');
   k.coverAt(0, 0, 5, 5, 'N');
   k.bed('root-w', -6.4, -1.5, -4.4, 3, 0.8, 'W');
@@ -166,7 +166,7 @@ export function domeGrove(cfg?: RoomKitConfig): RoomModule {
   k.grapple('sw', -20, 13, 14, k.H - 0.2);
   k.grapple('se', 14, 12, 17, k.H - 0.2);
   // 東南高台（8 m，補給）：移動平台從東平台載過去。
-  k.terrace('loft-se', 20.5, 18.4, 27, 26, 8, { edges: ['N', 'W'], glow: 'glowOrange' });
+  k.terrace('loft-se', 20.5, 18.4, 27, 26, 8, { edges: ['N', 'W'], glow: 'trimBrass' });
   for (const z of [20, 25]) k.cyl(null, 'cityTrim', 21.2, z, 0.6, 0, 7.4, undefined, 12);
   k.loot('cache-loft', 'cache', [24, 8, 23]);
   k.mover('loft', [25.3, 4, -0.2], [25.3, 8, 16.6], 6, { dwell: 2 });
@@ -198,10 +198,10 @@ export function domeGrove(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -6, -24).spawn('north', 6, -24).spawn('west', -21, -18, 6).spawn('west', -21, 2, 6);
   k.spawn('east', 21, -16, 4).spawn('east', 24, -8, 4).spawn('south', -20, 20).spawn('south', 13, 24);
   k.spawn('center', -13.5, -0.5).spawn('center', 14, 2).spawn('center', 0, 10).spawn('north', 0, -21);
-  k.sign('大樹穹頂', '樹齡 212 年・第一株', [0, 17, -26.6], 0, 3.2, SIGN.cyan);
-  k.sign('塔 A', '授粉機庫', [-13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('塔 B', '授粉機庫', [13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('升降平台', undefined, [26.85, 11, 6], -90, 0.8, SIGN.orange);
+  k.sign('大樹穹頂', '樹齡 212 年・第一株', [0, 17, -26.6], 0, 3.2, SIGN.main);
+  k.sign('塔 A', '授粉機庫', [-13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('塔 B', '授粉機庫', [13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('升降平台', undefined, [26.85, 11, 6], -90, 0.8, SIGN.warn);
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -8], yaw: 90 });
   k.zone('bridge', '樹冠天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
@@ -265,9 +265,9 @@ export function domeValley(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -8, -28).spawn('north', 8, -29).spawn('west', -17, -24, 6).spawn('west', -17, 3, 6);
   k.spawn('east', 17, -8, 6).spawn('east', 17, 18, 6).spawn('center', -9, -8).spawn('center', 9, 8);
   k.spawn('center', 0, 4.5).spawn('ledge', 19, -8, 12).spawn('south', 7, 28).spawn('north', 5, -16);
-  k.sign('蕨谷', '第四溫室・潮濕林床', [0, 17, -30.6], 0, 3, SIGN.cyan);
-  k.sign('溫度 24 °C', '相對濕度 86%', [-20.85, 16, 14], 90, 2, SIGN.white);
-  k.sign('孢子濃度偏高', undefined, [20.85, 16, 6], -90, 1.4, SIGN.orange);
+  k.sign('蕨谷', '第四溫室・潮濕林床', [0, 17, -30.6], 0, 3, SIGN.main);
+  k.sign('溫度 24 °C', '相對濕度 86%', [-20.85, 16, 14], 90, 2, SIGN.plain);
+  k.sign('孢子濃度偏高', undefined, [20.85, 16, 6], -90, 1.4, SIGN.warn);
   k.zone('balcony-w', '西陽台', [-21, 6, -30], [-14, 10, 30], { pos: [-17.5, 6, -12], yaw: -90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: -90 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
@@ -291,7 +291,7 @@ export function domeBiolab(cfg?: RoomKitConfig): RoomModule {
   // 渠道中央的灌溉機組（可爬上去當高點）。
   k.box('manifold', 'cityTrim', [-10, 0, -1.6], [4, 3, 1.6]);
   k.deco('manifold-tank', 'cityWater', [-9.5, 0.5, -1.7], [3.5, 2.4, 1.7]);
-  k.deco('manifold-band', 'glowCyan', [-10.02, 2.6, -1.66], [4.02, 2.72, 1.66]);
+  k.deco('manifold-band', 'trimBrass', [-10.02, 2.6, -1.66], [4.02, 2.72, 1.66]);
   k.coverAt(-3, 0, 14, 3.2, 'N');
   k.coverAt(-3, 0, 14, 3.2, 'S');
   k.terrace('mezz', -25, -23, 0, -17, 9, { edges: ['S', 'E'] });
@@ -306,7 +306,7 @@ export function domeBiolab(cfg?: RoomKitConfig): RoomModule {
   k.runPanel('w', 'W', -16, 16, 3.5, 11);
   k.mover('trench', [9, 3, -4.35], [9, 3, 4.35], 3.4);
   // 南側高台（9 m，補給）。
-  k.terrace('loft-s', -6, 18.6, 6, 23, 9, { thickness: 0.5, edges: ['N', 'W'], glow: 'glowOrange' });
+  k.terrace('loft-s', -6, 18.6, 6, 23, 9, { thickness: 0.5, edges: ['N', 'W'], glow: 'trimBrass' });
   k.loot('cache-loft', 'cache', [2, 9, 21]);
   k.mover('loft', [-11.5, 3, 15.8], [-7.8, 9, 20.8], 4, { dwell: 2, phase: 0.25 });
   k.vine('mezz', [-15, 0, 0], [-15, 9, -20], 1.6);
@@ -328,10 +328,10 @@ export function domeBiolab(cfg?: RoomKitConfig): RoomModule {
   k.spawn('bench-n', -12, -10, 3).spawn('bench-n', 9, -8, 3).spawn('bench-s', -14, 12.5, 3).spawn('bench-s', 14.5, 12, 3);
   k.spawn('trench', -13, -3.5).spawn('trench', 16, 1.5).spawn('north', -10, -15.5).spawn('mezz', -20, -20, 9);
   k.spawn('mezz', -6, -20, 9).spawn('south', -14.5, 21.5).spawn('south', 11, 22);
-  k.sign('生態實驗場', '灌溉機組 01・全速', [9, 14, -22.6], 0, 2.2, SIGN.cyan);
-  k.sign('移動平台運轉中', undefined, [12, 9, 22.7], 180, 1.4, SIGN.orange);
-  k.sign('試驗田 北', undefined, [-24.6, 6, -10], 90, 0.8, SIGN.white);
-  k.sign('試驗田 南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.white);
+  k.sign('生態實驗場', '灌溉機組 01・全速', [9, 14, -22.6], 0, 2.2, SIGN.main);
+  k.sign('移動平台運轉中', undefined, [12, 9, 22.7], 180, 1.4, SIGN.warn);
+  k.sign('試驗田 北', undefined, [-24.6, 6, -10], 90, 0.8, SIGN.plain);
+  k.sign('試驗田 南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [-25, 9, -23], [0, 13, -17], { pos: [-12, 9, -20], yaw: 180 });
   k.zone('bench-s', '南試驗田', [-21, 3, 6], [18, 7, 14], { pos: [0, 3, 10], yaw: 0 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });

@@ -101,8 +101,8 @@ describe('畫質預設', () => {
     expect(postPassesChanged(high, low)).toBe(true);
     expect(postPassesChanged(high, { ...high, renderScale: 0.6, shadows: false })).toBe(false);
     expect(postPassesChanged(high, { ...high, smaaQuality: 'low' })).toBe(true);
-    expect(describePasses(high)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+bloom+toneMapping+vignette)', 'smaa']);
-    expect(describePasses(low)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+toneMapping+vignette)']);
+    expect(describePasses(high)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+bloom+toneMapping+grade+vignette)', 'smaa']);
+    expect(describePasses(low)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+toneMapping+grade+vignette)']);
   });
 
   it('設定：新欄位「畫面色差」預設開啟；舊存檔（沒有這個欄位）補預設值，其餘值保留', () => {
@@ -123,6 +123,15 @@ describe('畫質預設', () => {
   });
 });
 
+// 舊圖樣（面板格線、六角格）M6-03 起不再用在關卡，生成函式保留給灰盒與調參比較。
+const PANEL: PatternSpec = {
+  kind: 'panel', panelW: 2.5, panelH: 2.5, seamWidth: 0.03, gridMeters: 1.25, gridWidth: 0.025, gridLevel: -0.2, base: 0.86, variation: 0.035, noise: 0.025,
+  boltInset: 0.12, boltRadius: 0.022, glowWidth: 0.045, seamGlow: 0, seamDark: 0.6, glowAlbedo: 0.3, bump: 1.6, roughPanel: 0.7, roughSeam: 1, seed: 11,
+};
+const HEX: PatternSpec = {
+  kind: 'hex', columns: 7, lineWidth: 0.06, base: 0.82, lineLevel: 0.36, fillChance: 0.12, fillLevel: -0.08, noise: 0.025, lineGlow: 0.55, bump: 1.2, roughPanel: 0.6, roughSeam: 0.95, seed: 5,
+};
+
 describe('程序貼圖', () => {
   const size = 64;
 
@@ -135,7 +144,7 @@ describe('程序貼圖', () => {
   });
 
   it('面板：tile 邊界有發光線、面板中央沒有；接縫比面板暗；左右邊緣可無縫重複', () => {
-    const p = generatePattern(PATTERNS.floorPanel, 256);
+    const p = generatePattern(PANEL, 256);
     const s = 256;
     const at = (layer: Uint8Array, x: number, y: number) => layer[(y * s + x) * 4]!;
     expect(p.hasGlow).toBe(true);
@@ -155,7 +164,7 @@ describe('程序貼圖', () => {
     expect(hexCell(0.5, Math.sqrt(3) / 2).edge).toBeCloseTo(0.5, 6);
     expect(hexCell(0, 0).edge).toBeCloseTo(0.5, 6);
     expect(hexCell(0.5, 0).edge).toBeCloseTo(0, 6);
-    const hex = generatePattern(PATTERNS.hexPlate, size);
+    const hex = generatePattern(HEX, size);
     expect(hex.hasGlow).toBe(true);
     const hz = generatePattern(PATTERNS.hazardStripes, size);
     const colors = new Set<string>();
@@ -239,7 +248,6 @@ describe('材質表與材質庫', () => {
     expect(floor.roughnessMap).toBeNull();
     expect(floor.emissiveMap).toBeNull();
     expect(MaterialLibrary.hasSurface(floor)).toBe(true);
-    expect(floor.emissiveIntensity).toBeGreaterThan(0);
     expect(floor.map!.anisotropy).toBe(8);
     const arena = lib.material('arena') as THREE.MeshStandardMaterial;
     expect(arena.map).toBe(floor.map); // 同一個圖樣共用貼圖
@@ -251,14 +259,17 @@ describe('材質表與材質庫', () => {
     expect(glass.depthWrite).toBe(false);
     expect(lib.glowMaterial(0xff00ff, 3)).toBe(lib.glowMaterial(0xff00ff, 3));
     expect(lib.shadowFlags('wall')).toEqual({ cast: true, receive: true });
-    // 調參：改發光強度後 refresh 套用。
+    // 調參：改粗糙度與顏色後 refresh 套用。
     const def = lib.table.floor!;
-    const before = def.emissiveIntensity;
-    def.emissiveIntensity = 2.5;
+    const before = { roughness: def.roughness, color: def.color };
+    def.roughness = 0.33;
+    def.color = 0x102030;
     lib.refresh();
-    expect(floor.emissiveIntensity).toBe(2.5);
-    def.emissiveIntensity = before;
+    expect(floor.roughness).toBe(0.33);
+    expect(floor.color.getHex()).toBe(0x102030);
+    Object.assign(def, before);
     lib.refresh();
+    expect(floor.color.getHex()).toBe(before.color);
     // 沒有 document（無頭測試）時看板回傳 null。
     expect(lib.labels([{ text: '測試', pos: [0, 0, 0], yaw: 0 }])).toBeNull();
     expect(lib.all().length).toBeGreaterThanOrEqual(4);
@@ -502,18 +513,18 @@ describe('LevelBuilder 與訓練場（M1-09）', () => {
     b2.dispose();
   });
 
-  it('訓練場發光條：全部無碰撞、使用發光材質；各分區地板使用不同材質與發光色', () => {
+  it('訓練場的邊緣飾條無碰撞，大多是黃銅收邊（M6-03）；各分區地板使用不同材質與顏色', () => {
     const tg = createTrainingGroundData();
     const strips = tg.primitives.filter((p) => p.id?.startsWith('glow-'));
     expect(strips.length).toBeGreaterThan(40);
     for (const p of strips) {
       expect(p.flags?.noCollide, p.id).toBe(true);
-      expect(LEVEL_MATERIAL_TABLE[p.material]?.kind, p.id).toBe('glow');
+      expect(p.material === 'trimBrass' || LEVEL_MATERIAL_TABLE[p.material]?.kind === 'glow', p.id).toBe(true);
     }
+    expect(strips.filter((p) => p.material === 'trimBrass').length).toBeGreaterThan(strips.length / 2);
     const floors = tg.primitives.filter((p) => p.id?.startsWith('floor-')).map((p) => p.material);
     expect(new Set(floors).size).toBeGreaterThanOrEqual(7);
-    const accents = new Set(floors.map((m) => LEVEL_MATERIAL_TABLE[m]?.emissive).filter((x) => x !== undefined));
-    expect(accents.size).toBeGreaterThanOrEqual(3);
+    expect(new Set(floors.map((m) => LEVEL_MATERIAL_TABLE[m]?.color)).size).toBeGreaterThanOrEqual(5);
     // 中文看板（含中央廣場方向指示）。
     expect(tg.labels.some((l) => l.text.includes('跑牆長廊') && l.text.includes('◀'))).toBe(true);
   });

@@ -290,12 +290,40 @@ uniform vec3 uBeltColor;
 uniform float uBeltStrength;
 uniform float uBeltSin;
 uniform float uBeltSparkle;
+uniform float uCloudCover;
+uniform float uCloudSoft;
+uniform float uCloudScale;
+uniform vec3 uCloudColor;
+uniform vec3 uCloudShade;
+uniform float uCloudTime;
 varying vec3 vDir;
 
 float skyHash(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
   return fract((p.x + p.y) * p.z);
+}
+
+float cloudHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float cloudNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cloudHash(i), cloudHash(i + vec2(1.0, 0.0)), f.x), mix(cloudHash(i + vec2(0.0, 1.0)), cloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float cloudFbm(vec2 p) {
+  float s = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 5; i++) {
+    s += a * cloudNoise(p);
+    p = mat2(1.62, 1.18, -1.18, 1.62) * p + 7.3;
+    a *= 0.5;
+  }
+  return s / 0.96875;
 }
 
 void main() {
@@ -334,11 +362,28 @@ void main() {
       col = mix(col, surf, edge * uPlanetStrength);
     }
   }
+  // 雲（M6-03）：投影到高空平面的雜訊，朝恆星的一側較亮，背光側較暗；接近地平線時融進霧光。
+  float cloud = 0.0;
+  if (uCloudCover > 0.0 && y > 0.0) {
+    vec2 cp = d.xz / (y + 0.16) * uCloudScale + uCloudTime * vec2(1.0, 0.35);
+    float warp = cloudNoise(cp * 0.7 + 3.1);
+    float n = cloudFbm(cp + warp * 0.9);
+    float toSun = cloudFbm(cp + warp * 0.9 + uSunDir.xz * 0.22);
+    float th = 0.78 - uCloudCover * 0.56;
+    cloud = smoothstep(th, th + uCloudSoft, n);
+    float light = clamp(0.62 + (n - toSun) * 3.2 - cloud * 0.3, 0.0, 1.0);
+    light = mix(light, 1.0, pow(max(dot(d, uSunDir), 0.0), 6.0) * 0.5);
+    vec3 cc = mix(uCloudShade, uCloudColor, light);
+    float fade = smoothstep(0.0, 0.22, y);
+    cloud *= fade * 0.94;
+    col = mix(col, mix(uHorizon, cc, 0.35 + 0.65 * fade), cloud);
+  }
   col *= uIntensity;
   // 恆星光盤與光暈（方向與方向光一致；光盤是 HDR，會泛光）。
   float sd = dot(d, uSunDir);
   if (uSunDisc > 0.0 || uSunGlow > 0.0) {
     float disc = smoothstep(uSunCos - 0.00012, uSunCos + 0.00012, sd);
+    disc *= 1.0 - cloud * 0.92;
     col += uSunColor * (uSunDisc * disc + uSunGlow * pow(max(sd, 0.0), uSunGlowPower));
   }
   gl_FragColor = vec4(col, 1.0);
@@ -375,7 +420,7 @@ void main() {
 }
 `;
 
-const TINTS = [0x39e6ff, 0xff3df0, 0xff8a20];
+const TINTS = [0xffc98a, 0xd8e6f0, 0xff9a4a];
 
 export interface SkyOptions {
   scene: THREE.Scene;
@@ -443,6 +488,12 @@ export class Sky implements GameSystem {
         uBeltStrength: { value: 0 },
         uBeltSin: { value: 0.05 },
         uBeltSparkle: { value: 0 },
+        uCloudCover: { value: 0 },
+        uCloudSoft: { value: 0.3 },
+        uCloudScale: { value: 1 },
+        uCloudColor: { value: new THREE.Color() },
+        uCloudShade: { value: new THREE.Color() },
+        uCloudTime: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -537,6 +588,11 @@ export class Sky implements GameSystem {
     u.uBeltStrength!.value = cfg.beltStrength;
     u.uBeltSin!.value = Math.sin(THREE.MathUtils.degToRad(cfg.beltWidth));
     u.uBeltSparkle!.value = cfg.beltSparkle;
+    u.uCloudCover!.value = cfg.cloudCover;
+    u.uCloudSoft!.value = Math.max(0.02, cfg.cloudSoftness);
+    u.uCloudScale!.value = cfg.cloudScale;
+    (u.uCloudColor!.value as THREE.Color).setHex(cfg.cloudColor);
+    (u.uCloudShade!.value as THREE.Color).setHex(cfg.cloudShade);
     const su = this.stars.material.uniforms;
     su.uSize!.value = cfg.starSize;
     su.uTwinkle!.value = cfg.starTwinkle;
@@ -581,6 +637,7 @@ export class Sky implements GameSystem {
     this.follow.position.copy(this.options.camera.position);
     const su = this.stars.material.uniforms;
     su.uTime!.value = this.time % 1000;
+    this.dome.material.uniforms.uCloudTime!.value = this.time * this.config.cloudSpeed;
     su.uPixelRatio!.value = this.options.getPixelRatio?.() ?? 1;
   }
 

@@ -37,7 +37,7 @@ export interface HoloConfig {
 export const HOLO_CONFIG: HoloConfig = {
   // 強度、底板不透明度、掃描線來自「晴空」色調檔（M2-00：深色半透明底加亮字，白天也讀得到）。
   ...DAYLIGHT_LOOK.holo,
-  flicker: 0.12,
+  flicker: 0,
   flickerSpeed: 9,
   scanDensity: 14,
   scanSpeed: 0.35,
@@ -46,8 +46,8 @@ export const HOLO_CONFIG: HoloConfig = {
   padPx: 36,
   atlasWidth: 2048,
   atlasMaxHeight: 4096,
-  border: '#39e6ff',
-  background: '#081018',
+  border: '#b08d58',
+  background: '#1b1e21',
 };
 
 export interface PackSize {
@@ -232,25 +232,16 @@ function drawBoard(ctx: CanvasRenderingContext2D, m: MeasuredLabel, r: PackRect,
   ctx.fillStyle = cfg.background;
   ctx.fillRect(x, y, w, h);
   ctx.globalAlpha = 1;
-  // 邊框：細線 + 四角加粗的括號。
+  // 邊框（M6-03）：內縮的黃銅細線，上下緣各一道粗線，像鑲在牆上的金屬牌。
   ctx.strokeStyle = cfg.border;
-  const lw = Math.max(2, Math.round(4 * scale));
+  ctx.fillStyle = cfg.border;
+  const lw = Math.max(1, Math.round(2 * scale));
+  const inset = Math.round(pad * 0.28);
   ctx.lineWidth = lw;
-  ctx.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw);
-  const c = Math.min(w, h) * 0.22;
-  ctx.lineWidth = lw * 2.2;
-  ctx.beginPath();
-  for (const [cx, cy, sx, sy] of [
-    [x, y, 1, 1],
-    [x + w, y, -1, 1],
-    [x, y + h, 1, -1],
-    [x + w, y + h, -1, -1],
-  ] as const) {
-    ctx.moveTo(cx + sx * lw, cy + sy * (lw + c));
-    ctx.lineTo(cx + sx * lw, cy + sy * lw);
-    ctx.lineTo(cx + sx * (lw + c), cy + sy * lw);
-  }
-  ctx.stroke();
+  ctx.strokeRect(x + inset, y + inset, w - inset * 2, h - inset * 2);
+  const bar = Math.max(2, Math.round(6 * scale));
+  ctx.fillRect(x, y, w, bar);
+  ctx.fillRect(x, y + h - bar, w, bar);
   ctx.fillStyle = cssColor(m.label.color ?? 0xffffff);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

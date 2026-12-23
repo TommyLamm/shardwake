@@ -30,6 +30,7 @@ import {
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import type { QualityPreset, SmaaQuality } from '@/core/quality';
 import { LuminanceProbePass } from '@/fx/LuminanceProbe';
+import { GradeEffect } from '@/fx/GradeEffect';
 import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
 const TONE_MAPPING_MODES: Record<ToneMappingId, ToneMappingMode> = {
@@ -59,6 +60,12 @@ export interface PostFxConfig {
   bloomLevels: number;
   vignetteOffset: number;
   vignetteDarkness: number;
+  /** 調色（M6-03，見 GradeEffect.ts）。 */
+  gradeContrast: number;
+  gradeSaturation: number;
+  gradeShadow: number;
+  gradeHighlight: number;
+  gradeAmount: number;
   /** 色差最大偏移（畫面寬度比例）與中心不受影響的半徑（radial modulation）。 */
   aberrationMax: number;
   aberrationCenter: number;
@@ -147,7 +154,7 @@ const SMAA_PRESETS: Record<SmaaQuality, SMAAPreset> = {
 
 /** 依畫質列出效果 pass 的組成（純函式，給測試與除錯顯示）。 */
 export function describePasses(q: Pick<QualityPreset, 'bloom' | 'smaa'>): string[] {
-  const main = ['chromaticAberration', ...(q.bloom ? ['bloom'] : []), 'toneMapping', 'vignette'];
+  const main = ['chromaticAberration', ...(q.bloom ? ['bloom'] : []), 'toneMapping', 'grade', 'vignette'];
   return ['render', 'viewmodel*', 'probe', `effects(${main.join('+')})`, ...(q.smaa ? ['smaa'] : [])];
 }
 
@@ -188,6 +195,7 @@ export class PostFX implements GameSystem {
   private bloom: BloomEffect | null = null;
   private ca!: ChromaticAberrationEffect;
   private toneMapping!: ToneMappingEffect;
+  private grade!: GradeEffect;
   private vignette!: VignetteEffect;
   private quality: QualityPreset;
   private readonly caOffset = new THREE.Vector2();
@@ -247,8 +255,9 @@ export class PostFX implements GameSystem {
         })
       : null;
     this.toneMapping = new ToneMappingEffect({ mode: TONE_MAPPING_MODES[cfg.toneMapping] ?? ToneMappingMode.NEUTRAL });
+    this.grade = new GradeEffect();
     this.vignette = new VignetteEffect({ offset: cfg.vignetteOffset, darkness: cfg.vignetteDarkness });
-    const effects = [this.ca, ...(this.bloom ? [this.bloom] : []), this.toneMapping, this.vignette];
+    const effects = [this.ca, ...(this.bloom ? [this.bloom] : []), this.toneMapping, this.grade, this.vignette];
     const main = new EffectPass(this.camera, ...effects);
     main.name = 'effects';
     this.effectPasses.push(main);
@@ -283,6 +292,7 @@ export class PostFX implements GameSystem {
       this.bloom.luminanceMaterial.smoothing = cfg.bloomSmoothing;
       this.bloom.mipmapBlurPass.radius = cfg.bloomRadius;
     }
+    this.grade.apply(cfg);
     this.vignette.offset = cfg.vignetteOffset;
     this.vignette.darkness = cfg.vignetteDarkness;
     this.ca.modulationOffset = cfg.aberrationCenter;

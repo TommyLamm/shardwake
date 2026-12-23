@@ -75,6 +75,13 @@ export interface LookSky {
   beltAzimuth: number;
   beltWidth: number;
   beltSparkle: number;
+  /** 雲（M6-03）：覆蓋率（0 = 不畫）、邊緣柔和、尺度、飄動速度、受光色與背光色。 */
+  cloudCover: number;
+  cloudSoftness: number;
+  cloudScale: number;
+  cloudSpeed: number;
+  cloudColor: number;
+  cloudShade: number;
 }
 
 export interface LookPost {
@@ -87,6 +94,12 @@ export interface LookPost {
   bloomRadius: number;
   vignetteOffset: number;
   vignetteDarkness: number;
+  /** 調色（M6-03，色調映射之後）：對比（1 = 不變）、飽和度（1 = 不變）、暗部與亮部的色偏（中灰 = 不變）與混合量。 */
+  gradeContrast: number;
+  gradeSaturation: number;
+  gradeShadow: number;
+  gradeHighlight: number;
+  gradeAmount: number;
 }
 
 export interface LookHolo {
@@ -152,64 +165,77 @@ export interface LookProfile {
 export const DAYLIGHT_LOOK: LookProfile = {
   id: 'daylight',
   label: '晴空',
+  // M6-03：暖色斜陽 + 偏藍的天光，亮暗分明；陰影裡仍讀得到輪廓。
   lighting: {
-    hemiSky: 0xbcd6f2,
-    hemiGround: 0x8c8a84,
-    hemiIntensity: 1.1,
-    sunColor: 0xfff3e2,
-    sunIntensity: 1.7,
+    hemiSky: 0xaec6e6,
+    hemiGround: 0x8e8478,
+    hemiIntensity: 1.3,
+    sunColor: 0xffe8c8,
+    sunIntensity: 2.5,
     sunAzimuth: 215,
-    sunElevation: 52,
+    sunElevation: 42,
   },
-  environment: { intensity: 0.12 },
+  environment: { intensity: 0.16 },
   sky: {
-    zenith: 0x3f86d8,
-    horizon: 0xe4eef8,
-    ground: 0xd2dde8,
-    gradientPower: 0.5,
-    bandColor: 0xffffff,
-    bandStrength: 0.18,
-    bandSharpness: 12,
-    intensity: 0.66,
+    zenith: 0x2f66a8,
+    horizon: 0xe9dcc8,
+    ground: 0xc9bca8,
+    gradientPower: 0.48,
+    bandColor: 0xffe6c0,
+    bandStrength: 0.16,
+    bandSharpness: 9,
+    intensity: 0.6,
     starBrightness: 0,
     starSize: 2.2,
     starTwinkle: 0.35,
-    fogColor: 0xc4d3e3,
-    fogDensity: 0.0026,
-    structureColor: 0x8d99a8,
-    structureHazeLow: 0.6,
-    structureHazeHigh: 0.22,
-    windowIntensity: 0.25,
+    fogColor: 0xb9b8b4,
+    fogDensity: 0.0032,
+    structureColor: 0x7e8792,
+    structureHazeLow: 0.66,
+    structureHazeHigh: 0.26,
+    windowIntensity: 0.2,
     sunDiscSize: 1.4,
     sunDiscIntensity: 7,
-    sunGlow: 0.35,
-    sunGlowPower: 10,
+    sunGlow: 0.45,
+    sunGlowPower: 9,
     planetAzimuth: 35,
     planetElevation: 24,
-    planetRadius: 9.5,
-    planetColorA: 0xf6dcb4,
-    planetColorB: 0xc47848,
-    planetStrength: 0.9,
+    planetRadius: 12,
+    planetColorA: 0xe9d2ae,
+    planetColorB: 0xa96a4a,
+    planetStrength: 0.88,
     planetBands: 11,
-    planetHaze: 0.22,
-    beltColor: 0xffffff,
-    beltStrength: 0.4,
+    planetHaze: 0.26,
+    beltColor: 0xfff2dc,
+    beltStrength: 0.3,
     beltTilt: 21,
     beltAzimuth: 110,
     beltWidth: 2.6,
-    beltSparkle: 0.55,
+    beltSparkle: 0.35,
+    cloudCover: 0.5,
+    cloudSoftness: 0.34,
+    cloudScale: 1.1,
+    cloudSpeed: 0.006,
+    cloudColor: 0xfff0d8,
+    cloudShade: 0x8793a8,
   },
   post: {
     exposure: 2,
-    bloomIntensity: 0.8,
+    bloomIntensity: 0.6,
     bloomThreshold: 0.8,
     bloomSmoothing: 0.1,
-    bloomRadius: 0.6,
-    vignetteOffset: 0.38,
-    vignetteDarkness: 0.32,
+    bloomRadius: 0.7,
+    vignetteOffset: 0.34,
+    vignetteDarkness: 0.42,
+    gradeContrast: 1.08,
+    gradeSaturation: 1.06,
+    gradeShadow: 0x767f88,
+    gradeHighlight: 0x85807a,
+    gradeAmount: 0.5,
   },
   glowScale: 1,
-  holo: { intensity: 2.4, backgroundAlpha: 0.86, scanAmount: 0.12 },
+  // 看板（M6-03）：刻在深色金屬牌上的字，幾乎不泛光、沒有掃描線。
+  holo: { intensity: 1.15, backgroundAlpha: 0.94, scanAmount: 0 },
   fx: {
     rim: 0.6,
     rimColor: 0x0d131b,
@@ -220,7 +246,7 @@ export const DAYLIGHT_LOOK: LookProfile = {
     ropeColor: 0x0f88b0,
     hitFlashColor: 0xffc83a,
   },
-  viewmodel: { hemiScale: 1, sunScale: 0.8 },
+  viewmodel: { hemiScale: 0.95, sunScale: 0.6 },
   materials: {},
   patterns: {},
 };
@@ -230,28 +256,28 @@ export const DAYLIGHT_LOOK: LookProfile = {
 /** M1-09 材質表的外觀數值（沒有寫明的粗糙度 0.7、金屬度 0.4 也列出，才能從晴空切回）。 */
 const NIGHT_MATERIALS: Record<string, MaterialLook> = {
   // 錨點站（M4-02）的白色面板在夜間換成 M1-09 風格的深色（夜間只是對照用的色調檔）。
-  hubFloor: { color: 0x4a5464, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.7, metalness: 0.4 },
-  hubDeck: { color: 0x465062, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.6, metalness: 0.4 },
-  hubWall: { color: 0x3a4456, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.6 },
-  hubTrim: { color: 0x2e3542, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.6, metalness: 0.6 },
-  hubCeiling: { color: 0x323a48, emissive: 0x39e6ff, emissiveIntensity: 1, roughness: 0.7, metalness: 0.4 },
-  floor: { color: 0x4a5464, emissive: 0x39e6ff, emissiveIntensity: 0.8, roughness: 0.7, metalness: 0.4 },
-  wall: { color: 0x3a4456, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.6 },
-  spawn: { color: 0x3c5a66, emissive: 0x39e6ff, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.5 },
-  range: { color: 0x5e5246, emissive: 0xff8a20, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.2 },
+  hubFloor: { color: 0x4a5464, roughness: 0.7, metalness: 0.4 },
+  hubDeck: { color: 0x465062, roughness: 0.6, metalness: 0.4 },
+  hubWall: { color: 0x3a4456, roughness: 0.7, metalness: 0.6 },
+  hubTrim: { color: 0x2e3542, roughness: 0.6, metalness: 0.6 },
+  hubCeiling: { color: 0x323a48, roughness: 0.7, metalness: 0.4 },
+  floor: { color: 0x4a5464, roughness: 0.7, metalness: 0.4 },
+  wall: { color: 0x3a4456, roughness: 0.7, metalness: 0.6 },
+  spawn: { color: 0x3c5a66, roughness: 0.7, metalness: 0.5 },
+  range: { color: 0x5e5246, roughness: 0.7, metalness: 0.2 },
   marker: { color: 0xff8a20, emissiveIntensity: 3.5 },
-  wallrun: { color: 0x404a86, emissive: 0xff3df0, emissiveIntensity: 1.6, roughness: 0.7, metalness: 0.55 },
+  wallrun: { color: 0x404a86, roughness: 0.7, metalness: 0.55 },
   pit: { color: 0x1c2029, roughness: 0.7, metalness: 0.5 },
-  slide: { color: 0x36584e, emissive: 0x39e6ff, emissiveIntensity: 1.4, roughness: 0.45, metalness: 0.5 },
-  climb: { color: 0x5e5838, emissive: 0xff8a20, emissiveIntensity: 1.2, roughness: 0.7, metalness: 0.25 },
-  platform: { color: 0x52406e, emissive: 0xff3df0, emissiveIntensity: 1.4, roughness: 0.7, metalness: 0.55 },
-  tower: { color: 0x34507a, emissive: 0x39e6ff, emissiveIntensity: 1.6, roughness: 0.7, metalness: 0.6 },
+  slide: { color: 0x36584e, roughness: 0.45, metalness: 0.5 },
+  climb: { color: 0x5e5838, roughness: 0.7, metalness: 0.25 },
+  platform: { color: 0x52406e, roughness: 0.7, metalness: 0.55 },
+  tower: { color: 0x34507a, roughness: 0.7, metalness: 0.6 },
   grapple: { color: 0x39e6ff, emissiveIntensity: 4 },
-  arena: { color: 0x5a3a44, emissive: 0xff8a20, emissiveIntensity: 1.1, roughness: 0.7, metalness: 0.3 },
-  cover: { color: 0x464c58, emissive: 0xff8a20, emissiveIntensity: 1.4, roughness: 0.7, metalness: 0.6 },
+  arena: { color: 0x5a3a44, roughness: 0.7, metalness: 0.3 },
+  cover: { color: 0x464c58, roughness: 0.7, metalness: 0.6 },
   grate: { color: 0x4a525c, roughness: 0.7, metalness: 0.6 },
   glass: { color: 0x9ad8ff, roughness: 0.05, metalness: 0.1, envIntensity: 1.5 },
-  hazard: { color: 0xffffff, emissive: 0xff7a1a, emissiveIntensity: 1.6, roughness: 0.7, metalness: 0.3 },
+  hazard: { color: 0xffffff, roughness: 0.7, metalness: 0.3 },
   glowCyan: { color: 0x39e6ff, emissiveIntensity: 3.2 },
   glowMagenta: { color: 0xff3df0, emissiveIntensity: 3.2 },
   glowOrange: { color: 0xff8a20, emissiveIntensity: 3.2 },
@@ -306,6 +332,12 @@ export const NIGHT_LOOK: LookProfile = {
     beltAzimuth: 110,
     beltWidth: 2.6,
     beltSparkle: 0.55,
+    cloudCover: 0.4,
+    cloudSoftness: 0.4,
+    cloudScale: 1.1,
+    cloudSpeed: 0.006,
+    cloudColor: 0x4a3a6a,
+    cloudShade: 0x120f24,
   },
   post: {
     exposure: 1,
@@ -315,6 +347,11 @@ export const NIGHT_LOOK: LookProfile = {
     bloomRadius: 0.7,
     vignetteOffset: 0.32,
     vignetteDarkness: 0.55,
+    gradeContrast: 1,
+    gradeSaturation: 1,
+    gradeShadow: 0x808080,
+    gradeHighlight: 0x808080,
+    gradeAmount: 0,
   },
   glowScale: 1,
   holo: { intensity: 2.4, backgroundAlpha: 0.55, scanAmount: 0.22 },
@@ -330,111 +367,109 @@ export const NIGHT_LOOK: LookProfile = {
   },
   viewmodel: { hemiScale: 1, sunScale: 0.8 },
   materials: NIGHT_MATERIALS,
+  // M6-03：建築表面改用 slab／facade 圖樣，夜間只把底色調暗。
   patterns: {
-    floorPanel: { base: 0.55, variation: 0.05, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
-    wallPanel: { base: 0.55, variation: 0.07, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
-    towerPanel: { base: 0.55, variation: 0.08, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
-    coverPanel: { base: 0.5, variation: 0.08, seamWidth: 0.035, gridLevel: 0.09, gridWidth: 0.02, glowAlbedo: 1, seamDark: 0.55 },
-    hexPlate: { base: 0.5, lineLevel: 0.2, fillLevel: 0.08 },
-    stationPanel: { base: 0.55, variation: 0.06, seamWidth: 0.035, glowAlbedo: 1, seamDark: 0.55 },
-    // 晴空市區（M4-03）的白色帷幕牆在夜間換成深色窗間牆（與錨點站相同的處理）。
-    cityFacade: { base: 0.55, spandrel: 0.4 },
-    // 冷卻核心（M5-04a）的白色隔熱牆與結霜面，同樣的處理。
-    frostPanel: { base: 0.6 },
+    floorPanel: { base: 0.55 },
+    wallPanel: { base: 0.55 },
+    towerPanel: { base: 0.55 },
+    coverPanel: { base: 0.5 },
+    deckPlate: { base: 0.5 },
+    stationPanel: { base: 0.55 },
+    concreteSlab: { base: 0.55 },
+    cityPaving: { base: 0.55 },
+    cityFacade: { base: 0.5, litChance: 0.4 },
+    frostPanel: { base: 0.55 },
     iceSheet: { base: 0.6 },
-    // 熔爐工區（M5-04b）的白色機台板。
-    forgePanel: { base: 0.6 },
-    // 穹頂花園（M5-04c）的暖白牆板。
-    gardenPanel: { base: 0.6 },
+    forgePanel: { base: 0.55 },
+    gardenPanel: { base: 0.55 },
   },
 };
 
-// ── 錨點站（M4-02）────────────────────────────────────
-// 以晴空為基礎：站內是白色面板，太陽稍低、半球光提高（太陽 + 天光的總量不變，受光上限不變），讓兩翼與天花板下不會
-// 落入硬陰影（柔和的頂光）。天空：氣態巨星移到正北方（觀景窗正前方）低空、放大；碎晶航跡斜切過觀景窗；霧變淡，
-// 窗外的停泊臂與遠處碎晶看得清楚。材質與圖樣不覆寫（切換不重新生成貼圖）。
+// ── 錨點站（M4-02；M6-03 重調）──────────────────────────
+// 早晨的高塔：太陽較低、帶金色，從側面照進中庭；天光偏冷，石牆的背光面仍看得清楚。氣態巨星在正北方（觀景窗正前方）。
 export const STATION_LOOK: LookProfile = {
   ...DAYLIGHT_LOOK,
   id: 'station',
   label: '錨點站',
   lighting: {
     ...DAYLIGHT_LOOK.lighting,
-    hemiSky: 0xd4e2f2,
-    hemiGround: 0xa4a6a8,
-    hemiIntensity: 1.5,
-    sunIntensity: 1.2,
-    sunAzimuth: 200,
-    sunElevation: 70,
+    hemiSky: 0xb4c9e4,
+    hemiGround: 0x9c8b74,
+    hemiIntensity: 1.55,
+    sunColor: 0xffe8c8,
+    sunIntensity: 2.15,
+    sunAzimuth: 222,
+    sunElevation: 52,
   },
-  environment: { intensity: 0.14 },
+  environment: { intensity: 0.18 },
   sky: {
     ...DAYLIGHT_LOOK.sky,
-    zenith: 0x2f6fc4,
-    horizon: 0xdce8f6,
-    fogColor: 0xc8d6e6,
-    fogDensity: 0.0017,
-    structureHazeLow: 0.5,
-    structureHazeHigh: 0.16,
+    zenith: 0x2a5c9c,
+    horizon: 0xe8d9c4,
+    fogColor: 0xbcbcba,
+    fogDensity: 0.0019,
+    structureHazeLow: 0.55,
+    structureHazeHigh: 0.2,
     planetAzimuth: 4,
     planetElevation: 15,
-    planetRadius: 19,
-    planetStrength: 0.95,
+    planetRadius: 21,
+    planetStrength: 0.92,
     planetBands: 14,
-    planetHaze: 0.18,
-    beltStrength: 0.55,
+    planetHaze: 0.2,
+    beltStrength: 0.4,
     beltTilt: 17,
     beltAzimuth: 300,
     beltWidth: 3.2,
-    beltSparkle: 0.7,
+    beltSparkle: 0.45,
+    cloudCover: 0.46,
   },
-  post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.28 },
+  post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.38 },
   materials: {},
   patterns: {},
 };
 
-// ── 晴空市區（M4-03）──────────────────────────────────
-// 以晴空為基礎：崩落的城市區塊在日光下——天空更藍、地平線更白，淺霧（比晴空略濃、偏冷），遠景高樓融入霧色；
-// 氣態巨星在東北方中空、較大，碎晶航跡斜切過天頂。太陽稍高（街谷裡的陰影較短），半球光略強（白牆的背光面不會太暗）；
-// 太陽 + 天光總量與晴空相近（受光上限不變，M2-00 定標）。材質與圖樣不覆寫（切換不重新生成貼圖）。
+// ── 晴空市區（M4-03；M6-03 重調）────────────────────────
+// 傍晚前的金色斜陽：街谷一半在光裡、一半在藍色陰影裡，遠方高樓融進暖灰色的薄霧，雲層較厚。
 export const SKY_CITY_LOOK: LookProfile = {
   ...DAYLIGHT_LOOK,
   id: 'skyCity',
   label: '晴空市區',
   lighting: {
     ...DAYLIGHT_LOOK.lighting,
-    hemiSky: 0xc4dcf4,
-    hemiGround: 0x9a9890,
-    hemiIntensity: 1.25,
-    sunIntensity: 1.55,
-    sunAzimuth: 225,
-    sunElevation: 58,
+    hemiSky: 0xacc4e6,
+    hemiGround: 0x968b7c,
+    hemiIntensity: 1.35,
+    sunColor: 0xffe2b8,
+    sunIntensity: 2.6,
+    sunAzimuth: 232,
+    sunElevation: 44,
   },
-  environment: { intensity: 0.13 },
+  environment: { intensity: 0.15 },
   sky: {
     ...DAYLIGHT_LOOK.sky,
-    zenith: 0x3a82da,
-    horizon: 0xe8f0f8,
-    ground: 0xd8e2ec,
-    gradientPower: 0.46,
-    fogColor: 0xcfdbe8,
-    fogDensity: 0.0034,
-    structureColor: 0x9aa6b4,
-    structureHazeLow: 0.66,
-    structureHazeHigh: 0.28,
-    windowIntensity: 0.2,
+    zenith: 0x3568a6,
+    horizon: 0xeed9b8,
+    ground: 0xcdbca0,
+    gradientPower: 0.42,
+    fogColor: 0xc4b9a8,
+    fogDensity: 0.0046,
+    structureColor: 0x8c8d90,
+    structureHazeLow: 0.72,
+    structureHazeHigh: 0.34,
     planetAzimuth: 48,
     planetElevation: 27,
-    planetRadius: 14,
-    planetStrength: 0.92,
+    planetRadius: 15,
+    planetStrength: 0.85,
     planetBands: 12,
-    planetHaze: 0.24,
-    beltStrength: 0.48,
+    planetHaze: 0.3,
+    beltStrength: 0.34,
     beltTilt: 34,
     beltAzimuth: 140,
     beltWidth: 2.8,
-    beltSparkle: 0.6,
+    cloudCover: 0.56,
+    cloudScale: 1.3,
   },
-  post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.3 },
+  post: { ...DAYLIGHT_LOOK.post },
   materials: {},
   patterns: {},
 };
@@ -494,6 +529,10 @@ export const LOOK_RANGES = {
     beltAzimuth: [0, 360],
     beltWidth: [0.1, 20],
     beltSparkle: [0, 1],
+    cloudCover: [0, 1],
+    cloudSoftness: [0.02, 1],
+    cloudScale: [0.1, 6],
+    cloudSpeed: [0, 0.1],
   },
   post: {
     exposure: [0.1, 4],
@@ -503,6 +542,9 @@ export const LOOK_RANGES = {
     bloomRadius: [0, 1],
     vignetteOffset: [0, 1],
     vignetteDarkness: [0, 1],
+    gradeContrast: [0.5, 1.6],
+    gradeSaturation: [0, 2],
+    gradeAmount: [0, 1],
   },
   holo: { intensity: [0, 8], backgroundAlpha: [0, 1], scanAmount: [0, 1] },
   fx: { rim: [0, 1], speedLineEdge: [0, 1], speedLineOpacity: [0, 1] },
@@ -527,7 +569,7 @@ export function validateLookProfile(p: LookProfile, ctx?: LookValidationContext)
       const range = ranges[key];
       if (range) {
         if (!isNum(v) || v < range[0] || v > range[1]) errors.push(`${name}.${key} = ${String(v)} 超出 ${range[0]}–${range[1]}`);
-      } else if (/color|Color|^zenith$|^horizon$|^ground$|^hemi(Sky|Ground)$/.test(key) && !isColor(v)) {
+      } else if (/color|Color|^zenith$|^horizon$|^ground$|^hemi(Sky|Ground)$|^cloudShade$|^grade(Shadow|Highlight)$/.test(key) && !isColor(v)) {
         errors.push(`${name}.${key} 不是合法顏色`);
       }
     }

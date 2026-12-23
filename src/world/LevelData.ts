@@ -69,6 +69,8 @@ export interface TrimeshPrimitive extends PrimitiveBase {
   indices: readonly number[];
   /** 選填的頂點 UV（公尺，u/v 攤平，與 vertices 一一對應；M4-01：半管的弧長 UV，避免曲面拉伸）。 */
   uvs?: readonly number[];
+  /** 選填的頂點法線（與 vertices 一一對應；M6-03：葉叢、曲面的平滑著色）。省略時每個三角形平面著色。 */
+  normals?: readonly number[];
   size?: Vec3Tuple;
 }
 

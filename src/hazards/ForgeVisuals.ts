@@ -76,7 +76,7 @@ export class ForgeHazardVisuals {
     let n = 0;
     for (const b of this.sys.belts) n += this.count(b.size, b.dir);
     if (n > 0) {
-      this.arrows = new THREE.InstancedMesh(chevron(), this.o.material('glowCyan', FORGE_VISUAL_OWNER), n);
+      this.arrows = new THREE.InstancedMesh(chevron(), this.o.material('lampWarm', FORGE_VISUAL_OWNER), n);
       this.arrows.name = 'forge-belts';
       this.arrows.frustumCulled = false;
       this.arrows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

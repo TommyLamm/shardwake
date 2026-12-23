@@ -8,7 +8,11 @@
 // - 生成以 generator 函式逐列 yield（generatePatternSteps），主執行緒備援可以分批執行、不產生長任務；
 //   Worker 與 generatePattern() 用同一個 generator 跑到底，像素完全相同。
 // - 標誌字樣（編號、警示標語、廠商標記）用內建 5 × 7 點陣字型（純資料），不需要 Canvas 與字型，Worker 內也能生成。
+// - 建築表面（M6-03）：slab（大小不一的石材與裝甲板）與 facade（石造樓面）在 archPatterns.ts。
+import { facadePixels, slabPixels, type FacadePattern, type SlabPattern } from '@/world/archPatterns';
 import { GREYBOX_CONFIG, makeGridPixels, type GreyboxConfig } from '@/world/Greybox';
+
+export type { FacadePattern, SlabPattern } from '@/world/archPatterns';
 
 /** 預設 tile 尺寸（m；與 LevelBuilder 的世界 UV 相同）。 */
 export const DEFAULT_TILE_METERS = GREYBOX_CONFIG.tileMeters;
@@ -253,37 +257,6 @@ export interface GunPattern {
   seed: number;
 }
 
-/** 帷幕牆立面（M4-03，晴空市區的高樓）：窗格（深色玻璃，上亮下暗的天空反射）、白色直櫺與樓板帶、偶爾拉下的百葉、
- * 樓板帶上的青色細燈。玻璃與框架分開粗糙度與金屬度（打包在 A 的 alpha 與 B 的金屬度）。 */
-export interface FacadePattern {
-  kind: 'facade';
-  /** 窗格寬（m，需能整除 tile）與樓層高（m，需能整除 tile）。 */
-  bayW: number;
-  floorH: number;
-  /** 直櫺寬與樓板帶高（m）。 */
-  mullion: number;
-  spandrel: number;
-  /** 框架亮度（0–1）。 */
-  base: number;
-  /** 玻璃顏色（sRGB hex）與每片亮度變化（±）。 */
-  glassColor: number;
-  glassVariation: number;
-  /** 玻璃的天空反射漸層（上緣變亮的比例）。 */
-  reflect: number;
-  /** 拉下百葉的窗格比例（較亮、粗糙）。 */
-  blinds: number;
-  /** 樓板帶上青色燈線的比例與線寬（m）。 */
-  glowChance: number;
-  glowWidth: number;
-  bump: number;
-  /** 粗糙度倍率：框架／玻璃；金屬度倍率：框架／玻璃。 */
-  roughPanel: number;
-  roughGlass: number;
-  metalPanel: number;
-  metalGlass: number;
-  seed: number;
-}
-
 export type PatternSpec =
   | PanelPattern
   | HexPattern
@@ -296,7 +269,8 @@ export type PatternSpec =
   | ConcretePattern
   | DetailPattern
   | GunPattern
-  | FacadePattern;
+  | FacadePattern
+  | SlabPattern;
 
 export type PatternKind = PatternSpec['kind'];
 
@@ -698,6 +672,17 @@ interface Layers {
   glow: Uint8Array;
   height: Float32Array;
   hasGlow: boolean;
+}
+
+/** 建築圖樣（archPatterns.ts）寫像素的介面：高度直接寫、其他通道用 write（數值 0–1）。 */
+export interface LayerWriter {
+  readonly size: number;
+  readonly height: Float32Array;
+  write(index: number, r: number, g: number, b: number, rough: number, metal: number, glow: number): void;
+}
+
+function layerWriter(L: Layers): LayerWriter {
+  return { size: L.size, height: L.height, write: (i, r, g, b, rough, metal, glow) => writePixel(L, i, r, g, b, rough, metal, glow) };
 }
 
 function allocLayers(size: number): Layers {
@@ -1209,64 +1194,6 @@ function* detailPixels(p: DetailPattern, size: number, out: Uint8Array): Generat
   }
 }
 
-function* facadePixels(p: FacadePattern, L: Layers, tile: number): Generator<void, void> {
-  const size = L.size;
-  const px = tile / size;
-  const cols = Math.max(1, Math.round(tile / p.bayW));
-  const rowsN = Math.max(1, Math.round(tile / p.floorH));
-  const bw = tile / cols;
-  const fh = tile / rowsN;
-  const [gr, gg, gb] = rgb(p.glassColor);
-  yield* rows(size, (y) => {
-    // v 往上為正（LevelBuilder 的牆面 UV：v = 世界高度）；dv = 樓層內高度。
-    const v = (y + 0.5) * px;
-    const j = Math.floor(v / fh);
-    const dv = v - j * fh;
-    const cj = mod(j, rowsN);
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) * px;
-      const i = Math.floor(u / bw);
-      const du = u - i * bw;
-      const ci = mod(i, cols);
-      // 樓板帶在樓層底部（spandrel 高），直櫺在窗格兩側。
-      const mull = lineMask(Math.min(du, bw - du), p.mullion * 2, px);
-      const band = dv < p.spandrel ? 1 : lineMask(Math.min(dv - p.spandrel, fh - dv), p.mullion * 1.4, px);
-      const frame = Math.max(mull, band);
-      const pane = hash2(ci, cj, p.seed);
-      const blind = hash2(cj, ci, p.seed + 3) < p.blinds;
-      // 玻璃：每片亮度不同，上緣較亮（天空反射）；百葉是淺灰橫紋。
-      const t = clamp01((dv - p.spandrel) / Math.max(1e-6, fh - p.spandrel));
-      let gl = 1 + (pane - 0.5) * 2 * p.glassVariation + (t - 0.5) * p.reflect;
-      let r = gr * gl;
-      let g = gg * gl;
-      let b = gb * gl;
-      let rough = p.roughGlass;
-      let metal = p.metalGlass;
-      if (blind && t > 0.35) {
-        const slat = 0.75 + 0.1 * Math.sin((dv / 0.06) * Math.PI * 2);
-        r = g = b = 0.62 * slat;
-        rough = (p.roughGlass + p.roughPanel) * 0.5;
-        metal = p.metalPanel;
-      }
-      const n = (hash2(x, y, p.seed + 7) - 0.5) * 0.03;
-      const fa = p.base + n;
-      // 樓板帶上的燈線（每樓層一道，依窗格欄的比例出現）。
-      const lit = hash2(ci >> 1, cj, p.seed + 11) < p.glowChance;
-      const glowLine = lit ? lineMask(Math.abs(dv - p.spandrel * 0.5), p.glowWidth, px) : 0;
-      r = r * (1 - frame) + fa * frame;
-      g = g * (1 - frame) + fa * frame;
-      b = b * (1 - frame) + fa * frame;
-      rough = rough * (1 - frame) + p.roughPanel * frame;
-      metal = metal * (1 - frame) + p.metalPanel * frame;
-      // 高度：框架凸出、玻璃內凹，樓板帶最外。
-      const h = 0.4 + frame * 0.5 + (dv < p.spandrel ? 0.1 : 0);
-      const idx = y * size + x;
-      L.height[idx] = h;
-      writePixel(L, idx, r, g, b, rough, metal, glowLine);
-    }
-  });
-}
-
 /** 圖樣的 tile 尺寸（m）：細節層、槍模與物件圖樣用自己的 tile，其他用呼叫端的 tileMeters。 */
 export function patternTile(spec: PatternSpec, tileMeters = DEFAULT_TILE_METERS): number {
   if ('tile' in spec && typeof spec.tile === 'number' && spec.tile > 0) return spec.tile;
@@ -1317,7 +1244,11 @@ export function* generatePatternSteps(spec: PatternSpec, size: number, tileMeter
       bump = spec.bump;
       break;
     case 'facade':
-      yield* facadePixels(spec, L, tile);
+      yield* facadePixels(spec, layerWriter(L));
+      bump = spec.bump;
+      break;
+    case 'slab':
+      yield* slabPixels(spec, layerWriter(L));
       bump = spec.bump;
       break;
     case 'detail':

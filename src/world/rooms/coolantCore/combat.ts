@@ -41,8 +41,8 @@ export function coolPumps(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-w', -12, 8, 2, 1, 1.1, 'S', 3);
   k.spawn('north', -8, -13).spawn('north', 3, -13).spawn('east', 12, -8, 3).spawn('east', 12, 8, 3);
   k.spawn('west', -12, 6, 3).spawn('center', -9, -3).spawn('center', 8, 0).spawn('south', -12, 13.5);
-  k.sign('循環泵站', '流量 100%・壓力正常', [0, 10, -14.85], 0, 2, SIGN.cyan);
-  k.sign('結冰中庭', undefined, [14.85, 8, 0], -90, 1.1, SIGN.white);
+  k.sign('循環泵站', '流量 100%・壓力正常', [0, 10, -14.85], 0, 2, SIGN.main);
+  k.sign('結冰中庭', undefined, [14.85, 8, 0], -90, 1.1, SIGN.plain);
   k.zone('terrace-e', '東平台', [9, 3, -13], [15, 7, 12], { pos: [12, 3, 0], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -62,7 +62,7 @@ export function coolRacks(cfg?: RoomKitConfig): RoomModule {
   [-11, -3, 5].forEach((z, i) => {
     k.rack(`rack-${i}-a`, -1.5, z, 5, 1.2, 'S');
     k.rack(`rack-${i}-b`, 5.5, z, 4, 1.2, 'N');
-    k.sign(`冷櫃列 ${'ABC'[i]}`, undefined, [-1.5, 3.3, z + 0.7], 0, 0.42, i === 1 ? SIGN.orange : SIGN.cyan);
+    k.sign(`冷櫃列 ${'ABC'[i]}`, undefined, [-1.5, 3.3, z + 0.7], 0, 0.42, i === 1 ? SIGN.warn : SIGN.main);
   });
   k.ice('lane-n', -4, -9, 7.5, -5);
   k.ice('lane-s', -4, -1, 7.5, 3);
@@ -74,8 +74,8 @@ export function coolRacks(cfg?: RoomKitConfig): RoomModule {
   k.pump('pump-1', 10, -14.5, 'x', 'S');
   k.spawn('north', -4, -14).spawn('north', 5, -14).spawn('west', -10.5, -12, 4.5).spawn('west', -10.5, 4, 4.5);
   k.spawn('east', 10, 7).spawn('east', 10, 13).spawn('center', 1.5, -7);
-  k.sign('資料冷櫃', '備援節點 12・離線', [0, 9, -16.85], 0, 2.2, SIGN.cyan);
-  k.sign('↑ 檢修步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.white);
+  k.sign('資料冷櫃', '備援節點 12・離線', [0, 9, -16.85], 0, 2.2, SIGN.main);
+  k.sign('↑ 檢修步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.plain);
   k.zone('gantry', '檢修步道', [-13, 4.5, -16], [-8, 8, 7], { pos: [-10.5, 4.5, -6], yaw: 0 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -108,8 +108,8 @@ export function coolCatwalk(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', 14, -11, 2.4, 1, 1.1, 'S');
   k.spawn('deck', 13, -2, 6).spawn('deck', 6, -6, 6).spawn('lower', 6, 8).spawn('lower', 12, 4).spawn('lower', -3, 6);
   k.spawn('west', -15, -5).spawn('west', -10, -11);
-  k.sign('高架管廊', '主幹管・−80 °C', [0, 13, -12.85], 0, 2.2, SIGN.cyan);
-  k.sign('↓ 低層結冰', undefined, [16.85, 9, 6], -90, 0.9, SIGN.orange);
+  k.sign('高架管廊', '主幹管・−80 °C', [0, 13, -12.85], 0, 2.2, SIGN.main);
+  k.sign('↓ 低層結冰', undefined, [16.85, 9, 6], -90, 0.9, SIGN.warn);
   k.zone('deck', '高架管廊', [2, 6, -9], [17, 10, 1], { pos: [8, 6, -3], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -162,10 +162,10 @@ export function coolBasin(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -6, -24).spawn('north', 6, -24).spawn('west', -21, -18, 6).spawn('west', -21, 2, 6);
   k.spawn('east', 21, -16, 4).spawn('east', 21, -6, 4).spawn('south', -18, 24).spawn('south', 14, 24);
   k.spawn('center', -14, 0).spawn('center', 14, 2).spawn('center', 0, 11).spawn('north', 0, -21);
-  k.sign('凍結蓄水池', '總循環槽・水位 0%', [0, 18, -26.85], 0, 3.2, SIGN.cyan);
-  k.sign('塔 A', '熱交換', [-13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('塔 B', '熱交換', [13, 7, -11.9], 0, 1.4, SIGN.white);
-  k.sign('排放順序 A→C→B→D', undefined, [26.85, 8, 10], -90, 0.8, SIGN.orange);
+  k.sign('凍結蓄水池', '總循環槽・水位 0%', [0, 18, -26.85], 0, 3.2, SIGN.main);
+  k.sign('塔 A', '熱交換', [-13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('塔 B', '熱交換', [13, 7, -11.9], 0, 1.4, SIGN.plain);
+  k.sign('排放順序 A→C→B→D', undefined, [26.85, 8, 10], -90, 0.8, SIGN.warn);
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -8], yaw: 90 });
   k.zone('bridge', '熱交換天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
@@ -223,9 +223,9 @@ export function coolRavine(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -8, -28).spawn('north', 7, -28).spawn('west', -17, -24, 6).spawn('west', -17, 4, 6);
   k.spawn('east', 17, -8, 6).spawn('east', 17, 18, 6).spawn('center', -6, -8).spawn('center', 6, 9);
   k.spawn('center', 0, 0).spawn('ledge', 19, -6, 12).spawn('south', 7, 28).spawn('north', 5, -18);
-  k.sign('冷凝峽谷', '第二循環・回流段', [0, 18, -30.85], 0, 3, SIGN.cyan);
-  k.sign('−120 °C', '超低溫管段', [-20.85, 16, 14], 90, 2, SIGN.white);
-  k.sign('排放中勿停留', undefined, [20.85, 16, 6], -90, 1.4, SIGN.orange);
+  k.sign('冷凝峽谷', '第二循環・回流段', [0, 18, -30.85], 0, 3, SIGN.main);
+  k.sign('−120 °C', '超低溫管段', [-20.85, 16, 14], 90, 2, SIGN.plain);
+  k.sign('排放中勿停留', undefined, [20.85, 16, 6], -90, 1.4, SIGN.warn);
   k.zone('balcony-w', '西陽台', [-21, 6, -30], [-14, 10, 30], { pos: [-17.5, 6, -12], yaw: -90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: -90 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
@@ -251,7 +251,7 @@ export function coolReactor(cfg?: RoomKitConfig): RoomModule {
   // 槽道中央的冷凝筒（可爬上去當高點）。
   k.box('condenser', 'cityTrim', [-12, 0, -1.8], [5, 3.2, 1.8]);
   k.deco('condenser-shell', 'coolTank', [-11.5, 0.5, -1.86], [4.5, 2.6, 1.86]);
-  k.deco('condenser-band', 'glowCyan', [-12.02, 1.5, -1.9], [5.02, 1.62, 1.9]);
+  k.deco('condenser-band', 'trimBrass', [-12.02, 1.5, -1.9], [5.02, 1.62, 1.9]);
   k.coverAt(-4, 0, 17, 3.6, 'N');
   k.coverAt(-4, 0, 17, 3.6, 'S');
   k.terrace('mezz', -25, -23, 0, -17, 9, { edges: ['S', 'E'] });
@@ -277,10 +277,10 @@ export function coolReactor(cfg?: RoomKitConfig): RoomModule {
   k.spawn('bench-n', -12, -10, 3).spawn('bench-n', 8, -11, 3).spawn('bench-s', -12, 11, 3).spawn('bench-s', 14, 11, 3);
   k.spawn('trench', -19, 0).spawn('trench', 14, 0).spawn('north', -10, -15.5).spawn('mezz', -18, -20, 9);
   k.spawn('mezz', -6, -20, 9).spawn('south', -9, 20).spawn('south', 10, 21);
-  k.sign('主冷卻機房', '冷凝筒 01・滿載', [9, 14, -22.85], 0, 2.2, SIGN.cyan);
-  k.sign('側噴口啟用中', undefined, [0, 11, 22.85], 180, 1.5, SIGN.orange);
-  k.sign('機台北', undefined, [-24.6, 6, -10], 90, 0.8, SIGN.white);
-  k.sign('機台南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.white);
+  k.sign('主冷卻機房', '冷凝筒 01・滿載', [9, 14, -22.85], 0, 2.2, SIGN.main);
+  k.sign('側噴口啟用中', undefined, [0, 11, 22.85], 180, 1.5, SIGN.warn);
+  k.sign('機台北', undefined, [-24.6, 6, -10], 90, 0.8, SIGN.plain);
+  k.sign('機台南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [-25, 9, -23], [0, 13, -17], { pos: [-14, 9, -20], yaw: 180 });
   k.zone('bench-s', '南機台', [-21, 3, 6], [18, 7, 14], { pos: [0, 3, 10], yaw: 0 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });

@@ -248,7 +248,7 @@ describe('1000 個種子', () => {
       maxMs = Math.max(maxMs, m.ms.total);
       const errs = validateLevelData(m.data, Object.keys(LEVEL_MATERIAL_TABLE));
       expect(errs, `${seed}: ${errs.slice(0, 3).join('；')}`).toEqual([]);
-      const seals = m.data.primitives.filter((p) => p.id && /^r\d+-seal-/.test(p.id) && !p.id.endsWith('-glow'));
+      const seals = m.data.primitives.filter((p) => p.id && /^r\d+-seal-/.test(p.id) && !p.flags?.noCollide); // 橫肋、警示條與燈是無碰撞的飾條
       expect(seals.length, `${seed}`).toBe(m.layout.sealed.length);
       // M4-05：Boss 大門後方接上競技場（不再封門；閘門是執行期的物件），競技場在 Boss 預留空間內。
       expect(m.data.primitives.some((p) => p.id === `r${m.layout.bossDoor.room}-bossdoor-boss`)).toBe(false);

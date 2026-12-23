@@ -43,6 +43,8 @@ export interface Spawn {
 export interface Level {
   readonly id: string;
   readonly name: string;
+  /** 關卡資料（由 LevelData 建立的關卡才有；用來計算環境光遮蔽）。 */
+  readonly data?: LevelData;
   build(ctx: LevelContext): void | Promise<void>;
   dispose(): void;
   /** 出生點；id 省略時為第一個出生點。 */
@@ -212,6 +214,7 @@ export class LevelManager implements GameSystem {
         throw err;
       }
       physics.syncQueries();
+      this.options.visuals?.occlusion?.(level.data ?? null);
       // M4-01：等程序貼圖生成完成（Worker 非同步）再回報載入完成，避免第一個畫面出現占位的中性貼圖。
       if (options.waitForVisuals !== false) await this.options.visuals?.whenReady?.();
       this._current = level;
@@ -235,6 +238,7 @@ export class LevelManager implements GameSystem {
     level.dispose();
     this.root?.removeFromParent();
     this.root = null;
+    this.options.visuals?.occlusion?.(null);
     // M4-01：釋放關卡專屬的材質與程序貼圖（其他關卡或共用的保留）。
     this.options.visuals?.releaseOwner?.(level.id);
     this.options.bus?.emit('level:unloaded', { id: level.id });

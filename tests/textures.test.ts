@@ -81,7 +81,7 @@ describe('程序貼圖（M4-01）', () => {
   });
 
   it('通道打包：A = albedo RGB + 粗糙度、B = 法線 XY + 金屬度 + 線性發光；細節層只有 A', () => {
-    const layers = generatePattern(PATTERNS.floorPanel, 32, 5);
+    const layers = generatePattern(PATTERNS.cityFacade, 128, 10); // 立面的窗有發光遮罩
     const packed = packLayers(layers);
     for (const i of [0, 77, 512, 1023]) {
       const j = i * 4;
@@ -178,11 +178,11 @@ describe('TextureCache（M4-01）', () => {
     const gen = vi.fn(syncGenerator);
     const cache = new TextureCache(cfg, 1, gen);
     cache.setMaxAnisotropy(8);
-    const t = cache.acquire(PATTERNS.hexPlate, 'a');
+    const t = cache.acquire(PATTERNS.deckPlate, 'a');
     const d = cache.acquire(DETAIL_PATTERN, 'b', 'detail');
     expect(cache.setQuality({ env: 64, detail: 32, object: 32, anisotropy: 16 })).toBe(true);
     await cache.whenReady();
-    expect(cache.acquire(PATTERNS.hexPlate, 'a')).toBe(t);
+    expect(cache.acquire(PATTERNS.deckPlate, 'a')).toBe(t);
     expect(t.size).toBe(64);
     expect(t.a.image.width).toBe(64);
     expect(d.size).toBe(32);
@@ -240,7 +240,7 @@ describe('Worker 與主執行緒（M4-01）', () => {
     };
     const jobs = new TextureJobs({ useWorker: true, sliceMs: 4, maxWorkers: 1 }, () => fake as unknown as Worker);
     expect(jobs.mode).toBe('worker');
-    const r = await jobs.generate(PATTERNS.hexPlate, 16, 5);
+    const r = await jobs.generate(PATTERNS.deckPlate, 16, 5);
     expect(r.via).toBe('main');
     expect(jobs.mode).toBe('main');
     expect(jobs.stats.workerErrors).toBe(1);
@@ -267,7 +267,9 @@ describe('表面著色器（M4-01）', () => {
     expect(out.fragment).not.toContain('#include <map_fragment>');
     expect(out.fragment).not.toContain('#include <normal_fragment_maps>');
     expect(out.fragment).toContain('totalEmissiveRadiance *= swG');
-    expect(surfaceCacheKey()).toBe('sw-surface:v1');
+    expect(out.fragment).not.toContain('#include <aomap_fragment>');
+    expect(out.fragment).toContain('swAoMap');
+    expect(surfaceCacheKey()).toBe('sw-surface:v2');
     expect(() => patchSurfaceShader(std.vertexShader, 'void main() {}')).toThrow(/找不到/);
   });
 

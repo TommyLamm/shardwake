@@ -13,6 +13,7 @@
 //   lootSpots（寶箱、補給、需要抓鉤或跑牆才到得了的隱藏點）、grappleAnchors（抓鉤點）、wallRunSurfaces（可跑牆的牆面）、
 //   floorLevels（可走的樓層高度）、encounterBudget（M3-03 的威脅值預算）。
 // 純資料與純函式（幾何包圍盒用 LevelBuilder 的世界幾何計算），可無頭測試。
+import type { LevelMaterialId } from '@/world/MaterialDefs';
 import type { SpawnArea, SpawnAreaPoint } from '@/encounters/spawnPoints';
 import { primitiveWorldGeometry } from '@/world/LevelBuilder';
 import {
@@ -355,7 +356,7 @@ export function roomSpawnArea(m: RoomModule, t: RoomTransform = IDENTITY_TRANSFO
 // ── 封住連接點（預覽；M4-04 的封牆模組沿用）──────────────────
 
 /**
- * 封住一個連接點的基本體：門洞內的封板（橘色警示條紋的鐵捲門）與上方的發光邊（不影響門洞外的空間）。
+ * 封住一個連接點的基本體：門洞內的封板（鋼製閘門：橫肋、下緣一道警示條）與上方一盞短的橘燈（不影響門洞外的空間）。
  * 封板厚度 = 牆厚，貼齊邊界面。
  */
 export function connectorSeal(c: RoomConnector, cfg: RoomKitConfig = ROOM_KIT_CONFIG, idPrefix = 'seal-'): LevelPrimitive[] {
@@ -366,18 +367,22 @@ export function connectorSeal(c: RoomConnector, cfg: RoomKitConfig = ROOM_KIT_CO
   const cz = c.pos[2] - dz * (t / 2);
   const sx = along ? c.width : t;
   const sz = along ? t : c.width;
-  const glowW = along ? c.width : 0.08;
-  const glowD = along ? 0.08 : c.width;
+  // 貼在封板室內側的飾條：高度 [y0, y1]、凸出 depth。
+  const band = (tag: string, material: LevelMaterialId, y0: number, y1: number, depth: number, inset = 0): LevelPrimitive => ({
+    id: `${idPrefix}${c.id}-${tag}`,
+    type: 'box',
+    material,
+    pos: [c.pos[0] - dx * (t + depth / 2), c.pos[1] + (y0 + y1) / 2, c.pos[2] - dz * (t + depth / 2)],
+    size: [along ? c.width - inset * 2 : depth, y1 - y0, along ? depth : c.width - inset * 2],
+    flags: { noCollide: true },
+  });
+  const ribs: LevelPrimitive[] = [];
+  for (let y = 1.3, i = 0; y < c.height - 0.6; y += 0.75, i++) ribs.push(band(`rib${i}`, 'trimDark', y, y + 0.12, 0.07, 0.1));
   return [
-    { id: `${idPrefix}${c.id}`, type: 'box', material: 'hazard', pos: [cx, c.pos[1] + c.height / 2, cz], size: [sx, c.height, sz] },
-    {
-      id: `${idPrefix}${c.id}-glow`,
-      type: 'box',
-      material: 'glowOrange',
-      pos: [c.pos[0] - dx * (t + 0.05), c.pos[1] + c.height - 0.15, c.pos[2] - dz * (t + 0.05)],
-      size: [glowW, 0.12, glowD],
-      flags: { noCollide: true },
-    },
+    { id: `${idPrefix}${c.id}`, type: 'box', material: 'cover', pos: [cx, c.pos[1] + c.height / 2, cz], size: [sx, c.height, sz] },
+    band('kick', 'hazard', 0.35, 0.75, 0.05),
+    ...ribs,
+    band('glow', 'glowOrange', c.height - 0.24, c.height - 0.18, 0.08, c.width * 0.36),
   ];
 }
 

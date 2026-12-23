@@ -2,7 +2,7 @@
 // 組出 RoomModule，同時登記給生成器驗證用的標記（掩體站位、抓鉤點、跑牆面、寶物點、生成點）。
 // 座標與方向見 RoomFormat.ts（模組 local 空間，邊界 x ∈ ±size.x/2、y ∈ [0, size.y]、z ∈ ±size.z/2，-Z 為北）。
 // 外殼（shell）：地板（頂面 y = 0）、四面邊界牆（牆厚 ROOM_KIT_CONFIG.wallThickness，在邊界內側，連接點處開門洞）、頂部隱形天頂、
-// 牆腳發光線、門框發光條與牆頂簷口。牆一律從地面到邊界頂，所以邊界面除了門洞以外都是封閉的。
+// 石造門框、基座、壁柱、腰線與牆頂簷口（M6-03）。牆一律從地面到邊界頂，所以邊界面除了門洞以外都是封閉的。
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import type { Checkpoint, CylinderPrimitive, LevelLabel, LevelPrimitive, NavLink, PrimitiveFlags, SpawnPoint, Vec3Tuple, Zone } from '@/world/LevelData';
 import {
@@ -23,9 +23,12 @@ import {
   type TrainLine,
   type WallRunSurface,
 } from '@/world/rooms/RoomFormat';
+import { Rng } from '@/core/Rng';
+import { leafBlob, mergeMeshes, plantSeed } from '@/world/rooms/domeGarden/plants';
+import { grappleVisuals, hullMesh, propPrimitive, type PropMesh } from '@/world/rooms/props';
 
-/** 看板顏色（全息字）：青（主色）、橘（警示）、白、洋紅（少量）。 */
-export const SIGN = { cyan: 0x9ff4ff, orange: 0xffb070, white: 0xe8f2ff, magenta: 0xff9cf4 } as const;
+/** 看板顏色（M6-03：刻在深色金屬牌上的字）：象牙白（主色）、琥珀（警示）、淺白、灰青（少量）。 */
+export const SIGN = { main: 0xeadfc8, warn: 0xe8a35c, plain: 0xf0ece0, accent: 0xa8cfca } as const;
 
 export interface ShellOptions {
   floor?: LevelMaterialId;
@@ -144,7 +147,7 @@ export class RoomKit {
     return dir === 'N' ? -this.hz + t : dir === 'S' ? this.hz - t : dir === 'W' ? -this.hx + t : this.hx - t;
   }
 
-  /** 外殼：地板、四面邊界牆（含門洞）、天頂、牆腳發光線、門框發光條、簷口。所有連接點要先用 door() 加好。 */
+  /** 外殼：地板、四面邊界牆（含門洞）、天頂、門框、基座、壁柱、腰線、簷口。所有連接點要先用 door() 加好。 */
   shell(o: ShellOptions = {}): this {
     const { hx, hz, H, t } = this;
     const floor = o.floor ?? 'cityPaving';
@@ -172,6 +175,13 @@ export class RoomKit {
       if (flags) this.box(id, mat, min, max, flags);
       else this.box(id, mat, min, max);
     };
+    // 牆面浮雕（M6-03）：貼在牆內側、凸出 depth 公尺的裝飾，無碰撞（跑牆與射擊照舊以牆面計算）。
+    const relief = (u0: number, u1: number, y0: number, y1: number, depth: number, mat: LevelMaterialId): void => {
+      if (u1 - u0 < 0.02 || y1 - y0 < 0.02 || y1 > H) return;
+      const f0 = plane + inward * (t - 0.05);
+      const f1 = plane + inward * (t + depth);
+      this.deco(null, mat, ns ? [u0, y0, Math.min(f0, f1)] : [Math.min(f0, f1), y0, u0], ns ? [u1, y1, Math.max(f0, f1)] : [Math.max(f0, f1), y1, u1]);
+    };
     const opens = this.connectors
       .filter((c) => c.dir === d)
       .map((c) => ({ c, u: ns ? c.pos[0] : c.pos[2] }))
@@ -184,19 +194,18 @@ export class RoomKit {
       span(u0, u1, c.pos[1] + c.height, H, material, `lintel-${c.id}`);
       span(u0, u1, 0, c.pos[1], material, `sill-${c.id}`);
       cursor = u1;
-      // 門框：兩側與門楣的青色發光條（牆面內側、門洞外，無碰撞）。
-      const f = plane + inward * (t + 0.03);
-      const g = 0.12;
+      // 門框（M6-03）：石造門柱與門楣、黃銅內緣、門楣上的一盞暖色燈。都在門洞外側，無碰撞。
       const y0 = c.pos[1];
       const y1 = c.pos[1] + c.height;
-      const strip = (uu0: number, uu1: number, yy0: number, yy1: number): void => {
-        const min: Vec3Tuple = ns ? [uu0, yy0, Math.min(f, f + inward * 0.06)] : [Math.min(f, f + inward * 0.06), yy0, uu0];
-        const max: Vec3Tuple = ns ? [uu1, yy1, Math.max(f, f + inward * 0.06)] : [Math.max(f, f + inward * 0.06), yy1, uu1];
-        this.deco(null, 'glowCyan', min, max);
-      };
-      strip(u0 - 0.35, u0 - 0.35 + g, y0, y1 + 0.35);
-      strip(u1 + 0.35 - g, u1 + 0.35, y0, y1 + 0.35);
-      strip(u0 - 0.35, u1 + 0.35, y1 + 0.35, y1 + 0.35 + g);
+      const J = 0.6;
+      relief(u0 - J, u0 - 0.06, y0, y1 + 0.1, 0.3, 'trimStone');
+      relief(u1 + 0.06, u1 + J, y0, y1 + 0.1, 0.3, 'trimStone');
+      relief(u0 - J - 0.2, u1 + J + 0.2, y1 + 0.1, y1 + 0.75, 0.4, 'trimStone');
+      relief(u0 - J - 0.35, u1 + J + 0.35, y1 + 0.75, y1 + 0.9, 0.5, 'trimDark');
+      relief(u0 - 0.06, u0, y0, y1, 0.12, 'trimBrass');
+      relief(u1, u1 + 0.06, y0, y1, 0.12, 'trimBrass');
+      relief(u0 - 0.06, u1 + 0.06, y1, y1 + 0.06, 0.12, 'trimBrass');
+      relief(u - 1.1, u + 1.1, y1 + 0.36, y1 + 0.46, 0.44, 'lampWarm');
     }
     span(cursor, hi, 0, H, material, `wall-${d}-${this.seq++}`);
     // 牆頂簷口：結構色橫帶（略凸出牆面）。
@@ -207,21 +216,33 @@ export class RoomKit {
       const max: Vec3Tuple = ns ? [hi, H - 0.2, Math.max(f0, f1)] : [Math.max(f0, f1), H - 0.2, hi];
       this.box(`cornice-${d}`, 'cityTrim', min, max);
     }
-    // 牆腳的青色發光線（門洞處斷開）。
-    const fb = plane + inward * (t + 0.02);
-    let c0 = lo;
-    const base = (u0: number, u1: number): void => {
-      if (u1 - u0 < 0.2) return;
-      const min: Vec3Tuple = ns ? [u0, 0.22, Math.min(fb, fb + inward * 0.05)] : [Math.min(fb, fb + inward * 0.05), 0.22, u0];
-      const max: Vec3Tuple = ns ? [u1, 0.3, Math.max(fb, fb + inward * 0.05)] : [Math.max(fb, fb + inward * 0.05), 0.3, u1];
-      this.deco(null, 'glowCyan', min, max);
+    if (cornice > 0) relief(lo, hi, H - cornice - 0.35, H - cornice, 0.2, 'trimStone');
+    // 牆面分段（M6-03）：石材基座、每 6–10 m 一道壁柱、每 5 m 一道腰線；門洞兩側各留一段。
+    const inside = ns ? [lo + t, hi - t] : [lo, hi];
+    const top = H - Math.max(cornice, 0.2) - 0.35;
+    const G = 1.3;
+    const segment = (a0: number, a1: number, y0: number, y1: number): void => {
+      if (a1 - a0 < 1.2 || y1 - y0 < 1) return;
+      if (y0 < 0.01) relief(a0, a1, 0, 0.75, 0.13, 'trimStone');
+      for (let y = 5; y < y1 - 1; y += 5) if (y > y0 + 0.2) relief(a0, a1, y, y + 0.4, 0.13, 'trimStone');
     };
+    let cur = inside[0]!;
     for (const { c, u } of opens) {
-      if (c.pos[1] > 0.5) continue;
-      base(c0, u - c.width / 2 - 0.5);
-      c0 = u + c.width / 2 + 0.5;
+      const g0 = u - c.width / 2 - G;
+      const g1 = u + c.width / 2 + G;
+      segment(cur, g0, 0, top);
+      segment(g0, g1, c.pos[1] + c.height + 1.2, top);
+      if (c.pos[1] > 2) segment(g0, g1, 0, c.pos[1] - 0.8);
+      cur = g1;
     }
-    base(c0, hi);
+    segment(cur, inside[1]!, 0, top);
+    const n = Math.max(2, Math.round((inside[1]! - inside[0]!) / 8));
+    for (let i = 0; i <= n; i++) {
+      const u = inside[0]! + 0.55 + ((inside[1]! - inside[0]! - 1.1) * i) / n;
+      const door = opens.find(({ c, u: du }) => Math.abs(u - du) < c.width / 2 + G + 0.5);
+      if (!door) relief(u - 0.5, u + 0.5, 0, top, 0.2, 'trimStone');
+      else relief(u - 0.5, u + 0.5, door.c.pos[1] + door.c.height + 1.2, top, 0.2, 'trimStone');
+    }
   }
 
   /** 高處連接點的門口平台：從邊界面往內 depth（不含牆厚）、寬 = 門寬 + 2 × margin，頂面 = 門口高度。 */
@@ -246,11 +267,11 @@ export class RoomKit {
 
   // ── 積木 ───────────────────────────────────────────
 
-  /** 平台（樓板厚 thickness，頂面 y）＋ 邊緣的青色發光線（沿 edges 指定的邊）。solid = 從地面實心堆到 y（例如台座）。 */
+  /** 平台（樓板厚 thickness，頂面 y）＋ 邊緣的黃銅收邊（沿 edges 指定的邊）。solid = 從地面實心堆到 y（例如台座）。 */
   terrace(id: string, x0: number, z0: number, x1: number, z1: number, y: number, o: { material?: LevelMaterialId; thickness?: number; solid?: boolean; edges?: ConnectorDir[]; glow?: LevelMaterialId } = {}): this {
     const th = o.solid ? y : (o.thickness ?? 0.6);
     this.box(id, o.material ?? 'cityTerrace', [Math.min(x0, x1), y - th, Math.min(z0, z1)], [Math.max(x0, x1), y, Math.max(z0, z1)]);
-    const gm = o.glow ?? 'glowCyan';
+    const gm = o.glow ?? 'trimBrass';
     for (const e of o.edges ?? []) {
       const xa = Math.min(x0, x1);
       const xb = Math.max(x0, x1);
@@ -288,8 +309,8 @@ export class RoomKit {
     if (axis === 'x') {
       this.box(`${id}-deck`, 'cityGlass', [a, y - 0.15, at - hw], [b, y, at + hw]);
       for (const s of [-1, 1]) this.box(`${id}-beam${s}`, 'cityTrim', [a, y - 0.75, at + s * hw - (s > 0 ? 0.35 : 0)], [b, y - 0.15, at + s * hw + (s < 0 ? 0.35 : 0)]);
-      this.deco(null, 'glowCyan', [a, y - 0.78, at - hw - 0.02], [b, y - 0.7, at - hw + 0.02]);
-      this.deco(null, 'glowCyan', [a, y - 0.78, at + hw - 0.02], [b, y - 0.7, at + hw + 0.02]);
+      this.deco(null, 'trimBrass', [a, y - 0.78, at - hw - 0.02], [b, y - 0.7, at - hw + 0.02]);
+      this.deco(null, 'trimBrass', [a, y - 0.78, at + hw - 0.02], [b, y - 0.7, at + hw + 0.02]);
       if (rails) {
         this.railing(`${id}-rail-a`, 'x', a, b, at - hw + 0.05, y);
         this.railing(`${id}-rail-b`, 'x', a, b, at + hw - 0.05, y);
@@ -297,8 +318,8 @@ export class RoomKit {
     } else {
       this.box(`${id}-deck`, 'cityGlass', [at - hw, y - 0.15, a], [at + hw, y, b]);
       for (const s of [-1, 1]) this.box(`${id}-beam${s}`, 'cityTrim', [at + s * hw - (s > 0 ? 0.35 : 0), y - 0.75, a], [at + s * hw + (s < 0 ? 0.35 : 0), y - 0.15, b]);
-      this.deco(null, 'glowCyan', [at - hw - 0.02, y - 0.78, a], [at - hw + 0.02, y - 0.7, b]);
-      this.deco(null, 'glowCyan', [at + hw - 0.02, y - 0.78, a], [at + hw + 0.02, y - 0.7, b]);
+      this.deco(null, 'trimBrass', [at - hw - 0.02, y - 0.78, a], [at - hw + 0.02, y - 0.7, b]);
+      this.deco(null, 'trimBrass', [at + hw - 0.02, y - 0.78, a], [at + hw + 0.02, y - 0.7, b]);
       if (rails) {
         this.railing(`${id}-rail-a`, 'z', a, b, at - hw + 0.05, y);
         this.railing(`${id}-rail-b`, 'z', a, b, at + hw - 0.05, y);
@@ -308,7 +329,7 @@ export class RoomKit {
   }
 
   /**
-   * 懸浮軌道：沿 axis 的導軌樑（頂面 y，寬 1.6 m，可站上去、底面可抓鉤），頂面兩側青色導光條、每 spacing 公尺一根支柱（到地面 groundY）。
+   * 懸浮軌道：沿 axis 的導軌樑（頂面 y，寬 1.6 m，可站上去、底面可抓鉤），頂面兩側黃銅導軌、每 spacing 公尺一根支柱（到地面 groundY）。
    * pylons = false 時是懸空的磁浮段（兩端靠牆）。
    */
   rail(id: string, axis: 'x' | 'z', from: number, to: number, at: number, y: number, o: { spacing?: number; groundY?: number; pylons?: boolean } = {}): this {
@@ -317,12 +338,12 @@ export class RoomKit {
     const w = 0.8;
     if (axis === 'x') {
       this.box(`${id}-beam`, 'cityTrim', [a, y - 1, at - w], [b, y, at + w]);
-      this.deco(null, 'glowCyan', [a, y, at - w], [b, y + 0.05, at - w + 0.12]);
-      this.deco(null, 'glowCyan', [a, y, at + w - 0.12], [b, y + 0.05, at + w]);
+      this.deco(null, 'trimBrass', [a, y, at - w], [b, y + 0.05, at - w + 0.12]);
+      this.deco(null, 'trimBrass', [a, y, at + w - 0.12], [b, y + 0.05, at + w]);
     } else {
       this.box(`${id}-beam`, 'cityTrim', [at - w, y - 1, a], [at + w, y, b]);
-      this.deco(null, 'glowCyan', [at - w, y, a], [at - w + 0.12, y + 0.05, b]);
-      this.deco(null, 'glowCyan', [at + w - 0.12, y, a], [at + w, y + 0.05, b]);
+      this.deco(null, 'trimBrass', [at - w, y, a], [at - w + 0.12, y + 0.05, b]);
+      this.deco(null, 'trimBrass', [at + w - 0.12, y, a], [at + w, y + 0.05, b]);
     }
     if (o.pylons !== false) {
       const sp = o.spacing ?? 12;
@@ -358,7 +379,7 @@ export class RoomKit {
     this.box(`${id}-rim-e`, 'cityPlanter', [xb - rw, y, za + rw], [xb, y + rim, zb - rw]);
     this.deco(`${id}-tile`, 'cityPool', [xa + rw, y, za + rw], [xb - rw, y + 0.02, zb - rw]);
     this.deco(`${id}-water`, 'cityWater', [xa + rw, y + rim - 0.2, za + rw], [xb - rw, y + rim - 0.16, zb - rw]);
-    this.deco(null, 'glowCyan', [xa + rw, y + rim - 0.24, za + rw - 0.02], [xb - rw, y + rim - 0.2, za + rw]);
+    this.deco(null, 'trimBrass', [xa + rw, y + rim - 0.24, za + rw - 0.02], [xb - rw, y + rim - 0.2, za + rw]);
     return this;
   }
 
@@ -369,14 +390,56 @@ export class RoomKit {
     const za = Math.min(z0, z1);
     const zb = Math.max(z0, z1);
     this.box(id, 'cityPlanter', [xa, 0, za], [xb, h, zb]);
-    this.box(`${id}-hedge`, 'cityFoliage', [xa + 0.15, h, za + 0.15], [xb - 0.15, h + 0.45, zb - 0.15]);
+    // 綠籬：碰撞是一個盒子，看到的是葉叢（M6-03）。
+    this.box(`${id}-hedge`, 'cityFoliage', [xa + 0.15, h, za + 0.15], [xb - 0.15, h + 0.45, zb - 0.15], { noRender: true });
+    this.hedge(xa + 0.1, za + 0.1, xb - 0.1, zb - 0.1, h);
     if (coverSide) this.coverAt((xa + xb) / 2, (za + zb) / 2, xb - xa, zb - za, coverSide);
     return this;
   }
 
-  /** 掩體塊（石墨色鋼板，橘色接縫）：中心 (x, z)、尺寸、高；coverSide = 站位在掩體的哪一側。 */
+  /** 葉叢：一排大小不一的葉團，蓋住 [x0, x1] × [z0, z1]、高約 0.55 m。無碰撞。 */
+  hedge(x0: number, z0: number, x1: number, z1: number, y: number): this {
+    const rng = new Rng(plantSeed(`${this.id}:hedge:${this.seq}`));
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const long = Math.max(w, d);
+    const wide = Math.min(w, d);
+    const rowsN = Math.max(1, Math.round(wide / 1.1));
+    const n = Math.max(2, Math.round(long / 0.9));
+    const blobs = [];
+    for (let j = 0; j < rowsN; j++) {
+      for (let i = 0; i < n; i++) {
+        const a = -long / 2 + (long * (i + 0.5)) / n + rng.range(-0.1, 0.1);
+        const b = -wide / 2 + (wide * (j + 0.5)) / rowsN;
+        const px = (x0 + x1) / 2 + (w >= d ? a : b);
+        const pz = (z0 + z1) / 2 + (w >= d ? b : a);
+        const ra = (long / n) * 0.68;
+        const rb = (wide / rowsN) * 0.56;
+        blobs.push(leafBlob(px, y + 0.12, pz, w >= d ? ra : rb, rng.range(0.32, 0.5), w >= d ? rb : ra, rng));
+      }
+    }
+    return this.prop('cityFoliage', mergeMeshes(blobs), 'hedge');
+  }
+
+  /** 裝飾網格（無碰撞、不進導航）。 */
+  prop(material: LevelMaterialId, m: PropMesh, kind = 'prop', pos: Vec3Tuple = [0, 0, 0], yaw = 0): this {
+    this.P.push(propPrimitive(this.nid(kind), material, m, pos, yaw));
+    return this;
+  }
+
+  /** 掩體塊（厚鋼板，底座與頂蓋略凸出）：中心 (x, z)、尺寸、高；coverSide = 站位在掩體的哪一側。 */
   cover(id: string, x: number, z: number, w: number, d: number, h: number, coverSide?: ConnectorDir, y = 0): this {
     this.box(id, 'cover', [x - w / 2, y, z - d / 2], [x + w / 2, y + h, z + d / 2]);
+    // 底座、頂蓋與側肋：凸出 5 cm，讓輪廓有層次。
+    const o = 0.05;
+    this.deco(null, 'trimDark', [x - w / 2 - o, y, z - d / 2 - o], [x + w / 2 + o, y + 0.16, z + d / 2 + o]);
+    this.deco(null, 'trimDark', [x - w / 2 - o, y + h - 0.12, z - d / 2 - o], [x + w / 2 + o, y + h + 0.015, z + d / 2 + o]);
+    const ribs = Math.max(1, Math.round(Math.max(w, d) / 1.6));
+    for (let i = 0; i <= ribs; i++) {
+      const u = -0.5 + i / ribs;
+      if (w >= d) this.deco(null, 'trimDark', [x + u * (w - 0.18) - 0.09, y + 0.16, z - d / 2 - o * 0.7], [x + u * (w - 0.18) + 0.09, y + h - 0.12, z + d / 2 + o * 0.7]);
+      else this.deco(null, 'trimDark', [x - w / 2 - o * 0.7, y + 0.16, z + u * (d - 0.18) - 0.09], [x + w / 2 + o * 0.7, y + h - 0.12, z + u * (d - 0.18) + 0.09]);
+    }
     if (coverSide) this.coverAt(x, z, w, d, coverSide, y);
     return this;
   }
@@ -390,16 +453,22 @@ export class RoomKit {
     return this;
   }
 
-  /** 懸浮車（深色車身 + 玻璃艙 + 青色燈條，可當掩體）：沿 axis 的長車身。 */
+  /** 懸浮車（可當掩體）：沿 axis 的長車身。 */
   vehicle(id: string, x: number, z: number, axis: 'x' | 'z', coverSide?: ConnectorDir, y = 0): this {
     const L = 4.4;
     const W = 2;
     const sx = axis === 'x' ? L : W;
     const sz = axis === 'x' ? W : L;
-    this.box(`${id}-body`, 'cityTrim', [x - sx / 2, y + 0.35, z - sz / 2], [x + sx / 2, y + 1.15, z + sz / 2]);
-    this.box(`${id}-cab`, 'cityGlass', [x - sx / 2 + (axis === 'x' ? 1 : 0.2), y + 1.15, z - sz / 2 + (axis === 'x' ? 0.2 : 1)], [x + sx / 2 - (axis === 'x' ? 1 : 0.2), y + 1.75, z + sz / 2 - (axis === 'x' ? 0.2 : 1)]);
-    this.deco(null, 'glowCyan', [x - sx / 2 - 0.02, y + 0.42, z - sz / 2 - 0.02], [x + sx / 2 + 0.02, y + 0.5, z + sz / 2 + 0.02]);
-    this.deco(null, 'cityAccent', [x - sx / 2 + 0.1, y + 0.3, z - sz / 2 + 0.1], [x + sx / 2 - 0.1, y + 0.36, z + sz / 2 - 0.1]);
+    this.box(`${id}-body`, 'cityTrim', [x - sx / 2, y + 0.35, z - sz / 2], [x + sx / 2, y + 1.15, z + sz / 2], { noRender: true });
+    this.box(`${id}-cab`, 'cityGlass', [x - sx / 2 + (axis === 'x' ? 1 : 0.2), y + 1.15, z - sz / 2 + (axis === 'x' ? 0.2 : 1)], [x + sx / 2 - (axis === 'x' ? 1 : 0.2), y + 1.75, z + sz / 2 - (axis === 'x' ? 0.2 : 1)], { noRender: true });
+    // 外觀（M6-03）：流線車身、深色底盤、座艙與前後燈。車頭朝 +X（axis = x）或 −Z。
+    const yaw = axis === 'x' ? 0 : 90;
+    const at: Vec3Tuple = [x, y, z];
+    this.prop('cityTrain', hullMesh([[-2.2, 0.62, 0.6, 0.95], [-1.9, 0.92, 0.48, 1.12], [-0.4, 1, 0.45, 1.16], [1.2, 0.98, 0.45, 1.08], [1.95, 0.84, 0.48, 0.92], [2.2, 0.6, 0.55, 0.76]], 0.16), 'car', at, yaw);
+    this.prop('trimDark', hullMesh([[-1.8, 0.78, 0.3, 0.5], [0, 0.86, 0.28, 0.5], [1.8, 0.74, 0.3, 0.5]], 0.08), 'car', at, yaw);
+    this.prop('trimDark', hullMesh([[-1.55, 0.62, 1.05, 1.2], [-0.9, 0.74, 1.05, 1.68], [0.35, 0.72, 1.05, 1.7], [1.35, 0.6, 1, 1.12]], 0.14), 'car', at, yaw);
+    this.prop('lampWarm', hullMesh([[2.12, 0.5, 0.66, 0.7], [2.2, 0.48, 0.66, 0.7]], 0.01), 'car', at, yaw);
+    this.prop('glowOrange', hullMesh([[-2.21, 0.5, 0.78, 0.82], [-2.14, 0.52, 0.78, 0.82]], 0.01), 'car', at, yaw);
     if (coverSide) this.coverAt(x, z, sx, sz, coverSide, y);
     return this;
   }
@@ -412,7 +481,7 @@ export class RoomKit {
     const zb = Math.max(z0, z1);
     this.box(id, material, [xa, y0, za], [xb, y1, zb]);
     if (y1 - y0 > 4) this.box(`${id}-crown`, 'cityTrim', [xa - 0.25, y1 - 0.8, za - 0.25], [xb + 0.25, y1, zb + 0.25]);
-    this.deco(null, 'glowCyan', [xa - 0.27, y1 - 0.86, za - 0.27], [xb + 0.27, y1 - 0.8, zb + 0.27]);
+    this.deco(null, 'trimBrass', [xa - 0.27, y1 - 0.86, za - 0.27], [xb + 0.27, y1 - 0.8, zb + 0.27]);
     return this;
   }
 
@@ -429,23 +498,25 @@ export class RoomKit {
   }
 
   /** 全息招牌：看板 + 背後的深色框（無碰撞）。yaw：0 = 字面朝 +Z。 */
-  sign(text: string, sub: string | undefined, pos: Vec3Tuple, yaw: number, height = 1.6, color: number = SIGN.cyan): this {
+  sign(text: string, sub: string | undefined, pos: Vec3Tuple, yaw: number, height = 1.6, color: number = SIGN.main): this {
     const l: LevelLabel = { text, pos, yaw, height, color };
     if (sub) l.sub = sub;
     this.labels.push(l);
     return this;
   }
 
-  /** 抓鉤點（發光錨，1 m 立方）＋ 選擇性的吊桿（往上到 rodTop）。 */
+  /** 抓鉤點（發光的碎晶，碰撞為 1 m 立方）＋ 選擇性的吊桿（往上到 rodTop）。 */
   grapple(id: string, x: number, y: number, z: number, rodTop?: number): this {
-    this.box(`grapple-${id}`, 'grapple', [x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y + 0.5, z + 0.5]);
+    // 碰撞是 1 m 的盒子；看到的是一枚碎晶與外圈的金屬環（M6-03）。
+    this.box(`grapple-${id}`, 'grapple', [x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y + 0.5, z + 0.5], { noRender: true });
+    this.P.push(...grappleVisuals(`grapple-${id}`, [x, y, z]));
     if (rodTop !== undefined && rodTop > y + 0.6) this.box(`grapple-${id}-rod`, 'cityTrim', [x - 0.07, y + 0.5, z - 0.07], [x + 0.07, rodTop, z + 0.07]);
     this.grappleAnchors.push({ id, pos: [x, y, z] });
     return this;
   }
 
   /**
-   * 跑牆面板：貼在 dir 面的牆內側（厚 0.25 m，青色發光線的面板），沿面座標 u0 → u1、高 y0 → y1；登記跑牆面標記。
+   * 跑牆面板：貼在 dir 面的牆內側（厚 0.25 m，塗裝裝甲板），沿面座標 u0 → u1、高 y0 → y1；登記跑牆面標記。
    */
   runPanel(id: string, dir: ConnectorDir, u0: number, u1: number, y0: number, y1: number): this {
     const f = this.inner(dir);
@@ -504,7 +575,21 @@ export class RoomKit {
 
   // ── 完成 ───────────────────────────────────────────
 
+  /** 貼牆的看板往內推，露在壁柱（凸出 0.2 m）與腰線前面（M6-03）。 */
+  private mountSigns(): void {
+    const off = this.t + 0.34;
+    for (const l of this.labels) {
+      const y = ((l.yaw % 360) + 360) % 360;
+      // yaw 0 = 字面朝 +Z（掛在北牆）、180 = 南牆、90 = 西牆、270 = 東牆。
+      if (y === 0 && l.pos[2] < -this.hz + off) l.pos = [l.pos[0], l.pos[1], -this.hz + off];
+      else if (y === 180 && l.pos[2] > this.hz - off) l.pos = [l.pos[0], l.pos[1], this.hz - off];
+      else if (y === 90 && l.pos[0] < -this.hx + off) l.pos = [-this.hx + off, l.pos[1], l.pos[2]];
+      else if (y === 270 && l.pos[0] > this.hx - off) l.pos = [this.hx - off, l.pos[1], l.pos[2]];
+    }
+  }
+
   build(meta: RoomMeta): RoomModule {
+    this.mountSigns();
     const first = this.connectors[0];
     let spawn = meta.spawn;
     if (!spawn && first) {

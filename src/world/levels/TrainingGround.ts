@@ -370,11 +370,11 @@ function buildGlowStrips(): LevelPrimitive[] {
     [0.22, 0.3, 'base'],
   ] as const) {
     P.push(
-      strip(`glow-wall-n-${tag}`, 'glowCyan', [-80, y0, -80], [80, y1, -80 + t]),
-      strip(`glow-wall-s-${tag}`, 'glowCyan', [-80, y0, 80 - t], [80, y1, 80]),
-      strip(`glow-wall-w-${tag}`, 'glowCyan', [-80, y0, -80], [-80 + t, y1, 80]),
-      strip(`glow-wall-e-${tag}`, 'glowCyan', [80 - t, y0, tag === 'base' ? BOSS_ARENA.entranceZ[1] : -80], [80, y1, 80]),
-      ...(tag === 'base' ? [strip('glow-wall-e-base-n', 'glowCyan', [80 - t, y0, -80], [80, y1, BOSS_ARENA.entranceZ[0]])] : []),
+      strip(`glow-wall-n-${tag}`, 'trimBrass', [-80, y0, -80], [80, y1, -80 + t]),
+      strip(`glow-wall-s-${tag}`, 'trimBrass', [-80, y0, 80 - t], [80, y1, 80]),
+      strip(`glow-wall-w-${tag}`, 'trimBrass', [-80, y0, -80], [-80 + t, y1, 80]),
+      strip(`glow-wall-e-${tag}`, 'trimBrass', [80 - t, y0, tag === 'base' ? BOSS_ARENA.entranceZ[1] : -80], [80, y1, 80]),
+      ...(tag === 'base' ? [strip('glow-wall-e-base-n', 'trimBrass', [80 - t, y0, -80], [80, y1, BOSS_ARENA.entranceZ[0]])] : []),
     );
   }
   // 跑牆長廊（內側牆面 x = -37／-31）：頂緣與牆腳。
@@ -383,8 +383,8 @@ function buildGlowStrips(): LevelPrimitive[] {
     [0.3, 0.38, 'base'],
   ] as const) {
     P.push(
-      strip(`glow-wallrun-w-${tag}`, 'glowMagenta', [-37, y0, -10], [-37 + t, y1, 30]),
-      strip(`glow-wallrun-e-${tag}`, 'glowMagenta', [-31 - t, y0, -10], [-31, y1, 30]),
+      strip(`glow-wallrun-w-${tag}`, 'trimBrass', [-37, y0, -10], [-37 + t, y1, 30]),
+      strip(`glow-wallrun-e-${tag}`, 'trimBrass', [-31 - t, y0, -10], [-31, y1, 30]),
     );
   }
   // Z 字牆板：包住頂緣的細條（與牆板同旋轉）。
@@ -395,7 +395,7 @@ function buildGlowStrips(): LevelPrimitive[] {
     P.push({
       id: `glow-zigzag-${i}`,
       type: 'box',
-      material: 'glowMagenta',
+      material: 'trimBrass',
       pos: [x, zz.baseY + zz.height - 0.05, zz.firstZ - i * zz.spacing],
       size: [zz.thickness + 0.04, 0.12, zz.length + 0.02],
       rot: [0, left ? -zz.tiltDeg : zz.tiltDeg, 0],
@@ -408,18 +408,18 @@ function buildGlowStrips(): LevelPrimitive[] {
     P.push({
       id: `glow-slide-${side < 0 ? 'w' : 'e'}`,
       type: 'ramp',
-      material: 'glowCyan',
+      material: 'trimBrass',
       pos: [s.x + side * (s.width / 2 - 0.08), 0.03, s.lowZ - s.run / 2],
       size: [0.16, s.rise, s.run],
       thickness: 0.06,
       flags: { noCollide: true },
     });
   }
-  P.push(strip('glow-slide-deck', 'glowCyan', [s.x - s.width / 2, s.rise, s.lowZ - s.run - 0.16], [s.x + s.width / 2, s.rise + 0.03, s.lowZ - s.run]));
+  P.push(strip('glow-slide-deck', 'trimBrass', [s.x - s.width / 2, s.rise, s.lowZ - s.run - 0.16], [s.x + s.width / 2, s.rise + 0.03, s.lowZ - s.run]));
   // 半管：兩側唇緣的內緣（x = 9 ± 5，高 5.5 m）。
   for (const side of [-1, 1] as const) {
     const x0 = side < 0 ? 9 - 5 - 0.14 : 9 + 5;
-    P.push(strip(`glow-halfpipe-${side < 0 ? 'w' : 'e'}`, 'glowCyan', [x0, 5.5, -45], [x0 + 0.14, 5.53, -5]));
+    P.push(strip(`glow-halfpipe-${side < 0 ? 'w' : 'e'}`, 'trimBrass', [x0, 5.5, -45], [x0 + 0.14, 5.53, -5]));
   }
   // 攀爬測試牆：南側（面向出生點）的頂緣，標出可攀的邊緣。
   CLIMB_WALL_HEIGHTS.forEach((h, i) => {
@@ -429,8 +429,8 @@ function buildGlowStrips(): LevelPrimitive[] {
   // 浮台：南北兩側的上緣。
   const plat = (id: string, x0: number, x1: number): void => {
     P.push(
-      strip(`glow-${id}-s`, 'glowMagenta', [x0, PLATFORM_TOP - 0.1, 36], [x1, PLATFORM_TOP + 0.01, 36 + t]),
-      strip(`glow-${id}-n`, 'glowMagenta', [x0, PLATFORM_TOP - 0.1, 30 - t], [x1, PLATFORM_TOP + 0.01, 30]),
+      strip(`glow-${id}-s`, 'trimBrass', [x0, PLATFORM_TOP - 0.1, 36], [x1, PLATFORM_TOP + 0.01, 36 + t]),
+      strip(`glow-${id}-n`, 'trimBrass', [x0, PLATFORM_TOP - 0.1, 30 - t], [x1, PLATFORM_TOP + 0.01, 30]),
     );
   };
   plat('platform-start', 24, 29);
@@ -450,15 +450,15 @@ function buildGlowStrips(): LevelPrimitive[] {
     ] as const) {
       const x = tx + cx * 3;
       const z = tz + cz * 3;
-      P.push(strip(`glow-tower-${h}-${cx}${cz}`, 'glowCyan', [x - 0.08, 0, z - 0.08], [x + 0.08, h, z + 0.08]));
+      P.push(strip(`glow-tower-${h}-${cx}${cz}`, 'trimBrass', [x - 0.08, 0, z - 0.08], [x + 0.08, h, z + 0.08]));
     }
   }
   // 出生平台外緣（平台 12 × 12、高 0.3）。
   P.push(
-    strip('glow-spawn-s', 'glowCyan', [-6, 0.22, 68], [6, 0.31, 68 + t]),
-    strip('glow-spawn-n', 'glowCyan', [-6, 0.22, 56 - t], [6, 0.31, 56]),
-    strip('glow-spawn-w', 'glowCyan', [-6 - t, 0.22, 56], [-6, 0.31, 68]),
-    strip('glow-spawn-e', 'glowCyan', [6, 0.22, 56], [6 + t, 0.31, 68]),
+    strip('glow-spawn-s', 'trimBrass', [-6, 0.22, 68], [6, 0.31, 68 + t]),
+    strip('glow-spawn-n', 'trimBrass', [-6, 0.22, 56 - t], [6, 0.31, 56]),
+    strip('glow-spawn-w', 'trimBrass', [-6 - t, 0.22, 56], [-6, 0.31, 68]),
+    strip('glow-spawn-e', 'trimBrass', [6, 0.22, 56], [6 + t, 0.31, 68]),
   );
   // AI 測試區跳台的頂緣（橘）：南、西兩側有跳躍連結。
   const ledge = AI_TEST_AREA.ledge;
@@ -484,11 +484,11 @@ function buildGlowStrips(): LevelPrimitive[] {
 function buildLabels(): LevelLabel[] {
   const fz = RANGE_FIRING_LINE_Z;
   const L: LevelLabel[] = [
-    { text: '碎晶航跡 SHARDWAKE', sub: '疾行者訓練場', pos: [0, 6, 46], yaw: 0, height: 1.4, color: 0x9ff4ff },
+    { text: '碎晶航跡 SHARDWAKE', sub: '疾行者訓練場', pos: [0, 6, 46], yaw: 0, height: 1.4, color: 0xeadfc8 },
     { text: '靶場', sub: '10／25／50／75 m', pos: [RANGE_LANE_X, 7, fz + 4], yaw: 0, height: 1.4 },
-    { text: '射擊線', pos: [-75, 1.4, fz - 0.5], yaw: 0, height: 0.6, color: 0xffc080 },
+    { text: '射擊線', pos: [-75, 1.4, fz - 0.5], yaw: 0, height: 0.6, color: 0xe8b070 },
     ...RANGE_DISTANCES.map(
-      (d): LevelLabel => ({ text: `${d} m`, pos: [-75, 1.4, fz - d], yaw: 0, height: 0.8, color: 0xffc080 }),
+      (d): LevelLabel => ({ text: `${d} m`, pos: [-75, 1.4, fz - d], yaw: 0, height: 0.8, color: 0xe8b070 }),
     ),
     { text: '跑牆長廊', sub: '長 40 m・高 6 m', pos: [-34, 8, 31], yaw: 0, height: 1.2 },
     { text: 'Z 字牆板', sub: '下方深坑：掉落會回到檢查點', pos: [-34, 8, -16], yaw: 0, height: 1.2 },
@@ -501,12 +501,12 @@ function buildLabels(): LevelLabel[] {
     ),
     { text: '浮台群', sub: '間距 4／7／10／14 m（二段跳或 Dash）', pos: [50, 9, 33], yaw: 0, height: 1.2 },
     { text: '無人機戰區', sub: 'AI 測試區：調參面板「AI」生成敵人', pos: [50, 7, 23], yaw: 0, height: 1.4 },
-    { text: '跳台', sub: '跳躍連結（南、西）', pos: [63, 3.6, -11.9], yaw: 0, height: 0.6, color: 0xffc080 },
+    { text: '跳台', sub: '跳躍連結（南、西）', pos: [63, 3.6, -11.9], yaw: 0, height: 0.6, color: 0xe8b070 },
     { text: '高塔', sub: '20／30／40 m・頂端抓鉤練習', pos: [50, 7, -35], yaw: 0, height: 1.3 },
     // 中央廣場的方向指示（面向出生平台）。
-    { text: '◀ 跑牆長廊・靶場', pos: [-14, 3.2, 30], yaw: 30, height: 0.8, color: 0xff9cf4 },
-    { text: '滑鏟長坡・半管 ▲', pos: [0, 3.6, 26], yaw: 0, height: 0.8, color: 0x9ff4ff },
-    { text: '戰區・浮台・高塔 ▶', pos: [14, 3.2, 30], yaw: -30, height: 0.8, color: 0xffc080 },
+    { text: '◀ 跑牆長廊・靶場', pos: [-14, 3.2, 30], yaw: 30, height: 0.8, color: 0xa8cfca },
+    { text: '滑鏟長坡・半管 ▲', pos: [0, 3.6, 26], yaw: 0, height: 0.8, color: 0xeadfc8 },
+    { text: '戰區・浮台・高塔 ▶', pos: [14, 3.2, 30], yaw: -30, height: 0.8, color: 0xe8b070 },
     ...bossArenaLabels(),
   ];
   let x = 29;

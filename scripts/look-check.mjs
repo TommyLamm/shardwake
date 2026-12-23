@@ -85,6 +85,13 @@ const VIEWS = {
   cityvault: { level: 'room:city-vault', feet: [0, 0, 10], yaw: 0, pitch: 6 },
   cityantechamber: { level: 'room:city-antechamber', feet: [0, 0, 16], yaw: 0, pitch: 5 },
   cityskyline: { level: 'room:city-plaza', feet: [10, 30, 30], yaw: 20, pitch: -6, freeze: true },
+  // M6-03：其他三個生態區（各取入口與戰鬥房）。
+  coolentry: { level: 'room:cool-entry', feet: [0, 1.5, 15], yaw: 0, pitch: 6 },
+  coolreactor: { level: 'room:cool-reactor', feet: [-14, 0, 20], yaw: 0, pitch: 8 },
+  forgeentry: { level: 'room:forge-entry', feet: [0, 1.5, 15], yaw: 0, pitch: 6 },
+  forgecrucible: { level: 'room:forge-crucible', feet: [0, 0, 24], yaw: 0, pitch: 8 },
+  gardenentry: { level: 'room:dome-entry', feet: [0, 1.5, 15], yaw: 0, pitch: 6 },
+  gardenplaza: { level: 'room:dome-court', feet: [0, 0, 11], yaw: 0, pitch: 8 },
   // 濕潤的池底與水面（反射太陽的最壞情況：第一版池底濕潤粗糙度 0.18 在發光 0 時最亮 3.4）。
   citypool: { level: 'room:city-plaza', feet: [-7, 0, 7], yaw: -45, pitch: -22 },
 };

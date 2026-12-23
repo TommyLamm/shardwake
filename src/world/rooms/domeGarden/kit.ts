@@ -26,6 +26,7 @@ export const GARDEN_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialI
   cityPlanter: 'gardenPlanter',
   cityFoliage: 'gardenLeaf',
   cityAccent: 'gardenAccent',
+  trimStone: 'gardenPlanter',
 };
 
 type LeafMaterial = 'gardenLeaf' | 'gardenLeafLight' | 'gardenBloom';
@@ -49,7 +50,7 @@ export class GardenKit extends RoomKit {
 
   /** 植物網格（無碰撞、不進導航網格）。 */
   private mesh(material: LevelMaterialId, m: PlantMesh, kind: string): this {
-    const p: TrimeshPrimitive = { id: `${kind}-${this.plantSeq++}`, type: 'trimesh', material, pos: [0, 0, 0], vertices: m.vertices, indices: m.indices, flags: { noCollide: true, noNav: true } };
+    const p: TrimeshPrimitive = { id: `${kind}-${this.plantSeq++}`, type: 'trimesh', material, pos: [0, 0, 0], vertices: m.vertices, indices: m.indices, ...(m.normals ? { normals: m.normals } : {}), flags: { noCollide: true, noNav: true } };
     this.P.push(p);
     return this;
   }
@@ -140,7 +141,7 @@ export class GardenKit extends RoomKit {
     const leaves: PlantMesh[] = [];
     const n = Math.max(2, Math.round(Math.max(w, d) / 1.2));
     for (const h of [0.75, 1.6, 2.5]) {
-      this.deco(null, 'glowCyan', [x - w / 2 - 0.02, y + h - 0.16, z - d / 2 - 0.02], [x + w / 2 + 0.02, y + h - 0.11, z + d / 2 + 0.02]);
+      this.deco(null, 'trimBrass', [x - w / 2 - 0.02, y + h - 0.16, z - d / 2 - 0.02], [x + w / 2 + 0.02, y + h - 0.11, z + d / 2 + 0.02]);
       if (h < 2.5) continue;
       for (let i = 0; i < n; i++) {
         const u = (i + 0.5) / n - 0.5;
@@ -157,7 +158,7 @@ export class GardenKit extends RoomKit {
     this.cyl(id, 'cityPlanter', x, z, diameter, y, y + 1, undefined, 24);
     this.cyl(`${id}-glass`, 'cityGlass', x, z, diameter - 0.2, y + 1, y + height - 0.5, undefined, 24);
     this.cyl(`${id}-cap`, 'cityTrim', x, z, diameter + 0.2, y + height - 0.5, y + height, undefined, 24);
-    this.cyl(null, 'glowCyan', x, z, diameter + 0.06, y + 0.86, y + 0.94, { noCollide: true }, 24);
+    this.cyl(null, 'trimBrass', x, z, diameter + 0.06, y + 0.86, y + 0.94, { noCollide: true }, 24);
     this.mesh('gardenLeafLight', fern(x, y + 1, z, diameter * 0.4, 1.2, this.rng(), 9), 'pod-fern');
     if (coverSide) this.coverAt(x, z, diameter, diameter, coverSide, y);
     return this;
@@ -169,14 +170,14 @@ export class GardenKit extends RoomKit {
   vine(id: string, pos: Vec3Tuple, target: Vec3Tuple, time: number, radius = 1.1): this {
     const [x, y, z] = pos;
     this.cyl(null, 'gardenLeafLight', x, z, radius * 2, y, y + 0.06, { noCollide: true }, 20);
-    this.cyl(null, 'glowMagenta', x, z, radius * 1.5, y, y + 0.08, { noCollide: true }, 20);
+    this.cyl(null, 'lampCool', x, z, radius * 1.5, y, y + 0.08, { noCollide: true }, 20);
     this.cyl(null, 'gardenLeaf', x, z, radius * 1.25, y, y + 0.1, { noCollide: true }, 20);
     this.fern(x, z, radius * 1.35, 0.5, y, 'gardenLeaf');
     // 落點：同色的圈（中間是地板色）。
     const [tx, ty, tz] = target;
-    this.cyl(null, 'glowMagenta', tx, tz, 2.2, ty, ty + 0.03, { noCollide: true }, 28);
+    this.cyl(null, 'lampCool', tx, tz, 2.2, ty, ty + 0.03, { noCollide: true }, 28);
     this.cyl(null, 'gardenDeck', tx, tz, 1.9, ty, ty + 0.04, { noCollide: true }, 28);
-    this.cyl(null, 'glowMagenta', tx, tz, 0.5, ty, ty + 0.05, { noCollide: true }, 16);
+    this.cyl(null, 'lampCool', tx, tz, 0.5, ty, ty + 0.05, { noCollide: true }, 16);
     // 弧線：沿彈道的小光點（指出方向與高度）。
     const v = launchVelocity({ x, y, z }, target, time, ARC_GRAVITY);
     for (let i = 1; i <= 5; i++) {
@@ -184,7 +185,7 @@ export class GardenKit extends RoomKit {
       const px = x + v.x * t;
       const py = y + v.y * t - (ARC_GRAVITY / 2) * t * t + 0.9;
       const pz = z + v.z * t;
-      this.deco(null, 'glowMagenta', [px - 0.06, py - 0.06, pz - 0.06], [px + 0.06, py + 0.06, pz + 0.06]);
+      this.deco(null, 'lampCool', [px - 0.06, py - 0.06, pz - 0.06], [px + 0.06, py + 0.06, pz + 0.06]);
     }
     this.vines.push({ id: `vine-${id}`, pos, radius, target, time });
     return this;

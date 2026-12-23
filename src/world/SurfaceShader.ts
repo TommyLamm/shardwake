@@ -1,6 +1,6 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v1`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v2`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
@@ -100,7 +100,21 @@ export const SURFACE_SHARED = {
   swDetailMap: { value: null } as THREE.IUniform<THREE.Texture | null>,
   /** 1 = 取樣細節層；0 = 省略（低畫質）。 */
   swDetailOn: { value: 1 } as THREE.IUniform<number>,
+  /** 環境光遮蔽（M6-03，world/OcclusionVolume.ts）：開闊度體積、原點、1 / 尺寸、(強度, 沿法線取樣距離 m, 最暗值, 0)。 */
+  swAoMap: { value: null } as THREE.IUniform<THREE.Data3DTexture | null>,
+  swAoMin: { value: new THREE.Vector3() } as THREE.IUniform<THREE.Vector3>,
+  swAoInv: { value: new THREE.Vector3(1, 1, 1) } as THREE.IUniform<THREE.Vector3>,
+  swAo: { value: new THREE.Vector4(0, 0.7, 0.22, 0) } as THREE.IUniform<THREE.Vector4>,
 };
+
+/** 沒有遮蔽資料時的 1 × 1 × 1 全開體積（取樣結果 = 1）。 */
+function openVolume(): THREE.Data3DTexture {
+  const t = new THREE.Data3DTexture(new Uint8Array([255]), 1, 1, 1);
+  t.format = THREE.RedFormat;
+  t.needsUpdate = true;
+  return t;
+}
+SURFACE_SHARED.swAoMap.value = openVolume();
 
 export function createSurfaceUniforms(): SurfaceUniforms {
   return {
@@ -118,8 +132,10 @@ export function createSurfaceUniforms(): SurfaceUniforms {
 
 export interface SurfaceUniformOptions {
   projection: SurfaceProjection;
-  /** UV 每單位代表的公尺（關卡 = tileMeters；物件 = 物件圖樣的 tile）。 */
+  /** 圖樣一張代表的公尺（關卡 = 圖樣的 tile；物件 = 物件圖樣的 tile）。 */
   uvMeters: number;
+  /** 關卡網格 UV 每單位代表的公尺（tileMeters；和 uvMeters 不同時在頂點著色器縮放）。 */
+  meshMeters?: number;
   /** 是否用貼圖的發光遮罩（關卡材質 = 是；物件 = 否，emissive 整面作用，例如 Boss 受擊閃光）。 */
   glowMask: boolean;
   /** 全域發光強度倍率之外，表面參數的總強度倍率（色調檔或畫質可降低）。 */
@@ -138,7 +154,10 @@ export function writeSurfaceUniforms(u: SurfaceUniforms, f: Readonly<SurfaceFini
   u.swGrimeColor.value.setHex(f.grimeColor);
   u.swWet.value.set(c(f.wetness, 0, 1), c(f.wetDarken, 0, 0.9), c(f.wetRoughness, 0.02, 1), 0);
   u.swGlow.value.set(f.glowFlowSpeed, Math.max(0, f.glowFlowFreq), c(f.glowFlow, 0, 1), c(f.glowPulse, 0, 1));
-  u.swUv.value.set(o.projection === 'object' ? 1 : 0, 1 / Math.max(1e-4, o.uvMeters), Math.max(0, f.glowPulseRate), o.glowMask ? 1 : 0);
+  const object = o.projection === 'object';
+  // object：1 / tile；mesh：網格 UV → 圖樣 UV 的倍率。
+  const scale = object ? 1 / Math.max(1e-4, o.uvMeters) : (o.meshMeters ?? o.uvMeters) / Math.max(1e-4, o.uvMeters);
+  u.swUv.value.set(object ? 1 : 0, scale, Math.max(0, f.glowPulseRate), o.glowMask ? 1 : 0);
 }
 
 /** 合併表面參數（預設 ⊕ 覆寫）。 */
@@ -177,6 +196,11 @@ if ( swUv.x > 0.5 ) {
   #ifdef USE_NORMALMAP
   vNormalMapUv = swP;
   #endif
+} else {
+  vMapUv *= swUv.y;
+  #ifdef USE_NORMALMAP
+  vNormalMapUv *= swUv.y;
+  #endif
 }
 #endif
 `;
@@ -198,6 +222,10 @@ uniform vec4 swUv;
 uniform float swTime;
 uniform float swDetailOn;
 uniform sampler2D swDetailMap;
+uniform highp sampler3D swAoMap;
+uniform vec3 swAoMin;
+uniform vec3 swAoInv;
+uniform vec4 swAo;
 varying vec3 vSwBox;
 varying vec3 vSwHalf;
 varying vec3 vSwPos;
@@ -278,9 +306,23 @@ swG *= mix( 1.0, swFlow, swGlow.z ) * ( 1.0 - swGlow.w * ( 1.0 - swPulse ) );
 totalEmissiveRadiance *= swG;
 `;
 
+// 環境光遮蔽（M6-03）：只乘在間接光（半球光與環境反射），太陽光由陰影處理。物件（槍模、敵人）不套用，輪廓維持清楚。
+const FRAGMENT_AO = /* glsl */ `
+if ( swUv.x < 0.5 && swAo.x > 0.0 ) {
+  vec3 swWn = inverseTransformDirection( normalize( vNormal ), viewMatrix );
+  #ifdef FLIP_SIDED
+  swWn = - swWn;
+  #endif
+  float swOpen = texture( swAoMap, ( vSwPos + swWn * swAo.y - swAoMin ) * swAoInv ).r;
+  float swAoF = mix( 1.0, mix( swAo.z, 1.0, swOpen ), swAo.x );
+  reflectedLight.indirectDiffuse *= swAoF;
+  reflectedLight.indirectSpecular *= swAoF;
+}
+`;
+
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v1';
+  return 'sw-surface:v2';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */
@@ -306,6 +348,7 @@ export function patchSurfaceShader(vertex: string, fragment: string): { vertex: 
   f = replaceOnce(f, '#include <metalnessmap_fragment>', FRAGMENT_METALNESS, 'fragment');
   f = replaceOnce(f, '#include <normal_fragment_maps>', FRAGMENT_NORMAL, 'fragment');
   f = replaceOnce(f, '#include <emissivemap_fragment>', FRAGMENT_EMISSIVE, 'fragment');
+  f = replaceOnce(f, '#include <aomap_fragment>', FRAGMENT_AO, 'fragment');
   return { vertex: v, fragment: f };
 }
 

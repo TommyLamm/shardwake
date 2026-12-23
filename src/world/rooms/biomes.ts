@@ -92,7 +92,7 @@ export const SKY_CITY_BIOME: BiomeDef = {
   ambience: SKY_CITY_AMBIENCE,
   trains: SKY_CITY_TRAINS,
   sounds: { wind: 'amb.city.wind', train: 'amb.city.train', chime: 'amb.city.chime', announce: 'amb.city.pa' },
-  trainMaterials: { body: 'cityTrain', band: 'glowCyan' },
+  trainMaterials: { body: 'cityTrain', band: 'lampWarm' },
   backdrop: (area) => skyCityBackdrop(area, SKY_CITY_BACKDROP),
 };
 
@@ -103,7 +103,7 @@ export const COOLANT_BIOME: BiomeDef = {
   ambience: COOLANT_AMBIENCE,
   trains: COOLANT_TRAINS,
   sounds: { wind: 'amb.coolant.hum', train: 'amb.coolant.flow', chime: 'amb.coolant.crack', announce: 'amb.coolant.vent' },
-  trainMaterials: { body: 'coolTank', band: 'glowCyan' },
+  trainMaterials: { body: 'coolTank', band: 'lampWarm' },
   backdrop: (area) => coolantBackdrop(area, COOLANT_BACKDROP),
 };
 
@@ -125,7 +125,7 @@ export const GARDEN_BIOME: BiomeDef = {
   ambience: GARDEN_AMBIENCE,
   trains: GARDEN_TRAINS,
   sounds: { wind: 'amb.garden.breeze', train: 'amb.garden.tram', chime: 'amb.garden.bird', announce: 'amb.garden.sprinkler' },
-  trainMaterials: { body: 'gardenDeck', band: 'glowCyan' },
+  trainMaterials: { body: 'gardenDeck', band: 'lampWarm' },
   backdrop: (area) => gardenBackdrop(area, GARDEN_BACKDROP),
 };
 

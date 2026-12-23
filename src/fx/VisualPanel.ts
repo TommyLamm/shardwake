@@ -13,7 +13,7 @@ import { OBJECT_FINISHES, PATTERNS, type LevelMaterialDef, type ObjectFinishDef 
 import type { EnvironmentConfig, MaterialLibrary } from '@/world/Materials';
 import type { Sky, SkyConfig } from '@/world/Sky';
 import type { SurfaceFinish } from '@/world/SurfaceShader';
-import type { PanelPattern } from '@/world/Textures';
+import type { SlabPattern } from '@/world/Textures';
 
 const LEVEL_LABELS = { low: '低', medium: '中', high: '高' } as const;
 
@@ -43,6 +43,11 @@ export const POSTFX_PANEL: ConfigSchema<PostFxConfig> = {
   bloomLevels: { label: 'Bloom 層數', min: 1, max: 10, step: 1, description: '改變時重建效果 pass' },
   vignetteOffset: { label: '暗角範圍', min: 0, max: 1, step: 0.01 },
   vignetteDarkness: { label: '暗角強度', min: 0, max: 1, step: 0.01 },
+  gradeContrast: { label: '調色：對比', min: 0.5, max: 1.6, step: 0.01 },
+  gradeSaturation: { label: '調色：飽和度', min: 0, max: 2, step: 0.01 },
+  gradeShadow: { label: '調色：暗部', params: { view: 'color' } },
+  gradeHighlight: { label: '調色：亮部', params: { view: 'color' } },
+  gradeAmount: { label: '調色：色偏量', min: 0, max: 1, step: 0.01 },
   aberrationMax: { label: '色差最大偏移', min: 0, max: 0.03, step: 0.0005 },
   aberrationCenter: { label: '色差中心半徑', min: 0, max: 1, step: 0.01 },
   dashAberration: { label: 'Dash 色差', min: 0, max: 1, step: 0.01 },
@@ -100,6 +105,12 @@ export const SKY_PANEL: ConfigSchema<SkyConfig> = {
   beltAzimuth: { label: '碎片帶方位°', min: 0, max: 360, step: 1 },
   beltWidth: { label: '碎片帶寬°', min: 0.1, max: 20, step: 0.1 },
   beltSparkle: { label: '碎片閃點', min: 0, max: 1, step: 0.01 },
+  cloudCover: { label: '雲量', min: 0, max: 1, step: 0.01 },
+  cloudSoftness: { label: '雲邊柔和', min: 0.02, max: 1, step: 0.01 },
+  cloudScale: { label: '雲尺度', min: 0.1, max: 6, step: 0.05 },
+  cloudSpeed: { label: '雲速', min: 0, max: 0.1, step: 0.001 },
+  cloudColor: { label: '雲：受光', params: { view: 'color' } },
+  cloudShade: { label: '雲：背光', params: { view: 'color' } },
 };
 
 export const HOLO_PANEL: ConfigSchema<HoloConfig> = {
@@ -145,13 +156,19 @@ export const FINISH_PANEL: ConfigSchema<SurfaceFinish> = {
   glowPulseRate: { label: '脈衝 Hz', min: 0, max: 4, step: 0.05 },
 };
 
-const PANEL_PATTERN_PANEL: ConfigSchema<PanelPattern> = {
-  seamWidth: { label: '接縫寬 m', min: 0, max: 0.2, step: 0.005 },
-  gridMeters: { label: '細格線間距 m', min: 0, max: 5, step: 0.25, description: '0 = 無；需能整除 5 m' },
-  gridLevel: { label: '細格線亮度', min: 0, max: 0.5, step: 0.01 },
-  glowWidth: { label: '發光線寬 m', min: 0, max: 0.3, step: 0.005 },
+const SLAB_PATTERN_PANEL: ConfigSchema<SlabPattern> = {
+  rows: { label: '橫列數', min: 1, max: 12, step: 1 },
+  minW: { label: '板寬（最小）m', min: 0.3, max: 6, step: 0.1 },
+  maxW: { label: '板寬（最大）m', min: 0.5, max: 10, step: 0.1 },
+  splitTo: { label: '細分到 m', min: 0.3, max: 5, step: 0.1 },
+  jointWidth: { label: '接縫寬 m', min: 0, max: 0.2, step: 0.002 },
   base: { label: '底色亮度', min: 0, max: 1, step: 0.01 },
-  variation: { label: '面板亮度變化', min: 0, max: 0.3, step: 0.005 },
+  variation: { label: '板塊亮度變化', min: 0, max: 0.3, step: 0.005 },
+  tintAmount: { label: '色調變化', min: 0, max: 1, step: 0.01 },
+  chips: { label: '邊角缺損', min: 0, max: 2, step: 0.05 },
+  crack: { label: '裂紋', min: 0, max: 1, step: 0.05 },
+  streak: { label: '水漬', min: 0, max: 1, step: 0.05 },
+  stain: { label: '髒污', min: 0, max: 1, step: 0.05 },
   bump: { label: '法線強度', min: 0, max: 8, step: 0.1 },
 };
 
@@ -281,8 +298,8 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       library.refresh();
     },
   });
-  for (const id of ['floorPanel', 'wallPanel', 'towerPanel', 'coverPanel'] as const) {
-    panel.bindConfig(`視覺/圖樣/${id}`, PATTERNS[id], PANEL_PATTERN_PANEL, { onChange: () => library.refresh(true) });
+  for (const id of ['floorPanel', 'wallPanel', 'towerPanel', 'coverPanel', 'wornPlate', 'concreteSlab', 'stationPanel', 'cityPaving'] as const) {
+    panel.bindConfig(`視覺/圖樣/${id}`, PATTERNS[id], SLAB_PATTERN_PANEL, { onChange: () => library.refresh(true) });
   }
   panel.bindButtons('視覺/測試', [
     { title: '色差脈衝 0.5', onClick: () => postfx.pulseAberration(0.5, 0.3) },

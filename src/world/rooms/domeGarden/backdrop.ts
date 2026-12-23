@@ -86,7 +86,7 @@ export function gardenBackdrop(area: { min: [number, number]; max: [number, numb
     out.primitives.push({ id: `bd-${prefix}-${n++}`, type: 'cylinder', material, pos: [x, (y0 + y1) / 2, z], size: [d, y1 - y0, d], segments, flags: FAR });
   };
   const mesh = (prefix: string, material: string, m: PlantMesh): void => {
-    out.primitives.push({ id: `bd-${prefix}-${n++}`, type: 'trimesh', material, pos: [0, 0, 0], vertices: m.vertices, indices: m.indices, flags: FAR });
+    out.primitives.push({ id: `bd-${prefix}-${n++}`, type: 'trimesh', material, pos: [0, 0, 0], vertices: m.vertices, indices: m.indices, ...(m.normals ? { normals: m.normals } : {}), flags: FAR });
   };
   const cx = (area.min[0] + area.max[0]) / 2;
   const cz = (area.min[1] + area.max[1]) / 2;
@@ -114,7 +114,7 @@ export function gardenBackdrop(area: { min: [number, number]; max: [number, numb
     // 收窄的支柱、寬的底座、發光腰線。
     cyl('stem', 'gardenWallFar', d.x, d.z, d.r * 1.1, cfg.baseY, d.deck - 6);
     cyl('deck', 'gardenWallFar', d.x, d.z, d.r * 2 + 3, d.deck - 6, d.deck);
-    cyl('deck-glow', 'glowCyan', d.x, d.z, d.r * 2 + 3.2, d.deck - 1.4, d.deck - 1);
+    cyl('deck-glow', 'trimBrass', d.x, d.z, d.r * 2 + 3.2, d.deck - 1.4, d.deck - 1);
     // 玻璃穹頂與緯線骨架（三圈）。
     mesh('dome', 'gardenGlass', hemisphere(d.x, d.deck, d.z, d.r, 20, 6, false, 0.8));
     for (const e of [0.28, 0.56, 0.82]) {
@@ -142,7 +142,7 @@ export function gardenBackdrop(area: { min: [number, number]; max: [number, numb
       else box(prefix, mat, [at - w / 2, y0, a0], [at + w / 2, y1, a1]);
     };
     beam('rail', 'gardenTrimFar', y - 1.4, y, 2);
-    beam('rail-glow', 'glowCyan', y - 0.8, y - 0.65, 2.1);
+    beam('rail-glow', 'trimBrass', y - 0.8, y - 0.65, 2.1);
     for (let s = a0 + cfg.pylonSpacing / 2; s < a1; s += cfg.pylonSpacing) cyl('pylon', 'gardenTrimFar', alongX ? s : at, alongX ? at : s, 2.2, cfg.baseY, y - 1.4, 12);
     const flip = rng.chance(0.5);
     const p0 = flip ? a1 : a0;

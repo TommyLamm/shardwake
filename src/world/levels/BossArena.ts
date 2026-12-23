@@ -133,7 +133,7 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     P.push({
       id: `glow-boss-pylon-${i}-top`,
       type: 'box',
-      material: 'glowMagenta',
+      material: 'trimBrass',
       pos: [x, ph - 0.06, z],
       size: [pl + 0.04, 0.12, pt + 0.04],
       rot: [0, yaw, 0],
@@ -142,7 +142,7 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     P.push({
       id: `glow-boss-pylon-${i}-base`,
       type: 'box',
-      material: 'glowCyan',
+      material: 'trimBrass',
       pos: [x, 0.26, z],
       size: [pl + 0.04, 0.08, pt + 0.04],
       rot: [0, yaw, 0],
@@ -160,8 +160,8 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     P.push({ id: `boss-platform-${i}-anchor`, type: 'cylinder', material: 'grapple', pos: [x + ox, top + 1.25, z + oz], size: [0.6, 2.5, 0.6], flags: { ...NAV } });
     // 下緣發光條（洋紅）：從地面看得出高台的輪廓。
     P.push(
-      glow(`glow-boss-platform-${i}-n`, 'glowMagenta', [x - sx / 2, top - sy - 0.02, z - sz / 2], [x + sx / 2, top - sy + 0.08, z - sz / 2 + 0.06]),
-      glow(`glow-boss-platform-${i}-s`, 'glowMagenta', [x - sx / 2, top - sy - 0.02, z + sz / 2 - 0.06], [x + sx / 2, top - sy + 0.08, z + sz / 2]),
+      glow(`glow-boss-platform-${i}-n`, 'trimBrass', [x - sx / 2, top - sy - 0.02, z - sz / 2], [x + sx / 2, top - sy + 0.08, z - sz / 2 + 0.06]),
+      glow(`glow-boss-platform-${i}-s`, 'trimBrass', [x - sx / 2, top - sy - 0.02, z + sz / 2 - 0.06], [x + sx / 2, top - sy + 0.08, z + sz / 2]),
     );
   });
   // ── 坑緣警示條（主地板四邊，入口橋處斷開）──
@@ -177,7 +177,7 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
   const t = 0.06;
   for (const [y0, y1, tag, mat] of [
     [H - 0.28, H - 0.1, 'top', 'glowOrange'],
-    [0.2, 0.28, 'base', 'glowCyan'],
+    [0.2, 0.28, 'base', 'trimBrass'],
   ] as const) {
     P.push(
       glow(`glow-boss-wall-n-${tag}`, mat, [wx0, y0, wz0], [wx1, y1, wz0 + t]),
@@ -230,9 +230,9 @@ export function bossArenaLabels(): LevelLabel[] {
   const A = BOSS_ARENA;
   return [
     // 訓練場側（高塔區東牆）的入口看板，面向西。
-    { text: '守門者競技場 ▶', sub: 'Boss 戰：入口終端長按開始', pos: [79.6, 8.6, -62], yaw: -90, height: 1.1, color: 0xffc080 },
+    { text: '守門者競技場 ▶', sub: 'Boss 戰：入口終端長按開始', pos: [79.6, 8.6, -62], yaw: -90, height: 1.1, color: 0xe8b070 },
     // 競技場內，入口終端上方。
-    { text: '守門者', sub: '點按：切換難度・長按：開始／放棄', pos: [A.terminal.pos[0], 3.4, A.terminal.pos[2] - 0.2], yaw: 0, height: 0.5, color: 0xffc080 },
+    { text: '守門者', sub: '點按：切換難度・長按：開始／放棄', pos: [A.terminal.pos[0], 3.4, A.terminal.pos[2] - 0.2], yaw: 0, height: 0.5, color: 0xe8b070 },
   ];
 }
 

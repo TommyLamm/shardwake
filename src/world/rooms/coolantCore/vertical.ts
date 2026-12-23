@@ -25,7 +25,7 @@ export function coolShaft(cfg?: RoomKitConfig): RoomModule {
   k.terrace('land-se2', 8, 2, 11, 8, 18, { edges: ['W'] });
   k.railing('rail-top', 'z', 2, 8, 7.95, 18);
   k.tank('core', 0, 0, 5, 12);
-  k.cyl(null, 'glowCyan', 0, 0, 0.5, 12, 30, { noCollide: true }, 12);
+  k.cyl(null, 'trimDark', 0, 0, 0.5, 12, 30, { noCollide: true }, 12);
   k.grapple('high', 0, 26, 0, k.H - 0.2);
   k.grapple('ne', 6, 14, -6, k.H - 0.2);
   k.runPanel('w', 'W', -4, 4, 2, 8);
@@ -37,8 +37,8 @@ export function coolShaft(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -4, -6).spawn('ground', 5.5, 4).spawn('ledge', 9.5, -8, 4.5).spawn('ledge', -9.5, -8, 9);
   k.spawn('ledge', -9.5, 7, 13.5).spawn('top', 9.5, 9.5, 18);
   k.loot('cache-core', 'cache', [0, 12, 1.2]);
-  k.sign('螺旋冷卻井', '↑ 上層循環 18 m', [0, 4, 10.6], 180, 1.1, SIGN.cyan);
-  k.sign('−196 °C', undefined, [-10.85, 22, 0], 90, 2, SIGN.white);
+  k.sign('螺旋冷卻井', '↑ 上層循環 18 m', [0, 4, 10.6], 180, 1.1, SIGN.main);
+  k.sign('−196 °C', undefined, [-10.85, 22, 0], 90, 2, SIGN.plain);
   k.zone('top', '頂層出口', [4, 18, 2], [11, 22, 11], { pos: [9.5, 18, 9.5], yaw: -90 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 12, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -68,9 +68,9 @@ export function coolLift(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -4, 8).spawn('ground', 3.5, -4).spawn('ledge', -6, -9, 6).spawn('ledge', 5, -9, 6);
   k.spawn('ledge', 4, 10.5, 12).spawn('top', -4, -9, 18);
   k.loot('cache-ledge', 'cache', [6, 12, 10.5]);
-  k.sign('維修升降井', '升降機停用・請走坡道', [0, 9, 12.6], 180, 1.1, SIGN.white);
-  k.sign('主幹管接點', undefined, [0, 28, -12.85], 0, 1.6, SIGN.cyan);
-  k.sign('↑ 頂層 18 m', undefined, [-8.85, 9, 4], 90, 0.8, SIGN.orange);
+  k.sign('維修升降井', '升降機停用・請走坡道', [0, 9, 12.6], 180, 1.1, SIGN.plain);
+  k.sign('主幹管接點', undefined, [0, 28, -12.85], 0, 1.6, SIGN.main);
+  k.sign('↑ 頂層 18 m', undefined, [-8.85, 9, 4], 90, 0.8, SIGN.warn);
   k.zone('top', '頂層出口', [-9, 18, -13], [4, 22, -6], { pos: [0, 18, -8], yaw: 0 });
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

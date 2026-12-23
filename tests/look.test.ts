@@ -76,7 +76,7 @@ describe('色調檔', () => {
     expect(HOLO_CONFIG).toMatchObject(DAYLIGHT_LOOK.holo);
   });
 
-  it('夜間保留 M1-09 的數值（對照用）', () => {
+  it('夜間保留 M1-09 的燈光、後處理與底色（對照用；M6-03 起地面沒有發光線）', () => {
     expect(NIGHT_LOOK.lighting).toEqual({
       hemiSky: 0x8a96d8,
       hemiGround: 0x22183a,
@@ -88,7 +88,7 @@ describe('色調檔', () => {
     });
     expect(NIGHT_LOOK.post).toMatchObject({ exposure: 1, bloomIntensity: 1.1, bloomThreshold: 0.8, vignetteDarkness: 0.55 });
     expect(NIGHT_LOOK.sky).toMatchObject({ zenith: 0x050a1e, horizon: 0x3a1f5c, intensity: 1, sunDiscIntensity: 0, planetStrength: 0, beltStrength: 0 });
-    expect(NIGHT_LOOK.materials.floor).toMatchObject({ color: 0x4a5464, emissive: 0x39e6ff, emissiveIntensity: 0.8 });
+    expect(NIGHT_LOOK.materials.floor).toMatchObject({ color: 0x4a5464 });
     expect(NIGHT_LOOK.fx.rim).toBe(0);
   });
 

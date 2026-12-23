@@ -5,6 +5,8 @@ import { Rng } from '@/core/Rng';
 export interface PlantMesh {
   vertices: number[];
   indices: number[];
+  /** 頂點法線（M6-03：葉叢用球形法線，受光柔和）。 */
+  normals?: number[];
 }
 
 /** 字串 → 種子（FNV-1a）。 */
@@ -17,12 +19,16 @@ export function plantSeed(text: string): number {
 const r3 = (x: number): number => Math.round(x * 1000) / 1000;
 
 export function mergeMeshes(list: readonly PlantMesh[]): PlantMesh {
+  const normals: number[] = [];
   const out: PlantMesh = { vertices: [], indices: [] };
+  const smooth = list.length > 0 && list.every((m) => m.normals);
   for (const m of list) {
     const base = out.vertices.length / 3;
     for (const v of m.vertices) out.vertices.push(v);
     for (const i of m.indices) out.indices.push(base + i);
+    if (smooth) for (const v of m.normals!) normals.push(v);
   }
+  if (smooth) out.normals = normals;
   return out;
 }
 
@@ -58,14 +64,61 @@ const UNIT = ((): { v: [number, number, number][]; f: number[] } => {
   return { v, f };
 })();
 
-/** 葉團：半徑 rx／ry／rz 的不規則球（頂點半徑在 0.8–1 倍之間，不會超出）。 */
+/** 葉片密度：每平方公尺（橢球表面近似）的葉數，以及一團的上下限。 */
+const LEAF_DENSITY = 16;
+const LEAF_MIN = 14;
+const LEAF_MAX = 90;
+
+/**
+ * 葉團（M6-03）：半徑 rx／ry／rz 內，中間是較小的不規則球（遮住後面），表面散布許多尖橢圓的葉片。
+ * 法線都朝外（球形），受光時像一叢葉子，不是一顆多面體。葉片與頂點不超出半徑。
+ */
 export function leafBlob(x: number, y: number, z: number, rx: number, ry: number, rz: number, rng: Rng): PlantMesh {
   const vertices: number[] = [];
+  const normals: number[] = [];
   for (const [ux, uy, uz] of UNIT.v) {
-    const k = rng.range(0.8, 1);
+    const k = rng.range(0.62, 0.8);
     vertices.push(r3(x + ux * rx * k), r3(y + uy * ry * k), r3(z + uz * rz * k));
+    normals.push(r3(ux), r3(uy), r3(uz));
   }
-  return { vertices, indices: [...UNIT.f] };
+  const indices = [...UNIT.f];
+  const m = (rx + ry + rz) / 3;
+  const len = Math.min(0.5, Math.max(0.12, m * 0.42));
+  const n = Math.min(LEAF_MAX, Math.max(LEAF_MIN, Math.round((4 * Math.PI * m * m * LEAF_DENSITY * 0.09) / (len * len))));
+  for (let i = 0; i < n; i++) {
+    // 球面均勻分布；葉片沿切線方向伸展、微微翹起。
+    const uy = 1 - ((i + 0.5) / n) * 1.85;
+    const a = i * 2.39996 + rng.range(-0.4, 0.4);
+    const h = Math.sqrt(Math.max(0, 1 - uy * uy));
+    const o: [number, number, number] = [Math.cos(a) * h, uy, Math.sin(a) * h];
+    const t = rng.range(0, Math.PI * 2);
+    // 切線基底：e1 水平、e2 = o × e1。
+    const e1: [number, number, number] = h > 1e-3 ? [-o[2] / h, 0, o[0] / h] : [1, 0, 0];
+    const e2: [number, number, number] = [o[1] * e1[2] - o[2] * e1[1], o[2] * e1[0] - o[0] * e1[2], o[0] * e1[1] - o[1] * e1[0]];
+    const dir = [0, 1, 2].map((q) => e1[q]! * Math.cos(t) + e2[q]! * Math.sin(t));
+    const side = [0, 1, 2].map((q) => -e1[q]! * Math.sin(t) + e2[q]! * Math.cos(t));
+    const k = rng.range(0.66, 0.86);
+    const c = [x + o[0] * rx * k, y + o[1] * ry * k, z + o[2] * rz * k];
+    const l = len * rng.range(0.7, 1);
+    const w = l * rng.range(0.24, 0.34);
+    const R = [rx, ry, rz];
+    const C = [x, y, z];
+    const put = (al: number, si: number, up: number): void => {
+      for (let q = 0; q < 3; q++) {
+        const v = c[q]! + dir[q]! * al + side[q]! * si + o[q]! * up;
+        vertices.push(r3(Math.min(C[q]! + R[q]!, Math.max(C[q]! - R[q]!, v))));
+      }
+      normals.push(r3(o[0]), r3(o[1]), r3(o[2]));
+    };
+    const base = vertices.length / 3;
+    put(-l * 0.5, 0, 0);
+    put(0, -w, l * 0.16);
+    put(l * 0.5, 0, l * 0.3);
+    put(0, w, l * 0.16);
+    // 單面（朝外）：背面只在邊緣看得到，後面還有內層的球擋著。
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { vertices, indices, normals };
 }
 
 /** 樹冠：中心一大團 + 周圍 n 團，全部在半徑 r、高 h 的橢球範圍內。 */

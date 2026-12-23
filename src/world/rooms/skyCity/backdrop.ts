@@ -178,7 +178,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
     }
     // 頂冠：結構板 + 發光邊（白天也看得到的青色細線）。
     box('crown', 'cityTrimFar', [ix0 - 0.5, top, iz0 - 0.5], [ix1 + 0.5, top + 2.2, iz1 + 0.5]);
-    if (rng.float() < cfg.crownGlowChance) box('crown-glow', 'glowCyan', [ix0 - 0.55, top + 1.5, iz0 - 0.55], [ix1 + 0.55, top + 1.8, iz1 + 0.55]);
+    if (rng.float() < cfg.crownGlowChance) box('crown-glow', 'trimBrass', [ix0 - 0.55, top + 1.5, iz0 - 0.55], [ix1 + 0.55, top + 1.8, iz1 + 0.55]);
     if (rng.float() < cfg.beaconChance) {
       const mx = (ix0 + ix1) / 2;
       const mz = (iz0 + iz1) / 2;
@@ -212,7 +212,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
       if (xb - xa < 4 || Math.abs(l.z - r.z) > (l.d + r.d) / 2 - 8) continue;
       box('bridge', 'cityGlass', [xa, y, z - 2.6], [xb, y + 3.6, z + 2.6]);
       box('bridge-deck', 'cityTrimFar', [xa, y - 0.8, z - 3], [xb, y, z + 3]);
-      box('bridge-glow', 'glowCyan', [xa, y - 0.9, z - 3.05], [xb, y - 0.7, z - 2.95]);
+      box('bridge-glow', 'trimBrass', [xa, y - 0.9, z - 3.05], [xb, y - 0.7, z - 2.95]);
     } else {
       const [l, r] = a.z < b.z ? [a, b] : [b, a];
       const x = (l.x + r.x) / 2;
@@ -221,7 +221,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
       if (zb - za < 4 || Math.abs(l.x - r.x) > (l.w + r.w) / 2 - 8) continue;
       box('bridge', 'cityGlass', [x - 2.6, y, za], [x + 2.6, y + 3.6, zb]);
       box('bridge-deck', 'cityTrimFar', [x - 3, y - 0.8, za], [x + 3, y, zb]);
-      box('bridge-glow', 'glowCyan', [x - 3.05, y - 0.9, za], [x - 2.95, y - 0.7, zb]);
+      box('bridge-glow', 'trimBrass', [x - 3.05, y - 0.9, za], [x - 2.95, y - 0.7, zb]);
     }
     out.stats.skybridges++;
   }
@@ -243,7 +243,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
       else box(prefix, mat, [at - w / 2, y0, a0], [at + w / 2, y1, a1]);
     };
     beam('rail', 'cityTrimFar', y - 1.6, y, 3.4);
-    beam('rail-glow', 'glowCyan', y - 1.75, y - 1.55, 3.5);
+    beam('rail-glow', 'trimBrass', y - 1.75, y - 1.55, 3.5);
     for (let s = a0 + cfg.pylonSpacing / 2; s < a1; s += cfg.pylonSpacing) {
       if (along === 'x') box('pylon', 'cityTrimFar', [s - 1.2, cfg.baseY, at - 1.2], [s + 1.2, y - 1.6, at + 1.2]);
       else box('pylon', 'cityTrimFar', [at - 1.2, cfg.baseY, s - 1.2], [at + 1.2, y - 1.6, s + 1.2]);

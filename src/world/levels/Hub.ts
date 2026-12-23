@@ -4,19 +4,22 @@
 //   觀景台    x[-34,34]  z[-36,-18]：地板高 0.9 m（南緣三階台階），北側是往外傾 15° 的整面觀景窗（高 15 m），
 //             窗外是氣態巨星與碎晶航跡（色調檔「錨點站」把巨星放在正北方低空）；頂上是玻璃天窗。
 //             窗前上方 7.5 m 有一條觀景步道（只能靠抓鉤或從二樓迴廊跑牆上去）。
-//   大廳      x[-16,16]  z[-18,34]：挑高 14 m 的玻璃天窗；中央是任務終端（全息桌，M4-04 啟用任務生成器）。
+//   大廳      x[-16,16]  z[-18,34]：挑高 14 m 的玻璃天窗；中央是任務終端（全息桌）。
 //             東西兩側是二樓迴廊（y = 5，x[±12,±16]），北端的天橋連接兩側並俯瞰觀景台；南端兩條坡道上去。
 //             天窗橫樑下垂掛 3 個抓鉤點（大廳南、北與觀景台上方），入口兩側各有一面捷徑牆（可跑牆，接到迴廊）。
 //   西翼北    x[-34,-16] z[-18,10]：軍需官（商人）——櫃台、貨架與貨箱。
 //   西翼南    x[-34,-16] z[10,34]：倉庫——整面置物櫃。
 //   東翼北    x[16,34]   z[-18,10]：站內靶場（往北射擊，假人 8／14／20 m 與一條移動靶；不掉落物品）。
-//   東翼南    x[16,34]   z[10,34]：訓練室入口（東牆的大門，終端長按出發）與工坊（M5-03 啟用，目前封閉）。
+//   東翼南    x[16,34]   z[10,34]：訓練室入口（東牆的大門，終端長按出發）與工坊。
 //   抵達區    大廳南端 z[18,34]：出生點（面向北，正對全息桌與觀景窗）、外觀台（預留）。
 // 兩翼天花板高 6.5 m，不投射陰影（方向光照進站內，柔和的頂光）；頂燈條是發光材質。
 // 不生成導航網格（navigation: false：站內沒有敵人）。
 import type { Checkpoint, CylinderPrimitive, LevelData, LevelLabel, LevelPrimitive, PrimitiveFlags, RampPrimitive, Vec3Tuple, Zone } from '@/world/LevelData';
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { DataLevel } from '@/world/Level';
+import { Rng } from '@/core/Rng';
+import { leafBlob, mergeMeshes } from '@/world/rooms/domeGarden/plants';
+import { grappleVisuals, propPrimitive } from '@/world/rooms/props';
 
 export const HUB_ID = 'anchor-station';
 export const HUB_NAME = '錨點站';
@@ -217,7 +220,7 @@ function buildPrimitives(): LevelPrimitive[] {
     }
     // 窗台（低矮的座椅高度），與窗台前緣的青色發光條。
     P.push(box('window-sill', 'hubTrim', [-34, dy, -36.2], [34, dy + 0.45, -35.4]));
-    P.push(deco('glow-window-sill', 'glowCyan', [-34, dy + 0.42, -35.42], [34, dy + 0.47, -35.36]));
+    P.push(deco('glow-window-sill', 'trimBrass', [-34, dy + 0.42, -35.42], [34, dy + 0.47, -35.36]));
   }
 
   // ── 觀景步道（窗前 y = 7.5）：步道板、玻璃欄杆、兩端的抓鉤點 ──
@@ -225,7 +228,7 @@ function buildPrimitives(): LevelPrimitive[] {
     const c = L.catwalk;
     P.push(box('catwalk', 'hubTrim', [c.x[0], c.y - 0.3, c.z[0]], [c.x[1], c.y, c.z[1]]));
     P.push(box('catwalk-rail', 'hubGlass', [c.x[0], c.y, c.z[1] - 0.06], [c.x[1], c.y + 1.05, c.z[1]]));
-    P.push(deco('glow-catwalk', 'glowMagenta', [c.x[0], c.y - 0.06, c.z[1] - 0.02], [c.x[1], c.y + 0.0, c.z[1] + 0.03]));
+    P.push(deco('glow-catwalk', 'trimBrass', [c.x[0], c.y - 0.06, c.z[1] - 0.02], [c.x[1], c.y + 0.0, c.z[1] + 0.03]));
     // 吊桿（從天窗橫樑垂下）。
     for (const x of [-16, -6, 6, 16]) P.push(box(`catwalk-hanger-${x}`, 'hubTrim', [x - 0.06, c.y, -34.3], [x + 0.06, L.deckRoofY - 0.8, -34.1]));
   }
@@ -248,7 +251,7 @@ function buildPrimitives(): LevelPrimitive[] {
     // 欄杆（玻璃，高 1.05 m；可以跳過去或攀上去）：迴廊內緣（面向大廳）、天橋北緣（面向觀景台）。留缺口給往下跳的捷徑。
     const rail = (id: string, min: Vec3Tuple, max: Vec3Tuple): void => {
       P.push(box(id, 'hubGlass', min, max));
-      P.push(deco(`${id}-cap`, 'glowCyan', [min[0], max[1] - 0.04, min[2]], [max[0], max[1] + 0.02, max[2]]));
+      P.push(deco(`${id}-cap`, 'trimBrass', [min[0], max[1] - 0.04, min[2]], [max[0], max[1] + 0.02, max[2]]));
     };
     rail('rail-w-in-a', [-12.08, my, -14.6], [-12, my + 1.05, -2]);
     rail('rail-w-in-b', [-12.08, my, 4], [-12, my + 1.05, 16]);
@@ -262,9 +265,9 @@ function buildPrimitives(): LevelPrimitive[] {
     rail('rail-e-out-a', [16, my, -18], [16.08, my + 1.05, -8]);
     rail('rail-e-out-b', [16, my, 2], [16.08, my + 1.05, 22]);
     // 迴廊邊緣發光條（大廳側的樓板側面）。
-    P.push(deco('glow-mezz-w', 'glowCyan', [-12.03, my - 0.32, -18], [-11.97, my - 0.24, 22]));
-    P.push(deco('glow-mezz-e', 'glowCyan', [11.97, my - 0.32, -18], [12.03, my - 0.24, 22]));
-    P.push(deco('glow-bridge', 'glowCyan', [-12, my - 0.32, -14.63], [12, my - 0.24, -14.57]));
+    P.push(deco('glow-mezz-w', 'trimBrass', [-12.03, my - 0.32, -18], [-11.97, my - 0.24, 22]));
+    P.push(deco('glow-mezz-e', 'trimBrass', [11.97, my - 0.32, -18], [12.03, my - 0.24, 22]));
+    P.push(deco('glow-bridge', 'trimBrass', [-12, my - 0.32, -14.63], [12, my - 0.24, -14.57]));
     // 支柱。
     for (const z of [-11, -1, 9, 19]) {
       P.push(cyl(`pillar-w-${z}`, 'hubTrim', -12.6, z, 0.6, 0, my - 0.4));
@@ -282,8 +285,8 @@ function buildPrimitives(): LevelPrimitive[] {
     // 朝抵達區中央那一面的牆腳邊條，與頂緣邊條。
     const fx0 = side < 0 ? x : x - 0.05;
     const fx1 = side < 0 ? x + 0.05 : x;
-    P.push(deco(`glow-runwall-${side < 0 ? 'w' : 'e'}-top`, 'glowMagenta', [x0 - 0.03, 5.28, 19], [x1 + 0.03, 5.42, 32]));
-    P.push(deco(`glow-runwall-${side < 0 ? 'w' : 'e'}-base`, 'glowMagenta', [fx0, 0.26, 19], [fx1, 0.34, 32]));
+    P.push(deco(`glow-runwall-${side < 0 ? 'w' : 'e'}-top`, 'trimBrass', [x0 - 0.03, 5.28, 19], [x1 + 0.03, 5.42, 32]));
+    P.push(deco(`glow-runwall-${side < 0 ? 'w' : 'e'}-base`, 'trimBrass', [fx0, 0.26, 19], [fx1, 0.34, 32]));
   }
 
   // ── 中央全息桌（任務終端）──
@@ -291,7 +294,7 @@ function buildPrimitives(): LevelPrimitive[] {
     const T = HUB_HOLO_TABLE;
     P.push(cyl('holo-table-base', 'hubTrim', T.center[0], T.center[2], T.radius * 2, 0, T.height - 0.08, undefined, 32));
     P.push(cyl('holo-table-top', 'hubDeck', T.center[0], T.center[2], T.radius * 2 + 0.2, T.height - 0.08, T.height, undefined, 32));
-    P.push(cyl('holo-table-ring', 'glowCyan', T.center[0], T.center[2], T.radius * 2 + 0.26, T.height - 0.05, T.height - 0.02, { noCollide: true }, 32));
+    P.push(cyl('holo-table-ring', 'trimBrass', T.center[0], T.center[2], T.radius * 2 + 0.26, T.height - 0.05, T.height - 0.02, { noCollide: true }, 32));
   }
 
   // ── 西翼北：軍需官（櫃台、貨架、貨箱）──
@@ -300,11 +303,11 @@ function buildPrimitives(): LevelPrimitive[] {
     box('vendor-counter-top', 'hubFloor', [-24.6, 1.05, -10.2], [-23, 1.15, 2.2]),
     box('vendor-counter-wing', 'hubTrim', [-31, 0, 1.6], [-24.4, 1.05, 2.8]),
   );
-  P.push(deco('glow-vendor-counter', 'glowOrange', [-23.04, 0.9, -10.2], [-22.98, 0.98, 2.2]));
+  P.push(deco('glow-vendor-counter', 'trimBrass', [-23.04, 0.9, -10.2], [-22.98, 0.98, 2.2]));
   for (let i = 0; i < 4; i++) {
     const z = -15 + i * 4.2;
     P.push(box(`vendor-rack-${i}`, 'hubTrim', [-33.8, 0, z], [-32.4, 4.2, z + 3.4]));
-    for (let k = 0; k < 3; k++) P.push(deco(`glow-vendor-rack-${i}-${k}`, 'glowOrange', [-32.42, 1.1 + k * 1.2, z + 0.2], [-32.36, 1.16 + k * 1.2, z + 3.2]));
+    for (let k = 0; k < 3; k++) P.push(deco(`glow-vendor-rack-${i}-${k}`, 'lampWarm', [-32.42, 1.1 + k * 1.2, z + 0.2], [-32.36, 1.16 + k * 1.2, z + 3.2]));
   }
   for (const [i, x, z, s, h] of [
     [0, -28.5, -15.5, 1.6, 1.6],
@@ -320,7 +323,7 @@ function buildPrimitives(): LevelPrimitive[] {
   for (let i = 0; i < 9; i++) {
     const z = 11.6 + i * 2.4;
     P.push(box(`locker-${i}`, 'hubWall', [-33.9, 0, z], [-32.6, 3.6, z + 2.2]));
-    P.push(deco(`glow-locker-${i}`, 'glowCyan', [-32.62, 2.2, z + 0.2], [-32.56, 2.3, z + 2.0]));
+    P.push(deco(`glow-locker-${i}`, 'trimBrass', [-32.62, 2.2, z + 0.2], [-32.56, 2.3, z + 2.0]));
   }
   P.push(box('stash-bench', 'hubTrim', [-28.5, 0, 16], [-27.3, 0.5, 28]));
   P.push(box('stash-crate-0', 'cover', [-31.6, 0, 31], [-29.6, 1.2, 33.4]));
@@ -329,7 +332,7 @@ function buildPrimitives(): LevelPrimitive[] {
   {
     const R = HUB_RANGE;
     P.push(box('range-counter', 'hubTrim', [R.lane.x[0] + 1, 0, R.firingLineZ], [R.lane.x[1], 1.05, R.firingLineZ + 0.6]));
-    P.push(deco('glow-range-counter', 'glowOrange', [R.lane.x[0] + 1, 0.98, R.firingLineZ - 0.03], [R.lane.x[1], 1.05, R.firingLineZ + 0.01]));
+    P.push(deco('glow-range-counter', 'trimBrass', [R.lane.x[0] + 1, 0.98, R.firingLineZ - 0.03], [R.lane.x[1], 1.05, R.firingLineZ + 0.01]));
     P.push(box('range-backstop', 'cover', [17, 0, -18], [34, 6.5, -17.4]));
     for (const d of [8, 14, 20]) {
       const z = R.firingLineZ - d;
@@ -337,48 +340,143 @@ function buildPrimitives(): LevelPrimitive[] {
     }
   }
 
-  // ── 東翼南：工坊（封閉的捲門，M5-03 啟用）──
+  // ── 東翼南：工坊（封閉的捲門與工作台）──
   P.push(box('workshop-shutter', 'hubTrim', [33.4, 0, 25], [34, 4.6, 33]));
   P.push(box('workshop-bench', 'hubTrim', [26, 0, 31.6], [32, 0.95, 33.2]));
   P.push(deco('hazard-workshop', 'hazard', [24.5, 0, 24.4], [33.4, 0.025, 33.6]));
   // 訓練室大門的發光面（無碰撞；門後有牆擋住）與門檻警示。
-  P.push(deco('training-door-glow', 'glowMagenta', [35.3, 0.1, HUB_TRAINING_DOOR.z[0]], [35.36, HUB_TRAINING_DOOR.height, HUB_TRAINING_DOOR.z[1]]));
+  P.push(deco('training-door-glow', 'trimBrass', [35.3, 0.1, HUB_TRAINING_DOOR.z[0]], [35.36, HUB_TRAINING_DOOR.height, HUB_TRAINING_DOOR.z[1]]));
   P.push(deco('training-door-hazard', 'hazard', [32.6, 0, HUB_TRAINING_DOOR.z[0]], [34, 0.025, HUB_TRAINING_DOOR.z[1]]));
 
   // ── 抵達區：外觀台（預留）、南牆的氣閘門 ──
   P.push(cyl('cosmetics-pedestal', 'hubTrim', -6.5, 30.6, 2.4, 0, 0.35, undefined, 24));
-  P.push(cyl('cosmetics-ring', 'glowCyan', -6.5, 30.6, 2.52, 0.3, 0.34, { noCollide: true }, 24));
+  P.push(cyl('cosmetics-ring', 'trimBrass', -6.5, 30.6, 2.52, 0.3, 0.34, { noCollide: true }, 24));
   P.push(box('airlock-door', 'hubTrim', [-3.5, 0, 33.6], [3.5, 6, 34]));
-  P.push(deco('glow-airlock', 'glowOrange', [-3.6, 6, 33.55], [3.6, 6.1, 33.62]));
+  P.push(deco('glow-airlock', 'lampWarm', [-1.6, 6.3, 33.5], [1.6, 6.4, 33.62]));
 
   // ── 牆腳與外殼的發光條（青）──
   P.push(
-    deco('glow-base-w', 'glowCyan', [-33.96, 0.22, -18], [-33.9, 0.3, 34]),
-    deco('glow-base-e', 'glowCyan', [33.9, 0.22, -18], [33.96, 0.3, HUB_TRAINING_DOOR.z[0]]),
-    deco('glow-base-e2', 'glowCyan', [33.9, 0.22, HUB_TRAINING_DOOR.z[1]], [33.96, 0.3, 34]),
-    deco('glow-deck-w', 'glowCyan', [-33.96, dy + 0.22, -36], [-33.9, dy + 0.3, -18]),
-    deco('glow-deck-e', 'glowCyan', [33.9, dy + 0.22, -36], [33.96, dy + 0.3, -18]),
-    deco('glow-deck-step', 'glowCyan', [-16, 0.27, -16.72], [16, 0.31, -16.66]),
+    deco('glow-base-w', 'trimBrass', [-33.96, 0.22, -18], [-33.9, 0.3, 34]),
+    deco('glow-base-e', 'trimBrass', [33.9, 0.22, -18], [33.96, 0.3, HUB_TRAINING_DOOR.z[0]]),
+    deco('glow-base-e2', 'trimBrass', [33.9, 0.22, HUB_TRAINING_DOOR.z[1]], [33.96, 0.3, 34]),
+    deco('glow-deck-w', 'trimBrass', [-33.96, dy + 0.22, -36], [-33.9, dy + 0.3, -18]),
+    deco('glow-deck-e', 'trimBrass', [33.9, dy + 0.22, -36], [33.96, dy + 0.3, -18]),
+    deco('glow-deck-step', 'trimBrass', [-16, 0.27, -16.72], [16, 0.31, -16.66]),
   );
 
   // ── 抓鉤點（天窗橫樑下垂掛的發光錨）──
   for (const [id, x, y, z] of HUB_GRAPPLE_POINTS) {
-    P.push(box(`grapple-${id}`, 'grapple', [x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y + 0.5, z + 0.5]));
+    P.push(box(`grapple-${id}`, 'grapple', [x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y + 0.5, z + 0.5], { noRender: true }));
+    P.push(...grappleVisuals(`grapple-${id}`, [x, y, z]));
     P.push(box(`grapple-${id}-rod`, 'hubTrim', [x - 0.06, y + 0.5, z - 0.06], [x + 0.06, id === 'deck' ? HUB_LAYOUT.deckRoofY - 0.8 : HUB_LAYOUT.roofY - 0.7, z + 0.06]));
   }
+
+  hubDressing(P);
 
   // ── 窗外：停泊臂與天線（無碰撞；讓窗外有遠近層次）──
   P.push(
     deco('ext-arm-w', 'hubTrim', [-44, -9, -110], [-41, -6, -38]),
     deco('ext-arm-e', 'hubTrim', [41, -12, -95], [44, -9, -38]),
-    deco('ext-arm-w-glow', 'glowCyan', [-41.1, -6.2, -110], [-40.9, -6, -38]),
-    deco('ext-arm-e-glow', 'glowOrange', [40.9, -9.2, -95], [41.1, -9, -38]),
+    deco('ext-arm-w-glow', 'trimBrass', [-41.1, -6.2, -110], [-40.9, -6, -38]),
+    deco('ext-arm-e-glow', 'trimBrass', [40.9, -9.2, -95], [41.1, -9, -38]),
     deco('ext-pod-w', 'hubWall', [-48, -12, -118], [-37, -3, -108]),
     deco('ext-mast', 'hubTrim', [-0.3, -40, -46], [0.3, -2, -45.4]),
     deco('ext-mast-tip', 'glowOrange', [-0.5, -2, -45.9], [0.5, -1.4, -45.5]),
   );
   P.push(cyl('ext-ring', 'hubTrim', 60, -160, 26, -30, -27, { noCollide: true }, 48));
   return P;
+}
+
+/**
+ * 大廳的裝飾（M6-03，全部無碰撞，除了南牆邊的兩個花槽）：高側牆的壁柱與斜撐、布旗與徽記、迴廊柱的柱座與柱頭、
+ * 吊燈、通往任務終端的地面鑲邊。
+ */
+function hubDressing(P: LevelPrimitive[]): void {
+  const L = HUB_LAYOUT;
+  const my = L.mezzanineY;
+  for (const side of [-1, 1] as const) {
+    const s = side < 0 ? 'w' : 'e';
+    const wall = side * 16;
+    // 從牆面往大廳內 a–b 公尺的 x 範圍。
+    const xr = (a: number, b: number): [number, number] => {
+      const p = wall - side * a;
+      const q = wall - side * b;
+      return [Math.min(p, q), Math.max(p, q)];
+    };
+    const slab = (id: string, m: LevelMaterialId, a: number, b: number, y0: number, y1: number, z0: number, z1: number): void => {
+      const [x0, x1] = xr(a, b);
+      P.push(deco(id, m, [x0, y0, z0], [x1, y1, z1]));
+    };
+    // 壁柱對齊天窗橫樑；柱頂一根斜撐接到橫樑。
+    for (let i = 0; i <= 8; i++) {
+      const z = -18 + i * 6.5;
+      const z0 = Math.max(-18, z - 0.55);
+      const z1 = Math.min(34, z + 0.55);
+      slab(`dress-pilaster-${s}-${i}`, 'trimStone', -0.05, 0.32, L.wingCeilingY, L.roofY - 0.7, z0, z1);
+      slab(`dress-pilaster-${s}-${i}-cap`, 'trimDark', -0.05, 0.5, L.roofY - 1.5, L.roofY - 1.1, z0 - 0.1, z1 + 0.1);
+      P.push({
+        id: `dress-brace-${s}-${i}`,
+        type: 'box',
+        material: 'hubTrim',
+        pos: [wall - side * 1.55, L.roofY - 1.75, z],
+        size: [0.26, 3.4, 0.3],
+        rot: [0, 0, side * 50],
+        flags: { noCollide: true },
+      });
+    }
+    slab(`dress-string-${s}`, 'trimStone', -0.05, 0.22, 7.0, 7.4, -18, 34);
+    // 布旗：每隔一個開間一面，黃銅橫桿、下緣壓條與菱形徽記。
+    for (let i = 0; i < 4; i++) {
+      const z = -8.25 + i * 13;
+      const cloth: LevelMaterialId = i % 2 === 0 ? 'clothTeal' : 'clothRust';
+      slab(`dress-banner-${s}-${i}`, cloth, 0.3, 0.36, 7.9, 12.3, z - 1.05, z + 1.05);
+      slab(`dress-banner-${s}-${i}-rod`, 'trimBrass', 0.22, 0.44, 12.25, 12.37, z - 1.3, z + 1.3);
+      slab(`dress-banner-${s}-${i}-hem`, 'trimBrass', 0.27, 0.39, 7.86, 7.96, z - 1.06, z + 1.06);
+      for (const [k, m, r, d] of [
+        ['a', 'trimBrass', 0.95, 0.4],
+        ['b', cloth, 0.78, 0.42],
+        ['c', 'trimBrass', 0.42, 0.44],
+      ] as const) {
+        P.push({
+          id: `dress-emblem-${s}-${i}${k}`,
+          type: 'box',
+          material: m,
+          pos: [wall - side * (d - 0.05), 10.5, z],
+          size: [0.1, r, r],
+          rot: [45, 0, 0],
+          flags: { noCollide: true },
+        });
+      }
+    }
+    // 迴廊柱：石座與柱頭。
+    for (const z of [-11, -1, 9, 19]) {
+      const x = side * 12.6;
+      P.push(cyl(`dress-pillar-base-${s}-${z}`, 'trimStone', x, z, 1.05, 0, 0.45, { noCollide: true }, 20));
+      P.push(cyl(`dress-pillar-ring-${s}-${z}`, 'trimBrass', x, z, 0.72, 0.45, 0.52, { noCollide: true }, 20));
+      P.push(deco(`dress-pillar-cap-${s}-${z}`, 'trimStone', [x - 0.6, my - 0.75, z - 0.6], [x + 0.6, my - 0.4, z + 0.6]));
+    }
+    // 吊燈。
+    for (const z of [1.5, 14.5]) {
+      const x = side * 6;
+      P.push(deco(`dress-lamp-${s}-${z}-rod`, 'trimDark', [x - 0.03, 9.2, z - 0.03], [x + 0.03, L.roofY - 0.5, z + 0.03]));
+      P.push(cyl(`dress-lamp-${s}-${z}-hood`, 'trimDark', x, z, 1.5, 9.0, 9.2, { noCollide: true }, 24));
+      P.push(cyl(`dress-lamp-${s}-${z}`, 'lampWarm', x, z, 1.25, 8.93, 9.0, { noCollide: true }, 24));
+      P.push(cyl(`dress-lamp-${s}-${z}-rim`, 'trimBrass', x, z, 1.56, 8.96, 9.04, { noCollide: true }, 24));
+    }
+    // 通往任務終端的鑲邊。
+    P.push(deco(`dress-inlay-${s}`, 'trimBrass', [side * 2.6 - 0.06, 0, 0.6], [side * 2.6 + 0.06, 0.012, 25]));
+    // 南牆邊的花槽。
+    const px = side < 0 ? [-8.8, -4.1] : [4.1, 8.8];
+    P.push(box(`dress-planter-${s}`, 'cityPlanter', [px[0]!, 0, 32.5], [px[1]!, 0.7, 34]));
+    const rng = new Rng(side < 0 ? 0x71a : 0x71b);
+    const blobs = [];
+    for (let i = 0; i < 5; i++) blobs.push(leafBlob(px[0]! + 0.55 + i * 0.9, 0.85, 33.25, 0.62, rng.range(0.4, 0.75), 0.55, rng));
+    P.push(propPrimitive(`dress-hedge-${s}`, 'cityFoliage', mergeMeshes(blobs), [0, 0, 0]));
+  }
+  // 任務終端四周的圓形鑲邊。
+  const T = HUB_HOLO_TABLE;
+  P.push(cyl('dress-table-ring', 'trimBrass', T.center[0], T.center[2], 9.2, 0, 0.012, { noCollide: true }, 48));
+  P.push(cyl('dress-table-floor', 'hubDeck', T.center[0], T.center[2], 8.9, 0, 0.018, { noCollide: true }, 48));
 }
 
 /** 抓鉤點（id、x、y、z）：大廳南、大廳北、觀景台上方（觀景步道前）。 */
@@ -392,22 +490,22 @@ export const HUB_GRAPPLE_POINTS: readonly (readonly [string, number, number, num
 
 function buildLabels(): LevelLabel[] {
   return [
-    { text: '錨點站', sub: '拾荒公會・疾行者整備區', pos: [0, 9.4, 33.4], yaw: 180, height: 1.4, color: 0x9ff4ff },
-    { text: '任務終端', sub: '任務生成器：M4-04 啟用', pos: [0, 4.2, -4.5], yaw: 0, height: 0.9, color: 0x9ff4ff },
-    { text: '軍需官', sub: '買賣與買回', pos: [-23.4, 3.6, -4], yaw: 90, height: 1.1, color: 0xffc080 },
-    { text: '倉庫', sub: `容量 200・和背包批次轉移`, pos: [-22.4, 3.4, 22], yaw: 90, height: 1.1, color: 0x9ff4ff },
-    { text: '站內靶場', sub: '不會掉落物品', pos: [25, 5.6, 6.6], yaw: 180, height: 0.9, color: 0xffc080 },
-    { text: '訓練室', sub: '長按 E 出發', pos: [33.3, 5.8, 16], yaw: -90, height: 1.0, color: 0xff9cf4 },
-    { text: '工坊', sub: 'M5-03 啟用', pos: [33.3, 5.4, 29], yaw: -90, height: 0.9, color: 0xc8d0da },
-    { text: '外觀台', sub: '預留', pos: [-6.5, 2.6, 30.6], yaw: 0, height: 0.55, color: 0xc8d0da },
-    { text: '觀景台', sub: '氣態巨星與碎晶航跡', pos: [0, 7.6, -17.9], yaw: 0, height: 0.8, color: 0x9ff4ff },
-    { text: '▲ 捷徑：跑牆上二樓', pos: [-9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xff9cf4 },
-    { text: '▲ 捷徑：跑牆上二樓', pos: [9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xff9cf4 },
-    { text: '8 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 8], yaw: 0, height: 0.45, color: 0xffc080 },
-    { text: '14 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 14], yaw: 0, height: 0.45, color: 0xffc080 },
-    { text: '20 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 20], yaw: 0, height: 0.45, color: 0xffc080 },
-    { text: 'ANCHOR-7', pos: [16.3, 10.2, 8], yaw: -90, height: 1.1, color: 0x9ff4ff },
-    { text: 'ANCHOR-7', pos: [-16.3, 10.2, 8], yaw: 90, height: 1.1, color: 0x9ff4ff },
+    { text: '錨點站', sub: '拾荒公會・疾行者整備區', pos: [0, 9.4, 33.4], yaw: 180, height: 1.4, color: 0xeadfc8 },
+    { text: '任務終端', sub: '選擇任務・出發', pos: [0, 4.2, -4.5], yaw: 0, height: 0.9, color: 0xeadfc8 },
+    { text: '軍需官', sub: '買賣與買回', pos: [-23.4, 3.6, -4], yaw: 90, height: 1.1, color: 0xe8b070 },
+    { text: '倉庫', sub: `容量 200・和背包批次轉移`, pos: [-22.4, 3.4, 22], yaw: 90, height: 1.1, color: 0xeadfc8 },
+    { text: '站內靶場', sub: '不會掉落物品', pos: [25, 5.6, 6.6], yaw: 180, height: 0.9, color: 0xe8b070 },
+    { text: '訓練室', sub: '長按 E 出發', pos: [33.3, 5.8, 16], yaw: -90, height: 1.0, color: 0xa8cfca },
+    { text: '工坊', sub: '強化・重鑄・分解', pos: [33.3, 5.4, 29], yaw: -90, height: 0.9, color: 0xcfc8ba },
+    { text: '外觀台', sub: '預留', pos: [-6.5, 2.6, 30.6], yaw: 0, height: 0.55, color: 0xcfc8ba },
+    { text: '觀景台', sub: '氣態巨星與碎晶航跡', pos: [0, 7.6, -17.9], yaw: 0, height: 0.8, color: 0xeadfc8 },
+    { text: '▲ 捷徑：跑牆上二樓', pos: [-9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xa8cfca },
+    { text: '▲ 捷徑：跑牆上二樓', pos: [9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xa8cfca },
+    { text: '8 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 8], yaw: 0, height: 0.45, color: 0xe8b070 },
+    { text: '14 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 14], yaw: 0, height: 0.45, color: 0xe8b070 },
+    { text: '20 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 20], yaw: 0, height: 0.45, color: 0xe8b070 },
+    { text: 'ANCHOR-7', pos: [16.3, 10.2, 8], yaw: -90, height: 1.1, color: 0xeadfc8 },
+    { text: 'ANCHOR-7', pos: [-16.3, 10.2, 8], yaw: 90, height: 1.1, color: 0xeadfc8 },
   ];
 }
 

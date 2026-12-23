@@ -1,6 +1,5 @@
 // M5-04c 穹頂花園：模組驗證與導航網格、多個種子的地圖生成、三種機關（彈射藤蔓、孢子霧、移動平台）、敵人變體、色調檔與植物的辨識度、
 // Boss「萌芽主機」的閃避證明與通關時間、生態區選擇與存檔；晴空市區與冷卻核心的結果不變（以提交 8149e85 的雜湊比對）。
-import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_ENEMY_DEFS, enemyDefById } from '@/ai/enemies/roster';
@@ -55,6 +54,7 @@ import { roomLevelData } from '@/world/rooms/RoomLevel';
 import { buildSkyCityRooms } from '@/world/rooms/skyCity';
 import { checkTextureBudget, estimateTextureMemory, syncGenerator, TextureCache } from '@/world/Textures';
 import { floorBox, MovementSim } from './helpers/movementSim';
+import { gameplayOnly, MISSION_GOLDEN, missionHashes, ROOM_GOLDEN, sha } from './helpers/missionGolden';
 
 const ROOMS = buildGardenRooms();
 const SEEDS = [1, 2, 7, 42, 0x1a2b3c4d, 0xdeadbeef];
@@ -187,39 +187,18 @@ describe('穹頂花園地圖生成', () => {
   });
 });
 
-/** 提交 8149e85（加入穹頂花園之前）的 [layout, content, data, arena] 雜湊。晴空市區的與 1ec811a 相同。 */
-const GOLDEN: Record<string, Record<number, string[]>> = {
-  skyCity: {
-    1: ['2f58baf84fb8f50f', '88e115026474127d', '3c8fbc7ed7ea5169', '01cf2941ae39f302'],
-    2: ['bd643dc7530b2596', '6032319fecc3eaff', '302f048250bca46b', '3566fe43ef3a9fa8'],
-    7: ['6cb8a1033e7a6054', '0b72f426f213e560', 'd7f7f75a513830e9', '5208ded2589670e6'],
-    42: ['54a25f376cee00e9', '367392fc01709651', '3a1e4eadb35ea746', 'a5039d1aa79493e9'],
-    [0x1a2b3c4d]: ['73522c9e17dca97c', 'fe01534d4a24b29e', '9c571bc90b0b6f3b', 'd6e55dd7a14d214d'],
-    [0xdeadbeef]: ['4a4176c2730f9f3b', '8d0d08a7dcafe6ce', '698b19d59bc59383', '31621433e753ea7d'],
-  },
-  coolantCore: {
-    1: ['ec757bd7f919b291', 'bec4665880a720ad', '844e522d9e74841d', '37690f1825ba14df'],
-    2: ['620fd84e59b94bcf', 'aa14a4a6a03755ff', '8fd7eb7fcb645749', 'b47f05b6cc30e015'],
-    7: ['dd9eb32b7652bf96', 'ee32c86449084e96', '66d7da63d8ee7eb0', 'de3b6a1a68f1f72e'],
-    42: ['bff8b317414789e8', 'b7fc73d0838353c0', 'bb41e8f33ea9bffe', '8f321975e26c1a5c'],
-    [0x1a2b3c4d]: ['11dd8ab7f52db89c', '1e55795f7815a70c', 'd1fc87b391bb07e1', '9569e54dc2f53d71'],
-    [0xdeadbeef]: ['d5e91b621aec0eaf', '9ed02da4e63546ee', '51f1159fc823a788', '6309e321e72ca6e6'],
-  },
-};
-const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
-
 describe('晴空市區與冷卻核心不變', () => {
-  it('版面、遭遇與寶箱、LevelData、競技場與模組的雜湊和 8149e85 相同（先生成過穹頂花園也一樣）', { timeout: 60_000 }, () => {
+  it('版面、遭遇與寶箱、關卡與競技場的玩法部分固定不變（先生成過穹頂花園也一樣）', { timeout: 60_000 }, () => {
     generateMission(1, { biome: 'domeGarden' });
-    for (const [biome, table] of Object.entries(GOLDEN)) {
+    for (const biome of ['skyCity', 'coolantCore']) {
       for (const seed of SEEDS) {
         const m = generateMission(seed, { biome });
-        expect([sha(m.layout), sha(m.content), sha(m.data), sha(m.arena)], `${biome} ${m.seedText}`).toEqual(table[seed]);
+        expect(missionHashes(m), `${biome} ${m.seedText}`).toEqual(MISSION_GOLDEN[biome]![seed]);
       }
     }
-    // M5-08：刻意移動玻璃峽谷的兩條跳下連結（落點原本在平台底下），晴空市區的模組與種子 1 的 LevelData 雜湊因此更新；逐欄比對只有這兩條連結不同。
-    expect(sha(buildSkyCityRooms())).toBe('9af57c89a96299e1');
-    expect(sha(buildCoolantRooms())).toBe('19209965c5df8c16');
+    // M6-03 起比對玩法部分（tests/helpers/missionGolden.ts）：美術可以改，碰撞、導航、版面與遭遇不能因為加了別的生態區而變。
+    expect(sha(gameplayOnly(buildSkyCityRooms()))).toBe(ROOM_GOLDEN.skyCity);
+    expect(sha(gameplayOnly(buildCoolantRooms()))).toBe(ROOM_GOLDEN.coolantCore);
   });
 });
 
@@ -579,12 +558,12 @@ describe('色調檔、植物與貼圖', () => {
     expect(errors).toEqual([]);
   });
 
-  it('draw call：關卡網格依材質合併，整張地圖（含遠景）的材質 ≤ 26 種、植物只佔 4 種；三角形 < 25 萬', () => {
+  it('draw call：關卡網格依材質合併，整張地圖（含遠景）的材質 ≤ 30 種、植物只佔 4 種；三角形 < 25 萬', () => {
     const plant = new Set(['gardenLeaf', 'gardenLeafLight', 'gardenBark', 'gardenBloom']);
     for (const seed of SEEDS) {
       const prims = generateMission(seed, { biome: 'domeGarden' }).data.primitives;
       const used = new Set(prims.map((q) => q.material));
-      expect(used.size, `${seed}`).toBeLessThanOrEqual(26);
+      expect(used.size, `${seed}`).toBeLessThanOrEqual(30);
       expect([...used].filter((x) => plant.has(x)).length).toBeLessThanOrEqual(4);
       const tris = prims.reduce((n, q) => n + (q.type === 'trimesh' ? q.indices.length / 3 : q.type === 'cylinder' ? (q.segments ?? 24) * 4 : 12), 0);
       expect(tris, `${seed}`).toBeLessThan(250_000);

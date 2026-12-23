@@ -156,30 +156,111 @@ const _q2 = new THREE.Quaternion();
  * 基本體在自己座標系（primitiveTransform 的中心）中的幾何（含法線，UV 之後重算）。
  * M4-01：另帶 swBox／swHalf 頂點屬性（表面著色器的邊緣磨損與牆腳髒污；trimesh 沒有邊緣資訊，全部 0）。
  */
-export function primitiveLocalGeometry(p: LevelPrimitive): THREE.BufferGeometry {
+export function primitiveLocalGeometry(p: LevelPrimitive, bevel = false): THREE.BufferGeometry {
+  const box = (w: number, h: number, d: number): THREE.BufferGeometry => {
+    const c = bevel ? bevelSize(w, h, d) : 0;
+    return addEdgeAttributes(c > 0 ? bevelBoxGeometry(w, h, d, c) : new THREE.BoxGeometry(w, h, d), { type: 'box', half: [w / 2, h / 2, d / 2] });
+  };
   switch (p.type) {
     case 'box':
-      return addEdgeAttributes(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), { type: 'box', half: [p.size[0] / 2, p.size[1] / 2, p.size[2] / 2] });
-    case 'ramp': {
-      const { length } = rampGeometry(p);
-      const t = p.thickness ?? RAMP_DEFAULT_THICKNESS;
-      return addEdgeAttributes(new THREE.BoxGeometry(p.size[0], t, length), { type: 'box', half: [p.size[0] / 2, t / 2, length / 2] });
-    }
+      return box(p.size[0], p.size[1], p.size[2]);
+    case 'ramp':
+      return box(p.size[0], p.thickness ?? RAMP_DEFAULT_THICKNESS, rampGeometry(p).length);
     case 'cylinder': {
       const r = p.size[0] / 2;
       const g = new THREE.CylinderGeometry(r, r, p.size[1], p.segments ?? CYLINDER_DEFAULT_SEGMENTS, 1);
       return addEdgeAttributes(g, { type: 'cylinder', halfHeight: p.size[1] / 2, radiusTop: r, radiusBottom: r });
     }
     case 'trimesh':
-      return addEdgeAttributes(flatTrimeshGeometry(p.vertices, p.indices, p.uvs), { type: 'none' });
+      return addEdgeAttributes(flatTrimeshGeometry(p.vertices, p.indices, p.uvs, p.normals), { type: 'none' });
   }
+}
+
+/** 倒角大小（m）：依最短邊，2–7 cm；薄片（< 12 cm）不倒角。 */
+export function bevelSize(w: number, h: number, d: number): number {
+  const m = Math.min(w, h, d);
+  return m < 0.12 ? 0 : Math.min(0.07, Math.max(0.02, m * 0.1));
+}
+
+/**
+ * 倒角盒（M6-03）：外框尺寸和 BoxGeometry 相同（碰撞體不變），十二條邊換成斜面。斜面兩側沿用相鄰面的法線，
+ * 光線下看起來是圓邊、會帶出一條高光，不再是銳利的方塊。userData.projNormals = 每個頂點投影 UV 用的面法線。
+ */
+export function bevelBoxGeometry(w: number, h: number, d: number, c: number): THREE.BufferGeometry {
+  const H = [w / 2, h / 2, d / 2] as const;
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const proj: number[] = [];
+  const index: number[] = [];
+  type V = [number, number, number];
+  const axis = (a: number, s: number): V => [a === 0 ? s : 0, a === 1 ? s : 0, a === 2 ? s : 0];
+  // face a、符號 s 的面上，另外兩軸各在 ±(half − c) 的角。
+  const corner = (a: number, s: V): V => [s[0] * (H[0] - (a === 0 ? 0 : c)), s[1] * (H[1] - (a === 1 ? 0 : c)), s[2] * (H[2] - (a === 2 ? 0 : c))];
+  const poly = (pts: V[], ns: V[], pn: V): void => {
+    const base = pos.length / 3;
+    // 繞序：讓幾何法線與第一個頂點的法線同向。
+    const [p0, p1, p2] = [pts[0]!, pts[1]!, pts[2]!];
+    const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] as const;
+    const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]] as const;
+    const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]] as const;
+    const n = ns.reduce<V>((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], [0, 0, 0]);
+    const flip = g[0] * n[0] + g[1] * n[1] + g[2] * n[2] < 0;
+    pts.forEach((p, i) => {
+      pos.push(...p);
+      nrm.push(...ns[i]!);
+      proj.push(...pn);
+    });
+    for (let i = 1; i + 1 < pts.length; i++) index.push(base, base + (flip ? i + 1 : i), base + (flip ? i : i + 1));
+  };
+  for (let a = 0; a < 3; a++) {
+    const b = (a + 1) % 3;
+    const e = (a + 2) % 3;
+    for (const s of [-1, 1]) {
+      const n = axis(a, s);
+      const pts = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sb, se]) => {
+        const v: V = [0, 0, 0];
+        v[a] = s;
+        v[b] = sb;
+        v[e] = se;
+        return corner(a, v);
+      });
+      poly(pts, [n, n, n, n], n);
+      // 這個面和 b 面之間的斜邊（每條邊只做一次）。
+      for (const sb of [-1, 1]) {
+        const nb = axis(b, sb);
+        const v0: V = [0, 0, 0];
+        v0[a] = s;
+        v0[b] = sb;
+        v0[e] = -1;
+        const v1: V = [...v0];
+        v1[e] = 1;
+        // UV 投影取較大的一面，貼圖才會接著相鄰的面走。
+        poly([corner(a, v0), corner(a, v1), corner(b, v1), corner(b, v0)], [n, n, nb, nb], H[a]! < H[b]! ? n : nb);
+      }
+    }
+  }
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const v: V = [sx, sy, sz];
+        poly([corner(0, v), corner(1, v), corner(2, v)], [axis(0, sx), axis(1, sy), axis(2, sz)], axis(1, sy));
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  geo.setIndex(index);
+  geo.userData.projNormals = proj;
+  return geo;
 }
 
 /**
  * 由頂點／索引建立平面著色（每個三角形獨立頂點）的帶索引幾何。uvs（選填，以公尺計、依頂點索引）存在時保留在 uv 屬性，
  * 並標記 userData.metricUvs（toWorldWithGridUVs 改用它，例如半管的弧長 UV）。
  */
-export function flatTrimeshGeometry(vertices: readonly number[], indices: readonly number[], uvs?: readonly number[]): THREE.BufferGeometry {
+export function flatTrimeshGeometry(vertices: readonly number[], indices: readonly number[], uvs?: readonly number[], normals?: readonly number[]): THREE.BufferGeometry {
   const pos = new Float32Array(indices.length * 3);
   const uv = new Float32Array(indices.length * 2);
   for (let i = 0; i < indices.length; i++) {
@@ -199,7 +280,11 @@ export function flatTrimeshGeometry(vertices: readonly number[], indices: readon
   const index = new Uint32Array(indices.length);
   for (let i = 0; i < index.length; i++) index[i] = i;
   geo.setIndex(new THREE.BufferAttribute(index, 1));
-  geo.computeVertexNormals();
+  if (normals) {
+    const nrm = new Float32Array(indices.length * 3);
+    for (let i = 0; i < indices.length; i++) for (let k = 0; k < 3; k++) nrm[i * 3 + k] = normals[indices[i]! * 3 + k]!;
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  } else geo.computeVertexNormals();
   return geo;
 }
 
@@ -234,12 +319,14 @@ export function toWorldWithGridUVs(
   const inv = 1 / tileMeters;
   const metric = geo.userData.metricUvs === true;
   const circumference = shape ? 2 * Math.PI * shape.radius : 0;
+  const proj = geo.userData.projNormals as readonly number[] | undefined;
   for (let i = 0; i < position.count; i++) {
     if (metric) {
       uv.setXY(i, uv.getX(i) * inv, uv.getY(i) * inv);
       continue;
     }
-    _n.set(normal.getX(i), normal.getY(i), normal.getZ(i));
+    if (proj) _n.set(proj[i * 3]!, proj[i * 3 + 1]!, proj[i * 3 + 2]!);
+    else _n.set(normal.getX(i), normal.getY(i), normal.getZ(i));
     const ax = Math.abs(_n.x);
     const ay = Math.abs(_n.y);
     const az = Math.abs(_n.z);
@@ -271,9 +358,9 @@ export function toWorldWithGridUVs(
 }
 
 /** 基本體 → 世界座標幾何（含格線 UV）。 */
-export function primitiveWorldGeometry(p: LevelPrimitive, tileMeters: number): THREE.BufferGeometry {
+export function primitiveWorldGeometry(p: LevelPrimitive, tileMeters: number, bevel = false): THREE.BufferGeometry {
   const { pos, quat } = primitiveTransform(p, _v3, _q3);
-  const geo = primitiveLocalGeometry(p);
+  const geo = primitiveLocalGeometry(p, bevel);
   return toWorldWithGridUVs(geo, pos, quat, tileMeters, p.type === 'cylinder' ? { type: 'cylinder', radius: p.size[0] / 2 } : undefined);
 }
 const _v3 = new THREE.Vector3();
@@ -320,7 +407,7 @@ export function buildLevel(data: LevelData, options: BuildOptions = {}): LevelBu
       collider = physics.createStaticCollider(desc, surface);
       colliders.push(collider);
     }
-    const geo = primitiveWorldGeometry(p, visuals.uvTileMeters);
+    const geo = primitiveWorldGeometry(p, visuals.uvTileMeters, visuals.bevel?.(p.material) ?? false);
     geo.computeBoundingBox();
     const bounds = geo.boundingBox!.clone();
     if (p.flags?.noRender) geo.dispose();

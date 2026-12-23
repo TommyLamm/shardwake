@@ -114,7 +114,7 @@ export function coolantBackdrop(area: { min: [number, number]; max: [number, num
     cyl('ring', 'coolTrimFar', t.x, t.z, t.d + 1.2, waist, waist + 1.4);
     cyl('tower', 'coolWallFar', t.x, t.z, t.d * 0.8, waist + 1.4, t.top);
     cyl('crown', 'coolTrimFar', t.x, t.z, t.d * 0.88, t.top, t.top + 2.4);
-    if (rng.float() < cfg.crownGlowChance) cyl('crown-glow', 'glowCyan', t.x, t.z, t.d * 0.89, t.top + 1.5, t.top + 1.8);
+    if (rng.float() < cfg.crownGlowChance) cyl('crown-glow', 'trimBrass', t.x, t.z, t.d * 0.89, t.top + 1.5, t.top + 1.8);
     if (rng.float() < cfg.beaconChance) {
       box('mast', 'coolTrimFar', [t.x - 0.3, t.top + 2.4, t.z - 0.3], [t.x + 0.3, t.top + 12, t.z + 0.3]);
       box('beacon', 'glowOrange', [t.x - 0.7, t.top + 12, t.z - 0.7], [t.x + 0.7, t.top + 13.4, t.z + 0.7]);
@@ -138,7 +138,7 @@ export function coolantBackdrop(area: { min: [number, number]; max: [number, num
       else box(prefix, mat, [at - w / 2, y0, a0], [at + w / 2, y1, a1]);
     };
     beam('pipe', 'coolTrimFar', y - 2, y, 3);
-    beam('pipe-glow', 'glowCyan', y - 1.1, y - 0.9, 3.1);
+    beam('pipe-glow', 'trimBrass', y - 1.1, y - 0.9, 3.1);
     for (let s = a0 + cfg.pylonSpacing / 2; s < a1; s += cfg.pylonSpacing) cyl('pylon', 'coolTrimFar', alongX ? s : at, alongX ? at : s, 2.6, cfg.baseY, y - 2);
     const flip = rng.chance(0.5);
     const p0 = flip ? a1 : a0;

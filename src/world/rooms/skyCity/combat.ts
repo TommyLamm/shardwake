@@ -13,7 +13,7 @@ export function cityFountain(cfg?: RoomKitConfig): RoomModule {
   k.shell();
   k.pool('pool', -5, -5, 5, 5, { rim: 0.6 });
   k.cyl('fountain', 'cityPlanter', 0, 0, 2, 0, 1.8, undefined, 20);
-  k.cyl(null, 'glowCyan', 0, 0, 2.1, 1.74, 1.82, { noCollide: true }, 20);
+  k.cyl(null, 'trimBrass', 0, 0, 2.1, 1.74, 1.82, { noCollide: true }, 20);
   k.cyl('fountain-top', 'cityTrim', 0, 0, 0.9, 1.8, 3.2, undefined, 12);
   k.coverAt(0, 0, 10, 10, 'S');
   k.coverAt(0, 0, 10, 10, 'N');
@@ -40,9 +40,9 @@ export function cityFountain(cfg?: RoomKitConfig): RoomModule {
   k.vehicle('car', 9, 6, 'z', 'W');
   k.spawn('north', -8, -13).spawn('north', 8, -14).spawn('east', 12, -8, 3).spawn('east', 12, 8, 3);
   k.spawn('west', -12, 6, 3).spawn('center', -9, -3).spawn('center', 7, 2).spawn('south', -12, 13.5);
-  k.sign('噴泉廣場', 'QELVO 水務・公共用水', [0, 10, -14.85], 0, 2.2, SIGN.cyan);
-  k.sign('晴空市集 →', undefined, [14.85, 8, 0], -90, 1.2, SIGN.white);
-  k.sign('禁止戲水', '水深 0.4 m', [-4.6, 1.6, 5.6], 0, 0.5, SIGN.orange);
+  k.sign('噴泉廣場', 'QELVO 水務・公共用水', [0, 10, -14.85], 0, 2.2, SIGN.main);
+  k.sign('晴空市集 →', undefined, [14.85, 8, 0], -90, 1.2, SIGN.plain);
+  k.sign('禁止戲水', '水深 0.4 m', [-4.6, 1.6, 5.6], 0, 0.5, SIGN.warn);
   k.zone('terrace-e', '東平台', [9, 3, -12], [15, 7, 12], { pos: [12, 3, 0], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -74,7 +74,7 @@ export function cityMarket(cfg?: RoomKitConfig): RoomModule {
     k.box(`stall-${i}-post-a`, 'cityTrim', [x - 1.55, 1.1, z - 0.55], [x - 1.4, 2.5, z - 0.4]);
     k.box(`stall-${i}-post-b`, 'cityTrim', [x + 1.4, 1.1, z - 0.55], [x + 1.55, 2.5, z - 0.4]);
     k.deco(`stall-${i}-awning`, 'cityAccent', [x - 1.9, 2.5, z - 1.4], [x + 1.9, 2.62, z + 0.9]);
-    k.sign(name, undefined, [x, 3.05, z + 0.95], 0, 0.42, i % 2 === 0 ? SIGN.cyan : SIGN.orange);
+    k.sign(name, undefined, [x, 3.05, z + 0.95], 0, 0.42, i % 2 === 0 ? SIGN.main : SIGN.warn);
   });
   k.runPanel('e', 'E', -3, 15, 1, 8);
   k.grapple('north', -3, 10, -12, k.H - 0.2);
@@ -82,8 +82,8 @@ export function cityMarket(cfg?: RoomKitConfig): RoomModule {
   k.planter('pl-1', 9, -15, 12, -13, 0.9, 'S');
   k.spawn('north', -4, -14).spawn('north', 6, -14).spawn('west', -10.5, -12, 4.5).spawn('west', -10.5, 4, 4.5);
   k.spawn('east', 10, 8).spawn('east', 10, 14).spawn('center', 2.5, -5);
-  k.sign('晴空市集', '週末夜市・天氣晴', [0, 9, -16.85], 0, 2.6, SIGN.orange);
-  k.sign('騎樓', '↑ 二樓步道', [-12.85, 7.5, -4], 90, 1.0, SIGN.cyan);
+  k.sign('晴空市集', '週末夜市・天氣晴', [0, 9, -16.85], 0, 2.6, SIGN.warn);
+  k.sign('騎樓', '↑ 二樓步道', [-12.85, 7.5, -4], 90, 1.0, SIGN.main);
   k.zone('arcade', '騎樓步道', [-13, 4.5, -16], [-8, 8, 7], { pos: [-10.5, 4.5, -6], yaw: 0 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -116,8 +116,8 @@ export function cityOverpass(cfg?: RoomKitConfig): RoomModule {
   k.planter('pl-1', -2, 10, 2, 12, 0.9, 'N');
   k.spawn('deck', 12, -2, 6).spawn('deck', 6, -6, 6).spawn('lower', 8, 9).spawn('lower', 14, 6).spawn('lower', -4, 9);
   k.spawn('west', -15, -6).spawn('west', -15, -12);
-  k.sign('天穹大道', '限速 120・懸浮車道', [0, 13, -12.85], 0, 2.4, SIGN.cyan);
-  k.sign('匝道出口', '← 下層街道', [16.85, 9, 6], -90, 1.0, SIGN.orange);
+  k.sign('天穹大道', '限速 120・懸浮車道', [0, 13, -12.85], 0, 2.4, SIGN.main);
+  k.sign('匝道出口', '← 下層街道', [16.85, 9, 6], -90, 1.0, SIGN.warn);
   k.zone('deck', '高架車道', [2, 6, -9], [17, 10, 1], { pos: [10, 6, -4], yaw: 90 });
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
@@ -139,7 +139,7 @@ export function cityPlaza(cfg?: RoomKitConfig): RoomModule {
   k.cyl('sculpture-base', 'cityPlanter', 0, 0, 3.2, 0, 1.2, undefined, 24);
   k.box('sculpture-shard', 'cityTrim', [-0.7, 1.2, -0.7], [0.7, 6.5, 0.7]);
   k.P[k.P.length - 1]!.rot = [0, 30, 8];
-  k.cyl(null, 'glowCyan', 0, 0, 3.3, 1.14, 1.22, { noCollide: true }, 24);
+  k.cyl(null, 'trimBrass', 0, 0, 3.3, 1.14, 1.22, { noCollide: true }, 24);
   k.coverAt(0, 0, 16, 12, 'S');
   k.coverAt(0, 0, 16, 12, 'N');
   // 西高台（6 m，接西門）與坡道。
@@ -179,11 +179,11 @@ export function cityPlaza(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -6, -24).spawn('north', 6, -24).spawn('west', -21, -18, 6).spawn('west', -21, 2, 6);
   k.spawn('east', 21, -16, 4).spawn('east', 21, -6, 4).spawn('south', -18, 24).spawn('south', 14, 22);
   k.spawn('center', -13, 0).spawn('center', 13, 2).spawn('center', 0, 10).spawn('north', 0, -20);
-  k.sign('天穹廣場', 'LUMA·RA 中央車站 ←', [0, 18, -26.85], 0, 3.5, SIGN.cyan);
-  k.sign('碎晶航運', 'SHARDWAKE CARGO', [-13, 7, -11.9], 0, 1.6, SIGN.white);
-  k.sign('晴空電台', 'FM 88.6', [13, 7, -11.9], 0, 1.6, SIGN.magenta);
-  k.sign('結構崩落', '小心落物', [26.85, 8, 10], -90, 1.0, SIGN.orange);
-  k.sign('觀景天橋', undefined, [0, 13.6, -13.3], 0, 0.6, SIGN.cyan);
+  k.sign('天穹廣場', 'LUMA·RA 中央車站 ←', [0, 18, -26.85], 0, 3.5, SIGN.main);
+  k.sign('碎晶航運', 'SHARDWAKE CARGO', [-13, 7, -11.9], 0, 1.6, SIGN.plain);
+  k.sign('晴空電台', 'FM 88.6', [13, 7, -11.9], 0, 1.6, SIGN.accent);
+  k.sign('結構崩落', '小心落物', [26.85, 8, 10], -90, 1.0, SIGN.warn);
+  k.sign('觀景天橋', undefined, [0, 13.6, -13.3], 0, 0.6, SIGN.main);
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -12], yaw: 90 });
   k.zone('bridge', '觀景天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
@@ -237,10 +237,10 @@ export function cityCanyon(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -8, -28).spawn('north', 8, -28).spawn('west', -17, -24, 6).spawn('west', -17, 4, 6);
   k.spawn('east', 17, -8, 6).spawn('east', 17, 18, 6).spawn('center', -6, -10).spawn('center', 6, 4);
   k.spawn('center', 0, 0).spawn('ledge', 19, 14, 12).spawn('south', 8, 26).spawn('north', 4, -20);
-  k.sign('玻璃峽谷', '第二商業區・觀景天橋', [0, 18, -30.85], 0, 3.2, SIGN.cyan);
-  k.sign('LUMA·RA', '航運', [-20.85, 16, -10], 90, 2.2, SIGN.cyan);
-  k.sign('晴空電台', 'FM 88.6・全天候', [20.85, 16, 4], -90, 2.0, SIGN.magenta);
-  k.sign('↑ 觀景天橋 12 m', undefined, [-20.85, 13.6, 14], 90, 0.7, SIGN.white);
+  k.sign('玻璃峽谷', '第二商業區・觀景天橋', [0, 18, -30.85], 0, 3.2, SIGN.main);
+  k.sign('LUMA·RA', '航運', [-20.85, 16, -10], 90, 2.2, SIGN.main);
+  k.sign('晴空電台', 'FM 88.6・全天候', [20.85, 16, 4], -90, 2.0, SIGN.accent);
+  k.sign('↑ 觀景天橋 12 m', undefined, [-20.85, 13.6, 14], 90, 0.7, SIGN.plain);
   k.zone('balcony-w', '西陽台', [-21, 6, -30], [-14, 10, 30], { pos: [-17.5, 6, -12], yaw: -90 });
   k.zone('bridge-high', '高天橋', [-17, 12, 12], [17, 15, 16], { pos: [0, 12, 14], yaw: -90 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
@@ -267,10 +267,10 @@ export function cityStation(cfg?: RoomKitConfig): RoomModule {
   // 軌道與停靠的車廂。
   k.deco('track-a', 'cityTrim', [-25, 0, -2.4], [25, 0.15, -1.9]);
   k.deco('track-b', 'cityTrim', [-25, 0, 1.9], [25, 0.15, 2.4]);
-  k.deco('track-glow', 'glowCyan', [-25, 0, -0.06], [25, 0.04, 0.06]);
+  k.deco('track-glow', 'trimBrass', [-25, 0, -0.06], [25, 0.04, 0.06]);
   k.box('carriage', 'cityTrim', [-14, 0, -1.8], [6, 3.6, 1.8]);
   k.deco('carriage-windows', 'cityGlass', [-13.5, 1.8, -1.85], [5.5, 3.0, 1.85]);
-  k.deco('carriage-band', 'glowCyan', [-14.02, 1.5, -1.82], [6.02, 1.6, 1.82]);
+  k.deco('carriage-band', 'trimBrass', [-14.02, 1.5, -1.82], [6.02, 1.6, 1.82]);
   k.deco('carriage-accent', 'cityAccent', [-14.02, 0.6, -1.83], [6.02, 0.75, 1.83]);
   k.coverAt(-4, 0, 20, 3.6, 'N');
   k.coverAt(-4, 0, 20, 3.6, 'S');
@@ -299,11 +299,11 @@ export function cityStation(cfg?: RoomKitConfig): RoomModule {
   k.spawn('platform-n', -12, -10, 3).spawn('platform-n', 10, -11, 3).spawn('platform-s', -12, 11, 3).spawn('platform-s', 14, 11, 3);
   k.spawn('track', -19, 0).spawn('track', 16, 0).spawn('north', -10, -16).spawn('mezz', -18, -20, 9);
   k.spawn('mezz', -6, -20, 9).spawn('south', -10, 20).spawn('south', 10, 21);
-  k.sign('環線・晴空站', 'RING LINE・SKY CITY', [9, 14, -22.85], 0, 2.4, SIGN.cyan);
-  k.sign('往 碎晶港', '本線列車停駛', [0, 11, 22.85], 180, 1.8, SIGN.orange);
-  k.sign('1 號月台', undefined, [-24.6, 6, -10], 90, 0.9, SIGN.white);
-  k.sign('2 號月台', undefined, [-24.6, 6, 10], 90, 0.9, SIGN.white);
-  k.sign('列車隧道', '禁止進入', [24.85, 10, 0], -90, 1.0, SIGN.orange);
+  k.sign('環線・晴空站', 'RING LINE・SKY CITY', [9, 14, -22.85], 0, 2.4, SIGN.main);
+  k.sign('往 碎晶港', '本線列車停駛', [0, 11, 22.85], 180, 1.8, SIGN.warn);
+  k.sign('1 號月台', undefined, [-24.6, 6, -10], 90, 0.9, SIGN.plain);
+  k.sign('2 號月台', undefined, [-24.6, 6, 10], 90, 0.9, SIGN.plain);
+  k.sign('列車隧道', '禁止進入', [24.85, 10, 0], -90, 1.0, SIGN.warn);
   k.zone('mezz', '北側夾層', [-25, 9, -23], [0, 13, -17], { pos: [-14, 9, -20], yaw: 180 });
   k.zone('platform-s', '2 號月台', [-21, 3, 6], [21, 7, 14], { pos: [0, 3, 10], yaw: 0 });
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
