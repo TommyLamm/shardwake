@@ -20,8 +20,10 @@ export interface MissionGenConfig {
   shaftChance: number;
   /** Boss 前廳之前插入過場房間的機率。 */
   preBossTransitChance: number;
-  /** 同一個模組在整張地圖最多出現幾次（主線與支線合計）。 */
+  /** 同一種房型（鏡像算同一種）在整張地圖最多出現幾次（主線與支線合計）。 */
   maxRepeats: number;
+  /** 重試幾次還擺不下時，把上限放寬 1（M6-04；幾乎用不到）。 */
+  relaxRepeatsAfter: number;
   // ── 支線 ──
   /** 支線上限與每一條的出現機率（0–3 條：寶物房或精英房）。 */
   branchMax: number;
@@ -85,9 +87,10 @@ export const MISSION_GEN_CONFIG: MissionGenConfig = {
   doubleTransitChance: 0.2,
   shaftChance: 0.35,
   preBossTransitChance: 0.5,
-  maxRepeats: 2,
+  maxRepeats: 1,
+  relaxRepeatsAfter: 24,
   branchMax: 3,
-  branchChance: 0.5,
+  branchChance: 0.4, // M6-04：新房型的門較多、支線更容易擺得下，從 0.5 調低，平均支線數不變
   lootBranchChance: 0.6,
   branchCorridorChance: 0.35,
   minAltitude: -18,
@@ -137,7 +140,8 @@ export const MISSION_GEN_PANEL: ConfigSchema<MissionGenConfig> = {
   doubleTransitChance: { label: '第二間過場機率', min: 0, max: 1, step: 0.01 },
   shaftChance: { label: '過場是垂直井的機率', min: 0, max: 1, step: 0.01 },
   preBossTransitChance: { label: '前廳前過場機率', min: 0, max: 1, step: 0.01 },
-  maxRepeats: { label: '同模組最多次數', min: 1, max: 6, step: 1 },
+  maxRepeats: { label: '同房型最多次數', min: 1, max: 6, step: 1 },
+  relaxRepeatsAfter: { label: '放寬重複上限前的重試次數', min: 0, max: 200, step: 1 },
   branchMax: { label: '支線・最多', min: 0, max: 3, step: 1 },
   branchChance: { label: '支線機率（每條）', min: 0, max: 1, step: 0.01 },
   lootBranchChance: { label: '支線是寶物房的機率', min: 0, max: 1, step: 0.01, description: '否則是精英房' },

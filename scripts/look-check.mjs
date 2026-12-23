@@ -95,6 +95,25 @@ const VIEWS = {
   // 濕潤的池底與水面（反射太陽的最壞情況：第一版池底濕潤粗糙度 0.18 在發光 0 時最亮 3.4）。
   citypool: { level: 'room:city-plaza', feet: [-7, 0, 7], yaw: -45, pitch: -22 },
 };
+// M6-04：共用房型（四個生態區同一個骨架）：視角名稱 = 模組 id，例如 city-spire、dome-coil。
+const SHARED_VIEWS = {
+  hangar: { feet: [0, 3, 16], yaw: 0, pitch: -2 },
+  overlook: { feet: [3, 6, 13], yaw: 8, pitch: -10 },
+  colonnade: { feet: [-3, 0, 20], yaw: 0, pitch: 6 },
+  cross: { feet: [2, 0, 13.5], yaw: 6, pitch: 9 },
+  descent: { feet: [0, 9, 22], yaw: 0, pitch: -14 },
+  mound: { feet: [5, 0, 16], yaw: 14, pitch: 8 },
+  split: { feet: [-8, 0, 16], yaw: -18, pitch: 7 },
+  stacks: { feet: [11, 0, 14], yaw: 35, pitch: 10 },
+  theatre: { feet: [0, 3, 16], yaw: 0, pitch: -3 },
+  spire: { feet: [3, 0, 26], yaw: 5, pitch: 14 },
+  steps: { feet: [6, 0, 30], yaw: 8, pitch: 9 },
+  islands: { feet: [0, 0, 20], yaw: 0, pitch: 9 },
+  coil: { feet: [-11, 0, 12], yaw: -42, pitch: 32 },
+  crypt: { feet: [-7, 0, 10], yaw: -34, pitch: 7 },
+  hall: { feet: [0, 0, 22], yaw: 0, pitch: 5 },
+};
+for (const prefix of ['city', 'cool', 'forge', 'dome']) for (const [key, v] of Object.entries(SHARED_VIEWS)) VIEWS[`${prefix}-${key}`] = { level: `room:${prefix}-${key}`, ...v };
 const CITY_VIEWS = ['cityentry', 'citystreet', 'cityfountain', 'cityplaza', 'cityplazaterrace', 'citypool', 'citycanyon', 'citystation', 'cityatrium', 'cityvault', 'cityskyline'];
 const DEFAULT_VIEWS = ['spawn', 'wallrun', 'range', 'arena', 'towertop', 'overview', 'pit', 'hubatrium', 'hubdeck', 'hubvendor', 'hubholo', 'hubrange', ...CITY_VIEWS];
 const views = opt('views', DEFAULT_VIEWS.join(','))
@@ -211,7 +230,7 @@ try {
           const png = await page.screenshot();
           const out = quantize ? quantizePng(png) : png;
           mkdirSync(resolve(root, shotsDir), { recursive: true });
-          writeFileSync(resolve(root, shotsDir, `${label}.png`), out);
+          writeFileSync(resolve(root, shotsDir, `${label.replaceAll(":", "_")}.png`), out);
           row.shotKB = Math.round(out.length / 1024);
         }
         if (calibrate && hasLook) {

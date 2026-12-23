@@ -66,7 +66,7 @@
 | [M6-01](docs/plans/M6-01-controls-feedback.md) | 試玩回饋：移動中開火、滾輪倍率、Esc 與全螢幕 | M5 | 完成（實機全螢幕長按 Esc 未驗證） |
 | [M6-02](docs/plans/M6-02-optics-weapon-models.md) | 每種武器自己的瞄準鏡、槍模與材質升級 | M6-01 | 完成 |
 | [M6-03](docs/plans/M6-03-world-art.md) | 場景美術改版：去掉格線與方塊感 | M6-02 | 完成 |
-| [M6-04](docs/plans/M6-04-map-variety.md) | 地圖變化：更多房間、變體與不重複的抽選 | M6-03 | 未開始 |
+| [M6-04](docs/plans/M6-04-map-variety.md) | 地圖變化：更多房間、變體與不重複的抽選 | M6-03 | 完成 |
 | [M6-05](docs/plans/M6-05-ui-restyle.md) | 介面改版 | M6-01 | 未開始 |
 
 ## 可並行的工作

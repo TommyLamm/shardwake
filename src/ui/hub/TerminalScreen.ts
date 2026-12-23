@@ -146,7 +146,7 @@ export class TerminalScreen implements MenuScreen {
     this.root = h('section', { class: 'sw-panel sw-hub-term sw-term-mission' }, [
       h('header', { class: 'sw-inv-head' }, [h('h2', { class: 'sw-screen-title', text: t('terminal.mission.title') }), this.closeBtn]),
       h('div', { class: 'sw-hub-term-body' }, [
-        field('terminal.mission.biome', biomeRow),
+        field('terminal.mission.biome', biomeRow, h('span', { class: 'sw-hub-term-note', text: t('terminal.mission.biomeNote') })),
         field('terminal.mission.difficulty', this.diffRow, this.unlockNote.el as HTMLElement),
         field('terminal.mission.objective', kindRow, this.kindDesc.el as HTMLElement),
         field('terminal.mission.modifiers', modRow),

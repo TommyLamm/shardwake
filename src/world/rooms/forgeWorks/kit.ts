@@ -11,6 +11,7 @@ export const FORGE_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialId
   cityPaving: 'forgeFloor',
   cityTerrace: 'forgeDeck',
   cityFacade: 'forgeWall',
+  cityHall: 'forgeHall',
   cityFacadeFar: 'forgeWallFar',
   cityRunWall: 'forgeRunWall',
   cityTrim: 'forgeTrim',

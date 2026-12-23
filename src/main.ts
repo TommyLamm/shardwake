@@ -165,6 +165,7 @@ import { bindForgePanel } from '@/world/rooms/forgeWorks/panel';
 import { setupGardenHazards } from '@/hazards/gardenSetup';
 import { bindGardenPanel } from '@/world/rooms/domeGarden/panel';
 import { GARDEN_LOOK } from '@/world/looks/gardenLook';
+import { BIOME_LOOKS } from '@/world/looks/variants';
 import { bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS } from '@/world/rooms/skyCity';
@@ -1431,12 +1432,14 @@ async function boot(ui: BootUi): Promise<void> {
   // M4-03：帶生態區的關卡（房間模組、之後的任務地圖）用生態區的色調檔（晴空市區）。
   const lookFor = (id: string | null): string => {
     if (id === HUB_ID) return 'station';
-    const biome = biomeOf(currentDataLevel()?.data.biome);
-    return biome?.look ?? 'daylight';
+    // M6-04：任務地圖依種子帶自己的天候與時段（data.look）。
+    const data = currentDataLevel()?.data;
+    return data?.look ?? biomeOf(data?.biome)?.look ?? 'daylight';
   };
   look.register(COOLANT_LOOK);
   look.register(FORGE_LOOK);
   look.register(GARDEN_LOOK);
+  for (const list of Object.values(BIOME_LOOKS)) for (const p of list.slice(1)) look.register(p);
   if (!look.setProfile(lookFor(level.id))) look.apply();
   bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
   game.addSystem(

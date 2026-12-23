@@ -168,6 +168,8 @@ export interface LevelData {
    * 沒有給時沿用關卡自己的設定（訓練場 = 晴空、錨點站 = 錨點站色調檔）。
    */
   biome?: string;
+  /** 色調檔 id（M6-04，選填）：任務依種子挑的天候與時段；省略 = 生態區的基本色調檔。 */
+  look?: string;
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;

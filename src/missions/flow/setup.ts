@@ -29,6 +29,9 @@ import type { MissionArenaGeometry } from '@/world/levels/BossArena';
 import type { Vec3Tuple } from '@/world/LevelData';
 import { MissionLevel } from '@/missions/MissionLevel';
 import { MISSION_DEBUG } from '@/missions/MissionPanel';
+import { MISSION_GEN_CONFIG } from '@/missions/generator/config';
+import { layoutMission } from '@/missions/generator/layout';
+import { biomeLibrary } from '@/missions/generator/library';
 import { seedKey } from '@/missions/generator/seed';
 import { DEFAULT_BIOME } from '@/world/rooms/biomes';
 import {
@@ -45,7 +48,8 @@ import {
 } from '@/missions/flow/config';
 import { MissionFlow, type DebriefData, type MissionRun, type MissionWorld } from '@/missions/flow/MissionFlow';
 import { MissionPlanError, planMission } from '@/missions/flow/plan';
-import { MissionProgress, missionsParticipant } from '@/missions/flow/progress';
+import { roomShape } from '@/missions/flow/variety';
+import { MissionProgress, missionsParticipant, nextBiome } from '@/missions/flow/progress';
 import { estimateReward } from '@/missions/flow/rewards';
 import { MissionVisuals } from '@/missions/flow/MissionVisuals';
 import { MissionCompassWidget, MissionObjectiveWidget } from '@/ui/mission/MissionWidgets';
@@ -141,6 +145,14 @@ const DEFAULT_EXPECTED_KILLS = 30;
 export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameSystem {
   const cfg = MISSION_FLOW_CONFIG;
   const progress = new MissionProgress();
+  // M6-04：挑下一個種子時避開最近幾場用過的房型（只排版面，不填內容；一次約 1 ms）。
+  progress.roomsOf = (biome, seed) => {
+    try {
+      return layoutMission(seed, biomeLibrary(biome), MISSION_GEN_CONFIG).rooms.map((r) => roomShape(r.moduleId));
+    } catch {
+      return [];
+    }
+  };
   o.save.register(missionsParticipant(progress));
   let lastProgressVersion = progress.version;
   const tierName = (i: number): string => difficultyLabel(i);
@@ -401,6 +413,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   /** 出發：記下選擇、存檔、前往任務地圖。 */
   const launch = (seed: number, sel: MissionSelection): void => {
     flow.deploy(seed, sel);
+    biomeLibrary(nextBiome(sel.biome)); // 先建好下一區的模組庫（60–170 ms，只有第一次），結算時挑種子才不會頓一下
     void o.save.flush('mission');
     o.travel(`mission:${seedKey(seed)}`, { force: true });
   };

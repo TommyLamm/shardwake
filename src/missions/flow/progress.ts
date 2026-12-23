@@ -9,7 +9,8 @@ import type { SaveParticipant } from '@/save/SaveSystem';
 import { DEFAULT_SELECTION, cloneSelection, isModifierId, isObjectiveKind, type MissionSelection } from '@/missions/flow/config';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
-import { isBiome } from '@/world/rooms/biomes';
+import { BIOME_IDS, isBiome } from '@/world/rooms/biomes';
+import { leastRepeated, VARIETY_CONFIG } from '@/missions/flow/variety';
 import { formatSeed } from '@/missions/generator/seed';
 
 /** 新存檔的種子序列起點。 */
@@ -30,6 +31,12 @@ export class MissionProgress {
   private hasSeed = false;
   /** 每次改變遞增（存檔觸發）。 */
   version = 0;
+  /**
+   * M6-04：種子 → 地圖用到的房型（setup.ts 接上生成器；null = 不比較，種子照順序取）。
+   * recent 是這次開啟遊戲以來最近幾場的房型，不寫進存檔。
+   */
+  roomsOf: ((biome: string, seed: number) => readonly string[]) | null = null;
+  private recent: (readonly string[])[] = [];
 
   /** 目前的種子（第一次呼叫時從序列取一個）。 */
   currentSeed(): number {
@@ -37,10 +44,14 @@ export class MissionProgress {
     return this.seed;
   }
 
-  /** 從種子序列取下一個種子。 */
+  /** 從種子序列取下一個種子；有最近的紀錄時多取幾個，選重複最少的那張地圖。 */
   nextSeed(): number {
     const rng = new Rng(this.seedState);
-    this.seed = rng.nextUint32();
+    const rooms = this.roomsOf;
+    if (rooms && this.recent.length > 0) {
+      const list = Array.from({ length: VARIETY_CONFIG.candidates }, () => rng.nextUint32());
+      this.seed = leastRepeated(list, (s) => rooms(this.selection.biome, s), this.recent);
+    } else this.seed = rng.nextUint32();
     this.seedState = rng.getState();
     this.hasSeed = true;
     this.version++;
@@ -79,8 +90,17 @@ export class MissionProgress {
       credits: d.reward.credits,
     };
     // 任務終端換下一個種子（再挑戰同一張圖用結算畫面的「再挑戰」或輸入種子）。
-    if (this.hasSeed && d.seedText === formatSeed(this.seed)) this.nextSeed();
+    if (this.hasSeed && d.seedText === formatSeed(this.seed)) {
+      this.remember(d.selection.biome, this.seed);
+      // M6-04：完成之後，預設的生態區換到下一區（玩家可以在終端點回來）；失敗或放棄時留在原地。
+      if (d.result === 'success') this.selection.biome = nextBiome(d.selection.biome);
+      this.nextSeed();
+    }
     this.version++;
+  }
+
+  private remember(biome: string, seed: number): void {
+    if (this.roomsOf) this.recent = [this.roomsOf(biome, seed), ...this.recent].slice(0, VARIETY_CONFIG.memory);
   }
 
   /** 這個種子用完了：任務終端換下一個（一般任務在 record 裡處理；深潛的種子不是任務地圖的種子）。 */
@@ -133,6 +153,11 @@ export class MissionProgress {
   get empty(): boolean {
     return this.completed + this.failed + this.abandoned === 0 && !this.hasSeed && this.last === null && Object.keys(this.extra).length === 0;
   }
+}
+
+/** 輪替的下一個生態區（任務終端的順序）。 */
+export function nextBiome(id: string): string {
+  return BIOME_IDS[(BIOME_IDS.indexOf(id) + 1) % BIOME_IDS.length]!;
 }
 
 /** 不認得的值改用預設（較新版本的目標類型、修飾詞、超出範圍的難度）。 */

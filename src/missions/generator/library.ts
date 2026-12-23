@@ -1,8 +1,8 @@
 // 生成器用的模組庫（M4-04）：依類型分組的房間模組、每個模組的碰撞體包圍盒（隱藏平台的淨空檢查）、
-// 連接點之間的可達關係，以及預先算好的隱藏平台候選位置（local 座標，與種子無關）。
+// 連接點之間的可達關係，以及預先算好的隱藏平台候選位置（local 座標，與種子無關）。每個模組都附一個左右鏡像（M6-04）。
 //
-// 可達關係（reach）：同一組內的連接點互相走得到（地面導航，不靠抓鉤或跑牆）。晴空市區的 14 個模組都是單一組——
-// tests/missions.test.ts 用每個模組的導航網格逐對驗證（任一連接點走得到其他每個連接點，包括 6／9／18 m 高的門）。
+// 可達關係（reach）：同一組內的連接點互相走得到（地面導航，不靠抓鉤或跑牆）。目前所有模組都是單一組——
+// tests/missions.test.ts 與 tests/shared-rooms.test.ts 用每個模組的導航網格逐對驗證（任一連接點走得到其他每個連接點，包括 6／9／18 m 高的門）。
 // 之後的模組如果有只能靠移動技才到得了的連接點，在 ROOM_REACH_OVERRIDES 分組，生成器的可達性驗證就會照著走。
 import {
   ROOM_KIT_CONFIG,
@@ -15,6 +15,7 @@ import {
 } from '@/world/rooms/RoomFormat';
 import { ROOM_KINDS } from '@/world/rooms/RoomFormat';
 import { buildBiomeRooms } from '@/world/rooms/biomeRooms';
+import { baseRoomId, mirrorModule } from '@/world/rooms/mirror';
 import { MISSION_GEN_CONFIG, type MissionGenConfig } from '@/missions/generator/config';
 
 /** 隱藏平台候選（local）：平台頂面中心、需要的抓鉤點。 */
@@ -32,6 +33,8 @@ export interface HiddenCandidate {
 
 export interface LibraryRoom {
   id: string;
+  /** 房型（鏡像 = 原本的模組 id）：重複次數以房型計算（M6-04）。 */
+  base: string;
   module: RoomModule;
   kind: RoomKind;
   /** 碰撞體的包圍盒（local）。 */
@@ -56,6 +59,12 @@ export interface RoomLibrary {
 
 /** 連接點可達分組的覆寫（模組 id → 分組）；沒有列出的模組 = 全部連接點同一組。 */
 export const ROOM_REACH_OVERRIDES: Record<string, string[][]> = {};
+
+/**
+ * 不提供鏡像的模組（M6-04）：這兩間螺旋井的鏡像在某些朝向下，Recast 會把坡道底的一片細長多邊形接到 18 m 平台的高度，
+ * 出口平台有一小條找不到正確的樓層。原版在 20 種對齊方式下都沒有這個問題。
+ */
+export const NO_MIRROR: ReadonlySet<string> = new Set(['city-atrium', 'cool-shaft']);
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -132,10 +141,11 @@ export function buildRoomLibrary(modules: readonly RoomModule[], cfg: MissionGen
     const solids = solidAabbs(m).map((s) => s.box);
     const room: LibraryRoom = {
       id: m.id,
+      base: baseRoomId(m.id),
       module: m,
       kind: m.kind,
       solids,
-      reach: ROOM_REACH_OVERRIDES[m.id]?.map((g) => [...g]) ?? [m.connectors.map((c) => c.id)],
+      reach: ROOM_REACH_OVERRIDES[baseRoomId(m.id)]?.map((g) => [...g]) ?? [m.connectors.map((c) => c.id)],
       groups: [...new Set(m.enemySpawns.map((s) => s.group))],
       hidden: hiddenCandidates(m, solids, cfg, kit),
     };
@@ -164,7 +174,8 @@ export function biomeLibrary(biome: string, cfg: MissionGenConfig = MISSION_GEN_
   const key = libraryKey(cfg, kit);
   const hit = cached.get(biome);
   if (hit && hit.key === key) return hit.lib;
-  const lib = buildRoomLibrary(buildBiomeRooms(biome, kit), cfg, kit);
+  const own = buildBiomeRooms(biome, kit);
+  const lib = buildRoomLibrary(own.flatMap((m) => (NO_MIRROR.has(m.id) ? [m] : [m, mirrorModule(m)])), cfg, kit);
   cached.set(biome, { key, lib });
   return lib;
 }

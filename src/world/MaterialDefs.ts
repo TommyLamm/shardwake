@@ -587,6 +587,7 @@ export const LEVEL_MATERIALS = {
     wearColor: 0xe2d7c2,
   },
   // 遠景高樓（M4-03 生態區遠景）：同一張立面貼圖，不投射陰影。
+  cityHall: { label: '石造廳堂（市區）', color: 0xcfc5b2, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.9, metalness: 0.05, wear: 0.05, grime: 0.32, grimeHeight: 2, wearColor: 0xe2d7c2 }, // M6-04：共用房型的室內牆，沒有窗
   cityFacadeFar: { label: '遠景高樓', emissive: 0xffb867, emissiveIntensity: 1.1, color: 0xccc6ba, surface: 'metal', pattern: 'cityFacade', roughness: 0.9, metalness: 0.4, wear: 0, grime: 0, castShadow: false },
   cityRunWall: {
     label: '跑牆面板',
@@ -627,6 +628,7 @@ export const LEVEL_MATERIALS = {
     variation: 0.09,
     variationMeters: 10,
   },
+  coolHall: { label: '槽體護牆', color: 0x8d9fa9, surface: 'metal', wallRunnable: true, pattern: 'coverPanel', roughness: 0.75, metalness: 0.3, wear: 0.06, grime: 0.2, grimeHeight: 1.6, grimeColor: 0xa9cbdc },
   coolWallFar: { label: '遠景冷卻塔', color: 0xa2b2ba, surface: 'metal', pattern: 'frostPanel', roughness: 0.9, metalness: 0.2, wear: 0, grime: 0, castShadow: false },
   coolRunWall: {
     label: '跑牆面板（冷卻核心）',
@@ -668,6 +670,7 @@ export const LEVEL_MATERIALS = {
     variation: 0.1,
     variationMeters: 10,
   },
+  forgeHall: { label: '耐火砌牆', color: 0x8b7a6c, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.95, metalness: 0.05, wear: 0.05, grime: 0.34, grimeHeight: 2, grimeColor: 0x5c544e },
   forgeWallFar: { label: '遠景廠房', color: 0x8e8074, surface: 'metal', pattern: 'forgePanel', roughness: 0.9, metalness: 0.2, wear: 0, grime: 0, castShadow: false },
   forgeRunWall: {
     label: '跑牆面板（熔爐工區）',
@@ -710,6 +713,7 @@ export const LEVEL_MATERIALS = {
     variation: 0.1,
     variationMeters: 10,
   },
+  gardenHall: { label: '砂岩牆', color: 0xc2b496, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.92, metalness: 0.03, wear: 0.05, grime: 0.36, grimeHeight: 2.4, grimeColor: 0x6e7c4c },
   gardenWallFar: { label: '遠景溫室', color: 0xbcb8a2, surface: 'metal', pattern: 'gardenPanel', roughness: 0.9, metalness: 0.15, wear: 0, grime: 0, castShadow: false },
   gardenRunWall: {
     label: '跑牆面板（穹頂花園）',

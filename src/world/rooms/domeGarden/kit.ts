@@ -16,6 +16,7 @@ export const GARDEN_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialI
   cityPaving: 'gardenFloor',
   cityTerrace: 'gardenDeck',
   cityFacade: 'gardenWall',
+  cityHall: 'gardenHall',
   cityFacadeFar: 'gardenWallFar',
   cityRunWall: 'gardenRunWall',
   cityTrim: 'gardenTrim',

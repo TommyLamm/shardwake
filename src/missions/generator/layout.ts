@@ -148,7 +148,9 @@ interface State {
   rooms: PlacedRoom[];
   boxes: Box[];
   used: Map<number, Set<string>>;
+  /** 房型（LibraryRoom.base）→ 已用次數；上限 = maxRepeats（重試太多次後放寬）。 */
   uses: Map<string, number>;
+  limit: number;
   steps: number;
   reserve: Box | null;
   bossDoor: { room: number; connector: string; world: WorldConnector } | null;
@@ -166,12 +168,12 @@ function fits(s: State, box: Box, baseY: number, parentY: number | null): boolea
   return true;
 }
 
-/** 依權重挑模組順序：同類型的模組洗牌，用過的排後面；超過次數上限的不挑。 */
+/** 依權重挑模組順序：同類型的模組（含鏡像）洗牌，用過的房型排後面；超過次數上限的不挑。avoid = 前一間的房型。 */
 function candidates(s: State, kinds: readonly RoomKind[], avoid: string | null): LibraryRoom[] {
   const out: LibraryRoom[] = [];
   for (const k of kinds) {
-    const list = s.rng.shuffle([...s.lib.byKind[k]]).filter((r) => (s.uses.get(r.id) ?? 0) < s.cfg.maxRepeats && r.id !== avoid);
-    list.sort((a, b) => (s.uses.get(a.id) ?? 0) - (s.uses.get(b.id) ?? 0));
+    const list = s.rng.shuffle([...s.lib.byKind[k]]).filter((r) => (s.uses.get(r.base) ?? 0) < s.limit && r.base !== avoid);
+    list.sort((a, b) => (s.uses.get(a.base) ?? 0) - (s.uses.get(b.base) ?? 0));
     out.push(...list);
   }
   return out;
@@ -196,7 +198,7 @@ function pushRoom(s: State, room: LibraryRoom, t: RoomTransform, box: Box, role:
   s.boxes.push(box);
   s.used.set(placed.index, new Set(entry ? [entry] : []));
   if (parent !== null && parentConnector) s.used.get(parent)!.add(parentConnector);
-  s.uses.set(room.id, (s.uses.get(room.id) ?? 0) + 1);
+  s.uses.set(room.base, (s.uses.get(room.base) ?? 0) + 1);
   return placed;
 }
 
@@ -205,7 +207,8 @@ function popRoom(s: State): void {
   s.boxes.pop();
   s.used.delete(r.index);
   if (r.parent !== null && r.parentConnector) s.used.get(r.parent)?.delete(r.parentConnector);
-  s.uses.set(r.moduleId, (s.uses.get(r.moduleId) ?? 1) - 1);
+  const base = s.lib.byId.get(r.moduleId)!.base;
+  s.uses.set(base, (s.uses.get(base) ?? 1) - 1);
 }
 
 /** 主線：把 slots[i] 擺在 parent 的出口 exit（世界座標的連接點）外。 */
@@ -214,7 +217,7 @@ function placeMain(s: State, slots: readonly Slot[], i: number, parent: PlacedRo
   const slot = slots[i]!;
   const last = i === slots.length - 1;
   const combatIndex = slot.role === 'combat' ? combatCount : null;
-  for (const room of candidates(s, slot.kinds, parent.moduleId)) {
+  for (const room of candidates(s, slot.kinds, s.lib.byId.get(parent.moduleId)!.base)) {
     const boss = s.lib.bossConnector(room);
     const entries = s.rng.shuffle(room.module.connectors.filter((c) => connectorsCompatible(c, exit) && c.id !== boss));
     for (const c of entries) {
@@ -320,7 +323,7 @@ function unionBounds(boxes: readonly Box[]): Box {
 
 /** 一次規劃：成功回傳版面，失敗（擺不下、步數超過、長度不在範圍內）丟出 MissionGenError。 */
 function attemptLayout(seed: number, attempt: number, rng: Rng, lib: RoomLibrary, cfg: MissionGenConfig): MissionLayout {
-  const s: State = { lib, cfg, rng, rooms: [], boxes: [], used: new Map(), uses: new Map(), steps: 0, reserve: null, bossDoor: null };
+  const s: State = { lib, cfg, rng, rooms: [], boxes: [], used: new Map(), uses: new Map(), limit: cfg.maxRepeats + (attempt >= cfg.relaxRepeatsAfter ? 1 : 0), steps: 0, reserve: null, bossDoor: null };
   try {
     return attemptInner(s, seed, attempt);
   } catch (err) {

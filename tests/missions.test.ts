@@ -85,12 +85,12 @@ describe('種子', () => {
 });
 
 describe('模組庫', () => {
-  it('14 個模組依類型分組；可達分組預設全部同一組；Boss 前廳有大門', () => {
-    expect(lib.rooms.length).toBe(14);
-    expect(lib.byKind.entry.length).toBe(1);
-    expect(lib.byKind.antechamber.length).toBe(1);
-    expect(lib.byKind.smallCombat.length).toBe(3);
-    expect(lib.byKind.largeCombat.length).toBe(3);
+  it('29 種房型（14 間手工 + 15 種共用）依類型分組，除了 NO_MIRROR 都有鏡像；可達分組預設全部同一組；Boss 前廳有大門', () => {
+    const bases = (list: readonly { base: string }[]): number => new Set(list.map((r) => r.base)).size;
+    expect(bases(lib.rooms)).toBe(29);
+    expect(lib.rooms.length).toBe(29 * 2 - 1);
+    expect(lib.byId.has('city-atrium~m')).toBe(false);
+    expect(Object.fromEntries(Object.entries(lib.byKind).map(([k, v]) => [k, bases(v)]))).toEqual({ entry: 3, corridor: 6, smallCombat: 7, largeCombat: 6, shaft: 3, loot: 2, antechamber: 2 });
     for (const r of lib.rooms) {
       expect(r.reach.length, r.id).toBe(1);
       expect(r.reach[0]!.sort()).toEqual(r.module.connectors.map((c) => c.id).sort());
@@ -387,8 +387,10 @@ describe('內容填入', () => {
       const combat = c.encounters.filter((e) => L.rooms[e.room]!.role === 'combat');
       const first = combat.find((e) => L.rooms[e.room]!.combatIndex === 0);
       const last = combat.find((e) => L.rooms[e.room]!.combatIndex === L.combatZones - 1);
-      if (first && last && L.rooms[first.room]!.moduleId === L.rooms[last.room]!.moduleId) {
-        expect(last.def.budget).toBeGreaterThan(first.def.budget);
+      if (first && last && first !== last) {
+        // 預算 ÷ 模組的基本預算 = 進度倍率（M6-04：同一張地圖不再出現兩次同一間，改比倍率）。
+        const scale = (e: typeof first): number => e.def.budget / lib.byId.get(L.rooms[e.room]!.moduleId)!.module.encounterBudget;
+        expect(scale(last)).toBeGreaterThan(scale(first));
         rampChecked++;
       }
       expect(c.chests.length).toBeLessThanOrEqual(Math.min(16, cfg.maxChests));

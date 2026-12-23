@@ -844,6 +844,7 @@ export const ZH_TW = {
   'workshop.denied.sameElement': '選擇不同的元素',
   // ── M4-05：任務流程、目標、結算 ──
   'terminal.mission.biome': '生態區',
+  'terminal.mission.biomeNote': '每完成一次任務，會自動換到下一區；也可以自己點選。',
   'terminal.mission.difficulty': '難度階級',
   'terminal.mission.objective': '任務類型',
   'terminal.mission.modifiers': '修飾詞（提高獎勵）',

@@ -11,6 +11,7 @@ export const COOLANT_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterial
   cityPaving: 'coolFloor',
   cityTerrace: 'coolDeck',
   cityFacade: 'coolWall',
+  cityHall: 'coolHall',
   cityFacadeFar: 'coolWallFar',
   cityRunWall: 'coolRunWall',
   cityTrim: 'coolTrim',

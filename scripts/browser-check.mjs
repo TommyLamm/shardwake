@@ -2287,7 +2287,7 @@ try {
       const errs2 = realErrors(page2);
       await page2.close();
       const problems = [];
-      if (start.level !== 'mission-1a2b3c4d' || start.look !== 'skyCity' || start.biome !== 'skyCity' || !start.nav?.ok || start.seed !== SEED) problems.push(`啟動 ${JSON.stringify(start)}`);
+      if (start.level !== 'mission-1a2b3c4d' || !start.look.startsWith('skyCity') || start.biome !== 'skyCity' || !start.nav?.ok || start.seed !== SEED) problems.push(`啟動 ${JSON.stringify(start)}`);
       if (start.placedChests !== start.chests || start.chests === 0) problems.push(`寶箱 ${start.placedChests}／${start.chests}`);
       if (!hudSeed || !hudSeed.includes(SEED)) problems.push(`HUD 種子 ${hudSeed}`);
       if (!same.layout || !same.content || !same.data) problems.push(`重新生成不一致 ${JSON.stringify(same)}`);
@@ -2448,7 +2448,7 @@ try {
       const problems = [];
       if (!pick.biomes.join().startsWith('skyCity,coolantCore') || pick.pressed !== 'true' || pick.sel.biome !== 'coolantCore') problems.push(`終端 ${JSON.stringify(pick)}`);
       if (kept.biome !== 'coolantCore' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
-      if (start.biome !== 'coolantCore' || start.look !== 'coolantCore' || start.active !== 'coolantCore' || !start.nav || !start.modules || start.ice === 0 || start.vents === 0 || !start.obj.includes('霜脈')) problems.push(`出發 ${JSON.stringify(start)}`);
+      if (start.biome !== 'coolantCore' || !start.look.startsWith('coolantCore') || start.active !== 'coolantCore' || !start.nav || !start.modules || start.ice === 0 || start.vents === 0 || !start.obj.includes('霜脈')) problems.push(`出發 ${JSON.stringify(start)}`);
       if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
       if (!hazard.onIce || hazard.events === 0) problems.push(`機關 ${JSON.stringify(hazard)}`);
       if (boss.id !== 'frostVein' || !boss.hud.includes('霜脈')) problems.push(`Boss ${JSON.stringify(boss)}`);
@@ -2604,7 +2604,7 @@ try {
       const problems = [];
       if (!pick.biomes.includes('forgeWorks') || pick.pressed !== 'true' || pick.sel.biome !== 'forgeWorks') problems.push(`終端 ${JSON.stringify(pick)}`);
       if (kept.biome !== 'forgeWorks' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
-      if (start.biome !== 'forgeWorks' || start.look !== 'forgeWorks' || start.active !== 'forgeWorks' || !start.nav || !start.modules || start.molten === 0 || start.belts + start.presses === 0 || !start.obj.includes('鑄核巨像')) problems.push(`出發 ${JSON.stringify(start)}`);
+      if (start.biome !== 'forgeWorks' || !start.look.startsWith('forgeWorks') || start.active !== 'forgeWorks' || !start.nav || !start.modules || start.molten === 0 || start.belts + start.presses === 0 || !start.obj.includes('鑄核巨像')) problems.push(`出發 ${JSON.stringify(start)}`);
       if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
       if (!(hazard.count['hazard:molten'] > 0) || (hazard.moved !== null && hazard.moved < 0.3) || (hazard.gap !== null && (!(hazard.count['hazard:press'] > 0) || hazard.gap < -0.02))) problems.push(`機關 ${JSON.stringify(hazard)}`);
       if (boss.id !== 'castColossus' || !boss.hud.includes('鑄核巨像')) problems.push(`Boss ${JSON.stringify(boss)}`);
@@ -2770,7 +2770,7 @@ try {
       const problems = [];
       if (!pick.biomes.includes('domeGarden') || pick.pressed !== 'true' || pick.sel.biome !== 'domeGarden') problems.push(`終端 ${JSON.stringify(pick)}`);
       if (kept.biome !== 'domeGarden' || kept.objective !== 'boss') problems.push(`重新整理後的選擇 ${JSON.stringify(kept)}`);
-      if (start.biome !== 'domeGarden' || start.look !== 'domeGarden' || start.active !== 'domeGarden' || !start.nav || !start.modules || start.vines === 0 || start.spores === 0 || !start.obj.includes('萌芽主機')) problems.push(`出發 ${JSON.stringify(start)}`);
+      if (start.biome !== 'domeGarden' || !start.look.startsWith('domeGarden') || start.active !== 'domeGarden' || !start.nav || !start.modules || start.vines === 0 || start.spores === 0 || !start.obj.includes('萌芽主機')) problems.push(`出發 ${JSON.stringify(start)}`);
       if (!inMission.within) problems.push(`貼圖超出預算 ${JSON.stringify(inMission)}`);
       if (hazard.off > 1 || hazard.spores === 0) problems.push(`機關 ${JSON.stringify(hazard)}`);
       if (!ride.none && (!ride.on || ride.moved < 1 || ride.worst > 0.15)) problems.push(`移動平台 ${JSON.stringify(ride)}`);
