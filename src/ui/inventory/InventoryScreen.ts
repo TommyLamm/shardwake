@@ -31,7 +31,7 @@ import {
   type InventoryResult,
 } from '@/inventory/Inventory';
 import type { GearPreviewRow } from '@/gear/GearSystem';
-import { moduleEffectLines, moduleScore, summarizeModule, variantNumbers } from '@/gear/ModuleGenerator';
+import { moduleScore, summarizeModule, variantNumbers } from '@/gear/ModuleGenerator';
 import { isModuleItem, isWeaponItem, type GearItem, type ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_SLOT_IDS, MODULE_TYPES, isModuleSlotId, moduleVariant, type ModuleSlotId } from '@/gear/ModuleTables';
 import type { ItemInstance } from '@/loot/ItemInstance';
@@ -42,7 +42,7 @@ import { ClassSlot, TextSlot, h } from '@/ui/dom';
 import { CompareTable, RARITY_SHORT, rarityMark, rarityTextColor } from '@/ui/inventory/itemView';
 import { ttkTargetsText } from '@/inventory/InventoryConfig';
 import { detailCells, statCells, type ItemStats, type ItemStatsCache } from '@/ui/inventory/itemStats';
-import { moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
+import { effectItems, moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { Tabs, button } from '@/ui/menu/parts';
 import { readableTint } from '@/ui/readability';
@@ -1057,8 +1057,8 @@ export class InventoryScreen implements MenuScreen {
       this.dPreviewTitle.textContent = inSlot ? t('inv.preview.unequip') : t('inv.preview.title');
       this.dPreview.set(previewCells(preview));
     }
-    this.dAffixes.replaceChildren(...moduleEffectLines(summary).map((line) => h('li', { text: line })));
-    this.dAffixes.hidden = moduleEffectLines(summary).length === 0;
+    this.dAffixes.replaceChildren(...effectItems(summary));
+    this.dAffixes.hidden = !summary.variant && summary.affixes.length === 0;
     // 操作
     const acts: HTMLElement[] = [];
     const uid = item.uid;

@@ -12,6 +12,7 @@ import { DEFAULT_GRENADE_TYPE, GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { DEFAULT_OVERDRIVE_TYPE, OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import type { PlayerStatId } from '@/stats/PlayerStats';
 import type { StatMod } from '@/stats/StatAggregator';
+import type { SupportIconId } from '@/ui/supportIcons';
 
 export type ModuleSlotId = 'shield' | 'thruster' | 'grapple' | 'grenade' | 'overdrive';
 export const MODULE_SLOT_IDS: readonly ModuleSlotId[] = ['shield', 'thruster', 'grapple', 'grenade', 'overdrive'];
@@ -44,7 +45,8 @@ export interface ModuleVariantDef {
   id: string;
   name: string;
   description: string;
-  icon: string;
+  /** 圖示（ui/supportIcons.ts 的 id）。 */
+  icon: SupportIconId;
   weight: number;
 }
 

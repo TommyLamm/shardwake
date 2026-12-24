@@ -36,6 +36,7 @@ import { grenadeType } from '@/grenades/GrenadeConfig';
 import { overdriveType } from '@/overdrive/OverdriveConfig';
 import { PLAYER_STAT_INFO, type PlayerStatId } from '@/stats/PlayerStats';
 import type { StatMod } from '@/stats/StatAggregator';
+import type { SupportIconId } from '@/ui/supportIcons';
 
 /** 生成器使用的資料表（測試與調參面板可以換一份）。 */
 export interface ModuleTables {
@@ -292,7 +293,7 @@ export interface ModuleSummary {
   stats: { id: string; stat: PlayerStatId; op: 'add' | 'mul'; value: number; text: string; lowerBetter: boolean }[];
   affixes: string[];
   /** 類型說明（手雷的傷害與範圍、超載核心的效果；沒有類型的模組為 null）。 */
-  variant: { name: string; icon: string; description: string; numbers: string } | null;
+  variant: { name: string; icon: SupportIconId; description: string; numbers: string } | null;
 }
 
 /** 某類型在某物品等級的數字（不含玩家數值的加成）。 */
@@ -316,9 +317,9 @@ function summarizeVariant(item: Readonly<ModuleItem>): ModuleSummary['variant'] 
   return v ? { name: v.name, icon: v.icon, description: v.description, numbers: variantNumbers(item.slot, item.variant, item.itemLevel) } : null;
 }
 
-/** 介面的效果清單：類型說明（手雷、超載核心）一行，其後每個詞綴一行。 */
+/** 介面的效果清單：類型說明（手雷、超載核心）一行，其後每個詞綴一行。圖示由 ui/inventory/moduleView 的 effectItems 加上。 */
 export function moduleEffectLines(s: Readonly<ModuleSummary>): string[] {
-  return s.variant ? [`${s.variant.icon} ${s.variant.name}：${s.variant.description}（${s.variant.numbers}）`, ...s.affixes] : s.affixes;
+  return s.variant ? [`${s.variant.name}：${s.variant.description}（${s.variant.numbers}）`, ...s.affixes] : s.affixes;
 }
 
 /** 介面用的摘要。 */

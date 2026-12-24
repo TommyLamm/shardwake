@@ -5,7 +5,7 @@ import { RIBBON_SEGMENTS } from '@/fx/vfx/VfxConfig';
 import { SHEET_CELLS, SHEET_FRAMES } from '@/fx/vfx/sheets';
 
 // ── 煙火 ─────────────────────────────────────────────────
-// aA 序列圖、出生大小、結束大小、起始相位   aB 起點（半徑倍數）、發光   aD 位移（半徑倍數）、旋轉
+// aA 序列圖、出生大小、結束大小、循環的起始相位（不循環時 = 幾秒內移動完，0 = 整個存在時間）   aB 起點（半徑倍數）、發光   aD 位移（半徑倍數）、旋轉
 // 旗標 loop = 循環（life 是一次循環）；a = 直立（火、霧）；b = 每次循環從起點重生（霧）
 
 export const FLIPBOOK_VERTEX = /* glsl */ `
@@ -22,8 +22,9 @@ void main() {
   bool upright = flag( ${FLAG.a}.0 );
   bool rebirth = flag( ${FLAG.b}.0 );
   float cycle = age / abs( aRef.z ) + aA.w;
-  float move = loop ? ( rebirth ? fract( cycle ) : 0.0 ) : ease( t );
-  float size = mix( aA.y, aA.z, loop ? ( rebirth ? fract( cycle ) : 1.0 ) : ease( t ) ) * h.radius;
+  float gone = ease( aA.w > 0.0 ? age / aA.w : t );
+  float move = loop ? ( rebirth ? fract( cycle ) : 0.0 ) : gone;
+  float size = mix( aA.y, aA.z, loop ? ( rebirth ? fract( cycle ) : 1.0 ) : gone ) * h.radius;
   vec3 local = aB.xyz + aD.xyz * move;
   vec3 world = h.pos + qRot( h.q, local * h.radius );
   vec3 toCam = cameraPosition - world;
@@ -104,6 +105,7 @@ void main() {
 // ── 碎片 ─────────────────────────────────────────────────
 // aA 樣式、大小 m、旗標用的角度、反彈（1 = 有）   aB 初速 m/s（區域座標）、發光   aD 起點（半徑倍數）、轉速
 // 旗標 a = 尖柱（從地面長出來；aB.xyz = 朝向）
+// 旗標 b = 被吸進去：aA.zw 起點離中心多遠、終點高度（半徑倍數），aB.xy 角度、繞幾弧度，aB.z 相位；|aRef.z| = 一趟的秒數
 
 export const SHARD_VERTEX = /* glsl */ `
 ${GLSL_VERTEX}
@@ -122,6 +124,8 @@ void main() {
   vec3 up = qRot( h.q, vec3( 0.0, 1.0, 0.0 ) );
   vec3 base = h.pos + qRot( h.q, aD.xyz * h.radius );
   vec3 p;
+  // 貼著鏡頭的碎片與冰柱縮小：人站在特效裡時不擋視線。
+  float near = smoothstep( 0.8, 3.8, distance( base, cameraPosition ) );
   float high = position.y * 0.5 + 0.5;
   // 結束前縮小；hold 的在特效結束時縮回地面。
   float out_ = aRef.z < 0.0 ? fade : 1.0 - smoothstep( 0.78, 1.0, t );
@@ -131,10 +135,22 @@ void main() {
     vec3 sz = cross( sx, dir );
     // 瞬間長出、略為衝過頭再回來。
     float g = age / 0.09;
-    float grow = min( 1.0, g ) * ( 1.0 + 0.22 * exp( - max( 0.0, g - 1.0 ) * 1.3 ) ) * out_;
+    float grow = min( 1.0, g ) * ( 1.0 + 0.22 * exp( - max( 0.0, g - 1.0 ) * 1.3 ) ) * out_ * near;
     float taper = mix( 1.0, 0.12, smoothstep( 0.1, 1.0, high ) );
     float len = aA.y * grow;
-    p = base + sx * position.x * aA.y * 0.21 * taper * ( 0.8 + 0.5 * hash( id ) ) * min( 1.0, g ) + sz * position.z * aA.y * 0.21 * taper * min( 1.0, g ) + dir * ( ( high * 1.12 - 0.12 ) * len );
+    p = base + sx * position.x * aA.y * 0.21 * taper * ( 0.8 + 0.5 * hash( id ) ) * min( near, g ) + sz * position.z * aA.y * 0.21 * taper * min( near, g ) + dir * ( ( high * 1.12 - 0.12 ) * len );
+  } else if ( flag( ${FLAG.b}.0 ) ) {
+    // 沿弧線越來越快地被吸進中心；到了中心縮小消失，再從外圈重來。
+    float run = age / abs( aRef.z ) - aB.z;
+    if ( run < 0.0 ) CULL
+    float q = fract( run );
+    float a = aB.x + aB.y * pow( q, 1.6 ) + floor( run ) * 2.4;
+    float d = aA.z * ( 1.0 - pow( q, 2.2 ) );
+    vec3 at = aD.xyz + vec3( cos( a ) * d, mix( 0.03 + 0.05 * hash( 4.0 ), aA.w, q * q ), sin( a ) * d );
+    float s = aA.y * smoothstep( 0.0, 0.12, q ) * ( 1.0 - 0.85 * smoothstep( 0.6, 1.0, q ) ) * fade;
+    s *= smoothstep( 0.8, 3.8, distance( h.pos + qRot( h.q, at * h.radius ), cameraPosition ) );
+    vec3 k = normalize( vec3( hash( 1.0 ), hash( 2.0 ), hash( 3.0 ) ) - 0.5 );
+    p = h.pos + qRot( h.q, at * h.radius ) + axisRot( v * shape * s, k, aD.w * age );
   } else {
     vec3 k = normalize( vec3( hash( 1.0 ), hash( 2.0 ), hash( 3.0 ) ) - 0.5 );
     vec3 vel = qRot( h.q, aB.xyz );
@@ -156,10 +172,10 @@ void main() {
       spinT += t2 * 0.6;
     }
     vec3 q = axisRot( v * shape * aA.y * out_, k, aD.w * spinT + aRef.w * 6.28 );
-    p += q;
+    p += q * smoothstep( 0.8, 3.8, distance( p, cameraPosition ) );
   }
   vWorld = p;
-  float cool = spike ? 1.0 : exp( - age * 2.6 );
+  float cool = spike || flag( ${FLAG.b}.0 ) ? 1.0 : exp( - age * 2.6 );
   vLook = vec4( aB.w * h.bright * ( style > 2.5 ? 1.0 : cool ), aC.w * h.alpha, h.sun, high );
   vIds = vec3( aC.x, aC.y, style );
   gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
@@ -283,6 +299,7 @@ void main() {
 
 // ── 體積（殼與光柱）──────────────────────────────────────
 // aA 形狀（0 球、1 半球、2 圓柱、3 光柱、4 錐、5 光矛）、起始半徑、結束半徑、長成秒數
+//    6 黑球、7 吸積盤（aB.x = 黑球半徑，aD.w = 傾斜）；兩者隨句柄的進度縮成一點
 // aB 高度（半徑倍數）、紋樣（0 素、1 六角、2 流動）、溶解（1 = 用噪聲）、發光   aD 位移、0
 
 export const VOLUME_VERTEX = /* glsl */ `
@@ -292,18 +309,32 @@ varying vec3 vNormalW;
 varying vec4 vUvh;    // 紋理座標、沿高度 0–1、離地高度
 varying vec4 vLook;   // 發光、不透明度、溶解進度、亂數
 flat varying vec4 vIds;
+flat varying vec4 vHole;  // 黑球的中心、半徑（m）
 void main() {
   Handle h; float age; float t; float fade;
   if ( ! begin( h, age, t, fade ) ) CULL
   float kind = aA.x;
   float r = mix( aA.y, aA.z, ease( age / max( aA.w, 1e-3 ) ) ) * h.radius;
+  bool well = kind > 5.5;
+  if ( well ) r *= mix( 1.0, 0.05, h.progress );
+  vHole = vec4( h.pos + qRot( h.q, aD.xyz * h.radius ), aB.x * h.radius * mix( 1.0, 0.05, h.progress ) * ease( age / max( aA.w, 1e-3 ) ) );
   float a = position.x * 6.2831853;
   float v = position.y;
   vec3 ring = vec3( cos( a ), 0.0, sin( a ) );
   vec3 p; vec3 n; vec2 uv;
   float height = aB.x * h.radius;
-  if ( kind < 1.5 ) {
-    float e = kind < 0.5 ? ( v - 0.5 ) * 3.14159265 : v * 1.5707963;
+  if ( kind > 6.5 ) {
+    float d = mix( vHole.w * 1.2, r, v );
+    float tc = cos( 0.36 ); float ts = sin( 0.36 );
+    float turn = age * 0.5;
+    p = ring * d;
+    p = vec3( p.x, - p.z * ts, p.z * tc );
+    n = vec3( 0.0, tc, ts );
+    p = vec3( p.x * cos( turn ) + p.z * sin( turn ), p.y, p.z * cos( turn ) - p.x * sin( turn ) );
+    n = vec3( n.x * cos( turn ) + n.z * sin( turn ), n.y, n.z * cos( turn ) - n.x * sin( turn ) );
+    uv = vec2( position.x, v );
+  } else if ( kind < 1.5 || well ) {
+    float e = kind < 0.5 || well ? ( v - 0.5 ) * 3.14159265 : v * 1.5707963;
     n = ring * cos( e ) + vec3( 0.0, sin( e ), 0.0 );
     p = n * r;
     uv = n.xz / ( 1.0 + abs( n.y ) ) * 5.0;
@@ -334,6 +365,7 @@ varying vec3 vNormalW;
 varying vec4 vUvh;
 varying vec4 vLook;
 flat varying vec4 vIds;
+flat varying vec4 vHole;
 // 到最近六角格邊界的距離（0 = 邊界）與格子編號。
 vec3 hexCell( vec2 p ) {
   const vec2 s = vec2( 1.0, 1.7320508 );
@@ -347,8 +379,28 @@ void main() {
   vec3 v = normalize( cameraPosition - vWorld );
   float nv = abs( dot( normalize( vNormalW ), v ) );
   int role = int( vIds.x + 0.5 );
-  float beam = step( 2.5, vIds.y );
   float age = vIds.w;
+  if ( vIds.y > 5.5 ) {
+    vec3 g = glowOf( role, vLook.x );
+    if ( vIds.y < 6.5 ) {
+      // 黑球：完全不透光，只有最外緣一圈光。
+      if ( dot( vNormalW, v ) < 0.0 ) discard;
+      gl_FragColor = vec4( uRimColor * 0.15 + g * smoothstep( 0.42, 0.1, nv ) * 0.9, 1.0 ) * vLook.y * guard();
+      return;
+    }
+    // 吸積盤：越靠近黑球轉得越快、越亮；被黑球擋住的部分不畫。
+    vec3 oc = vHole.xyz - cameraPosition;
+    float b = dot( oc, - v );
+    if ( dot( oc, oc ) - b * b < vHole.w * vHole.w && length( vWorld - cameraPosition ) > b ) discard;
+    float d = vUvh.y;
+    float s = textureLod( tNoise, vec2( vUvh.x * 2.0 + age * 0.5 / ( 0.35 + d ), d * 0.55 + age * 0.35 + vUvh.x ), 0.5 ).r;
+    float ring_ = smoothstep( 0.0, 0.05, d ) * pow( 1.0 - d, 1.5 );
+    float body = ring_ * ( 0.12 + 2.0 * s * s ) + ( 1.0 - smoothstep( 0.0, 0.05, abs( d - 0.07 ) ) ) * 0.8;
+    float ink = uBloom.z * clamp( ring_ * 1.4, 0.0, 0.75 ) * clamp( 1.0 - body, 0.0, 1.0 );
+    gl_FragColor = vec4( g * body + uRimColor * ink, clamp( body * 0.5 + ink, 0.0, 1.0 ) ) * vLook.y * guard();
+    return;
+  }
+  float beam = step( 2.5, vIds.y );
   float n = textureLod( tNoise, vUvh.xy * vec2( 0.13, 0.09 ) - vec2( vLook.w, age * ( beam > 0.5 ? 0.5 : 0.12 ) ), 0.0 ).r;
   float edge = pow( 1.0 - nv, 2.6 );
   // 與場景（或地面）的交線發亮。
@@ -394,8 +446,9 @@ void main() {
 
 // ── 標記（環與地面貼花）──────────────────────────────────
 // aA 樣式、起始半徑、結束半徑、長成秒數   aB 帶寬 m、外圈轉速、內圈轉速、發光   aD 四個字形的編號
-// 樣式 0 glyph、1 teeth、2 shock、3 dial、4 line、5 fill、6 scorch、7 frost、8 etch、9 crack、10 dust
-// 旗標 frame = 邊框（跟著時間語法）、a = 面向鏡頭、b = 斷續（環境機關）
+// 樣式 環 0 glyph、1 teeth、2 shock、3 dial、4 line、5 dash、6 lock、7 fuse（之後到 9 保留給環）
+//      地面 10 fill、11 scorch、12 frost、13 etch、14 crack、15 dust、16 web、17 dent、18 hand
+// 旗標 frame = 邊框（跟著時間語法）、a = 面向鏡頭、b = 斷續（環境機關）、c = 懸空（不投影）
 // 有深度貼圖（高、極致）：畫一個方盒的背面，由深度還原位置再投影，階梯與坡道都貼得住。沒有時：貼地的平面。
 
 export const MARK_VERTEX = /* glsl */ `
@@ -408,15 +461,17 @@ flat varying vec4 vMark;   // 樣式、帶寬 m、轉角外、轉角內
 flat varying vec4 vLook;   // 發光、不透明度、填滿、年齡
 flat varying vec4 vMore;   // 進度、太陽可見度、邊框寬度倍率、亂數
 flat varying vec4 vGlyph;
-flat varying vec4 vIds;    // 角色色、旗標（1 = 面向鏡頭、2 = 斷續）、長成比例、存在進度
+flat varying vec4 vIds;    // 角色色、旗標（1 = 面向鏡頭、2 = 斷續、4 = 懸空）、長成比例、存在進度
 void main() {
   Handle h; float age; float t; float fade;
   if ( ! begin( h, age, t, fade ) ) CULL
   bool frame = flag( ${FLAG.frame}.0 );
   bool facing = flag( ${FLAG.a}.0 );
+  bool air = flag( ${FLAG.c}.0 );
   if ( frame && h.frame < 0.004 ) CULL
   float grown = aA.w > 0.0 ? ease( age / aA.w ) : 1.0;
   float r = mix( aA.y, aA.z, grown ) * h.radius;
+  if ( air && aA.x < 0.5 ) r *= 1.0 + 0.45 * h.progress;
   float ext = r * 1.02 + 0.08;
   vec4 q = h.q;
   vec3 world;
@@ -426,7 +481,7 @@ void main() {
     world = h.pos + ( right * position.x - cross( back, right ) * position.z ) * ext;
     q = vec4( 0.0, 0.0, 0.0, 1.0 );
   } else {
-    float lift = uDepthOn > 0.5 ? position.y * uStyle.w : ( aA.x > 4.5 ? 0.03 : 0.045 );
+    float lift = air ? 0.0 : uDepthOn > 0.5 ? position.y * uStyle.w : ( aA.x > 9.5 ? 0.03 : 0.045 );
     world = h.pos + qRot( q, vec3( position.x * ext, lift, position.z * ext ) );
   }
   vPlane = position.xz * ext;
@@ -437,10 +492,10 @@ void main() {
   // 邊框的亮度與不透明度跟著時間語法；其他標記依自己的存在時間淡出。
   float a = aC.w * h.alpha * ( frame ? h.frame : fade * ( aRef.z < 0.0 ? 1.0 : 1.0 - smoothstep( 0.6, 1.0, t ) ) );
   // 接在預兆後面的邊框：字形已經亮過，不重新出現。
-  vLook = vec4( aB.w * ( frame || aA.x < 5.5 ? h.bright : 1.0 ), a, h.fill, frame && aRef.y > 0.01 ? age + 1.0 : age );
+  vLook = vec4( aB.w * ( frame || aA.x < 10.5 ? h.bright : 1.0 ), a, h.fill, frame && aRef.y > 0.01 ? age + 1.0 : age );
   vMore = vec4( h.progress, h.sun, frame ? h.frameScale : 1.0, aRef.w );
   vGlyph = aD;
-  vIds = vec4( aC.x, ( facing ? 1.0 : 0.0 ) + ( flag( ${FLAG.b}.0 ) ? 2.0 : 0.0 ), grown, t );
+  vIds = vec4( aC.x, ( facing ? 1.0 : 0.0 ) + ( flag( ${FLAG.b}.0 ) ? 2.0 : 0.0 ) + ( air ? 4.0 : 0.0 ), grown, t );
   gl_Position = projectionMatrix * viewMatrix * vec4( world, 1.0 );
 }
 `;
@@ -472,10 +527,11 @@ void main() {
   vec2 p = vPlane;
   float cover = 1.0;
   bool facing = mod( vIds.y, 2.0 ) > 0.5;
-  bool dashed = vIds.y > 1.5;
+  bool dashed = mod( floor( vIds.y * 0.5 ), 2.0 ) > 0.5;
+  bool air = vIds.y > 3.5;
   float dist = viewDepth();
   vec3 up = qRot( vQ, vec3( 0.0, 1.0, 0.0 ) );
-  if ( facing ) cover = softFade( 1e3, 0.25 );
+  if ( facing || air ) cover = softFade( 1e3, 0.25 );
   else if ( uDepthOn > 0.5 ) {
     vec3 n;
     dist = sceneDepth( n );
@@ -560,13 +616,37 @@ void main() {
     float big = step( mod( floor( u ) + 0.5, 12.0 ), 1.0 );
     float tick = 1.0 - smoothstep( 0.24, 0.24 + max( 0.04, pt * N / ( 6.2831853 * rm + 0.01 ) ), abs( fract( u ) - 0.5 ) );
     float body = band( rm, R - w * mix( 0.62, 1.0, big ), R - line * 1.8, aa ) * tick;
-    float on = step( ( floor( u ) + 0.5 ) / N, vMore.x );
+    float on = step( ( floor( u ) + 0.5 ) / N, vMore.x / max( vGlyph.x, 1e-3 ) );
     float lipA = band( rm, R - line, R, aa );
     o = inkGlow( glow, body * mix( 0.16, 1.0, on ) + lipA * 0.8, max( body, lipA ) );
+  } else if ( style > 4.5 && style < 5.5 ) {
+    // 斷續的粗線：範圍內會傷到自己。
+    float n = max( 12.0, floor( 6.2831853 * R / 1.3 ) );
+    float u = abs( fract( ang / 6.2831853 * n + 1.0 ) - 0.5 );
+    float e = pt * n / ( 6.2831853 * R );
+    float gate = 1.0 - smoothstep( 0.27, 0.27 + max( e, 0.02 ), u );
+    float core = band( rm, R - w, R, aa ) * gate;
+    float under = band( rm, R - w * 1.3, R + 0.04, aa ) * ( 1.0 - smoothstep( 0.32, 0.36 + e, u ) );
+    o = vec4( flatColor( role ) * 1.25 * core, core );
+    o += vec4( uRimColor, 1.0 ) * max( 0.0, under * 0.7 - core );
+  } else if ( style > 5.5 && style < 6.5 ) {
+    // 菱形框：四個尖角、中間斷開。
+    vec2 q = abs( p );
+    float dm = q.x + q.y;
+    float gate = smoothstep( 0.6, 0.64, max( q.x, q.y ) / R );
+    float core = band( dm, R - w * 1.4, R, aa ) * gate;
+    o = inkGlow( glow, core, band( dm, R - w * 2.4, R + 0.03, aa ) * smoothstep( 0.54, 0.6, max( q.x, q.y ) / R ) );
+  } else if ( style > 6.5 && style < 7.5 ) {
+    // 引信：三段環，隨進度依序燒掉。
+    float u = fract( 0.25 - ang / 6.2831853 + 1.0 ) * 3.0;
+    float gate = 1.0 - smoothstep( 0.42, 0.42 + max( 0.02, pt * 3.0 / ( 6.2831853 * R ) ), abs( fract( u ) - 0.5 ) );
+    float left = step( vMore.x * 3.0, u );
+    float body = band( rm, R - w, R, aa ) * gate;
+    o = inkGlow( glow, body * mix( 0.12, 1.0, left ), band( rm, R - w * 1.35, R + w * 0.2, aa ) * 0.8 * gate );
   } else if ( style < 4.5 ) {
     float l = band( rm, R - max( min( w, 0.08 ), uMinPx * 0.6 * pr ), R, aa );
     o = inkGlow( glow, l, band( rm, R - max( w * 0.5, 0.12 ), R, aa * 2.0 ) * 0.5 );
-  } else if ( style < 5.5 ) {
+  } else if ( style < 10.5 ) {
     // 預兆的填滿：由中心往外，前緣亮。
     float f = R * clamp( vLook.z, 0.0, 1.0 );
     float inside = 1.0 - smoothstep( f - aa, f + aa, rm );
@@ -587,7 +667,7 @@ void main() {
     vec4 m = textureLod( tNoise, q * 0.43 + 0.37, lod + 1.4 );
     float d = rm / R;
     vec3 light = uSunCol * max( 0.0, dot( up, uSunDir ) ) * vMore.y + uSkyCol;
-    if ( style < 6.5 ) {
+    if ( style < 11.5 ) {
       // 焦痕：中央最深，往外成放射狀的條紋；裂縫裡的餘燼慢慢熄滅。
       float ray = textureLod( tNoise, vec2( ang * 1.4324 + vMore.w * 5.0, d * 0.22 ), 1.0 ).r;
       float e = d + ( n.r - 0.5 ) * 0.5 + ( ray - 0.5 ) * 0.75 * smoothstep( 0.2, 1.0, d );
@@ -595,7 +675,7 @@ void main() {
       float ember = smoothstep( 0.8, 0.97, n.g ) * ( 1.0 - smoothstep( 0.25, 0.72, e ) ) * exp( - age * 1.1 ) * smoothstep( 0.35, 0.75, m.r );
       o = vec4( uPal[ 12 ] * light * 0.55 * a, a * 0.86 );
       o.rgb += glow * ember;
-    } else if ( style < 7.5 ) {
+    } else if ( style < 12.5 ) {
       // 霜：以晶格為單位往外長，邊緣是有稜角的。薄的一層白，外圈較厚；細裂紋發亮，斜看有碎光。
       float e = d + ( n.a - 0.5 ) * 0.3 + ( m.a - 0.5 ) * 0.12;
       float a = ( 1.0 - smoothstep( 0.8, 0.84, e ) ) * step( d, 1.0 );
@@ -614,7 +694,7 @@ void main() {
       // 白石地面也看得到：外緣墊一圈深色。
       float ink = uBloom.z * band( e, 0.83, 0.93, 0.03 ) * 0.35;
       o += vec4( uRimColor * ink, ink ) * ( 1.0 - cov );
-    } else if ( style < 8.5 ) {
+    } else if ( style < 13.5 ) {
       // 蝕斑：大小不一的孔洞，孔緣發亮。
       float e = d + ( n.r - 0.5 ) * 0.6;
       float hole = smoothstep( 0.42, 0.56, 1.0 - n.g + ( m.r - 0.5 ) * 0.5 ) * ( 1.0 - smoothstep( 0.6, 0.95, e ) );
@@ -622,7 +702,7 @@ void main() {
       o = vec4( uPal[ 12 ] * light * 0.5 * hole, hole * 0.85 );
       o.rgb += glow * rimE * 0.35 * exp( - age * 0.6 );
       o.a = max( o.a, rimE * 0.4 );
-    } else if ( style < 9.5 ) {
+    } else if ( style < 14.5 ) {
       // 裂縫：由中心往外的放射裂紋，發光後冷卻成深色的縫。
       // 極座標的格子：越外圈越大塊，接縫多半朝外（撞擊的裂法）。gap = 到格線的距離（m）。
       float cell = max( rm, 0.35 ) * 0.42;
@@ -636,6 +716,34 @@ void main() {
       // 打碎的石板：每塊深淺不一，中央有一層粉塵。
       float chip = ( 1.0 - smoothstep( 0.45, 0.9, d + ( n.r - 0.5 ) * 0.5 ) ) * ( 0.1 + 0.45 * f.a );
       o += vec4( uPal[ 16 ] * light * 0.42, 1.0 ) * chip * ( 1.0 - o.a );
+    } else if ( style > 15.5 && style < 16.5 ) {
+      // 電紋：細胞的接縫就是折線；每秒換 12 次位置（減少閃光時固定），只有一部分亮著。
+      float hop = uBloom.w > 0.0 ? 0.0 : floor( age * 12.0 );
+      vec2 g = q + vec2( hash2( vec2( hop, 1.0 ) ), hash2( vec2( hop, 7.0 ) ) ) * 9.0;
+      vec4 c = textureLod( tNoise, g * 0.17, lod );
+      float gap = max( 0.0, ( 1.0 - c.g ) * 0.37 - 0.02 );
+      float gate = smoothstep( 0.52, 0.68, textureLod( tNoise, g * 0.09 + 0.5, lod ).r + 0.18 * exp( - age * 9.0 ) ) * ( 1.0 - smoothstep( 0.55, 1.0, d ) );
+      float wide = max( 0.022, pr * 1.2 );
+      o = inkGlow( glow, ( 1.0 - smoothstep( wide * 0.4, wide * 1.6, gap ) ) * gate, ( 1.0 - smoothstep( wide, wide * 4.0, gap ) ) * gate * 0.7 );
+    } else if ( style > 16.5 && style < 17.5 ) {
+      // 凹痕：中央壓黑，邊緣紅熱、慢慢冷卻。
+      float e = d + ( n.r - 0.5 ) * 0.28 + ( m.r - 0.5 ) * 0.12;
+      float pit = 1.0 - smoothstep( 0.56, 0.66, e );
+      float hot = band( e, 0.5, 0.7, 0.07 ) * exp( - age * 1.3 );
+      o = vec4( uPal[ 12 ] * light * mix( 0.25, 0.7, smoothstep( 0.1, 0.6, d ) ) * pit, pit * 0.92 );
+      o.rgb += glow * hot * ( 0.35 + 0.65 * m.b );
+      o.a = max( o.a, hot * 0.6 );
+    } else if ( style > 17.5 ) {
+      // 日晷指針：由中心指向目前刻度的影子，邊緣一條亮線。
+      float th = ( 0.25 - vMore.x ) * 6.2831853;
+      vec2 dir = vec2( cos( th ), sin( th ) );
+      float s = dot( p, dir );
+      float across = abs( p.x * dir.y - p.y * dir.x );
+      float half_ = mix( 0.05, 0.004, clamp( s / R, 0.0, 1.0 ) ) * R;
+      float inside = step( 0.0, s ) * ( 1.0 - smoothstep( 0.985, 1.0, d ) );
+      float shade = ( 1.0 - smoothstep( half_, half_ + aa * 2.0, across ) ) * inside;
+      float lip = band( across, half_, half_ + max( 0.03, pt ), aa ) * inside;
+      o = vec4( uRimColor * shade * 0.62, shade * 0.62 ) + inkGlow( glow, lip, lip ) * ( 1.0 - shade * 0.62 );
     } else {
       float a = band( d + ( n.r - 0.5 ) * 0.3, 0.3, 0.86, 0.14 ) * ( 0.25 + 0.4 * m.b );
       o = vec4( litClamp( uPal[ 14 ] * light ) * a, a );

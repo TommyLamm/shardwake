@@ -1,4 +1,5 @@
 // 世界效果（M7-03）的著色器碼：線性深度、近距遮蔽與光線步進、雙邊模糊、濕地反射、合成。流程見 WorldEffects.ts。
+import { GLSL_SLOW } from '@/fx/slowLook';
 import { HEIGHT_FOG_GLSL } from '@/world/Atmosphere';
 
 export const FULLSCREEN_VERTEX = /* glsl */ `
@@ -242,6 +243,9 @@ uniform vec2 uClip;
 uniform vec2 uProj;
 uniform mat4 uCamWorld;
 uniform int uView;
+uniform vec4 uSlow;     // 時間緩流：強度、波前半徑、波前亮度、發光閾值
+uniform vec3 uSlowPos;
+${GLSL_SLOW}
 #ifdef USE_HALF
 uniform sampler2D tHalf;
 uniform highp sampler2D tLinear;
@@ -321,6 +325,19 @@ void main() {
   amount = uLight.w * ( 1.0 - exp( - amount / max( uLight.w, 1e-3 ) ) ) * ( object ? uFogCap : 1.0 );
   c.rgb += uLight.rgb * amount;
   #endif
+  if ( uSlow.x > 0.0 ) {
+    #ifdef USE_HALF
+    // 波前以內退成灰階；物件（敵人、互動物）、特效畫過的像素與飽和的發光維持原色。
+    vec3 at = cameraPosition + mat3( uCamWorld ) * vec3( ( uv * 2.0 - 1.0 ) * uProj, - 1.0 ) * z - uSlowPos;
+    float away = length( at );
+    float inside = 1.0 - smoothstep( uSlow.y * 0.94, uSlow.y, away );
+    float keep = max( object ? 1.0 : 0.0, max( clamp( over * 1.6, 0.0, 1.0 ), slowKeep( c.rgb, uSlow.w ) ) );
+    c.rgb = slowTone( c.rgb, uSlow.x * inside, keep );
+    // 波前掃過牆面的一條亮線（60 m 以外不畫）。
+    float edge = exp( - pow( ( away - uSlow.y ) / ( 0.12 + 0.012 * away ), 2.0 ) ) * ( 1.0 - smoothstep( 34.0, 60.0, uSlow.y ) );
+    c.rgb += SLOW_WARM * edge * uSlow.z * uSlow.w * 0.9;
+    #endif
+  }
   if ( uView > 0 ) {
     #ifdef USE_HALF
     if ( uView == 1 ) c.rgb = vec3( 0.3 * z / ( z + 30.0 ) );

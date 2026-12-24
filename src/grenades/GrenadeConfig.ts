@@ -7,6 +7,8 @@
 // - 新增類型（M5-04）：在 GRENADE_TYPES 加一筆（behavior 沿用現有 4 種時不必寫程式），模組生成、物品卡與 HUD 會自動列出；
 //   存檔只記類型 id，不認得的 id 原樣保留並以碎裂手雷運作。
 import type { ElementId } from '@/combat/Damage';
+import type { CombatRole } from '@/fx/language/VisualLanguage';
+import type { SupportIconId } from '@/ui/supportIcons';
 
 export interface GrenadeConfig {
   /** 充能上限與回充一枚的時間（s）。 */
@@ -55,10 +57,10 @@ export interface GrenadeTypeDef {
   id: string;
   name: string;
   description: string;
-  /** HUD 與物品卡的圖示（不只靠顏色區分）。 */
-  icon: string;
-  /** 識別色（sRGB）。 */
-  color: number;
+  /** HUD 與物品卡的圖示（ui/supportIcons.ts 的 id；不只靠顏色區分）。 */
+  icon: SupportIconId;
+  /** 屬性：特效與圖示的角色色（VisualLanguage）。 */
+  role: CombatRole;
   behavior: GrenadeBehavior;
   damage: number;
   radius: number;
@@ -82,8 +84,8 @@ export const GRENADE_TYPES: Record<string, GrenadeTypeDef> = {
     id: 'frag',
     name: '碎裂手雷',
     description: '會反彈，引信燒完或碰到敵人時爆炸；範圍與傷害均衡',
-    icon: '✹',
-    color: 0xffa23c,
+    icon: 'frag',
+    role: 'kinetic',
     behavior: 'bounce',
     damage: 230,
     radius: 6,
@@ -98,8 +100,8 @@ export const GRENADE_TYPES: Record<string, GrenadeTypeDef> = {
     id: 'arc',
     name: '電弧手雷',
     description: '碰到就爆炸，電弧會跳到附近的其他敵人；對護盾特別有效',
-    icon: 'ϟ',
-    color: 0x58c8ff,
+    icon: 'arc',
+    role: 'arc',
     behavior: 'impact',
     damage: 130,
     radius: 6.5,
@@ -112,8 +114,8 @@ export const GRENADE_TYPES: Record<string, GrenadeTypeDef> = {
     id: 'cryo',
     name: '冷凍手雷',
     description: '碰到就爆炸，範圍內的敵人立刻凍結',
-    icon: '❄',
-    color: 0xa8ecff,
+    icon: 'cryo',
+    role: 'cryo',
     behavior: 'impact',
     damage: 80,
     radius: 6,
@@ -126,8 +128,8 @@ export const GRENADE_TYPES: Record<string, GrenadeTypeDef> = {
     id: 'singularity',
     name: '奇點手雷',
     description: '落地後把周圍敵人拉向中心，最後塌縮爆炸；重型與精英較難拉動，Boss 與固定砲台不受拉扯',
-    icon: '◉',
-    color: 0xb58cff,
+    icon: 'singularity',
+    role: 'void',
     behavior: 'field',
     damage: 120,
     radius: 5,
@@ -141,8 +143,8 @@ export const GRENADE_TYPES: Record<string, GrenadeTypeDef> = {
     id: 'sticky',
     name: '黏性手雷',
     description: '黏在表面或敵人身上再引爆；黏住敵人時傷害更高',
-    icon: '⬢',
-    color: 0xff5d8a,
+    icon: 'sticky',
+    role: 'thermal',
     behavior: 'stick',
     damage: 300,
     radius: 4,

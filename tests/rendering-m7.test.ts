@@ -217,19 +217,15 @@ describe('扭曲', () => {
     for (const c of cells) expect([Math.abs(c.x - 10) < 6, c.y, c.z]).toEqual([true, 1, -4]);
   });
 
-  it('軌道打擊每一發只加一個衝擊環；時間緩流加上畫面邊緣', () => {
+  it('熔融地面是唯一的持續來源；手雷與超載的扭曲寫在特效配方裡', () => {
     const f = new DistortionField();
-    const o = { active: true, current: { kind: 'strike' }, elapsed: 0, duration: 3, shellCount: 2, shells: [1, 2].map((at) => ({ position: { x: 0, y: 0, z: 0 }, at, done: false })) };
-    bindDistortionSources(f, { camera: { position: { x: 0, y: 0, z: 0 } }, grenades: { pool: { forEachActive: () => {} } } as never, overdrive: o as never, molten: () => [] });
+    const camera = { position: { x: 0, y: 0, z: 0 } };
+    let zones: { id: string; pos: [number, number, number]; size: [number, number, number] }[] = [];
+    bindDistortionSources(f, { camera, molten: () => zones });
     expect(f.update(0.016)).toBe(0);
-    o.elapsed = 1.1;
-    f.update(0.016);
+    zones = [{ id: 'm', pos: [4, 0, 0], size: [4, 1, 4] }];
     expect(f.update(0.016)).toBe(1);
-    expect(f.update(0.016)).toBe(1);
-    f.clear();
-    o.current.kind = 'slow';
-    expect(f.update(0.016)).toBe(1);
-    expect(DISTORTION_SOURCES.slowStrength).toBeLessThanOrEqual(1);
+    expect(DISTORTION_SOURCES.heatStrength).toBeLessThanOrEqual(1);
   });
 });
 

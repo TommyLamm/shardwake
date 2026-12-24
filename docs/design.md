@@ -83,7 +83,7 @@ Boss 是機器對守序者的模仿，所以路上看到的巨像就是 Boss 的
 
 方向是「**史詩科幻 × 神話廢墟 × 高辨識度機能特效**」，由 M7 的 22 份計畫逐步完成（[總覽](plans/M7-00-epic-myth-overview.md)）。
 
-> 進度：規則、色票、晶紋與檢查工具已完成（M7-01）；場景、敵人與特效還沒有轉換。「色彩」與「可讀性」兩節是新內容必須遵守的規則，現有特效仍是舊的顏色與形狀，清單由 `unconvertedBindings()`（`src/fx/language/bindings.ts`）算出，M7-07 與 M7-17～M7-20 逐一清空。
+> 進度：規則、色票、晶紋與檢查工具已完成（M7-01）；手雷與超載已轉換（M7-07）；場景、敵人與其他特效還沒有。「色彩」與「可讀性」兩節是新內容必須遵守的規則，現有特效仍是舊的顏色與形狀，清單由 `unconvertedBindings()`（`src/fx/language/bindings.ts`）算出，M7-17～M7-20 逐一清空。
 
 - **全部程序生成**：幾何、Canvas 貼圖、粒子；不使用外部素材，也沒有授權問題。
 - **神殿在裡、晶格在外**：底層是風化的石造神殿（拱、列柱、穹肋、浮雕、巨像），外面包著厚重的裝甲板、深色鋼結構與黃銅收邊，斷口處露出裡面的石頭。低斜的暖陽配藍色天光與大氣霧。天穹廣場（M7-05）是第一間完成的樣板房間，其他場景仍是 M6-03 的石材、裝甲與黃銅這一層，由 M7-09～M7-13 逐區改造。M1 的暗色霓虹與 M2 的潔白未來風都已退場，「夜間」色調檔保留給調參面板對照。
@@ -180,6 +180,7 @@ Boss 是機器對守序者的模仿，所以路上看到的巨像就是 Boss 的
 - 畫質等級與解析度（M7-02，`src/core/quality.ts`、`dynamicResolution.ts`、`src/fx/GpuTimer.ts`、`src/benchmark/`）：四級畫質「低、中、高、極致」，預設「高」。繪製像素比 = `min(devicePixelRatio, 畫質的 pixelRatioCap)` × 渲染比例 × 動態解析度的倍率；設定「解析度」可以改成原生或節省。欄位的名稱、範圍與預設值都在 `QUALITY_PRESETS`，還沒有程式讀取的列在 `PENDING_QUALITY_FIELDS`（M7-06 起是空的）。設定頁的「效能測試」跑 5 個固定場景並給出可複製的結果；期間 `SaveSystem.suspend()` 暫停存檔，結束時整份還原。
 - 渲染升級（M7-03，`src/fx/RenderFx.ts` 組裝）：主場景與槍模之間有一個「世界效果」pass（`WorldEffects`），需要深度的效果都放在這裡：近距遮蔽、光束、濕地反射、扭曲；低、中不執行也不配置緩衝。遠距陰影（`FarShadow`）與關卡環境貼圖（`EnvProbes`）在載入時各拍一次，天候、畫質改變或 WebGL 環境恢復時重拍。高度霧（`Atmosphere`）接在 three.js 的霧裡，數值在色調檔的 `atmosphere`；敵人與敵方預警只吃 30% 的高度霧、總量上限 40%。特效的光向 `FxLightPool` 要，光源數由畫質固定，不可以自己新增光源。場景緩衝的 alpha 是表面標記，不是透明度。
 - 特效工具箱（M7-06，`src/fx/vfx/`、`src/fx/recipes/`）：一個特效是一份 `VfxRecipe` 資料，由 `vfxSystem.play(id, { pos, radius, target })` 播放並回傳句柄。配方只寫角色與優先級，顏色、邊框與亮度上限由 M7-01 的規則決定，`validateRecipe` 與測試擋下不合的。時間是句柄時間：敵方與環境跟著時間緩流，己方不變。`VfxDirector` 依估計的填色量刪減 P2、P3，P0、P1 永遠不減。特效在世界效果裡、槍模之前畫；低、中畫質沒有深度貼圖，貼花改成平面。敵方預警畫在同一個場景的最後。寫法與成本見[計畫的「給後續計畫」](plans/M7-06-vfx-toolkit.md)。
+- 手雷與超載的外觀（M7-07，`src/fx/SupportFx.ts`、`src/fx/recipes/grenades.ts`、`overdrives.ts`）：玩法只發事件，外觀全部是配方。外框是象牙白晶紋環，半徑直接用判定數值；軌道打擊再加一圈訊號紅斷續線，表示會傷到自己。奇點是唯一往內流動的特效。時間緩流在現有的合成裡去飽和（`src/fx/slowLook.ts`），只降飽和、不降亮度，敵人、投射物與預警保持原色。爆發後 0.5 s 準星 6° 內的平均不透明度不超過 35%，用 `npm run look -- --vfx --clear` 檢查。整體密度與亮度是 `VFX_STYLE.density`、`glow`。
 - 遺跡構件（M7-04，`src/world/ruins/`）：拱、柱、穹、巨像等都是「參數＋種子 → 網格」的純函式（`catalog.ts` 登記全部種類、面數上限與範圍）。房間以 `RoomKit` 的 `arch()`、`column()`、`crown()`、`ruinDome()`、`onWall()`、`stairs()`、`colossus()`（或通用的 `ruin()`）放進 `LevelData.decor`，和 `primitives` 分開：沒有碰撞、不進導航與玩法雜湊、不消耗遊戲亂數。`RuinDecor` 依 64 m 區塊與材質合併，同一件出現 3 次以上改用實例化；細節級別與小飾件密度看畫質的 `statueDetail`、`decorDensity`。放置規則由 `rules.ts` 的 `validateDecor` 檢查（測試檢查所有正式房間，房間預覽時在主控台報錯），伸進鄰房的在任務拼裝時略過。樣品間是 `#debug&room=ruin-gallery`，總表用 `npm run look -- --group ruins`。
 - 樣板房間（M7-05，`src/world/rooms/skyCity/plaza.ts`）：碰撞留在 `combat.ts`，外觀由 `dressPlaza` 放構件蓋上去，被取代的碰撞方塊只設 `noRender`。破損度是 `PLAZA_CONFIG.damage` 的參數，不影響碰撞。遠景神像（`landmark.ts`，標記 `far`）固定在世界方位，不隨房間旋轉；太陽、巨星與它是一組，整個生態區共用一份色調檔，任務中途不換光線。鳥群與掉落的碎石（`LandmarkLife.ts`）只有畫面與聲音，不影響玩法。
 - 貼圖換關（M7-04）：離開的關卡用過的貼圖留在預算的 37.5% 以內（最久沒用的先丟），回到同一區不重新生成。

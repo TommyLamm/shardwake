@@ -2,14 +2,14 @@
 // 比較）、裝備後的最終數值（例如 Dash 充能 2 → 3）與詞綴。樣式沿用武器的物品卡（.sw-card）；內容只在模組、
 // 比較對象或修正版本改變時重畫。
 import type { GearPreviewRow } from '@/gear/GearSystem';
-import { moduleEffectLines, summarizeModule } from '@/gear/ModuleGenerator';
+import { summarizeModule } from '@/gear/ModuleGenerator';
 import type { ModuleItem } from '@/gear/ModuleItem';
 import { MODULE_TYPES, type ModuleSlotId } from '@/gear/ModuleTables';
 import { t } from '@/i18n';
 import { RARITIES } from '@/loot/tables/rarity';
 import { StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import { CompareTable, rarityMark } from '@/ui/inventory/itemView';
-import { moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
+import { effectItems, moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { readableTint } from '@/ui/readability';
 
@@ -116,7 +116,7 @@ export class ModuleCard implements HudWidget {
     const rows = this.options.preview?.(item.slot, item) ?? [];
     this.previewVisible.set(rows.length > 0);
     if (rows.length) this.preview.set(previewCells(rows));
-    this.affixList.replaceChildren(...moduleEffectLines(summary).map((line) => h('li', { text: line })));
+    this.affixList.replaceChildren(...effectItems(summary));
     this.compare.set(eq ? t('loot.card.compare', { name: eq.name }) : t('loot.card.noModule', { slot: type.name }));
   }
 

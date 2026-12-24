@@ -28,6 +28,7 @@ import type { DropSource } from '@/loot/LootTables';
 import { difficultyTier } from '@/ai/difficulty';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
+import { HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
 import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
 import { QueryMask } from '@/physics/groups';
 import type { Physics, Vec3Like } from '@/physics/Physics';
@@ -708,7 +709,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
 
   /** 拋射物：彈體（PlasmaBolts）。 */
   private readonly addShell = (s: Shell): void => {
-    this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail, s.color, 2.6);
+    this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail * HOSTILE_BOLT_LOOK.trail, s.color, 2.6);
   };
   /** 拋射物：落點標記（地面預警）。 */
   private readonly addShellMarker = (s: Shell): void => {
@@ -719,7 +720,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   /** 投射物外觀（固定的函式，畫面迴圈不配置閉包）。 */
   private readonly addBolt = (b: HostileBolt): void => {
     const s = this.boltStyle.get(b.weaponId);
-    this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, s?.trail ?? 1.6, s?.color ?? 0xff6a2a, 2.6);
+    this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, (s?.trail ?? 1.6) * HOSTILE_BOLT_LOOK.trail, s?.color ?? 0xff6a2a, 2.6);
   };
   private readonly tA = v3();
   private readonly tB = v3();

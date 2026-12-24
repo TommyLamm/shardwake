@@ -2,10 +2,17 @@
 // - moduleStatCells：基礎數值（護盾容量、Dash 回充…）與同一模組欄的模組比較（數值條是擲骰值：越長越好）。
 // - previewCells：換上這個模組後，玩家數值的最終值（目前 → 之後；例如 Dash 充能 2 → 3）。
 import type { GearPreviewRow } from '@/gear/GearSystem';
-import { summarizeModule, type ModuleSummary } from '@/gear/ModuleGenerator';
+import { moduleEffectLines, summarizeModule, type ModuleSummary } from '@/gear/ModuleGenerator';
 import type { ModuleItem } from '@/gear/ModuleItem';
 import { PLAYER_STAT_INFO } from '@/stats/PlayerStats';
 import { compareDirection, type CompareCell } from '@/ui/inventory/itemStats';
+import { h } from '@/ui/dom';
+import { supportIcon } from '@/ui/supportIcons';
+
+/** 效果清單的項目：手雷與超載核心的說明前面加圖示。 */
+export function effectItems(s: Readonly<ModuleSummary>): HTMLElement[] {
+  return moduleEffectLines(s).map((text, i) => (i === 0 && s.variant ? h('li', { class: 'has-icon' }, [supportIcon(s.variant.icon), text]) : h('li', { text })));
+}
 
 const fmtNum = (v: number): string => {
   const r = Math.round(v * 100) / 100;

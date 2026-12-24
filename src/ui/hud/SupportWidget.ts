@@ -1,13 +1,14 @@
 // HUD：手雷與超載（M5-02），左下角能力列的下一行。
 // - 手雷：類型圖示、按鍵、數量格（含下一枚的充能進度）與類型名稱；瞄準中顯示「放開投擲・取消鍵」。
 // - 超載：核心圖示、按鍵、充能量表；充滿時顯示「可用」並加粗框線，生效中量表改為剩餘時間並顯示秒數。
-// 狀態以文字、形狀與填充表示，不只靠顏色。SupportFrame 是生效中的畫面邊框（靜態、不閃爍）與上方的大字提示。
+// 狀態以文字、形狀與填充表示，不只靠顏色。OverdriveBanner 是生效中準星上方的名稱與剩餘時間。
 import { t } from '@/i18n';
 import type { GrenadeSystem } from '@/grenades/GrenadeSystem';
 import type { OverdriveSystem } from '@/overdrive/OverdriveSystem';
 import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h, scaleXSlot } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { chargePips } from '@/ui/hudMath';
+import { IconSlot } from '@/ui/supportIcons';
 
 export interface SupportWidgetOptions {
   grenades: GrenadeSystem;
@@ -29,7 +30,7 @@ export class SupportWidget implements HudWidget {
   readonly order = 2;
   readonly root: HTMLElement;
   private readonly visible: VisibleSlot;
-  private readonly gIcon: TextSlot;
+  private readonly gIcon: IconSlot;
   private readonly gKey: TextSlot;
   private readonly gName: TextSlot;
   private readonly gEmpty: ClassSlot;
@@ -38,7 +39,7 @@ export class SupportWidget implements HudWidget {
   private readonly pipsEl: HTMLElement;
   private pips: Pip[] = [];
   private readonly values: number[] = [];
-  private readonly oIcon: TextSlot;
+  private readonly oIcon: IconSlot;
   private readonly oKey: TextSlot;
   private readonly oText: TextSlot;
   private readonly oFill: StyleSlot;
@@ -58,13 +59,13 @@ export class SupportWidget implements HudWidget {
     const overdrive = h('div', { class: 'sw-ability sw-support-overdrive' }, [oKey, oIcon, h('div', { class: 'sw-bar-track sw-support-track' }, [fill]), oText]);
     this.root = h('div', { class: 'sw-abilities sw-support sw-hud-panel' }, [grenade, overdrive]);
     this.visible = new VisibleSlot(this.root);
-    this.gIcon = new TextSlot(gIcon);
+    this.gIcon = new IconSlot(gIcon);
     this.gKey = new TextSlot(gKey);
     this.gName = new TextSlot(gName);
     this.gEmpty = new ClassSlot(grenade, 'is-empty');
     this.gDenied = new ClassSlot(grenade, 'is-denied');
     this.gAiming = new ClassSlot(grenade, 'is-aiming');
-    this.oIcon = new TextSlot(oIcon);
+    this.oIcon = new IconSlot(oIcon);
     this.oKey = new TextSlot(oKey);
     this.oText = new TextSlot(oText);
     this.oFill = scaleXSlot(fill);
@@ -115,46 +116,31 @@ export class SupportWidget implements HudWidget {
 
 const LABEL = { slow: 'hud.overdrive.slow', rate: 'hud.overdrive.rate', strike: 'hud.overdrive.strike' } as const;
 
-/** 超載生效中的提示：畫面邊框（每種核心的線條樣式不同）與準星上方的名稱、剩餘時間。 */
+/** 超載生效中的提示：準星上方的圖示、名稱與剩餘時間。 */
 export class OverdriveBanner implements HudWidget {
   readonly id = 'overdriveBanner';
   readonly anchor = 'center' as const;
   readonly order = 5;
   readonly root: HTMLElement;
   private readonly visible: VisibleSlot;
-  private readonly frameVisible: VisibleSlot;
+  private readonly icon: IconSlot;
   private readonly text: TextSlot;
-  private readonly frameEl: HTMLElement;
-  private shown = '';
 
-  constructor(
-    container: HTMLElement,
-    private readonly overdrive: OverdriveSystem,
-  ) {
-    this.root = h('div', { class: 'sw-overdrive-banner sw-hud-panel' });
-    this.frameEl = h('div', { class: 'sw-overdrive-frame' });
-    container.append(this.frameEl);
+  constructor(private readonly overdrive: OverdriveSystem) {
+    const icon = h('span', { class: 'sw-support-icon' });
+    const text = h('span');
+    this.root = h('div', { class: 'sw-overdrive-banner sw-hud-panel' }, [icon, text]);
     this.visible = new VisibleSlot(this.root);
-    this.frameVisible = new VisibleSlot(this.frameEl);
-    this.text = new TextSlot(this.root);
+    this.icon = new IconSlot(icon);
+    this.text = new TextSlot(text);
     this.visible.set(false);
-    this.frameVisible.set(false);
   }
 
   update(_frame: Readonly<HudFrame>): void {
     const o = this.overdrive;
     this.visible.set(o.active);
-    this.frameVisible.set(o.active);
     if (!o.active) return;
-    const c = o.current;
-    if (this.shown !== c.id) {
-      this.shown = c.id;
-      this.frameEl.dataset.kind = c.kind;
-    }
-    this.text.set(`${c.icon} ${t(LABEL[c.kind])} ${o.remaining.toFixed(1)}`);
-  }
-
-  dispose(): void {
-    this.frameEl.remove();
+    this.icon.set(o.current.icon);
+    this.text.set(`${t(LABEL[o.current.kind])} ${o.remaining.toFixed(1)}`);
   }
 }

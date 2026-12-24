@@ -149,6 +149,20 @@ const STAGE_FOV = 50;
 /** 第一人稱：離牆幾公尺。 */
 const FIRE_DISTANCE = 13;
 
+/** 單一時間點：from 'start'／'mark' 與節目表相同。 */
+export interface SnapOptions {
+  t: number;
+  from?: 'start' | 'mark';
+  backdrop?: number;
+  variant?: StageVariant;
+  look?: string;
+  camera?: StageEffect['camera'];
+  tile?: number;
+  gray?: boolean;
+  /** 玩家的視角（含槍）：站在 (0, z)、最後一刻看向 pitch。 */
+  eye?: { z: number; pitch: number };
+}
+
 export class VfxStage {
   readonly effects = stageEffects();
   /** 沒有等到開始條件或關鍵時刻的特效（拍照後檢查）。 */
@@ -260,6 +274,7 @@ export class VfxStage {
     p.weaponFx.clear();
     p.statusFx.clear();
     p.vfx.clear();
+    p.renderFx.world.distortionField.clear();
     p.loot.spawner.clearAll();
     p.mission.clear();
     p.ai.AI_CONFIG.enabled = true;
@@ -477,6 +492,93 @@ export class VfxStage {
     (['protan', 'deutan', 'tritan'] as const).forEach((k, i) => g.putImageData(filterImage(band, CVD_MATRICES[k]), side, head + i * h));
     const cvd = label(`${title}　色盲模擬`, ['紅色弱', '綠色弱', '藍色弱']);
     return { id: e.id, name: e.name, group: e.group, normal, gray, cvd, missed: this.missed.has(e.id), programs: this.port.renderer.info.programs?.length ?? 0 };
+  }
+
+  /** 停在指定的時間點（不用節目表的四格）；variant 換場地（生態區的牆面）。 */
+  private async freeze(id: string, o: SnapOptions): Promise<void> {
+    await this.whenSheetsReady();
+    const e = this.effects.find((x) => x.id === id);
+    if (!e) throw new Error(`沒有「${id}」這個特效`);
+    this.clear();
+    this.backdrop = o.backdrop ?? 0;
+    await this.useVariant(o.variant ?? e.variant);
+    if (o.look && o.look !== this.look) {
+      this.setLook(o.look);
+      await this.port.library.whenReady();
+    }
+    const shot = { label: '', from: o.from ?? 'mark', t: o.t };
+    const { eye } = o;
+    const setup = (p: VfxPort): void => {
+      const { player, input } = p;
+      e.setup(p);
+      if (eye) player.teleport({ x: 0, y: 0, z: eye.z }, input.view.yaw, input.view.pitch);
+    };
+    this.current = { ...e, setup, ...(eye ? { firstPerson: true } : {}), ...(o.camera ? { camera: o.camera } : {}), shots: [shot, shot, shot, shot] };
+    this.restart();
+    this.advanceTo(0);
+    if (eye) this.port.input.view.set(0, eye.pitch);
+  }
+
+  /** 單一時間點的畫面（盲測題目、說明用的截圖），PNG data URL。 */
+  async snap(id: string, o: SnapOptions): Promise<string> {
+    await this.freeze(id, o);
+    const src = this.port.renderer.domElement;
+    const w = o.tile ?? src.width;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.round((w * src.height) / src.width);
+    const g = c.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    this.port.game.tick(0);
+    g.drawImage(src, 0, 0, c.width, c.height);
+    this.port.game.loop.timeScale = 1;
+    if (o.gray) g.putImageData(filterImage(g.getImageData(0, 0, c.width, c.height), GRAY), 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  /**
+   * 遮擋量（M7-07，npm run look -- --clear）：從 distance 公尺外、眼高 1.7 m 看著爆炸中心上方 1 m 的敵人，
+   * 準星 6° 內特效的平均不透明度。作法：只把特效畫在黑底與白底上各一次，兩者的差就是透過率。
+   */
+  async clarity(id: string, o: SnapOptions & { distance: number }): Promise<number> {
+    const d = o.distance;
+    await this.freeze(id, { ...o, camera: { target: [0, 1, 0], distance: d, height: 0.7, square: true } });
+    const { renderer, vfx, renderFx, game } = this.port;
+    game.tick(0);
+    const camera = this.port.camera;
+    const w = renderer.domElement.width;
+    const h = renderer.domElement.height;
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, depthBuffer: true });
+    const r = Math.ceil((h / 2) * (Math.tan((6 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360)));
+    const x0 = Math.floor(w / 2 - r);
+    const y0 = Math.floor(h / 2 - r);
+    const read = (bg: number): Float32Array => {
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(bg, 1);
+      renderer.clear();
+      vfx.draw(renderer, rt, renderFx.world.linearDepth);
+      const out = new Float32Array(4 * 4 * r * r);
+      renderer.readRenderTargetPixels(rt, x0, y0, 2 * r, 2 * r, out);
+      return out;
+    };
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    const black = read(0x000000);
+    const white = read(0xffffff);
+    renderer.autoClear = auto;
+    renderer.setRenderTarget(null);
+    rt.dispose();
+    let sum = 0;
+    let n = 0;
+    for (let y = 0; y < 2 * r; y++)
+      for (let x = 0; x < 2 * r; x++) {
+        if (Math.hypot(x + 0.5 - r, y + 0.5 - r) > r) continue;
+        const i = (y * 2 * r + x) * 4 + 1;
+        sum += 1 - Math.min(1, Math.max(0, white[i]! - black[i]!));
+        n++;
+      }
+    game.loop.timeScale = 1;
+    return sum / n;
   }
 
   /** 圖層總覽：每種圖層的每種樣式各一格（白石地面）。 */

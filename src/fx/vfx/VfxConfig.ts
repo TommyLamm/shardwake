@@ -55,6 +55,9 @@ export const VFX_BUDGET: VfxBudget = {
 export const budgetFor = (q: QualityLevel, b: Readonly<VfxBudget> = VFX_BUDGET): number => b[QUALITY_LEVELS.includes(q) ? q : 'high'];
 
 export interface VfxStyle {
+  /** 己方技能的密度（碎片、煙、彩帶的數量倍率）與亮度（發光、光源的倍率；邊框不變）。★ 使用者試玩後調這兩個。 */
+  density: number;
+  glow: number;
   /** 軟粒子：與場景交線的淡化距離（m）。 */
   softness: number;
   /** 單一粒子最多佔畫面高度的比例（面片半徑）。 */
@@ -78,6 +81,8 @@ export interface VfxStyle {
 }
 
 export const VFX_STYLE: VfxStyle = {
+  density: 1,
+  glow: 1,
   softness: 0.45,
   maxScreen: 0.55,
   nearFade: 0.4,
@@ -93,6 +98,8 @@ export const VFX_STYLE: VfxStyle = {
 };
 
 export const VFX_STYLE_PANEL: ConfigSchema<VfxStyle> = {
+  density: { label: '己方密度', min: 0.2, max: 2, step: 0.05, description: '碎片、煙、彩帶的數量' },
+  glow: { label: '己方亮度', min: 0.2, max: 1.5, step: 0.05, description: '發光與光源；邊框不變' },
   softness: { label: '軟粒子距離 m', min: 0.02, max: 2, step: 0.01 },
   maxScreen: { label: '單一粒子上限', min: 0.1, max: 2, step: 0.01, description: '畫面高度的比例' },
   nearFade: { label: '近處淡出起點 m', min: 0, max: 3, step: 0.05 },

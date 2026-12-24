@@ -3043,10 +3043,10 @@ try {
         const e0 = sw.enemies.time, t0 = sw.weapons.time;
         await wait(600);
         const ratio = (sw.enemies.time - e0) / (sw.weapons.time - t0);
-        return { ratio, scale: o.timeScale, all: [sw.enemies.timeScale, sw.statusEffects.timeScale, sw.boss.system.timeScale, sw.encounters.encounters.timeScale, sw.targets.timeScale], frame: document.querySelector('.sw-overdrive-frame').offsetParent !== null, hz: sw.game.loop.config.hz };
+        return { ratio, scale: o.timeScale, all: [sw.enemies.timeScale, sw.statusEffects.timeScale, sw.boss.system.timeScale, sw.encounters.encounters.timeScale, sw.targets.timeScale], slowLook: sw.renderFx.world ? sw.slowLook() : 0, hz: sw.game.loop.config.hz };
       })()`);
       saveShot('M5-02-timeslow.png', await page.screenshot());
-      if (!slow.ready || Math.abs(slowed.ratio - slowed.scale) > 0.02 || slowed.scale > 0.31 || slowed.all.some((x) => x !== slowed.scale) || !slowed.frame || slowed.hz !== 120) throw new Error(`緩流異常 ${JSON.stringify({ slow, slowed })}`);
+      if (!slow.ready || Math.abs(slowed.ratio - slowed.scale) > 0.02 || slowed.scale > 0.31 || slowed.all.some((x) => x !== slowed.scale) || !(slowed.slowLook > 0.5) || slowed.hz !== 120) throw new Error(`緩流異常 ${JSON.stringify({ slow, slowed })}`);
       const paused = await page.evaluate(`(async () => {
         ${HELP}
         sw.game.pause('user');
@@ -3071,9 +3071,9 @@ try {
         o.activate();
         const mid = sw.enemies.timeScale;
         sw.support.reset();
-        return { a, b, help, dead, mid, reset: [sw.enemies.timeScale, o.charge, g.charges] };
+        return { a, b, help, dead, mid, reset: [sw.enemies.timeScale, o.charge, g.charges], look: sw.slowLook() };
       })()`);
-      if (paused.a !== paused.b || !(paused.a > 0) || paused.dead.scale !== 1 || paused.dead.active || !(paused.mid < 1) || paused.reset[0] !== 1 || paused.reset[1] !== 0) throw new Error(`暫停／死亡／重設異常 ${JSON.stringify(paused)}`);
+      if (paused.a !== paused.b || !(paused.a > 0) || paused.dead.scale !== 1 || paused.dead.active || !(paused.mid < 1) || paused.reset[0] !== 1 || paused.reset[1] !== 0 || paused.look !== 0) throw new Error(`暫停／死亡／重設異常 ${JSON.stringify(paused)}`);
       // 4. 武器超頻：不耗彈；結束後彈匣不變。
       const oc = await page.evaluate(`(async () => {
         ${HELP}

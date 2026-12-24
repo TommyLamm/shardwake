@@ -13,6 +13,7 @@ import type { QualityPreset } from '@/core/quality';
 import { DistortionField } from '@/fx/Distortion';
 import { LightBeams } from '@/fx/LightBeams';
 import { RENDER_FX_CONFIG, RENDER_FX_VIEWS, type RenderFxConfig } from '@/fx/RenderFxConfig';
+import { SLOW_LOOK } from '@/fx/slowLook';
 import { BLUR_FRAGMENT, COMPOSITE_FRAGMENT, FULLSCREEN_VERTEX, HALF_FRAGMENT, LINEAR_DEPTH_FRAGMENT, REFLECTION_FRAGMENT } from '@/fx/worldEffectShaders';
 import type { Atmosphere } from '@/world/Atmosphere';
 import { ATMOSPHERE_UNIFORM } from '@/world/Atmosphere';
@@ -144,6 +145,8 @@ export class WorldEffects extends Pass {
       uLightDir: u(new THREE.Vector4()),
       uFogCap: u(1),
       uDistortion: u(new THREE.Vector2()),
+      uSlow: SLOW_LOOK.uSlow,
+      uSlowPos: SLOW_LOOK.uSlowPos,
     });
     this.beams.mesh.material.uniforms.tLinear = tLinear;
     this.distortionField.mesh.material.uniforms.tLinear = tLinear;

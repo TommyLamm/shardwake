@@ -308,8 +308,8 @@ export class LootSpawner implements GameSystem {
   /** 生成一個地面模組（M2-06）。 */
   spawnModule(item: ModuleItem, at: Readonly<Vec3Like>, opts: SpawnOptions = {}): GroundItem | null {
     while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
-    const key = moduleModelKey(item.slot, item.rarity);
-    const build = (): THREE.BufferGeometry => buildModuleGeometry(item.slot, item.rarity);
+    const key = moduleModelKey(item.slot, item.rarity, item.variant);
+    const build = (): THREE.BufferGeometry => buildModuleGeometry(item.slot, item.rarity, item.variant);
     let geom = this.visuals.acquireCustomGeometry(key, build);
     if (!geom && this.evictWeapon()) geom = this.visuals.acquireCustomGeometry(key, build);
     if (!geom) return null;

@@ -53,6 +53,7 @@ import { SpeedLines } from '@/fx/SpeedLines';
 import { bindVisualPanel } from '@/fx/VisualPanel';
 import { bindDistortionSources } from '@/fx/distortionSources';
 import { RenderFx } from '@/fx/RenderFx';
+import { SLOW_LOOK } from '@/fx/slowLook';
 import { VFX_RECIPES } from '@/fx/recipes';
 import { defaultJobs } from '@/world/Textures';
 import { legacyLayers } from '@/fx/vfx/layers/legacy';
@@ -652,6 +653,7 @@ async function boot(ui: BootUi): Promise<void> {
     getArchetype: archetypeOf,
     getQuality: () => settings.get('quality'),
     lights: renderFx.lights,
+    isOverclocked: () => (support?.overdrive.active ?? false) && support!.overdrive.current.kind === 'rate',
   });
   registerWarmup(weaponFx.root);
   game.addSystem(weaponFx);
@@ -1145,7 +1147,10 @@ async function boot(ui: BootUi): Promise<void> {
     weaponLevel: () => loot.backpack.equipped[weapons.activeSlot]?.itemLevel ?? 1,
     getSelf: () => health,
     world: [enemies, bossHandles.system, encounterHandles.encounters, statusEffects, targets, hazardHandles.vents, forgeHazards, gardenHazards.spores, gardenHazards.movers],
-    telegraphHooks: enemies.telegraphHooks,
+    vfx: vfxSystem,
+    worldCamera: camera,
+    muzzle: viewmodel,
+    getBloomThreshold: () => postfx.config.bloomThreshold,
     camera: cameraRig,
     pulseAberration: (strength, duration) => postfx.pulseAberration(strength, duration),
     getQuality: () => settings.get('quality'),
@@ -1235,7 +1240,7 @@ async function boot(ui: BootUi): Promise<void> {
   game.addSystem(atmosphere);
   game.addSystem(renderFx);
   // 扭曲（M7-03）：持續中的來源，以及不受扭曲影響的敵方預警。
-  bindDistortionSources(renderFx.world.distortionField, { camera, grenades: support.grenades, overdrive: support.overdrive, molten: () => forgeHazards.moltenZones });
+  bindDistortionSources(renderFx.world.distortionField, { camera, molten: () => forgeHazards.moltenZones });
   renderFx.world.protect(enemyVisuals.telegraphs.mesh);
   // 敵方預警和特效畫在同一個場景：一定蓋在自己的煙與光上面（M7-06）。
   vfxSystem.adopt(enemyVisuals.telegraphs.mesh);
@@ -2532,6 +2537,8 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ game, bus, settings, storage, viewport, panel, lifecycle, camera, renderer },
         ...{ input, bindings, pointerLock, lockFlow },
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
+        /** 時間緩流的去飽和強度（0 = 沒有；高、極致與低、中兩種路徑取大的）。 */
+        slowLook: () => Math.max(SLOW_LOOK.uSlow.value.x, SLOW_LOOK.uSlowFlat.value),
         ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },

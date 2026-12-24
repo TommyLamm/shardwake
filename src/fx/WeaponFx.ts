@@ -21,6 +21,8 @@ import { PlasmaBolts, type BoltSource } from '@/fx/PlasmaBolts';
 import { FractionalCounter } from '@/fx/ring';
 import { Sparks, type SparkSpawn } from '@/fx/Sparks';
 import { Tracers, type TracerSpawn } from '@/fx/Tracers';
+import { roleColor, type CombatRole } from '@/fx/language/VisualLanguage';
+import { isSupportWeapon } from '@/overdrive/OverdriveConfig';
 import { isSurfaceType, type SurfaceType } from '@/physics/SurfaceRegistry';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -47,6 +49,8 @@ export interface WeaponFxOptions {
   /** 共用的特效光源池（省略 = 自己建立兩個）。 */
   lights?: FxLightPool;
   rng?: Rng;
+  /** 武器超頻中：曳光與電漿球外面多一圈象牙白（M7-07）。 */
+  isOverclocked?: () => boolean;
 }
 
 export interface ImpactOptions {
@@ -73,6 +77,17 @@ interface PendingTracer {
   end: THREE.Vector3;
   style: WeaponFxStyle;
 }
+
+/** 曳光的變化：寬度倍率；role 省略 = 沿用武器的顏色（intensity 是倍率），有 role 時 intensity 是亮度。 */
+interface TracerLook {
+  role?: CombatRole;
+  width: number;
+  intensity: number;
+}
+const PLAIN_TRACER: TracerLook = { width: 1, intensity: 1 };
+/** 超頻：外面一條寬的象牙白，裡面是加粗的原色。 */
+const OVERCLOCK_SHELL: TracerLook = { role: 'aegis', width: 3.4, intensity: 1.6 };
+const OVERCLOCK_CORE: TracerLook = { width: 1.5, intensity: 1.2 };
 
 const MAX_PENDING = 64;
 const _muzzle = new THREE.Vector3();
@@ -129,7 +144,10 @@ export class WeaponFx implements GameSystem {
       this.unsubs.push(
         bus.on('weapon:fire', ({ weaponId }) => this.onFire(weaponId)),
         bus.on('weapon:hitscan', (e) => this.onHitscan(e)),
-        bus.on('weapon:explosion', ({ point, normal, radius }) => this.spawnExplosion(point, normal, radius)),
+        // 手雷與超載有自己的特效（SupportFx、特效配方）。
+        bus.on('weapon:explosion', ({ weaponId, point, normal, radius }) => {
+          if (!isSupportWeapon(weaponId)) this.spawnExplosion(point, normal, radius);
+        }),
         bus.on('combat:damage', (d) => {
           if (d.kind === 'melee') this.spawnImpact(d.point, d.normal, 'metal', { scale: 1.5, decal: false });
         }),
@@ -200,10 +218,10 @@ export class WeaponFx implements GameSystem {
   }
 
   /** 曳光（from → to）；style 省略時用 default 風格。 */
-  spawnTracer(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, style: Readonly<WeaponFxStyle> = fxStyleFor(undefined)): void {
-    _tracer.color = style.tracerColor;
-    _tracer.intensity = style.tracerIntensity;
-    _tracer.width = style.tracerWidth;
+  spawnTracer(from: Readonly<Vec3Like>, to: Readonly<Vec3Like>, style: Readonly<WeaponFxStyle> = fxStyleFor(undefined), look: Readonly<TracerLook> = PLAIN_TRACER): void {
+    _tracer.color = look.role ? roleColor(look.role) : style.tracerColor;
+    _tracer.intensity = look.role ? look.intensity : style.tracerIntensity * look.intensity;
+    _tracer.width = style.tracerWidth * look.width;
     _tracer.life = style.tracerLife;
     _tracer.speed = style.tracerSpeed;
     _tracer.length = style.tracerLength;
@@ -258,13 +276,15 @@ export class WeaponFx implements GameSystem {
     if (dt > 0) this.time += dt;
     const c = this.config;
     const muzzle = this.options.muzzle;
+    const overclocked = this.options.isOverclocked?.() ?? false;
     // 排隊的曳光：從這一畫面的槍口出發。
     if (this.pendingCount > 0 || this.muzzleFlash) {
       if (muzzle) muzzle.muzzleWorld(_muzzle);
       else _muzzle.set(0, 0, 0);
       for (let i = 0; i < this.pendingCount; i++) {
         const p = this.pending[i]!;
-        this.spawnTracer(_muzzle, p.end, p.style);
+        if (overclocked) this.spawnTracer(_muzzle, p.end, p.style, OVERCLOCK_SHELL);
+        this.spawnTracer(_muzzle, p.end, p.style, overclocked ? OVERCLOCK_CORE : undefined);
       }
       this.pendingCount = 0;
       const flash = this.muzzleFlash;
@@ -294,6 +314,7 @@ export class WeaponFx implements GameSystem {
         const dy = p.position.y - p.origin.y;
         const dz = p.position.z - p.origin.z;
         const w = clamp01(1 - Math.hypot(dx, dy, dz) / 8);
+        if (overclocked) bolts.add(p, alpha, radius * 1.7, c.boltTrail * 1.2, roleColor('aegis'), c.boltIntensity * 0.35, _shift, w * w);
         bolts.add(p, alpha, radius, c.boltTrail, c.boltColor, c.boltIntensity, _shift, w * w);
       });
     }

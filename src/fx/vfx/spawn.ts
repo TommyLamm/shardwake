@@ -5,7 +5,7 @@ import { SHEET_IDS } from '@/fx/vfx/sheets';
 import { RIBBON_SEGMENTS } from '@/fx/vfx/VfxConfig';
 import type { VfxBank, VfxPool } from '@/fx/vfx/VfxPool';
 import {
-  BEAM_STYLES, GROUND_STYLES, RIBBON_STYLES, RING_STYLES, SHARD_STYLES, SHELL_STYLES, VOLUME_PATTERNS,
+  BEAM_STYLES, GROUND_STYLES, RIBBON_STYLES, RING_STYLES, SHARD_STYLES, VOLUME_PATTERNS,
   type BeamLayer, type CompiledLayer, type FlipbookLayer, type GroundLayer, type LayerBase, type Range, type RibbonLayer, type RingLayer, type ShardLayer, type ShellLayer, type VfxRecipe,
 } from '@/fx/vfx/VfxRecipe';
 import { playerRing } from '@/world/glyphs';
@@ -30,6 +30,8 @@ export interface SpawnContext {
   bounce: boolean;
   /** 播放的編號：決定晶紋環用哪一組字形。 */
   variant: number;
+  /** 發光的倍率（VFX_STYLE.glow；邊框與敵方的特效固定為 1）。 */
+  glow: number;
   rand: () => number;
   /** 彩帶的路徑表（每列 RIBBON_SEGMENTS + 1 個 RGBA）；touch(列) 標記要上傳。 */
   paths: Float32Array;
@@ -41,6 +43,11 @@ export interface SpawnContext {
 
 export const roleIndex = (r: CombatRole): number => COMBAT_ROLE_IDS.indexOf(r);
 const matterIndex = (m: MatterId): number => MATTER_IDS.indexOf(m);
+
+/** 標記著色器的樣式編號：環 0–9、地面 10 起（加新的環不會動到地面的編號）。 */
+export const GROUND_BASE = 10;
+/** 體積著色器的形狀編號：光柱是 3–5。 */
+const SHELL_KIND = { sphere: 0, dome: 1, cylinder: 2, hole: 6, disc: 7 } as const;
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -71,9 +78,9 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
   const front = recipe.priority === 'P0' || recipe.priority === 'P1';
   const isFrame = 'frame' in l && l.frame === true;
   // 貼在地面的痕跡擋不到目標，不必壓淡；其他 P2 一律受準星保護。
-  const guarded = !front && !isFrame && cl.kind !== 'ground';
+  const guarded = !front && !isFrame && cl.kind !== 'ground' && !l.solid;
   const role = roleIndex(layerRole(recipe, l));
-  const glow = l.glow ?? (cl.kind === 'flipbook' || cl.kind === 'shard' ? 0 : PRIORITIES[recipe.priority].glow);
+  const glow = (l.glow ?? (cl.kind === 'flipbook' || cl.kind === 'shard' ? 0 : PRIORITIES[recipe.priority].glow)) * (isFrame ? 1 : c.glow);
   const alpha = l.alpha ?? 1;
   const px = l.pos?.[0] ?? 0;
   const py = l.pos?.[1] ?? 0;
@@ -106,7 +113,7 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
         const s = 0.8 + 0.4 * rand();
         const dx = Math.cos(a);
         const dz = Math.sin(a);
-        write(b, i, 'aA', SHEET_IDS.indexOf(f.flipbook), f.size[0] * s, f.size[1] * s, looped ? rand() : 0);
+        write(b, i, 'aA', SHEET_IDS.indexOf(f.flipbook), f.size[0] * s, f.size[1] * s, looped ? rand() : (f.rush ?? 0));
         write(b, i, 'aB', px + dx * d, py + height[0] + (height[1] - height[0]) * rand(), pz + dz * d, glow);
         write(b, i, 'aC', role, matterIndex(f.matter ?? (f.flipbook === 'mist' ? 'steam' : 'smoke')), flags + (looped ? FLAG.loop : 0) + (upright ? FLAG.a : 0) + (looped && f.flipbook !== 'flame' ? FLAG.b : 0), alpha);
         const out = (f.out ?? 0) * (0.35 + 0.8 * rand());
@@ -122,7 +129,7 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
       const pitch = s.pitch ?? [15, 65];
       const spin = rand() * TAU;
       for (let k = 0; k < cl.count; k++) {
-        const life = hold ? -1 : (l.life as number) * (0.7 + 0.3 * rand());
+        const life = hold ? -1 : (l.life as number) * (0.7 + 0.3 * rand()) * (s.pull ? -1 : 1);
         // 尖柱依序長出，不是同時。
         const birth = c.birth + (s.spike ? 0.09 * rand() : 0);
         const i = add(c.pools.shard, life, birth);
@@ -133,8 +140,12 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
         const size = s.sizeM[0] + (s.sizeM[1] - s.sizeM[0]) * q * q;
         const reach = s.reach[0] + (s.reach[1] - s.reach[0]) * rand();
         const el = (pitch[0] + (pitch[1] - pitch[0]) * rand()) * DEG;
-        write(b, i, 'aC', role, matterIndex(matter), flags + (s.spike ? FLAG.a : 0), alpha);
-        if (s.spike) {
+        write(b, i, 'aC', role, matterIndex(matter), flags + (s.spike ? FLAG.a : 0) + (s.pull ? FLAG.b : 0), alpha);
+        if (s.pull) {
+          write(b, i, 'aA', style, size, reach, py);
+          write(b, i, 'aB', a, 1.6 + 0.9 * rand(), rand(), glow);
+          write(b, i, 'aD', px, 0, pz, 4 + 8 * rand());
+        } else if (s.spike) {
           write(b, i, 'aA', style, size, 0, 0);
           write(b, i, 'aB', dx * Math.cos(el), Math.sin(el), dz * Math.cos(el), glow);
           write(b, i, 'aD', px + dx * reach, py, pz + dz * reach, 0);
@@ -142,7 +153,8 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
           const v = Math.sqrt((reach * c.radius * SHARD_GRAVITY) / Math.max(0.3, Math.sin(2 * el)));
           write(b, i, 'aA', style, size, 0, c.bounce ? 1 : 0);
           write(b, i, 'aB', dx * Math.cos(el) * v, Math.sin(el) * v, dz * Math.cos(el) * v, glow);
-          write(b, i, 'aD', px + dx * 0.06, py + 0.05, pz + dz * 0.06, (6 + 12 * rand()) * (rand() < 0.5 ? -1 : 1));
+          const from = s.area ? s.area[0] + (s.area[1] - s.area[0]) * rand() : 0.06;
+          write(b, i, 'aD', px + dx * from, s.area ? py : py + 0.05, pz + dz * from, (6 + 12 * rand()) * (rand() < 0.5 ? -1 : 1));
         }
       }
       break;
@@ -171,7 +183,7 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
       const life = hold ? -1 : (l.life as number);
       const i = add(c.pools.volume, life);
       const r = range(s.r, [1, 1]);
-      write(b, i, 'aA', SHELL_STYLES.indexOf(s.shell), r[0], r[1], s.grow ?? (life > 0 ? life : 0.2));
+      write(b, i, 'aA', SHELL_KIND[s.shell], r[0], r[1], s.grow ?? (life > 0 ? life : 0.2));
       write(b, i, 'aB', s.height ?? 0.5, VOLUME_PATTERNS.indexOf(s.pattern ?? 'plain'), s.dissolve ? 1 : 0, glow);
       write(b, i, 'aC', role, -1, flags, alpha);
       write(b, i, 'aD', px, py, pz, 0);
@@ -196,12 +208,13 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
       const life = hold ? -1 : (l.life as number);
       const i = add(pool, life);
       const r = range(m.r, [1, 1]);
-      const style = ring ? RING_STYLES.indexOf(ring.ring) : RING_STYLES.length + GROUND_STYLES.indexOf((m as GroundLayer).ground);
+      const style = ring ? RING_STYLES.indexOf(ring.ring) : GROUND_BASE + GROUND_STYLES.indexOf((m as GroundLayer).ground);
       write(b, i, 'aA', style, r[0], r[1], m.grow ?? (r[0] === r[1] ? 0 : life > 0 ? life : 0.3));
       write(b, i, 'aB', ring?.width ?? 0.42, ring?.spin?.[0] ?? 0, ring?.spin?.[1] ?? 0, glow);
-      write(b, i, 'aC', role, -1, flags + (ring?.facing === 'camera' ? FLAG.a : 0) + (recipe.owner === 'environment' ? FLAG.b : 0), alpha);
+      write(b, i, 'aC', role, -1, flags + (ring?.facing === 'camera' ? FLAG.a : ring?.facing === 'air' ? FLAG.c : 0) + (recipe.owner === 'environment' ? FLAG.b : 0), alpha);
       const g = playerRing(c.variant);
-      write(b, i, 'aD', g[0]!.index, g[1]!.index, g[2]!.index, g[3]!.index);
+      if (ring?.ring === 'dial') write(b, i, 'aD', ring.late ?? 1, 0, 0, 0);
+      else write(b, i, 'aD', g[0]!.index, g[1]!.index, g[2]!.index, g[3]!.index);
       break;
     }
     default:
@@ -223,7 +236,7 @@ function writePath(c: SpawnContext, r: Readonly<RibbonLayer>, row: number, a: nu
   const wave = rand() * TAU;
   const arc = 0.6 + 0.5 * rand();
   for (let i = 0; i <= RIBBON_SEGMENTS; i++) {
-    const u = i / RIBBON_SEGMENTS;
+    const u = r.inward ? 1 - i / RIBBON_SEGMENTS : i / RIBBON_SEGMENTS;
     let x: number;
     let y: number;
     let z: number;
@@ -235,8 +248,10 @@ function writePath(c: SpawnContext, r: Readonly<RibbonLayer>, row: number, a: nu
       w = 1;
     } else if (r.path === 'up') {
       const t = a + bend * u;
-      x = Math.cos(t) * near;
-      z = Math.sin(t) * near;
+      // 往上時離軸越來越遠（噴發、分岔的閃電）。
+      const d = near + (far - near) * u * u;
+      x = Math.cos(t) * d;
+      z = Math.sin(t) * d;
       y = h0 + (h1 - h0) * u;
     } else if (r.path === 'ring') {
       const t = a + u * TAU * arc;

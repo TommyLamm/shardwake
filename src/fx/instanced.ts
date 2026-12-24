@@ -49,12 +49,18 @@ export class InstancedAttributes {
     return this.hi >= this.lo;
   }
 
-  /** 上傳改過的範圍。 */
+  /** 上傳改過的範圍。上一次的還沒送出（那一畫面沒有繪製）時併進來，否則那些槽位永遠不會到 GPU。 */
   flush(): void {
     if (this.hi < this.lo) return;
     for (const attr of this.list) {
+      let lo = this.lo * attr.itemSize;
+      let hi = (this.hi + 1) * attr.itemSize;
+      for (const r of attr.updateRanges) {
+        lo = Math.min(lo, r.start);
+        hi = Math.max(hi, r.start + r.count);
+      }
       attr.clearUpdateRanges();
-      attr.addUpdateRange(this.lo * attr.itemSize, (this.hi - this.lo + 1) * attr.itemSize);
+      attr.addUpdateRange(lo, hi - lo);
       attr.needsUpdate = true;
     }
     this.lo = Infinity;

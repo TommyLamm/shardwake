@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { partGeometry, triangleCount, type ModelMaterialKey, type ModelPartGroup } from '@/weapons/modelParts';
 import { modelStyle, type ModelStyle } from '@/weapons/modelStyles';
+import { applyOverclockGlow, createEngraving } from '@/weapons/overclockGlow';
 import { createReticleMaterial } from '@/weapons/reticleMaterial';
 import type { WeaponModelDef } from '@/weapons/WeaponDef';
 import { buildWeaponLayout, type ModelLayout } from '@/weapons/weaponLayout';
@@ -296,6 +297,20 @@ export class WeaponModelFactory {
     }
     const geometries: THREE.BufferGeometry[] = [];
     let triangles = 0;
+    // 機匣的範圍：超頻的刻線與流光沿著它走。只有第一人稱的槍（有手臂）看得到刻線。
+    const receiver = new THREE.Box3();
+    for (const g of buckets.get('static|body') ?? []) {
+      g.computeBoundingBox();
+      receiver.union(g.boundingBox!);
+    }
+    const strips = buckets.get('static|glow');
+    if (style.arms && !receiver.isEmpty() && strips) {
+      const g = createEngraving(receiver);
+      // 合併時屬性要一致：磨損用的屬性發光條用不到，補 0。
+      const n = g.getAttribute('position').count;
+      for (const [name, a] of Object.entries(strips[0]!.attributes)) if (!g.hasAttribute(name)) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * a.itemSize), a.itemSize));
+      strips.push(g);
+    }
     for (const [k, list] of buckets) {
       const [group, mat] = k.split('|') as [ModelPartGroup, ModelMaterialKey];
       const merged = list.length === 1 ? list[0]! : mergeGeometries(list, false);
@@ -309,6 +324,7 @@ export class WeaponModelFactory {
       if (mat === 'reticle') mesh.renderOrder = 5;
       groups[group].add(mesh);
     }
+    applyOverclockGlow(glowMaterial, receiver.isEmpty() ? [-0.3, 0.2] : [receiver.min.z, receiver.max.z], cfg.minGlowLuminance * 1.4);
     const magazine = groups.magazine.children.length > 0 ? groups.magazine : null;
     const pump = groups.pump.children.length > 0 ? groups.pump : null;
     const spin = groups.spin.children.length > 0 ? groups.spin : null;

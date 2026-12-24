@@ -53,6 +53,9 @@ void main() {
 }
 `;
 
+/** 敵方投射物的拖尾倍率（1 = 平常）：時間緩流時加長，像凍住的殘影，看得到彈道（M7-07）。 */
+export const HOSTILE_BOLT_LOOK = { trail: 1 };
+
 const _c = new THREE.Color();
 
 export interface BoltSource {

@@ -1,7 +1,7 @@
 // 扭曲（M7-03，高與極致）：技能與熱源把「往哪個方向推、推多少」畫進一張低解析度緩衝，合成時偏移取樣（WorldEffects）。
 // - 緩衝：RG = 畫面方向（128 = 不動）、B = 敵方預警的範圍（扭曲在這裡歸零，也不能把預警的像素拉到別處，P0 的位置永遠正確）。
-// - 兩種寫法：pulse() 是會自己結束的衝擊環（爆炸、Boss 轉階段）；addSource() 註冊的函式每畫面以 lens()／heat()／border() 寫入
-//   持續中的來源（奇點、熔融表面、時間緩流）。固定容量，超過的略過；沒有任何來源時整個步驟不執行。
+// - 兩種寫法：pulse() 是會自己結束的衝擊環（爆炸、Boss 轉階段）；addSource() 註冊的函式每畫面以 lens()／heat() 寫入
+//   持續中的來源（奇點、熔融表面）。固定容量，超過的略過；沒有任何來源時整個步驟不執行。
 // - 「減少動態」開啟時由 WorldEffects 關閉。
 import * as THREE from 'three';
 import { createQuadGeometry, InstancedAttributes } from '@/fx/instanced';
@@ -10,8 +10,8 @@ import type { Vec3Like } from '@/physics/Physics';
 export const DISTORTION_CAPACITY = 48;
 const PULSES = 24;
 
-/** 衝擊環 0、透鏡（往中心吸）1、熱氣 2、畫面邊緣 3。 */
-type Kind = 0 | 1 | 2 | 3;
+/** 衝擊環 0、透鏡（往中心吸）1、熱氣 2。 */
+type Kind = 0 | 1 | 2;
 
 const VERTEX = /* glsl */ `
 attribute vec4 aPos;    // 中心、種類
@@ -24,11 +24,6 @@ void main() {
   vLocal = position.xy;
   vShape = aShape;
   vKind = aPos.w;
-  if ( aPos.w > 2.5 ) {
-    vDist = 0.0;
-    gl_Position = vec4( position.xy, 0.0, 1.0 );
-    return;
-  }
   vec4 mv = viewMatrix * vec4( aPos.xyz, 1.0 );
   if ( aPos.w > 1.5 ) {
     // 熱氣：直立的面，只繞垂直軸轉向鏡頭。
@@ -64,20 +59,15 @@ void main() {
     dir = - n * exp( - ring * ring ) * ( 1.0 - t );
   } else if ( vKind < 1.5 ) {
     dir = n * smoothstep( 1.0, 0.25, r ) * smoothstep( 0.0, 0.18, r );
-  } else if ( vKind < 2.5 ) {
+  } else {
     float h = vLocal.y * 0.5 + 0.5;
     float fade = ( 1.0 - h ) * smoothstep( 0.0, 0.08, h ) * ( 1.0 - vLocal.x * vLocal.x );
     float x = vLocal.x * vShape.x;
     float y = h * vShape.y;
     dir = vec2( sin( x * 5.0 + y * 7.0 - uTime * 6.0 ) + sin( x * 11.0 - y * 9.0 + uTime * 4.3 ), cos( x * 7.0 - y * 5.0 + uTime * 5.1 ) ) * 0.45 * fade;
-  } else {
-    float edge = smoothstep( 0.72, 1.25, r );
-    dir = n * edge * ( 0.75 + 0.25 * sin( atan( vLocal.y, vLocal.x ) * 9.0 + uTime * 2.4 ) );
   }
-  if ( vKind < 2.5 ) {
-    float scene = textureLod( tLinear, gl_FragCoord.xy / uBuffer, 0.0 ).r;
-    dir *= clamp( ( scene - vDist ) * 2.0 + 0.5, 0.0, 1.0 ) * smoothstep( 0.3, 1.5, vDist );
-  }
+  float scene = textureLod( tLinear, gl_FragCoord.xy / uBuffer, 0.0 ).r;
+  dir *= clamp( ( scene - vDist ) * 2.0 + 0.5, 0.0, 1.0 ) * smoothstep( 0.3, 1.5, vDist );
   dir *= vShape.z;
   float a = clamp( length( dir ), 0.0, 1.0 );
   if ( a < 0.01 ) discard;
@@ -206,11 +196,6 @@ export class DistortionField {
     this.write(2, base, halfWidth, height, strength);
   }
 
-  /** 畫面邊緣（時間緩流）。 */
-  border(strength: number): void {
-    this.write(3, ORIGIN, 1, 1, strength);
-  }
-
   /** 收集這一畫面的來源；回傳數量（0 = 不用畫）。 */
   update(dt: number): number {
     this.time += Math.max(0, dt);
@@ -243,5 +228,3 @@ export class DistortionField {
     for (const m of this.masks) (m.mesh.material as THREE.Material).dispose();
   }
 }
-
-const ORIGIN: Vec3Like = { x: 0, y: 0, z: 0 };

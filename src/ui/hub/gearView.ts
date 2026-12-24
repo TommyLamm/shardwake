@@ -5,7 +5,7 @@
 import { ELEMENTS } from '@/combat/DamagePipeline';
 import { t } from '@/i18n';
 import { INVENTORY_CATEGORIES, INVENTORY_SORTS, defaultQuery, queryItems, type Inventory, type InventoryCategory, type InventoryQuery } from '@/inventory/Inventory';
-import { moduleEffectLines, moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
+import { moduleScore, summarizeModule } from '@/gear/ModuleGenerator';
 import { isModuleItem, isWeaponItem, type GearItem } from '@/gear/ModuleItem';
 import { MODULE_TYPES } from '@/gear/ModuleTables';
 import { MANUFACTURERS } from '@/loot/tables/manufacturers';
@@ -14,7 +14,7 @@ import { WEAPON_TYPES } from '@/loot/tables/weaponTypes';
 import { ClassSlot, TextSlot, h } from '@/ui/dom';
 import { statCells, type ItemStatsCache } from '@/ui/inventory/itemStats';
 import { CompareTable, RARITY_SHORT, rarityMark, rarityTextColor } from '@/ui/inventory/itemView';
-import { moduleStatCells } from '@/ui/inventory/moduleView';
+import { effectItems, moduleStatCells } from '@/ui/inventory/moduleView';
 import { Tabs, button } from '@/ui/menu/parts';
 import { readableTint } from '@/ui/readability';
 
@@ -315,8 +315,8 @@ export class GearDetail {
       this.stats.set(moduleStatCells(item, same ? null : other, summary));
       this.element.hidden = true;
       this.quirk.hidden = true;
-      this.affixes.replaceChildren(...moduleEffectLines(summary).map((line) => h('li', { text: line })));
-      this.affixes.hidden = moduleEffectLines(summary).length === 0;
+      this.affixes.replaceChildren(...effectItems(summary));
+      this.affixes.hidden = !summary.variant && summary.affixes.length === 0;
     }
   }
 

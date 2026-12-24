@@ -256,14 +256,19 @@ describe('模組生成', () => {
   });
 
   it('地面模型：三種剪影都是非索引、含 position／normal／color 的幾何', () => {
-    for (const slot of MODULE_SLOT_IDS) {
-      const g = buildModuleGeometry(slot, 'rare');
+    // M7-07：手雷與超載核心依種類各有外形，頂點數都不同。
+    const shapes = new Set<number>();
+    const kinds = MODULE_SLOT_IDS.flatMap((slot) => Object.keys(MODULE_TYPES[slot].variants ?? { '': 0 }).map((variant) => [slot, variant] as const));
+    for (const [slot, variant] of kinds) {
+      const g = buildModuleGeometry(slot, 'rare', variant);
+      shapes.add(g.getAttribute('position').count);
       expect(g.index).toBeNull();
       for (const a of ['position', 'normal', 'color']) expect(g.getAttribute(a)).toBeTruthy();
       expect(g.getAttribute('uv')).toBeUndefined();
       expect(g.getAttribute('position').count).toBeLessThan(3072);
       g.dispose();
     }
+    expect(shapes.size).toBe(kinds.length);
   });
 });
 

@@ -11,7 +11,6 @@ import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { LOOT_BEAM_CONFIG } from '@/fx/LootBeam';
 import { CVD_ROLE_COLORS } from '@/fx/language/palettes';
 import { COLOR_ROLE_IDS, ROLE_PALETTE } from '@/fx/language/VisualLanguage';
-import { SUPPORT_FX_STYLE } from '@/fx/SupportFx';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
 import { CVD_PALETTES } from '@/ui/a11y/colorBlind';
 import { applyFontScale } from '@/ui/a11y/fontScale';
@@ -65,7 +64,6 @@ export function flashOverrides(k = REDUCED_FLASH): Override[] {
     ov(ENEMY_VISUAL_STYLE, 'shieldFlash', ENEMY_VISUAL_STYLE.shieldFlash * k.hit),
     // Boss 場地預警與通電地板、換階段與死亡時的機體、自爆與反射預警：高頻閃爍改成持續亮。
     ov(FX_LOOK_UNIFORMS.uFlicker, 'value', 0),
-    ov(SUPPORT_FX_STYLE, 'beamFlash', 1),
     ov(VIEWMODEL_CONFIG, 'flashLightIntensity', VIEWMODEL_CONFIG.flashLightIntensity * k.muzzle),
   ];
   for (const s of Object.values(WEAPON_FX_STYLES)) out.push(ov(s, 'flashIntensity', s.flashIntensity * k.muzzle), ov(s, 'flashLight', s.flashLight * k.muzzle));

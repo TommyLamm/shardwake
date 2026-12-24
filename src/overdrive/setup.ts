@@ -10,8 +10,8 @@ import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game } from '@/core/Game';
 import type { ConfigSchema, DebugPanel } from '@/debug/DebugPanel';
-import type { TelegraphHook } from '@/ai/EnemyManager';
 import { SupportFx } from '@/fx/SupportFx';
+import type { VfxSystem } from '@/fx/vfx/VfxSystem';
 import { registerWarmup } from '@/fx/Warmup';
 import type { ModuleSlots } from '@/gear/GearSystem';
 import { GRENADE_CONFIG, GRENADE_TYPES, type GrenadeConfig, type GrenadeTypeDef } from '@/grenades/GrenadeConfig';
@@ -47,7 +47,11 @@ export interface SupportSetupOptions {
   getSelf: () => Damageable | null;
   /** 受時間緩流影響的系統。 */
   world: readonly { timeScale: number }[];
-  telegraphHooks: TelegraphHook[];
+  /** 特效：配方播放器、世界相機、槍口位置與泛光閾值。 */
+  vfx: VfxSystem;
+  worldCamera: THREE.PerspectiveCamera;
+  muzzle: { muzzleWorld(out: THREE.Vector3): THREE.Vector3 };
+  getBloomThreshold: () => number;
   camera: { addFovKick(deg: number, duration: number, attack?: number): void };
   pulseAberration: (strength: number, duration: number) => void;
   getQuality: () => string;
@@ -124,19 +128,25 @@ export function setupSupport(o: SupportSetupOptions) {
   o.game.addSystem(overdrive);
   o.game.addSystem(grenades);
 
-  // 軌道打擊的地面預警：與敵人預警同一套外觀（圓圈填滿 = 第一發落下），另有光柱（SupportFx）。
-  o.telegraphHooks.push((tg, time) => {
-    if (!overdrive.active || !overdrive.current.strike) return;
-    const s = overdrive.strike;
-    tg.ground(s.center, s.radius, Math.min(1, overdrive.elapsed / Math.max(0.01, s.delay)), overdrive.current.color, time);
+  const fx = new SupportFx({
+    scene: o.scene,
+    grenades,
+    overdrive,
+    vfx: o.vfx,
+    physics: o.physics,
+    findTargets: (c, r, out) => o.ballistics.findTargetsNear(c, r, out, true),
+    camera: o.worldCamera,
+    feet: o.player.position,
+    muzzle: o.muzzle,
+    getQuality: o.getQuality,
+    getBloomThreshold: o.getBloomThreshold,
+    bus: o.bus,
   });
-
-  const fx = new SupportFx({ scene: o.scene, grenades, overdrive, getQuality: o.getQuality });
   registerWarmup(fx.root);
   o.game.addSystem(fx);
 
   o.hud.add(new SupportWidget({ grenades, overdrive, isActive: o.isActive, getKey: o.keyLabel }));
-  o.hud.add(new OverdriveBanner(o.hud.root, overdrive));
+  o.hud.add(new OverdriveBanner(overdrive));
 
   o.bus.on('player:overdrive', (e) => {
     if (e.phase === 'ready') o.message(t('hud.msg.overdriveReady', { key: o.keyLabel('overdrive'), name: overdrive.type.name }), { key: 'overdrive', tone: 'good', duration: 2.5 });
@@ -210,6 +220,7 @@ export function setupSupport(o: SupportSetupOptions) {
       grenades.clear();
       grenades.refill();
       overdrive.reset();
+      fx.clear();
     },
   };
 }

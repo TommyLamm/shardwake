@@ -1,8 +1,6 @@
-// 扭曲的持續來源（M7-03）：奇點手雷、時間緩流的畫面邊緣、軌道打擊的落點、熔融表面上方的熱氣。每畫面由 DistortionField 呼叫。
+// 扭曲的持續來源（M7-03）：熔融表面上方的熱氣。每畫面由 DistortionField 呼叫。手雷與超載的扭曲寫在各自的特效配方裡（M7-07）。
 import type { DistortionField } from '@/fx/Distortion';
-import type { GrenadeSystem } from '@/grenades/GrenadeSystem';
 import type { MoltenZone } from '@/hazards/forgeMarkers';
-import type { OverdriveSystem } from '@/overdrive/OverdriveSystem';
 import type { Vec3Like } from '@/physics/Physics';
 
 export const DISTORTION_SOURCES = {
@@ -12,20 +10,10 @@ export const DISTORTION_SOURCES = {
   heatCell: 5,
   heatHeight: 2.6,
   heatStrength: 0.2,
-  /** 奇點：半徑相對於拉扯範圍的比例、強度。 */
-  lensScale: 0.55,
-  lensStrength: 0.85,
-  /** 時間緩流的畫面邊緣。 */
-  slowStrength: 0.55,
-  /** 軌道打擊：落點的衝擊環。 */
-  strikeRadius: 6,
-  strikeStrength: 0.9,
 };
 
 export interface DistortionSourceDeps {
   camera: { readonly position: Readonly<Vec3Like> };
-  grenades: Pick<GrenadeSystem, 'pool'>;
-  overdrive: Pick<OverdriveSystem, 'active' | 'current' | 'elapsed' | 'duration' | 'shells' | 'shellCount'>;
   /** 目前關卡的熔融地面。 */
   molten: () => readonly MoltenZone[];
 }
@@ -49,32 +37,7 @@ export function bindDistortionSources(field: DistortionField, d: DistortionSourc
   let zones: readonly MoltenZone[] | null = null;
   let cells: ReturnType<typeof heatCells> = [];
   const nearest: { cell: (typeof cells)[number]; d2: number }[] = [];
-  let lastShells = 0;
-  const p = { x: 0, y: 0, z: 0 };
   return field.addSource((f) => {
-    d.grenades.pool.forEachActive((g) => {
-      if (g.state !== 'field') return;
-      p.x = g.position.x;
-      p.y = g.position.y + 0.55;
-      p.z = g.position.z;
-      f.lens(p, Math.max(1.5, g.fieldRadius * cfg.lensScale), cfg.lensStrength * Math.min(1, g.timer * 4));
-    });
-    const o = d.overdrive;
-    if (o.active && o.current.kind === 'slow') {
-      const edge = Math.min(1, o.elapsed * 3, Math.max(0, o.duration - o.elapsed) * 2);
-      f.border(cfg.slowStrength * edge);
-    }
-    // 軌道打擊：每一發落下的那個畫面加一個衝擊環。
-    let landed = 0;
-    if (o.active && o.current.kind === 'strike') {
-      for (let i = 0; i < o.shellCount; i++) {
-        const s = o.shells[i]!;
-        if (o.elapsed < s.at) continue;
-        landed++;
-        if (landed > lastShells) f.pulse(s.position, cfg.strikeRadius, cfg.strikeStrength, 0.5);
-      }
-    }
-    lastShells = landed;
     const z = d.molten();
     if (z !== zones) {
       zones = z;

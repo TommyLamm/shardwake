@@ -17,6 +17,8 @@ import { SPAWN_RULES } from '@/encounters/encounters';
 import { TERMINAL_COLORS } from '@/encounters/Terminals';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
+import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
@@ -26,7 +28,7 @@ import { MISSION_COLORS } from '@/missions/flow/MissionVisuals';
 import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import { LEVEL_MATERIALS } from '@/world/MaterialDefs';
 
-export type BindingGroup = 'grenade' | 'overdrive' | 'element' | 'layer' | 'enemyAttack' | 'bossAttack' | 'hazard' | 'weak' | 'elite' | 'encounter' | 'weapon' | 'objective' | 'demo';
+export type BindingGroup = 'grenade' | 'overdrive' | 'element' | 'layer' | 'enemyAttack' | 'bossAttack' | 'hazard' | 'weak' | 'elite' | 'encounter' | 'weapon' | 'objective' | 'demo' | 'part';
 
 export interface FxBinding {
   /** 固定的 id（展示台、對照表、之後的配方都用它）：'grenade.frag'、'enemy.hound.pounce'、'boss.frost-vein.icefall'。 */
@@ -168,11 +170,10 @@ const ELITE_LANGUAGE: Readonly<Record<EliteAffixId, readonly [CombatRole, Respon
 export function fxBindings(): FxBinding[] {
   const out: FxBinding[] = [];
   // 己方手雷：填色 = 屬性；自己站在範圍內也會受傷，所以範圍圈是「離開」的圓，邊框是象牙白。
-  const GRENADE_ROLE: Readonly<Record<string, CombatRole>> = { frag: 'kinetic', arc: 'arc', cryo: 'cryo', singularity: 'void', sticky: 'thermal' };
   for (const g of Object.values(GRENADE_TYPES))
-    out.push({ id: `grenade.${g.id}`, group: 'grenade', name: g.name, current: g.color, owner: 'player', role: GRENADE_ROLE[g.id] ?? 'kinetic', priority: 'P2', response: 'leave', plan: 'M7-07' });
+    out.push({ id: `grenade.${g.id}`, group: 'grenade', name: g.name, current: roleHex(g.role), owner: 'player', role: g.role, priority: 'P2', response: 'leave', plan: 'M7-07' });
   for (const o of Object.values(OVERDRIVE_TYPES))
-    out.push({ id: `overdrive.${o.id}`, group: 'overdrive', name: o.name, current: o.color, owner: 'player', role: 'aegis', priority: 'P2', response: o.kind === 'strike' ? 'leave' : null, plan: 'M7-07' });
+    out.push({ id: `overdrive.${o.id}`, group: 'overdrive', name: o.name, current: roleHex(o.role), owner: 'player', role: o.role, priority: 'P2', response: o.kind === 'strike' ? 'leave' : null, plan: 'M7-07' });
   for (const e of Object.values(ELEMENTS)) out.push({ id: `element.${e.id}`, group: 'element', name: `${e.name}（${e.status}）`, current: hex(e.color), owner: 'player', role: e.id, priority: 'P2', response: null, plan: 'M7-17' });
   // 機體沒有自己的角色：打在機體上就是動能的灰白。
   for (const l of Object.values(LAYERS)) out.push({ id: `layer.${l.id}`, group: 'layer', name: l.name, current: hex(l.color), owner: 'player', role: l.id === 'hull' ? 'kinetic' : l.id, priority: 'P2', response: null, plan: 'M7-17' });
@@ -225,6 +226,10 @@ export function fxBindings(): FxBinding[] {
     obj('core', '晶核', MISSION_COLORS.magenta, 'interact'),
     obj('extract', '撤離點與完成', MISSION_COLORS.green, 'aegis'),
   );
+  // 手雷與超載的陪襯（落點、引信、槍口環…；M7-07）：主特效在上面，展示台跟著主特效一起播。
+  const main = new Set(out.map((b) => b.id));
+  for (const r of [...GRENADE_RECIPES, ...OVERDRIVE_RECIPES])
+    if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-07' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

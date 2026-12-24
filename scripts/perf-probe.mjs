@@ -21,6 +21,7 @@
 //        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
 //        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
+//        [--skills]（M7-07：每 1 秒放一個技能，五種手雷與三種超載輪流；與 --encounter siege 一起用 = 滿場戰鬥）
 //        [--vfx 20]（M7-06：玩家前方維持 N 個隨機的工具箱配方同時播放；結果多列預算、CPU 與各級數量）
 //        [--quality ultra]（M7-02：第 1、3 段使用的畫質，預設 high）[--qualities ultra,high]（第 2 段輪流量的畫質，預設 high,medium,low）
 //        [--dpr 1.5]（M7-02：模擬 devicePixelRatio；--width／--height 仍是 CSS 像素）
@@ -387,6 +388,26 @@ try {
       return { grenadesPerSecond: 3.75 };
     })()`);
     console.log('手雷連發 + 超載（M5-02）');
+  }
+  if (flag('skills')) {
+    await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const { grenades: g, overdrive: o } = sw.support;
+      const list = ['frag', 'orbital', 'arc', 'cryo', 'timeslow', 'sticky', 'singularity', 'overclock'].map((variant, i) => {
+        const slot = ['orbital', 'timeslow', 'overclock'].includes(variant) ? 'overdrive' : 'grenade';
+        return { slot, item: sw.gear.generateModule({ level: 10, seed: 900 + i, rarity: 'common', slot, variant }) };
+      });
+      let step = 0;
+      window.__perfSkills = { used: 0 };
+      sw.game.addSystem({ name: 'perfSkills', order: 250, fixedUpdate() {
+        if (step++ % 120 !== 60) return;
+        const s = list[window.__perfSkills.used++ % list.length];
+        sw.loot.backpack.setModule(s.slot, s.item);
+        if (s.slot === 'grenade') { g.refill(); g.throwNow(); }
+        else { o.cancel(); o.addCharge(1); o.activate(); }
+      } });
+    })()`);
+    console.log('每秒一個技能（M7-07）');
   }
   const encounterId = opt('encounter', null);
   if (encounterId) {

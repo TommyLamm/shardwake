@@ -42,7 +42,8 @@ export function flattenLayer(layer: VfxLayer, onChange: () => void): { values: F
 }
 
 export function bindVfxPanel(panel: DebugPanel, vfx: VfxSystem, legacy: readonly VfxLayerPool[]): GameSystem {
-  panel.bindConfig('特效/工具箱', vfx.style, VFX_STYLE_PANEL);
+  // 密度在編譯配方時就套用，改了要重新編譯。
+  panel.bindConfig('特效/工具箱', vfx.style, VFX_STYLE_PANEL, { onChange: () => vfx.invalidate() });
   panel.bindConfig('特效/預算', vfx.director.config, VFX_BUDGET_PANEL, { onChange: () => vfx.applyBudget() });
 
   const m = { budget: '', level: '', live: '', cut: '', layers: '', old: '', cpu: '', sheets: '' };

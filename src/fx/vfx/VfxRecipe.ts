@@ -44,6 +44,8 @@ export interface LayerBase {
   flash?: boolean;
   /** 大幅移動：「減少動態」時不畫。 */
   motion?: boolean;
+  /** 不受準星保護（預設受保護）：只給很小、壓淡就認不出來的主體（奇點的黑芯）。 */
+  solid?: boolean;
 }
 
 export interface FlipbookLayer extends LayerBase {
@@ -59,6 +61,8 @@ export interface FlipbookLayer extends LayerBase {
   /** 存在期間往外、往上移動多少。 */
   out?: number;
   rise?: number;
+  /** 前幾秒就移動、長大完（之後停住；預設 = 整個 life）。衝出去後瞬間靜止的冷霧用。 */
+  rush?: number;
   /** 煙的材質（預設 smoke）；發光的部分用 role。 */
   matter?: MatterId;
   /** 一直在原地重生（預設：flame、mist 為 true；life 是一次循環的秒數，整體存在到特效結束）。 */
@@ -76,10 +80,14 @@ export interface ShardLayer extends LayerBase {
   sizeM: Range;
   /** 飛多遠（半徑的倍數）；spike 時 = 立在離中心多遠。 */
   reach: Range;
+  /** 從離中心多遠的地方起飛（半徑的倍數；預設都從中心）。 */
+  area?: Range;
   /** 往上的角度（度；預設 [15, 65]）。 */
   pitch?: Range;
   /** 不飛：從地面長出來的尖柱，朝外傾斜（冰晶）。 */
   spike?: boolean;
+  /** 不飛：由 reach 的距離沿弧線被吸進 pos（life = 一趟的秒數，循環到特效結束）。 */
+  pull?: boolean;
 }
 
 export const RIBBON_STYLES = ['bolt', 'streak', 'sweep', 'vine'] as const;
@@ -90,7 +98,7 @@ export type RibbonPath = (typeof RIBBON_PATHS)[number];
 export interface RibbonLayer extends LayerBase {
   /** 彩帶：bolt 電弧（抖動）、streak 飛散的光條、sweep 刀光或軌跡、vine 藤與裂縫。 */
   ribbon: RibbonStyle;
-  /** 路徑：radial 由中心往外、up 往上、ring 繞圈、spiral 往內旋、link 連到 play() 給的 targets。 */
+  /** 路徑：radial 由中心往外、up 往上（reach 的第二個值 = 頂端離軸多遠）、ring 繞圈、spiral 往內旋、link 連到 play() 給的 targets。 */
   path: RibbonPath;
   count: number;
   /** 走到多遠。 */
@@ -105,18 +113,23 @@ export interface RibbonLayer extends LayerBase {
   tail?: number;
   /** 橫向抖動（半徑的倍數）。 */
   jitter?: number;
+  /** 反過來：由外往中心（link、radial）。 */
+  inward?: boolean;
 }
 
-export const SHELL_STYLES = ['sphere', 'dome', 'cylinder'] as const;
+export const SHELL_STYLES = ['sphere', 'dome', 'cylinder', 'hole', 'disc'] as const;
 export type ShellStyle = (typeof SHELL_STYLES)[number];
 export const VOLUME_PATTERNS = ['plain', 'hex', 'flow'] as const;
 export type VolumePattern = (typeof VOLUME_PATTERNS)[number];
 
 export interface ShellLayer extends LayerBase {
-  /** 殼：sphere 球、dome 半球、cylinder 圓柱牆。邊緣亮、與場景的交線發亮。 */
+  /**
+   * 殼：sphere 球、dome 半球、cylinder 圓柱牆。邊緣亮、與場景的交線發亮。
+   * hole 全黑的球（邊緣一圈光）、disc 繞著它傾斜旋轉的吸積盤（height = 黑球的半徑）；兩者隨進度（setProgress）縮成一點。
+   */
   shell: ShellStyle;
   r: number | Range;
-  /** 圓柱的高度（預設 0.5）。 */
+  /** 圓柱的高度（預設 0.5）；disc = 黑球的半徑。 */
   height?: number;
   /** 長到 r 的第二個值要幾秒（預設 = life）。 */
   grow?: number;
@@ -139,11 +152,14 @@ export interface BeamLayer extends LayerBase {
   grow?: number;
 }
 
-export const RING_STYLES = ['glyph', 'teeth', 'shock', 'dial', 'line'] as const;
+export const RING_STYLES = ['glyph', 'teeth', 'shock', 'dial', 'line', 'dash', 'lock', 'fuse'] as const;
 export type RingStyle = (typeof RING_STYLES)[number];
 
 export interface RingLayer extends LayerBase {
-  /** 環：glyph 己方的晶紋環、teeth 敵方的黑芯紅齒、shock 衝擊環、dial 刻度盤（隨進度點亮）、line 細線。 */
+  /**
+   * 環：glyph 己方的晶紋環、teeth 敵方的黑芯紅齒、shock 衝擊環、dial 刻度盤（隨進度點亮）、line 細線、
+   * dash 斷續的粗線（範圍內會傷到自己）、lock 菱形框（鎖定）、fuse 三段環（隨進度燒掉）。
+   */
   ring: RingStyle;
   /** 外緣的半徑（1 = 判定範圍的邊緣）；兩個值 = 由前者長到後者。 */
   r: number | Range;
@@ -152,17 +168,22 @@ export interface RingLayer extends LayerBase {
   width?: number;
   /** 邊框：不透明度跟著時間語法（預兆 0.1 s 內出現、作用結束立刻消失）。 */
   frame?: boolean;
-  /** 貼地（預設）或面向鏡頭。 */
-  facing?: 'ground' | 'camera';
+  /** 貼地（預設）、面向鏡頭，或懸空（垂直於特效的法線，不投影；字形環隨進度放大）。 */
+  facing?: 'ground' | 'camera' | 'air';
   /** 內、外圈的轉速（弧度／秒）。 */
   spin?: Range;
+  /** dial：進度降到這個比例以下，刻度才開始逐一熄滅（預設 1 = 全程）。 */
+  late?: number;
 }
 
-export const GROUND_STYLES = ['fill', 'scorch', 'frost', 'etch', 'crack', 'dust'] as const;
+export const GROUND_STYLES = ['fill', 'scorch', 'frost', 'etch', 'crack', 'dust', 'web', 'dent', 'hand'] as const;
 export type GroundStyle = (typeof GROUND_STYLES)[number];
 
 export interface GroundLayer extends LayerBase {
-  /** 地面貼花（投影到不平的地面）：fill 預兆的填滿、scorch 焦痕、frost 霜、etch 蝕斑、crack 發光的裂縫、dust 塵。 */
+  /**
+   * 地面貼花（投影到不平的地面）：fill 預兆的填滿、scorch 焦痕、frost 霜、etch 蝕斑、crack 發光的裂縫、dust 塵、
+   * web 爬行的電紋、dent 紅熱邊緣的凹痕、hand 隨進度轉動的日晷指針。
+   */
   ground: GroundStyle;
   r: number | Range;
   grow?: number;
@@ -246,6 +267,8 @@ export interface VfxContext {
   particleScale: number;
   reduceFlash: boolean;
   reduceMotion: boolean;
+  /** 己方技能的數量倍率（VFX_STYLE.density；預設 1）。 */
+  density?: number;
 }
 
 /** 各圖層在某個畫質的數量（粒子才有）：碎片依倍率、煙火與彩帶增加得少（填色量）、低與中的煙火減半。 */
@@ -295,7 +318,7 @@ export function layerArea(kind: LayerKind, l: Readonly<VfxLayer>, count: number)
     }
     case 'shard': return count * 0.004;
     case 'ribbon': return count * ((l as RibbonLayer).reach[1] * (l as RibbonLayer).width * 0.4);
-    case 'shell': return pair((l as ShellLayer).r, 1)[1] ** 2 * 4;
+    case 'shell': return pair((l as ShellLayer).r, 1)[1] ** 2 * ((l as ShellLayer).shell === 'disc' ? 1.5 : 4);
     case 'beam': return (l as BeamLayer).r * (l as BeamLayer).height * 3;
     case 'ring':
     case 'ground': return finalRadius((l as RingLayer | GroundLayer).r) ** 2 * 4.8;
@@ -318,9 +341,9 @@ export function compileRecipe(r: VfxRecipe, c: Readonly<VfxContext>): CompiledRe
       const kind = layerKind(layer);
       if (kind === 'distort' && c.reduceMotion) continue;
       const base = 'count' in layer ? layer.count : kind === 'sparks' ? (layer as SparkLayer).sparks : 1;
-      const count = 'count' in layer || kind === 'sparks' ? scaledCount(kind, base, c) : 1;
+      const count = 'count' in layer || kind === 'sparks' ? scaledCount(kind, base * (r.owner === 'player' ? (c.density ?? 1) : 1), c) : 1;
       const at = Math.max(0, layer.at ?? 0);
-      const loops = 'flipbook' in layer && (layer.loop ?? (layer.flipbook === 'flame' || layer.flipbook === 'mist'));
+      const loops = ('flipbook' in layer && (layer.loop ?? (layer.flipbook === 'flame' || layer.flipbook === 'mist'))) || ('shard' in layer && layer.pull === true);
       const flat = kind === 'ground' || (kind === 'ring' && (layer as RingLayer).facing !== 'camera');
       phases[p].push({ kind, layer, count, at, area: layerArea(kind, layer, count), flat, span: layer.life === 'hold' || loops ? Infinity : layer.life });
       if (p !== 'end' && p !== 'omen' && typeof layer.life === 'number') last = Math.max(last, (p === 'linger' ? lingerAt : 0) + at + layer.life);

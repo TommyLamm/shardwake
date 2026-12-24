@@ -1219,11 +1219,25 @@ body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
 }
 
 .sw-support-icon {
-  width: calc(16px * var(--s));
-  font-size: calc(15px * var(--s));
-  line-height: 1;
-  text-align: center;
+  display: inline-block;
+  width: calc(20px * var(--s));
+  height: calc(20px * var(--s));
   color: var(--sw-text);
+}
+
+/* 手雷與超載的圖示（ui/supportIcons.ts）：HUD、物品卡、背包共用。 */
+.sw-sicon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+li.has-icon > .sw-sicon {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  margin-right: 0.45em;
+  vertical-align: -0.4em;
 }
 
 .sw-support-grenade.is-empty .sw-support-icon {
@@ -1273,24 +1287,7 @@ body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
   color: var(--sw-text);
 }
 
-/* 生效中的畫面邊框：靜態、不閃爍；三種核心的線條樣式不同。 */
-.sw-overdrive-frame {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border: calc(3px * var(--s)) solid rgb(127 216 255 / 70%);
-  box-shadow: inset 0 0 calc(90px * var(--s)) rgb(80 170 255 / 34%);
-}
-
-.sw-overdrive-frame[data-kind='rate'] {
-  border-style: dashed;
-  border-color: rgb(255 176 58 / 75%);
-  box-shadow: inset 0 0 calc(60px * var(--s)) rgb(255 150 40 / 22%);
-}
-
-.sw-overdrive-frame[data-kind='strike'] {
-  border-style: double;
-  border-width: calc(6px * var(--s));
-  border-color: rgb(255 228 92 / 70%);
-  box-shadow: none;
+.sw-overdrive-banner .sw-support-icon {
+  margin-right: calc(6px * var(--s));
+  vertical-align: calc(-5px * var(--s));
 }

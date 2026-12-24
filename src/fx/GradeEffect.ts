@@ -1,6 +1,7 @@
 // 調色（M6-03）：色調映射之後的對比、飽和度與暗部／亮部色偏。數值來自色調檔的 post.grade*，全部是 uniform。
 import * as THREE from 'three';
 import { BlendFunction, Effect } from 'postprocessing';
+import { GLSL_SLOW, SLOW_LOOK } from '@/fx/slowLook';
 
 const FRAGMENT = /* glsl */ `
 uniform float contrast;
@@ -9,6 +10,8 @@ uniform vec3 shadowTint;
 uniform vec3 highlightTint;
 uniform float amount;
 uniform float balance;
+uniform float slow; // 時間緩流（低、中畫質；高、極致由世界合成處理）
+${GLSL_SLOW}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = clamp(inputColor.rgb, 0.0, 1.0);
   // 在接近人眼感受的空間（開根號）裡繞著中間調加對比。
@@ -19,7 +22,13 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec3 tint = mix(shadowTint, highlightTint, smoothstep(balance - 0.35, balance + 0.35, l)) * 2.0;
   g = clamp(mix(g, g * tint, amount), 0.0, 1.0);
   // alpha 固定為 1：場景緩衝的 alpha 是表面標記（M7-03），留著會讓畫布透出網頁底色。
-  outputColor = vec4(g * g, 1.0);
+  vec3 o = g * g;
+  if (slow > 0.0) {
+    // 場景緩衝的 alpha：0.5 = 物件（敵人、互動物）。
+    float object = step(0.47, inputColor.a) * step(inputColor.a, 0.75);
+    o = slowTone(o, slow, max(object, slowKeep(o, 0.3)));
+  }
+  outputColor = vec4(o, 1.0);
 }
 `;
 
@@ -44,6 +53,7 @@ export class GradeEffect extends Effect {
         ['highlightTint', new THREE.Uniform(new THREE.Vector3(0.5, 0.5, 0.5))],
         ['amount', new THREE.Uniform(0)],
         ['balance', new THREE.Uniform(0.5)],
+        ['slow', SLOW_LOOK.uSlowFlat],
       ]),
     });
   }

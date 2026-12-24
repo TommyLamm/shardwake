@@ -13,6 +13,7 @@ import type { PostFX } from '@/fx/PostFX';
 import { RENDER_FX_CONFIG, type RenderFxConfig } from '@/fx/RenderFxConfig';
 import { registerWarmup } from '@/fx/Warmup';
 import { WorldEffects } from '@/fx/WorldEffects';
+import { isSupportWeapon } from '@/overdrive/OverdriveConfig';
 import type { Atmosphere } from '@/world/Atmosphere';
 import { EnvProbes, largestArea, probeHeight } from '@/world/EnvProbes';
 import { FarShadow } from '@/world/FarShadow';
@@ -87,7 +88,10 @@ export class RenderFx implements GameSystem {
     registerWarmup(this.probes.warmScene);
     const { bus } = o;
     const field = this.world.distortionField;
-    bus?.on('weapon:explosion', (e) => field.pulse(e.point, e.radius * 1.3, 0.75, 0.4));
+    // 手雷與超載的扭曲寫在特效配方裡。
+    bus?.on('weapon:explosion', (e) => {
+      if (!isSupportWeapon(e.weaponId)) field.pulse(e.point, e.radius * 1.3, 0.75, 0.4);
+    });
     bus?.on('enemy:ordnance', (e) => {
       if (e.phase === 'detonate') field.pulse(e.position, e.radius * 1.3, 0.7, 0.4);
     });
@@ -225,6 +229,8 @@ export class RenderFx implements GameSystem {
       if (this.dirtyTime > 0.5 && !postfx.holdFrames) this.capture();
     }
     this.updateShared(frame.dt);
+    // 不送出的畫面（展示台、效能測試快轉）仍然要讓衝擊環變老，否則恢復時會留在畫面上。
+    if (postfx.holdFrames) this.world.distortionField.update(frame.dt);
     if (!postfx.holdFrames) this.probes.update(camera.position);
     const env = this.environment;
     if (scene.environment !== env) scene.environment = env;

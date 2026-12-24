@@ -4,6 +4,10 @@
 //   手雷的傷害以 grenadeMult 計；超載本身的傷害（武器 id 開頭為 overdrive:）與生效期間的任何傷害都不充能，所以不會自我循環。
 //   自傷不充能。
 // - 新增核心（M5-04）：在 OVERDRIVE_TYPES 加一筆；kind 沿用 slow／rate／strike 時不必寫程式。存檔只記 id，不認得的以武器超頻運作。
+import type { CombatRole } from '@/fx/language/VisualLanguage';
+import { GRENADE_WEAPON_PREFIX } from '@/grenades/GrenadeConfig';
+import type { SupportIconId } from '@/ui/supportIcons';
+
 export interface OverdriveConfig {
   chargeDamage: number;
   maxGainPerHit: number;
@@ -22,8 +26,10 @@ export interface OverdriveTypeDef {
   id: string;
   name: string;
   description: string;
-  icon: string;
-  color: number;
+  /** 圖示（ui/supportIcons.ts 的 id）。 */
+  icon: SupportIconId;
+  /** 特效與圖示的角色色（VisualLanguage）：超載都是己方能量，靠形狀分辨。 */
+  role: CombatRole;
   kind: OverdriveKind;
   /** 持續時間（s；strike 為預警 + 轟炸，由 strike 計算）。 */
   duration: number;
@@ -41,8 +47,8 @@ export const OVERDRIVE_TYPES: Record<string, OverdriveTypeDef> = {
     id: 'timeslow',
     name: '時間緩流核心',
     description: '敵人、敵方攻擊與狀態的時間變慢，自己的移動與射擊維持正常速度',
-    icon: '◷',
-    color: 0x7fd8ff,
+    icon: 'timeslow',
+    role: 'aegis',
     kind: 'slow',
     duration: 4,
     slow: { scale: 0.3, minScale: 0.12 },
@@ -52,8 +58,8 @@ export const OVERDRIVE_TYPES: Record<string, OverdriveTypeDef> = {
     id: 'overclock',
     name: '武器超頻核心',
     description: '射擊不消耗彈藥也不累積熱量，射速提高',
-    icon: '»',
-    color: 0xffb03a,
+    icon: 'overclock',
+    role: 'aegis',
     kind: 'rate',
     duration: 8,
     rate: { bonus: 0.5 },
@@ -63,8 +69,8 @@ export const OVERDRIVE_TYPES: Record<string, OverdriveTypeDef> = {
     id: 'orbital',
     name: '軌道打擊核心',
     description: '標記瞄準的地面，預警後連續轟炸該區域（留在範圍內也會傷到自己）',
-    icon: '⌖',
-    color: 0xffe45c,
+    icon: 'orbital',
+    role: 'aegis',
     kind: 'strike',
     duration: 0,
     strike: { delay: 1.4, shells: 8, interval: 0.22, spread: 6, blastRadius: 4.5, damage: 240, minMult: 0.4, range: 70, selfDamageMult: 0.35 },
@@ -79,3 +85,6 @@ export function overdriveType(id: string | null | undefined): OverdriveTypeDef {
 }
 
 export const OVERDRIVE_WEAPON_PREFIX = 'overdrive:';
+
+/** 手雷與超載造成的爆炸：外觀由 SupportFx 處理，武器特效略過。 */
+export const isSupportWeapon = (weaponId: string): boolean => weaponId.startsWith(GRENADE_WEAPON_PREFIX) || weaponId.startsWith(OVERDRIVE_WEAPON_PREFIX);

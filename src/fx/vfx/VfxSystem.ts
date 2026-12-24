@@ -250,7 +250,7 @@ export class VfxSystem implements GameSystem {
     for (let i = 0; i < 16; i++) this.lights.push({ slot: 0, gen: -1, layer: null, key: '', next: 0 });
     this.unsource = o.distortion?.addSource((f) => this.writeDistortion(f));
     this.spawnCtx = {
-      ...{ pools: this.pools, recipe: null as unknown as VfxRecipe, slot: 0, gen: 0, birth: 0, radius: 1, bounce: true, variant: 0, rand: this.rand, paths: this.paths },
+      ...{ pools: this.pools, recipe: null as unknown as VfxRecipe, slot: 0, gen: 0, birth: 0, radius: 1, bounce: true, variant: 0, glow: 1, rand: this.rand, paths: this.paths },
       ...{ linkEnds: new Float32Array(0), links: 0 },
       touchPath: (row) => {
         this.pathTexture.addUpdateRange(row * PATH_W, PATH_W);
@@ -318,7 +318,7 @@ export class VfxSystem implements GameSystem {
     if (!c) {
       const r = this.recipes.get(id);
       if (!r) throw new Error(`沒有特效配方「${id}」`);
-      c = compileRecipe(r, this.context);
+      c = compileRecipe(r, { ...this.context, density: this.style.density });
       this.compiled.set(id, c);
     }
     return c;
@@ -449,7 +449,8 @@ export class VfxSystem implements GameSystem {
     for (let i = 0; i < VFX_HANDLES; i++) {
       const h = this.records[i]!;
       if (!h.live) {
-        this.live.push(i);
+        // 這一畫面剛收掉的句柄還在清單裡：不重複加入，否則時間會走兩倍快。
+        if (!this.live.includes(i)) this.live.push(i);
         return i;
       }
       if (h.priority < priority) continue;
@@ -540,6 +541,7 @@ export class VfxSystem implements GameSystem {
     s.radius = h.radius;
     s.bounce = this.context.quality === 'high' || this.context.quality === 'ultra';
     s.variant = h.variant;
+    s.glow = r.owner === 'player' ? this.style.glow : 1;
     s.linkEnds = h.linkEnds;
     s.links = h.links;
     this.rng = h.rng;
@@ -560,7 +562,7 @@ export class VfxSystem implements GameSystem {
   private requestLight(h: HandleRecord, l: LightLayer, life: number, key: string, fade: number): void {
     // 光在表面上方：貼著地面的光只照得到一小圈。
     _v.set(l.pos?.[0] ?? 0, l.pos?.[1] ?? 0.3, l.pos?.[2] ?? 0).multiplyScalar(h.radius).applyQuaternion(h.quat).add(h.pos);
-    const power = l.light * (this.context.reduceFlash ? this.style.calmLight : 1);
+    const power = l.light * (this.context.reduceFlash ? this.style.calmLight : 1) * (h.world ? 1 : this.style.glow);
     // 低、中畫質沒有位置：回傳 null，畫面靠圖層自己的發光。
     this.o.lights.request(FX_LIGHT_PRIORITY[h.priority], _v, roleColor(layerRole(h.recipe.recipe, l)), power, life, { distance: l.lightM ?? 12, fade, key: `vfx:${key}` });
   }
@@ -644,6 +646,8 @@ export class VfxSystem implements GameSystem {
       const h = this.records[slot]!;
       if (h.live) this.stepHandle(slot, h, h.world ? world : Math.max(0, dt));
       if (h.live) live[n++] = slot;
+      // 已經收掉的句柄不再寫整列：只更新世代，還沒過期的實例才會立刻消失（stop(true)、提早淡出）。
+      else this.table[slot * HANDLE_TEXELS * 4 + 8] = h.gen;
     }
     live.length = n;
     director.endFrame();

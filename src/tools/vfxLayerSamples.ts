@@ -44,6 +44,16 @@ export const LAYER_SAMPLES: readonly LayerSample[] = [
   sample('地面 frost', 'cryo', 0.8, { ground: 'frost', r: 0.98, life: 'hold', glow: 1.4 }),
   sample('地面 etch', 'corrosive', 0.8, { ground: 'etch', r: 0.95, life: 'hold', glow: 1.4 }),
   sample('地面 crack', 'thermal', 0.4, { ground: 'crack', r: 0.98, life: 'hold', glow: 2 }),
+  sample('環 dash（自傷範圍）', 'threat', 0.8, { ring: 'dash', r: 1, width: 0.2, life: 'hold', glow: 2 }),
+  sample('環 lock（鎖定）', 'aegis', 0.8, { ring: 'lock', r: 0.8, width: 0.16, life: 'hold', glow: 2 }),
+  sample('環 fuse（引信）', 'thermal', 0.8, { ring: 'fuse', r: 0.8, width: 0.3, life: 'hold', glow: 2 }),
+  sample('環 air（懸空）', 'aegis', 0.8, { ring: 'glyph', r: 0.7, width: 0.4, facing: 'air', pos: [0, 0.4, 0], life: 'hold', glow: 2 }),
+  sample('殼 hole＋disc', 'void', 0.8, { shell: 'hole', r: 0.2, pos: [0, 0.4, 0], life: 'hold', glow: 3, solid: true }, { shell: 'disc', r: 0.9, height: 0.2, pos: [0, 0.4, 0], life: 'hold', glow: 2.6 }),
+  sample('碎片 pull（吸入）', 'void', 1.2, { shard: 'stone', count: 40, sizeM: [0.08, 0.26], reach: [0.4, 1], pull: true, pos: [0, 0.4, 0], life: 0.9 }),
+  sample('彩帶 up（噴發）', 'thermal', 0.1, { ribbon: 'streak', path: 'up', count: 16, reach: [0.05, 0.6], height: [0.05, 1.2], width: 0.07, grow: 0.12, tail: 0.5, life: 0.5, glow: 3 }),
+  sample('地面 web', 'arc', 0.5, { ground: 'web', r: 0.98, life: 'hold', glow: 3 }),
+  sample('地面 dent', 'thermal', 0.4, { ground: 'dent', r: 0.95, life: 'hold', glow: 3 }),
+  sample('地面 hand', 'aegis', 0.6, { ground: 'hand', r: 0.95, life: 'hold', glow: 2 }),
   sample('地面 dust', 'kinetic', 0.5, { ground: 'dust', r: 0.98, life: 'hold' }),
 ];
 
