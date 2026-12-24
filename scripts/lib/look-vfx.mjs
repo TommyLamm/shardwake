@@ -1,0 +1,53 @@
+// 特效展示台的對照表（M7-01，npm run look -- --vfx）：開 dist/#vfx，同一個分頁逐一播放每個特效並拼成對照表。
+// 每個特效三個檔案：<id>.jpg（欄 = 四個時間點、列 = 白石牆／暗鋼牆／天空）、<id>.gray.jpg（灰階）、<id>.cvd.jpg（白石牆背景的三種色盲模擬）。
+// 另外寫 index.json；全部拍完時檢查：每個特效都等得到開始條件與關鍵時刻、沒有主控台錯誤、存檔沒有任何變更（localStorage 前後相同）。
+// 用 --look 換色調檔時，檔名加上 .<色調檔>。畫面與拼圖都在頁面內完成（src/tools/vfxStage.ts 的 capture）。
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { GPU_FLAGS, launchBrowser, serveDir } from './browser.mjs';
+
+/** 遊戲畫面的大小（拼圖時縮成一半）。 */
+const VIEW = { width: 800, height: 450 };
+const STORAGE = `JSON.stringify(Object.entries(localStorage).sort())`;
+
+export async function shootVfx({ dist, browserName, only, look, outDir, list = false, log = console.log }) {
+  const t0 = Date.now();
+  const server = await serveDir(dist);
+  const browser = await launchBrowser({ browser: browserName, ...VIEW, flags: GPU_FLAGS });
+  try {
+    // 先放一筆假的玩家資料，結束時確認原封不動。
+    const seed = await browser.newPage(`${server.url}game.json`, { viewport: VIEW });
+    await seed.evaluate(`(localStorage.setItem('shardwake:vfx-probe', '1'), true)`);
+    const before = await seed.evaluate(STORAGE);
+    const page = await browser.newPage(`${server.url}#debug&vfx`, { viewport: VIEW });
+    await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot) && (document.documentElement.dataset.swBoot === 'error' || !!window.__shardwakeVfx)`, { timeout: 90000 });
+    if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);
+    const ids = await page.evaluate(`__shardwakeVfx.beginCapture()`);
+    const wanted = only.split(',').filter(Boolean);
+    const run = wanted.length > 0 ? ids.filter((id) => wanted.some((w) => id.includes(w))) : ids;
+    if (list) return void log(ids.join('\n'));
+    if (run.length === 0) throw new Error(`沒有符合「${only}」的特效（--list 列出全部）`);
+    mkdirSync(outDir, { recursive: true });
+    const suffix = look ? `.${look}` : '';
+    const rows = {};
+    for (const id of run) {
+      const t = Date.now();
+      const r = await page.evaluate(`__shardwakeVfx.capture(${JSON.stringify(id)}, ${JSON.stringify(look ? { look } : {})})`);
+      for (const k of ['normal', 'gray', 'cvd']) writeFileSync(resolve(outDir, `${id}${suffix}${k === 'normal' ? '' : `.${k}`}.jpg`), Buffer.from(r[k].split(',')[1], 'base64'));
+      rows[`${id}${suffix}`] = { name: r.name, group: r.group, missed: r.missed, programs: r.programs };
+      log(`${id}（${r.name}）：${Date.now() - t} ms、${r.programs} 程式${r.missed ? '　⚠ 沒有等到開始或關鍵時刻' : ''}`);
+    }
+    const file = resolve(outDir, 'index.json');
+    writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), ...rows }, null, 2));
+    const missed = Object.values(rows).filter((r) => r.missed).length;
+    const errors = [...page.errors, ...page.console.filter((c) => c.type === 'error').map((c) => c.text)].filter((x) => !/favicon/.test(x));
+    // 離開（清掉網址、重新載入）後照常開機，儲存內容不變。
+    const same = (await page.evaluate(STORAGE)) === before;
+    log(`${run.length} 個特效 → ${outDir}；${((Date.now() - t0) / 1000).toFixed(0)} 秒；沒等到 ${missed}；主控台錯誤 ${errors.length}；儲存${same ? '沒有變更' : '被改動了'}`);
+    for (const e of errors.slice(0, 10)) log(`  ${e}`);
+    if (missed > 0 || errors.length > 0 || !same) process.exitCode = 1;
+  } finally {
+    await browser.close();
+    await server.close?.();
+  }
+}

@@ -22,8 +22,8 @@ export interface TerminalSpec {
 }
 
 const SIZE = { w: 0.7, h: 1.25, d: 0.45 };
-const IDLE = 0x39e6ff;
-const ACTIVE = 0xffa02a;
+export const TERMINAL_COLORS = { idle: 0x39e6ff, active: 0xffa02a } as const;
+const { idle: IDLE, active: ACTIVE } = TERMINAL_COLORS;
 const _c = new THREE.Color();
 
 export class EncounterTerminals {

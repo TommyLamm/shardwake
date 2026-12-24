@@ -490,6 +490,11 @@ export class EnemyVisuals {
     return this.chunkCount;
   }
 
+  /** 立刻清掉所有碎片（特效展示台重播時）。 */
+  clearDebris(): void {
+    this.chunkCount = 0;
+  }
+
   /** 畫面更新：依敵人的插值位置與動畫寫入實例。 */
   render(enemies: readonly Enemy[], alpha: number, time: number, camera: Readonly<Vec3Like>, animLodDistance: number, _corpseTime?: number): void {
     if (this.warmup) return;

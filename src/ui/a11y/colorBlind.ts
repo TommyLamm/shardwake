@@ -35,7 +35,7 @@ export const CVD_PALETTES: Readonly<Record<CvdKind, CvdPalette>> = {
   },
 };
 
-const MATRIX: Readonly<Record<CvdKind, readonly number[]>> = {
+export const CVD_MATRICES: Readonly<Record<CvdKind, readonly number[]>> = {
   protan: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
   deutan: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
   tritan: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039],
@@ -51,7 +51,7 @@ export function simulateCvd(color: string | Rgb, kind: CvdKind | null): Rgb {
   const rgb = typeof color === 'string' ? parseHex(color) : color;
   const v = rgb.map(toLinear) as [number, number, number];
   if (!kind) return v;
-  const m = MATRIX[kind];
+  const m = CVD_MATRICES[kind];
   const row = (i: number): number => Math.min(1, Math.max(0, m[i]! * v[0] + m[i + 1]! * v[1] + m[i + 2]! * v[2]));
   return [row(0), row(3), row(6)];
 }

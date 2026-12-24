@@ -69,7 +69,7 @@
 | [M6-03](docs/plans/M6-03-world-art.md) | 場景美術改版：去掉格線與方塊感 | M6-02 | 完成 |
 | [M6-04](docs/plans/M6-04-map-variety.md) | 地圖變化：更多房間、變體與不重複的抽選 | M6-03 | 完成 |
 | [M6-05](docs/plans/M6-05-ui-restyle.md) | 介面改版：炭灰、象牙白與黃銅，去掉科技風框線 | M6-01 | 完成 |
-| [M7-01](docs/plans/M7-01-visual-language.md) | 視覺語言：顏色、形狀、節奏的規則，晶紋字形，特效展示台，基準截圖 | M6 | 未開始 |
+| [M7-01](docs/plans/M7-01-visual-language.md) | 視覺語言：顏色、形狀、節奏的規則，晶紋字形，特效展示台，基準截圖 | M6 | 完成 |
 | [M7-02](docs/plans/M7-02-ultra-quality.md) | 「極致」畫質、原生 4K、遊戲內效能測試 | M7-01 | 未開始 |
 | [M7-03](docs/plans/M7-03-rendering-upgrade.md) | 渲染升級：遮蔽、體積光、長距離陰影、特效光源、熱扭曲、反射 | M7-02 | 未開始 |
 | [M7-04](docs/plans/M7-04-ruins-kit.md) | 遺跡構件庫：拱、列柱、穹肋、巨像、浮雕、碎裂、天際線 | M7-01 | 未開始 |

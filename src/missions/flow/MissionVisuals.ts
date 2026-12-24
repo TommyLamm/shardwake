@@ -13,10 +13,8 @@ import { calibratedGlow } from '@/world/LookProfile';
 import type { MissionFlow } from '@/missions/flow/MissionFlow';
 import type { MissionFlowConfig } from '@/missions/flow/config';
 
-const CYAN = 0x39e6ff;
-const ORANGE = 0xffa02a;
-const MAGENTA = 0xff3df0;
-const GREEN = 0x5dffb0;
+export const MISSION_COLORS = { cyan: 0x39e6ff, orange: 0xffa02a, magenta: 0xff3df0, green: 0x5dffb0 } as const;
+const { cyan: CYAN, orange: ORANGE, magenta: MAGENTA, green: GREEN } = MISSION_COLORS;
 
 /** 閘門升起的時間（s）。 */
 const GATE_OPEN_TIME = 1.6;

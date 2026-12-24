@@ -10,7 +10,7 @@ import { LEADERBOARD, PLATFORM_CONFIG, type PlatformConfig } from '@/platform/co
 import { classifyFailure, type PlatformClient } from '@/platform/PlatformClient';
 
 /** 會讓成績不列入排行榜的網址旗標（除錯與開發路由）。 */
-export const UNRANKED_FLAGS = ['debug', 'nolock', 'mission', 'biome', 'room', 'training', 'demo', 'cover', 'gallery'] as const;
+export const UNRANKED_FLAGS = ['debug', 'nolock', 'mission', 'biome', 'room', 'training', 'demo', 'cover', 'gallery', 'vfx'] as const;
 
 /** 這次開啟頁面的成績是否可以列入排行榜；一旦擋下就到重新整理為止。 */
 export class RankGuard {

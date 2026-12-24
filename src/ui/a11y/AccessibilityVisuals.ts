@@ -9,6 +9,8 @@ import { TELEGRAPH_STYLE } from '@/ai/Telegraphs';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { LOOT_BEAM_CONFIG } from '@/fx/LootBeam';
+import { CVD_ROLE_COLORS } from '@/fx/language/palettes';
+import { COLOR_ROLE_IDS, ROLE_PALETTE } from '@/fx/language/VisualLanguage';
 import { SUPPORT_FX_STYLE } from '@/fx/SupportFx';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
 import { CVD_PALETTES } from '@/ui/a11y/colorBlind';
@@ -83,6 +85,8 @@ export function colorOverrides(mode: Settings['colorBlindMode']): Override[] {
     ov(FEEDBACK_CONFIG.numbers, 'colorShield', p.state.shield),
     ov(FEEDBACK_CONFIG.indicator, 'color', p.state.danger),
     ov(FEEDBACK_CONFIG.screen, 'shieldColor', p.state.shield),
+    // 戰鬥特效的角色色（M7-01；改用 roleColor() 的特效才會受影響）。
+    ...COLOR_ROLE_IDS.map((r) => ov(ROLE_PALETTE.colors, r, CVD_ROLE_COLORS[mode][r])),
   ];
 }
 
@@ -138,6 +142,7 @@ export class AccessibilityVisuals {
       this.mode = s.colorBlindMode;
       this.colors.restore();
       this.colors.apply(colorOverrides(this.mode));
+      ROLE_PALETTE.version++;
       if (this.mode === 'off') delete root.dataset.swCvd;
       else root.dataset.swCvd = this.mode;
       const c = this.mode === 'off' ? null : CVD_PALETTES[this.mode];

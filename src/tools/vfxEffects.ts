@@ -1,0 +1,606 @@
+// 特效展示台的節目表（M7-01，#vfx）：每個特效怎麼觸發、鏡頭多遠、四個時間點各在什麼時候。
+// 一律走正式的遊戲系統（手雷、超載、敵人與 Boss 的攻擊、機關、掉落物），所以之後換掉特效時，展示台不用跟著改。
+// id 和對照表 bindings.ts 相同；掉落物（稀有度）與層擊破以外的特效都必須在對照表裡（tests/vfx-stage.test.ts 檢查兩邊一致）。
+import type { AttackDef, EnemyDef } from '@/ai/EnemyDef';
+import type { Enemy } from '@/ai/Enemy';
+import { ALL_ENEMY_DEFS, enemyDefById } from '@/ai/enemies/roster';
+import type { BossAttackDef } from '@/boss/BossDef';
+import { BIOME_BOSSES } from '@/boss/bosses';
+import { ELEMENTS, type DefenseLayer, type ElementId } from '@/combat/DamagePipeline';
+import { ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
+import type { FxBinding } from '@/fx/language/bindings';
+import { generateModule } from '@/gear/ModuleGenerator';
+import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
+import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
+import { VENT_CONFIG } from '@/hazards/VentSystem';
+import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
+import { generate } from '@/loot/WeaponGenerator';
+import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
+import type { VfxPort } from '@/tools/vfxStage';
+import type { StageVariant } from '@/tools/vfxLevel';
+import { ALL_ARCHETYPES } from '@/weapons/archetypes';
+
+/** 一個時間點：from 'start' = 開始後 t 秒；'mark' = 關鍵時刻（生效、引爆、攻擊結束）後 t 秒。四個依序發生。 */
+export interface StageShot {
+  label: string;
+  from: 'start' | 'mark';
+  t: number;
+}
+
+export interface StageCamera {
+  /** 看向的點、水平距離與高度（m，相對看向的點）。 */
+  target: readonly [number, number, number];
+  distance: number;
+  height: number;
+  /** 三個方向轉成正北、正東、正南（Boss 場：避開四根柱子）；省略 = 斜 18°，看得到立體感。 */
+  square?: boolean;
+}
+
+export interface StageEffect {
+  id: string;
+  name: string;
+  /** 對照表的群組，或 loot（掉落物，稀有度自成系統）。 */
+  group: FxBinding['group'] | 'loot';
+  variant: StageVariant;
+  camera: StageCamera;
+  /** 第一人稱：玩家面向三種背景各跑一次（開火要看到槍口與彈著）。 */
+  firstPerson?: boolean;
+  /** 清場、擺好角色與敵人。 */
+  setup(p: VfxPort): void;
+  /** 開始前每一步呼叫，回傳 true = 開始計時（省略 = 立刻開始）。 */
+  begin?(p: VfxPort): boolean;
+  /** 開始後每一步呼叫（關鍵時刻之前），回傳 true = 關鍵時刻。 */
+  mark?(p: VfxPort): boolean;
+  /** 開始後每一步（t = 開始後的秒數）。 */
+  each?(p: VfxPort, t: number): void;
+  shots: readonly [StageShot, StageShot, StageShot, StageShot];
+}
+
+const s = (label: string, from: 'start' | 'mark', t: number): StageShot => ({ label, from, t });
+const cam = (distance: number, height: number, y = 1.2, x = 0, z = 0): StageCamera => ({ target: [x, y, z], distance, height });
+const D = Math.PI / 180;
+
+// ── 共用的擺設 ───────────────────────────────────────────
+
+const placePlayer = (p: VfxPort, x: number, z: number, yaw = 0, pitch = 0): void => {
+  p.player.teleport({ x, y: 0, z }, yaw, pitch);
+  p.input.view.set(yaw, pitch);
+};
+
+/** 站著不動、不攻擊的敵人（當作受擊對象與尺度參考）。 */
+const dummy = (p: VfxPort, id: string, x: number, z: number, elite?: EliteAffixId[]): Enemy | null => {
+  p.ai.AI_CONFIG.enabled = false;
+  const def = enemyDefById(id)!;
+  const e = p.enemies.spawn(def, { x, y: def.locomotion === 'flying' ? 2.6 : 0.05, z }, { loot: false, difficulty: 0, ...(elite ? { elite } : {}) });
+  if (e) e.yaw = Math.PI;
+  return e;
+};
+
+const mute = (e: Enemy): void => {
+  for (let i = 0; i < e.attacks.cooldowns.length; i++) e.attacks.cooldowns[i] = 99;
+};
+
+const once = (fn: (p: VfxPort) => void): ((p: VfxPort) => boolean) => (p) => {
+  fn(p);
+  return true;
+};
+
+/** 接管輸入：站著不動、依時間（s）按住開火。 */
+function holdFire(p: VfxPort, firing: (t: number) => boolean): void {
+  let t = 0;
+  let prev = 0;
+  const { yaw, pitch } = p.input.view;
+  p.input.setFrameSource((out) => {
+    t += 1 / p.game.loop.config.hz;
+    const held = firing(t) ? p.actionBit.fire : 0;
+    out.move.x = out.move.y = 0;
+    out.yaw = yaw;
+    out.pitch = pitch;
+    out.held = held;
+    out.pressed = held & ~prev;
+    out.released = prev & ~held;
+    prev = held;
+    return true;
+  });
+}
+
+const HOLD_SHOTS = [s('0.5 秒', 'start', 0.5), s('1.5 秒', 'start', 1.5), s('3 秒', 'start', 3), s('4.5 秒', 'start', 4.5)] as const;
+
+// ── 己方技能 ─────────────────────────────────────────────
+
+function grenades(): StageEffect[] {
+  return Object.values(GRENADE_TYPES).map((g) => {
+    let before = 0;
+    const field = g.field?.duration ?? 0;
+    return {
+      id: `grenade.${g.id}`,
+      name: g.name,
+      group: 'grenade',
+      variant: 'base',
+      camera: cam(field > 0 ? 15 : 12, 5.5),
+      setup(p) {
+        p.loot.backpack.setModule('grenade', generateModule({ slot: 'grenade', variant: g.id, level: 1, seed: 7, rarity: 'rare' }));
+        for (const [x, z] of [[-2.6, -1.4], [2.4, -1.8], [0.4, -3.4]] as const) dummy(p, 'sentinel', x, z);
+        // 碎裂手雷會彈跳到引信結束：丟低一點，停在場中央。
+        placePlayer(p, 0, 11, 0, g.id === 'frag' ? -0.16 : 0.03);
+        p.support.grenades.clear();
+        p.support.grenades.refill();
+        before = p.support.grenades.stats.detonated;
+      },
+      begin: (p) => p.support.grenades.throwNow(),
+      mark(p) {
+        if (field === 0) return p.support.grenades.stats.detonated > before;
+        let on = false;
+        p.support.grenades.pool.forEachActive((x) => void (on ||= x.state === 'field'));
+        return on;
+      },
+      shots:
+        field > 0
+          ? [s('飛行', 'start', 0.35), s('展開', 'mark', 0.3), s('拉扯', 'mark', field * 0.7), s('塌縮', 'mark', field + 0.06)]
+          : [s('飛行', 'start', 0.35), s('爆發', 'mark', 0.04), s('展開', 'mark', 0.22), s('殘留', 'mark', 0.9)],
+    } satisfies StageEffect;
+  });
+}
+
+function overdrives(): StageEffect[] {
+  return Object.values(OVERDRIVE_TYPES).map((o) => {
+    const k = o.strike;
+    return {
+      id: `overdrive.${o.id}`,
+      name: o.name,
+      group: 'overdrive',
+      variant: 'base',
+      camera: k ? cam(19, 8) : cam(13, 5, 1.2, 0, 3),
+      // 超頻的效果在槍上：第一人稱連射。
+      firstPerson: o.rate !== undefined,
+      setup(p) {
+        p.loot.backpack.setModule('overdrive', generateModule({ slot: 'overdrive', variant: o.id, level: 1, seed: 7, rarity: 'rare' }));
+        if (o.rate) {
+          p.weapons.equip(0, ALL_ARCHETYPES[0]!);
+          p.weapons.selectSlot(0);
+          holdFire(p, (t) => t > 0.4 && t % 0.8 < 0.5);
+        } else {
+          for (const [x, z] of [[-3, -1], [3, -1.5], [0, -4]] as const) dummy(p, 'sentinel', x, z);
+          placePlayer(p, 0, k ? 14 : 8, 0, k ? -Math.atan2(1.6, 14) : 0);
+        }
+        p.support.overdrive.reset();
+        p.support.overdrive.addCharge(1);
+      },
+      begin: (p) => p.support.overdrive.activate(),
+      shots: k
+        ? [s('預兆', 'start', k.delay * 0.45), s('臨界', 'start', k.delay * 0.92), s('砲擊', 'start', k.delay + k.interval * 1.4), s('殘留', 'start', k.delay + k.shells * k.interval + 0.5)]
+        : [s('啟動', 'start', 0.12), s('展開', 'start', 0.6), s('期間', 'start', o.duration * 0.6), s('結束', 'start', o.duration + 0.15)],
+    } satisfies StageEffect;
+  });
+}
+
+function elements(): StageEffect[] {
+  return (Object.keys(ELEMENTS) as ElementId[]).map((id) => {
+    let next = 0;
+    return {
+      id: `element.${id}`,
+      name: `${ELEMENTS[id].name}（${ELEMENTS[id].status}）`,
+      group: 'element',
+      variant: 'base',
+      camera: cam(6, 1.8, 1.1),
+      setup(p) {
+        next = 0;
+        placePlayer(p, 0, 12);
+        dummy(p, 'sentinel', 0, 0);
+        dummy(p, 'sentinel', -3, -0.6);
+        dummy(p, 'sentinel', 3, -0.8);
+      },
+      // 每 0.3 秒觸發一次，持續 1.5 秒（燃燒與腐蝕疊滿、冷凍凍結、電弧連鎖）。
+      each(p, t) {
+        if (t < next || t > 1.5) return;
+        next += 0.3;
+        const target = p.enemies.enemies[0];
+        if (target?.alive) p.statusEffects.apply(target, id, 12, 1, 'player', 'vfx');
+      },
+      shots: [s('第一次觸發', 'start', 0.08), s('疊加', 'start', 0.75), s('最強', 'start', 1.6), s('殘留', 'start', 3.4)],
+    } satisfies StageEffect;
+  });
+}
+
+function layers(): StageEffect[] {
+  return (['shield', 'armor', 'hull'] as const satisfies readonly DefenseLayer[]).map((layer) => ({
+    id: `layer.${layer}`,
+    name: { shield: '護盾擊破', armor: '裝甲擊破', hull: '擊毀' }[layer],
+    group: 'layer',
+    variant: 'base',
+    camera: layer === 'hull' ? cam(7, 2.2, 1.2) : cam(4.5, 1.4, 1.1),
+    setup(p) {
+      placePlayer(p, 0, 12);
+      dummy(p, 'sentinel', 0, 0);
+    },
+    begin: once((p) => {
+      const e = p.enemies.enemies[0];
+      if (!e) return;
+      if (layer === 'hull') e.killSelf('vfx');
+      else p.statusFx.spawnBreak(layer, e.getCenter({ x: 0, y: 0, z: 0 }));
+    }),
+    shots: [s('爆發', 'start', 0.04), s('展開', 'start', 0.15), s('散落', 'start', 0.4), s('殘留', 'start', 1)],
+  }));
+}
+
+function weak(): StageEffect[] {
+  return [
+    {
+      id: 'weak.enemy',
+      name: '敵人弱點',
+      group: 'weak',
+      variant: 'base',
+      camera: cam(9, 2.4, 1.4),
+      setup(p) {
+        placePlayer(p, 0, 12);
+        ['sentinel', 'hound', 'bulwark', 'stinger', 'longsight'].forEach((id, i) => dummy(p, id, (i - 2) * 2.8, 0));
+      },
+      shots: HOLD_SHOTS,
+    },
+    {
+      id: 'weak.bossCore',
+      name: 'Boss 晶核',
+      group: 'weak',
+      variant: 'boss:skyCity',
+      camera: { ...cam(14, 9, 5), square: true },
+      setup: (p) => startBoss(p),
+      begin(p) {
+        if (p.boss.system.boss.state !== 'fight') return false;
+        // 晶核循環只有第二階段以後才有。
+        if (!p.boss.system.boss.phase.coreCycle) {
+          const i = p.boss.def.phases.findIndex((x) => x.coreCycle);
+          if (i >= 0) p.boss.system.boss.enterPhase(i);
+          p.boss.system.boss.defense.shield = 0;
+        }
+        p.boss.forceCore();
+        return true;
+      },
+      // 花瓣翻開後晶核在機體上方，要從高處看。
+      shots: [s('開啟中', 'start', 0.7), s('露出', 'start', 1.6), s('持續', 'start', 4), s('關閉中', 'start', 7.1)],
+    },
+    {
+      id: 'weak.ward',
+      name: '織網者給的護盾',
+      group: 'weak',
+      variant: 'base',
+      camera: cam(8, 2.4, 1.3),
+      setup(p) {
+        placePlayer(p, 0, 12);
+        dummy(p, 'sentinel', -1.8, 0);
+        dummy(p, 'hound', 1.8, 0);
+      },
+      begin: once((p) => p.enemies.enemies.forEach((e) => e.grantWard(100, 5, e.id))),
+      shots: [s('套上', 'start', 0.1), s('持續', 'start', 1), s('持續', 'start', 3), s('結束', 'start', 5.1)],
+    },
+  ];
+}
+
+// ── 敵人 ─────────────────────────────────────────────────
+
+/** 出手之後，兩張「生效」與「殘留」各在幾秒：依攻擊種類的飛行或位移時間。 */
+function afterRelease(a: Readonly<AttackDef>): readonly [number, number] {
+  switch (a.kind) {
+    case 'lob':
+      return [a.lobTime * 0.6, a.lobTime + 0.08];
+    case 'leap':
+      return [a.leapTime * 0.6, a.leapTime + 0.08];
+    case 'dive':
+      return [a.diveTime * 0.5, a.diveTime + 0.1];
+    case 'ward':
+    case 'deploy':
+      return [0.1, 0.8];
+    case 'projectile':
+      return [Math.max(0.05, (a.burst - 1) * a.burstInterval * 0.6), Math.max(0.35, a.burst * a.burstInterval + 0.1)];
+    default:
+      return [0.05, 0.35];
+  }
+}
+
+function enemyAttacks(defs: readonly EnemyDef[]): StageEffect[] {
+  return defs.flatMap((def) =>
+    def.attacks.map((a, index): StageEffect => {
+      const warn = a.telegraph?.duration ?? 0;
+      const [burst, end] = afterRelease(a);
+      const d = Math.min(Math.max(10, a.rangeMin + 1), Math.max(1.6, a.rangeMax * 0.85), 26);
+      const support = a.kind === 'ward' || a.kind === 'deploy';
+      const far = Math.min(23, Math.max(9.5, d * 1.3));
+      return {
+        id: `enemy.${def.id}.${a.id}`,
+        name: `${def.name}・${a.name}`,
+        group: 'enemyAttack',
+        variant: 'base',
+        camera: cam(far, far * 0.45, 0.8),
+        setup(p) {
+          placePlayer(p, 0, d / 2);
+          p.ai.AI_CONFIG.enabled = true;
+          const z = -d / 2;
+          const e = p.enemies.spawn(def, { x: 0, y: def.locomotion === 'flying' ? 3 : 0.05, z }, { loot: false, difficulty: 0 });
+          if (e) e.yaw = Math.PI;
+          // 支援能力要有受益者。
+          if (support) for (const x of [-3, 3]) p.enemies.spawn(enemyDefById('sentinel')!, { x, y: 0.05, z: z + 1 }, { loot: false, difficulty: 0 });
+        },
+        begin(p) {
+          const e = p.enemies.enemies[0];
+          if (!e) return true;
+          for (const o of p.enemies.enemies) {
+            mute(o);
+            if (!o.perception.detected) o.perception.onDamaged(p.player.position);
+          }
+          e.attacks.cooldowns[index] = 0;
+          e.attacks.delay = 0;
+          return e.attacks.current === a;
+        },
+        mark: (p) => p.enemies.enemies[0]?.attacks.phase !== 'windup',
+        each(p) {
+          for (const o of p.enemies.enemies) if (o.attacks.phase === 'idle') mute(o);
+        },
+        shots:
+          warn > 0
+            ? [s('預兆', 'start', warn * 0.45), s('臨界', 'start', warn * 0.92), s('生效', 'mark', burst), s('殘留', 'mark', end)]
+            : [s('出手', 'mark', 0.03), s('飛行', 'mark', 0.15), s('命中', 'mark', burst + 0.2), s('殘留', 'mark', end + 0.4)],
+      };
+    }),
+  );
+}
+
+function elites(): StageEffect[] {
+  const fuse = ELITE_BEHAVIOR.volatile.fuse;
+  return Object.values(ELITE_AFFIXES).map((x): StageEffect => {
+    const dying = x.id === 'volatile' || x.id === 'splitter';
+    return {
+      id: `elite.${x.id}`,
+      name: `精英・${x.name}`,
+      group: 'elite',
+      variant: 'base',
+      camera: cam(dying ? 11 : 7.5, 3, 1.2),
+      setup(p) {
+        placePlayer(p, 0, 11);
+        dummy(p, 'sentinel', 0, 0, [x.id]);
+      },
+      // 反射、傳送在交戰中才運作；死亡類的詞綴直接擊毀。
+      begin(p) {
+        const e = p.enemies.enemies[0];
+        e?.perception.onDamaged(p.player.position);
+        if (dying) e?.killSelf('vfx');
+        else if (x.id === 'berserk' && e) e.hull = e.maxHull * 0.2;
+        return true;
+      },
+      shots: x.id === 'volatile' ? [s('預兆', 'start', fuse * 0.45), s('臨界', 'start', fuse * 0.92), s('生效', 'start', fuse + 0.14), s('殘留', 'start', fuse + 0.5)] : dying ? [s('擊毀', 'start', 0.1), s('0.7 秒', 'start', 0.7), s('1.2 秒', 'start', 1.2), s('2 秒', 'start', 2)] : HOLD_SHOTS,
+    };
+  });
+}
+
+function encounterWarnings(): StageEffect[] {
+  return (['warp', 'pod'] as const).map((method): StageEffect => {
+    const def = enemyDefById('sentinel')!;
+    type Pending = VfxPort['encounters']['encounters']['pending'][number];
+    let item: Pending | null = null;
+    return {
+      id: `encounter.${method}`,
+      name: method === 'warp' ? '地面敵人傳送' : '空投生成',
+      group: 'encounter',
+      variant: 'base',
+      camera: cam(11, 3, 2.4),
+      setup(p) {
+        placePlayer(p, 0, 12);
+        const t = p.encounters.encounters.rules.warnTime;
+        // 只借用正式的預警外觀：沒有導演在跑，所以倒數與生成由這裡處理。
+        item = { spawn: { plan: { elite: null } }, def, method, pos: { x: 0, y: 0, z: 0 }, floorY: 0, t, duration: t } as unknown as Pending;
+        p.encounters.encounters.pending.push(item);
+      },
+      each(p, t) {
+        if (!item) return;
+        item.t = item.duration - t;
+        if (item.t > 0) return;
+        p.encounters.encounters.pending.length = 0;
+        item = null;
+        dummy(p, 'sentinel', 0, 0);
+      },
+      shots: [s('預兆', 'start', 0.4), s('臨界', 'start', 0.92), s('生成', 'start', 1.05), s('之後', 'start', 1.6)],
+    };
+  });
+}
+
+// ── Boss ─────────────────────────────────────────────────
+
+function startBoss(p: VfxPort, z = 10): void {
+  placePlayer(p, 0, z);
+  // 只看指定的攻擊：進入階段時不召喚護衛（資料只在展示台的這次載入改寫）。
+  for (const phase of p.boss.def.phases) phase.guardsOnEnter = 0;
+  p.boss.system.config.passive = true;
+  p.boss.start(0);
+}
+
+/** Boss 攻擊的四個時間點。落冰、鍛擊與花區在蓄力（warn）之後才出現範圍圈，圈的時間是 fallTime／grow；一瞬間生效的要拍在當下。 */
+function bossShots(a: BossAttackDef): StageEffect['shots'] {
+  const grow = a.kind === 'icefall' || a.kind === 'hammerfall' ? a.fallTime : a.kind === 'bloomField' ? a.grow : 0;
+  const from = grow > 0 ? a.warn : 0;
+  const warn = grow || a.warn;
+  const after = grow > 0 || a.kind === 'heatBurst' ? 0.08 : 0.45;
+  return [s('預兆', 'start', from + warn * 0.45), s('臨界', 'start', from + warn * 0.92), s('生效', 'start', from + warn + after), s('結束', 'mark', 0.15)];
+}
+
+function bossAttacks(): StageEffect[] {
+  return Object.entries(BIOME_BOSSES).flatMap(([biome, def]) =>
+    def.attacks.map((a: BossAttackDef): StageEffect => ({
+      id: `boss.${def.id}.${a.id}`,
+      name: `${def.name}・${a.name}`,
+      group: 'bossAttack',
+      variant: `boss:${biome}`,
+      camera: { ...cam(27, 21, 0), square: true },
+      setup: (p) => startBoss(p),
+      begin(p) {
+        p.boss.castAttack(a.id);
+        return p.boss.system.scheduler.channels[a.channel].current === a;
+      },
+      mark: (p) => p.boss.system.scheduler.channels[a.channel].current !== a,
+      shots: bossShots(a),
+    })),
+  );
+}
+
+// ── 機關 ─────────────────────────────────────────────────
+
+function hazards(): StageEffect[] {
+  const at = (id: string, name: string, camera: StageCamera, shots: StageEffect['shots'] = HOLD_SHOTS): StageEffect => ({
+    id: `hazard.${id}`,
+    name,
+    group: 'hazard',
+    variant: `hazard:${id}` as StageVariant,
+    camera,
+    // 時鐘歸零：預警永遠在同一個時刻開始。
+    setup(p) {
+      placePlayer(p, 0, 12);
+      p.hazards.vents.clock = 0;
+      p.hazards.forge.clock = 0;
+      p.hazards.movers.clock = 0;
+    },
+    shots,
+  });
+  const v = VENT_CONFIG;
+  const q = PRESS_CONFIG;
+  return [
+    at('molten', '熔融地面', cam(11, 4.5, 0.5)),
+    at('press', '液壓機', cam(11, 3, 2.6), [s('預兆', 'start', q.idle + q.warn * 0.45), s('臨界', 'start', q.idle + q.warn * 0.92), s('壓下', 'start', q.idle + q.warn + q.slam + 0.1), s('升起', 'start', q.idle + q.warn + q.slam + q.hold + q.rise * 0.6)]),
+    at('vent', '液氮噴口', cam(11, 3, 2.6), [s('預兆', 'start', v.idle + v.warn * 0.45), s('臨界', 'start', v.idle + v.warn * 0.92), s('噴發', 'start', v.idle + v.warn + v.active * 0.5), s('結束', 'start', v.idle + v.warn + v.active + 0.15)]),
+    at('spore', '孢子霧', cam(10, 4, 0.8)),
+    {
+      ...at('barrier', 'Boss 場屏障', { target: [0, 3, 26], distance: 15, height: 2 }),
+      variant: 'boss:skyCity',
+      setup: (p) => startBoss(p),
+    },
+    at('belt', '輸送帶', cam(11, 4.5, 0.5)),
+    at('ice', '結冰地面', cam(11, 4.5, 0.5)),
+    at('vine', '彈射藤蔓', cam(12, 4, 1.5)),
+    at('mover', '移動平台', cam(12, 3, 2)),
+  ];
+}
+
+// ── 武器、目標與掉落物 ───────────────────────────────────
+
+function weapons(): StageEffect[] {
+  const fire = (id: string, name: string, archetype: string): StageEffect => {
+    let t0 = 0;
+    return {
+      id,
+      name,
+      group: 'weapon',
+      variant: 'base',
+      camera: cam(9, 2),
+      firstPerson: true,
+      setup(p) {
+        const def = ALL_ARCHETYPES.find((d) => d.archetype === archetype) ?? ALL_ARCHETYPES[0]!;
+        p.weapons.equip(0, def);
+        p.weapons.selectSlot(0);
+        t0 = 0;
+        // 先等收槍與舉槍的動作，再連射 0.9 秒。
+        holdFire(p, (t) => {
+          t0 = t;
+          return t > 0.9 && t < 1.8;
+        });
+      },
+      begin: () => t0 > 0.9,
+      shots: [s('開火', 'start', 0.034), s('連射', 'start', 0.2), s('連射', 'start', 0.7), s('停火', 'start', 1.3)],
+    };
+  };
+  return [
+    ...ALL_ARCHETYPES.map((d) => fire(`weapon.${d.archetype}`, `開火・${d.name}`, d.archetype)),
+    { ...fire('weapon.plasmaBolt', '電漿彈（飛行中）', 'plasmaLauncher'), shots: [s('0.08 秒', 'start', 0.08), s('0.16 秒', 'start', 0.16), s('0.3 秒', 'start', 0.3), s('0.5 秒', 'start', 0.5)] },
+    {
+      id: 'weapon.explosion',
+      name: '爆炸',
+      group: 'weapon',
+      variant: 'base',
+      camera: cam(11, 4),
+      setup: (p) => placePlayer(p, 0, 12),
+      begin: once((p) => p.weaponFx.spawnExplosion({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, 4)),
+      shots: [s('爆發', 'start', 0.04), s('展開', 'start', 0.12), s('散去', 'start', 0.3), s('殘留', 'start', 1)],
+    },
+  ];
+}
+
+function objectives(): StageEffect[] {
+  const terminal = (id: string, name: string, active: boolean): StageEffect => ({
+    id: `objective.${id}`,
+    name,
+    group: 'objective',
+    variant: 'base',
+    camera: cam(4.5, 1.4, 0.9),
+    setup(p) {
+      placePlayer(p, 0, 12);
+      p.encounters.terminals.set([{ pos: [0, 0, 0], yaw: 0, prompt: () => ({ press: '' }), holdTime: null, onPress: () => {}, active: () => active }]);
+      p.encounters.terminals.refresh();
+    },
+    shots: HOLD_SHOTS,
+  });
+  const mission = (id: string, name: string, camera: StageCamera, state: Parameters<VfxPort['mission']['show']>[0]): StageEffect => ({
+    id: `objective.${id}`,
+    name,
+    group: 'objective',
+    variant: 'base',
+    camera,
+    setup(p) {
+      placePlayer(p, 0, 12);
+      p.mission.show(state);
+    },
+    shots: HOLD_SHOTS,
+  });
+  return [
+    {
+      id: 'objective.grapple',
+      name: '抓鉤點',
+      group: 'objective',
+      variant: 'hazard:grapple',
+      camera: cam(9, 1, 3.4),
+      setup: (p) => placePlayer(p, 0, 12),
+      shots: HOLD_SHOTS,
+    },
+    terminal('terminal', '終端（待機）', false),
+    terminal('terminalActive', '終端（進行中）', true),
+    mission('beacon', '上傳信標與收集器', cam(13, 5), 'beacon'),
+    mission('beaconActive', '上傳進行中', cam(13, 5), 'uplink'),
+    mission('core', '晶核', cam(6, 1.6, 1), 'cores'),
+    mission('extract', '撤離點', cam(13, 4, 2.5), 'extract'),
+  ];
+}
+
+function loot(): StageEffect[] {
+  return [
+    ...RARITY_IDS.map((r): StageEffect => ({
+      id: `loot.${r}`,
+      name: `掉落物・${RARITIES[r].name}`,
+      group: 'loot',
+      variant: 'base',
+      camera: cam(8, 2.2, 1.2),
+      setup: (p) => placePlayer(p, 0, 12),
+      begin: once((p) => void p.loot.spawner.spawnWeapon(generate({ level: 10, seed: 11, rarity: r }), { x: 0, y: 1, z: 0 }, { eject: false, yaw: 0.6 })),
+      shots: [s('落下', 'start', 0.15), s('落地', 'start', 1), s('1.5 秒', 'start', 1.5), s('3 秒', 'start', 3)],
+    })),
+    {
+      id: 'loot.pickups',
+      name: '彈藥、晶幣、護盾球',
+      group: 'loot',
+      variant: 'base',
+      camera: cam(4, 1.3, 0.5),
+      setup: (p) => placePlayer(p, 0, 14),
+      begin: once((p) => (['ammo', 'credits', 'orb'] as const).forEach((k, i) => void p.loot.spawner.spawnPickup(k, { x: (i - 1) * 1.6, y: 0.6, z: 0 }, { eject: false }))),
+      shots: HOLD_SHOTS,
+    },
+  ];
+}
+
+/** 完整的節目表。依場地排序，同一個場地只載入一次。 */
+export function stageEffects(): StageEffect[] {
+  const list = [...grenades(), ...overdrives(), ...elements(), ...layers(), ...weak(), ...enemyAttacks(ALL_ENEMY_DEFS), ...elites(), ...encounterWarnings(), ...weapons(), ...objectives(), ...loot(), ...hazards(), ...bossAttacks()];
+  const order = [...new Set(list.map((e) => e.variant))].sort((a, b) => rank(a) - rank(b));
+  return list.sort((a, b) => order.indexOf(a.variant) - order.indexOf(b.variant));
+}
+
+const rank = (v: StageVariant): number => (v === 'base' ? 0 : v.startsWith('hazard:') ? 1 : 2);
+
+/** 視角（度）：三種背景各在鏡頭的哪個方向。yaw 0 = 朝北（−Z）。 */
+export const BACKDROPS = [
+  { id: 'stone', name: '白石牆', yaw: 18 * D, square: 0, low: false },
+  { id: 'steel', name: '暗鋼牆', yaw: -72 * D, square: -90 * D, low: false },
+  { id: 'sky', name: '天空', yaw: 135 * D, square: 180 * D, low: true },
+] as const;

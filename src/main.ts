@@ -33,7 +33,7 @@ import type { GameEvents, GameMode } from '@/core/events';
 import { Game, SystemOrder, type GameSystem } from '@/core/Game';
 import { Lifecycle } from '@/core/Lifecycle';
 import { QUALITY_SETTING_KEYS, SETTINGS_SCHEMA, SettingsStore, type QualityPreset, type Settings, type SettingsKey } from '@/core/Settings';
-import { GameStorage } from '@/core/Storage';
+import { GameStorage, sessionBackend } from '@/core/Storage';
 import { Viewport } from '@/core/Viewport';
 import { DebugPanel, hasHashFlag, type ConfigSchema, type ParamSpec } from '@/debug/DebugPanel';
 import { StatsOverlay } from '@/debug/Stats';
@@ -246,8 +246,11 @@ async function boot(ui: BootUi): Promise<void> {
   const { app, bootScreen, errorScreen } = ui;
   // #cover：封面模式（M1-16）——固定取景、隱藏 HUD 與選單、800 × 500 渲染，不鎖定滑鼠、不寫入玩家設定。
   const coverMode = hasHashFlag(location.hash, 'cover');
+  // #vfx：特效展示台（M7-01 開發工具；動態載入）——空場逐一播放特效，不讀寫存檔與雲端進度，設定只留在記憶體。
+  const vfx = hasHashFlag(location.hash, 'vfx') || hashValue(location.hash, 'vfx') !== null ? await import('@/tools/vfxStage') : null;
   const bus = new EventBus<GameEvents>();
   const storage = new GameStorage({
+    ...(vfx ? { backend: () => sessionBackend() } : {}),
     onStatusChange: (persistent, reason) => bus.emit('storage:status', { persistent, reason }),
   });
   const settings = new SettingsStore(storage, bus);
@@ -312,7 +315,7 @@ async function boot(ui: BootUi): Promise<void> {
     game,
     lock: pointerLock,
     bypass: () => inputDevice.device === 'pad',
-    useLock: !hasHashFlag(location.hash, 'nolock') && !coverMode,
+    useLock: !hasHashFlag(location.hash, 'nolock') && !coverMode && !vfx,
   });
   const lockFlow = flow;
   // 暫停鍵：遊玩中暫停並解除鎖定；選單中為「返回上一層」（Esc 由選單自己在 capture 階段處理，這裡只會收到改綁的暫停鍵）。
@@ -431,7 +434,7 @@ async function boot(ui: BootUi): Promise<void> {
   );
   // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
   const level = await runStage(bootRoom ? '建立模組預覽' : bootMission ? '建立任務地圖' : bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
-    levels.load(bootRoom ? createRoomLevel(bootRoom) : bootMission ?? (bootTraining ? new TrainingGround() : new Hub()), { waitForVisuals: false }),
+    levels.load(vfx ? new vfx.VfxStageLevel('base') : bootRoom ? createRoomLevel(bootRoom) : bootMission ?? (bootTraining ? new TrainingGround() : new Hub()), { waitForVisuals: false }),
   );
   const spawn = level.getSpawn();
   player.teleport(spawn.pos, spawn.yaw);
@@ -964,7 +967,7 @@ async function boot(ui: BootUi): Promise<void> {
   const saveSystem = new SaveSystem({
     storage,
     gameVersion: GAME_VERSION,
-    enabled: !coverMode && !hasHashFlag(location.hash, 'demo'),
+    enabled: !coverMode && !vfx && !hasHashFlag(location.hash, 'demo'),
     weaponSlots: weapons.slots.length,
   });
   saveSystem.load();
@@ -1000,8 +1003,8 @@ async function boot(ui: BootUi): Promise<void> {
     save: saveSystem,
     arena: BOSS_ARENA,
     // M4-05：任務地圖的競技場（Boss 大門後方；沒有終端，由任務流程在玩家站上地板後開始）。
-    getArena: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? BOSS_ARENA : levels.current instanceof MissionLevel ? (levels.current.mission.arena?.geometry ?? null) : null),
-    terminalEnabled: () => !(levels.current instanceof MissionLevel),
+    getArena: () => (vfx ? vfx.STAGE_ARENA : currentDataLevel()?.data.id === TRAINING_GROUND_ID ? BOSS_ARENA : levels.current instanceof MissionLevel ? (levels.current.mission.arena?.geometry ?? null) : null),
+    terminalEnabled: () => !vfx && !(levels.current instanceof MissionLevel),
     player: {
       get enabled() {
         return player.enabled;
@@ -2468,7 +2471,7 @@ async function boot(ui: BootUi): Promise<void> {
 
   bootScreen.done();
   document.documentElement.dataset.swBoot = 'ready';
-  platform.start();
+  if (!vfx) platform.start();
 
   // #demo：載入後直接進入遊玩，用標準參數重播內建錄影（不需要滑鼠鎖定；自動化驗證與截圖用）。
   if (tools.demo) {
@@ -2477,6 +2480,22 @@ async function boot(ui: BootUi): Promise<void> {
       if (game.mode === 'title') game.start();
       if (!tools.startDemo()) console.warn('[shardwake] 示範無法開始');
     }, tools.demo.config.startDelay * 1000);
+  }
+
+  // #vfx：特效展示台（M7-01）。
+  if (vfx) {
+    stats.setVisible(false);
+    panel.close();
+    game.start();
+    await vfx.startVfxStage(
+      {
+        ...{ container: app, game, bus, renderer, scene, camera, physics, postfx, player, input, actionBit: ACTION_BIT, health, hud, viewmodel, levels, look, library, sky, warmup },
+        ...{ weapons, ballistics, weaponFx, statusFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
+        hazards: { vents: hazardHandles.vents, forge: forgeHazards, movers: gardenHazards.movers },
+        loot,
+      },
+      hashValue(location.hash, 'vfx'),
+    );
   }
 
   // #cover：封面模式（M1-16）。隱藏 HUD、選單、FPS 與調參面板，固定取景後凍結；右下角「下載封面」。

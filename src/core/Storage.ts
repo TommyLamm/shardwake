@@ -29,6 +29,28 @@ function defaultBackend(): StorageBackend | null {
   return (globalThis as { localStorage?: StorageBackend }).localStorage ?? null;
 }
 
+/** 只在記憶體寫入的後端（M7-01 特效展示台）：讀得到玩家的設定，寫入與刪除不會動到真正的儲存。 */
+export function sessionBackend(real: () => StorageBackend | null = defaultBackend): StorageBackend {
+  const own = new Map<string, string | null>();
+  const read = (key: string): string | null => {
+    try {
+      return real()?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const keys = (): string[] => [...own].filter(([, v]) => v !== null).map(([k]) => k);
+  return {
+    getItem: (key) => (own.has(key) ? own.get(key)! : read(key)),
+    setItem: (key, value) => void own.set(key, value),
+    removeItem: (key) => void own.set(key, null),
+    key: (index) => keys()[index] ?? null,
+    get length() {
+      return keys().length;
+    },
+  };
+}
+
 function describe(err: unknown): string {
   if (err instanceof Error) return `${err.name}: ${err.message}`;
   return String(err);

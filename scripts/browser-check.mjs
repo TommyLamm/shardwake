@@ -65,6 +65,8 @@
 //               任務紀錄與任務返回次數不變、存檔沒有任務進行中的狀態（missions 只有紀錄欄位）。
 //   upgrade     M5-08：v0.2.0、v0.4.0 當時寫出的豐富存檔 → 背包與裝備正確 → 任務並返回 → 重新整理後仍正確。有 --shots 時存下 M5-08-upgrade-*.png。
 //   cover       #cover：下載封面按鈕、HUD 隱藏、擷取 800 × 500 的封面（≤ 5 MiB）。
+//   vfx         M7-01：#vfx 特效展示台：換特效、停在時間點、背景、色調檔、灰階、色盲模擬；換到 Boss 場地再換回來；
+//               Esc 離開後照常開機到錨點站，localStorage 與進入前完全相同。有 --shots 時存下 M7-01-stage.png。
 //   demo        #demo 自動完成連招（M1-15）。
 //   iframe      平台模擬頁（npm run sim 同款伺服器，跨來源 sandbox iframe）：iframe 內載入完成並跑完 #demo；
 //               M2-05：再以 #debug&nolock&training 重新載入，開背包、雙擊裝備、關閉回到遊玩。
@@ -3542,6 +3544,46 @@ try {
       if (r.button !== '下載封面' || r.hudHidden !== true || r.size.join('x') !== '800x500' || r.bytes > 5 * 1024 * 1024) throw new Error(JSON.stringify(r));
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `按鈕「${r.button}」、HUD 隱藏、${r.size.join(' × ')}、約 ${(r.bytes / 1024).toFixed(0)} KiB`;
+    });
+
+    await scenario('vfx', async () => {
+      const page = await browser.newPage(`${server.url}game.json`);
+      const snapshot = `JSON.stringify(Object.entries(localStorage).sort())`;
+      await page.evaluate(`(localStorage.setItem('shardwake:settings:v1', JSON.stringify({ version: 1, values: { hudScale: 1.1 } })), true)`);
+      const before = await page.evaluate(snapshot);
+      await page.send('Page.navigate', { url: `${server.url}index.html#vfx=grenade.arc` });
+      await page.waitFor(`!!window.__shardwakeVfx && document.documentElement.dataset.swBoot === 'ready' && __shardwakeVfx.state().effect.id === 'grenade.arc'`, { timeout: 90000 });
+      const press = async (code) => {
+        for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, code, key: code });
+        await sleep(150);
+      };
+      const state = `(() => { const s = __shardwakeVfx.state(); return { id: s.effect.id, back: s.backdrop, look: s.look, filter: document.querySelector('canvas').style.filter }; })()`;
+      const seen = [];
+      for (const code of ['ArrowRight', 'Digit3', 'KeyB', 'KeyL', 'KeyG', 'KeyG', 'KeyC']) {
+        await press(code);
+        seen.push(await page.evaluate(state));
+      }
+      if (shotsDir) saveShot('M7-01-stage.png', await page.screenshot());
+      await page.evaluate(`__shardwakeVfx.play('boss.frostVein.permafrost').then(() => (__shardwakeVfx.stopAt(2), true))`);
+      const arcs = await page.evaluate(`__shardwakeVfx.state().look`);
+      await page.evaluate(`__shardwakeVfx.play('hazard.press').then(() => true)`);
+      const errs = realErrors(page);
+      const during = await page.evaluate(snapshot);
+      const [next, frozen, back, look, gray, off, cvd] = seen;
+      if (next.id !== 'grenade.cryo' || frozen.id !== 'grenade.cryo' || back.back !== '暗鋼牆' || look.look !== 'coolantCore' || !gray.filter.includes('gray') || off.filter !== '' || !cvd.filter.includes('protan') || arcs !== 'coolantCore') throw new Error(JSON.stringify({ seen, arcs }));
+      await page.evaluate(`(window.__old = true, true)`);
+      await press('Escape');
+      await page.waitFor(`!window.__old && document.documentElement.dataset.swBoot === 'ready'`, { timeout: 90000 });
+      const left = await page.evaluate(`({ hash: location.hash, stage: !!window.__shardwakeVfx })`);
+      const after = await page.evaluate(snapshot);
+      errs.push(...realErrors(page));
+      await page.close();
+      if (left.hash !== '' || left.stage) throw new Error(JSON.stringify(left));
+      if (during !== before) throw new Error(`展示台改動了儲存：${before} → ${during}`);
+      const kept = JSON.parse(JSON.parse(after).find(([k]) => k === 'shardwake:settings:v1')?.[1] ?? 'null');
+      if (kept?.values?.hudScale !== 1.1 || kept.values.colorBlindMode === 'protan') throw new Error(`離開後設定改變：${after}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `換特效、時間點、背景、色調檔、灰階與色盲模擬、Boss 場地都可用；離開後照常開機，儲存內容不變`;
     });
 
     await scenario('demo', async () => {

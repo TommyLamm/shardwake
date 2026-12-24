@@ -9,12 +9,20 @@
 // 用法：npm run build && npm run look -- [--browser chrome|edge] [--profiles daylight,night] [--qualities high,low]
 //       [--views spawn,wallrun,...] [--shots 資料夾] [--prefix M2-00] [--quantize] [--calibrate] [--json out.json]
 //       [--width 960 --height 540] [--dist dist]
+// M7-01 固定視角：npm run look -- --group m7 [--views sky-combat,hub-atrium] [--shots artifacts/m7-now]（預設 1280 × 720，32 個視角 × 正常、灰階、無 HUD）
+//   加 --compare artifacts/m7-base：拍完後與基準比較（靜態視角平均像素差 ≥ 0.5% 時結束碼 1；--limit 改門檻、--pairs 資料夾 輸出前後並排圖）。
+//   只比較、不重拍：再加 --no-shoot。視角表在 lib/look-views-m7.mjs。
+// M7-01 特效展示台：npm run look -- --vfx [--only 名稱,名稱] [--look forgeWorks] [--shots artifacts/vfx]
+//   每個特效一張對照表（四個時間點 × 三種背景），另有灰階與色盲版本；--only 比對 id 的一部分（例如 grenade、boss.frostVein），
+//   --look 換色調檔（daylight、skyCity、coolantCore、forgeWorks、domeGarden），--list 只列出名稱。見 lib/look-vfx.mjs。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { quantizePng } from './lib/png.mjs';
+import { compareM7, M7_VIEWS, shootM7 } from './lib/look-m7.mjs';
+import { shootVfx } from './lib/look-vfx.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -24,8 +32,13 @@ const opt = (name, def) => {
 };
 const flag = (name) => args.includes(`--${name}`);
 const browserName = opt('browser', 'chrome');
-const width = Number(opt('width', 960));
-const height = Number(opt('height', 540));
+const group = opt('group', null);
+if (group !== null && group !== 'm7') {
+  console.error(`未知的視角群組「${group}」（可用：m7）`);
+  process.exit(1);
+}
+const width = Number(opt('width', group ? 1280 : 960));
+const height = Number(opt('height', group ? 720 : 540));
 const dist = resolve(root, opt('dist', 'dist'));
 const shotsDir = opt('shots', null);
 const prefix = opt('prefix', 'look');
@@ -41,6 +54,51 @@ const tonemap = opt('tonemap', null);
 if (!existsSync(resolve(dist, 'index.html'))) {
   console.error(`找不到 ${dist}/index.html，請先執行 npm run build`);
   process.exit(1);
+}
+
+if (flag('vfx')) {
+  await shootVfx({ dist, browserName, only: opt('only', ''), look: opt('look', null), outDir: resolve(root, opt('shots', 'artifacts/vfx')), list: flag('list') });
+  process.exit(process.exitCode ?? 0);
+}
+
+if (group === 'm7') {
+  await runM7();
+  process.exit(process.exitCode ?? 0);
+}
+
+/** M7-01：固定視角群組（同一個分頁連續拍；灰階與無 HUD 版取自同一次載入）。 */
+async function runM7() {
+  const list = opt('views', Object.keys(M7_VIEWS).join(',')).split(',').filter(Boolean);
+  const unknown = list.filter((v) => !M7_VIEWS[v]);
+  if (unknown.length > 0) throw new Error(`未知的視角：${unknown.join('、')}（可用：${Object.keys(M7_VIEWS).join('、')}）`);
+  const outDir = resolve(root, opt('shots', 'artifacts/m7-now'));
+  const t0 = Date.now();
+  if (!flag('no-shoot')) {
+    const server = await serveDir(dist);
+    const browser = await launchBrowser({ browser: browserName, width, height, flags: GPU_FLAGS });
+    try {
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`, { viewport: { width, height } });
+      await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot)`, { timeout: 90000 });
+      if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);
+      const start = await page.evaluate(`__shardwake.renderer.info.programs.length`);
+      const rows = await shootM7(page, { views: list, outDir });
+      const end = await page.evaluate(`__shardwake.renderer.info.programs.length`);
+      const errors = [...page.errors, ...page.console.filter((c) => c.type === 'error').map((c) => c.text)].filter((t) => !/favicon/.test(t));
+      console.log(`${Object.keys(rows).length} 個視角 × 3 → ${outDir}；${((Date.now() - t0) / 1000).toFixed(0)} 秒；著色器程式 ${start} → ${end}；主控台錯誤 ${errors.length}`);
+      for (const e of errors) console.log(`  ${e}`);
+      if (errors.length > 0) process.exitCode = 1;
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+  }
+  const base = opt('compare', null);
+  if (base) {
+    const rows = await compareM7(resolve(root, base), outDir, { views: list, limit: Number(opt('limit', 0.005)), pairsDir: opt('pairs', null) && resolve(root, opt('pairs', null)) });
+    const bad = rows.filter((r) => !r.ok);
+    console.log(bad.length === 0 ? `與 ${base} 比較：${rows.filter((r) => !r.dynamic).length} 個靜態視角都在門檻內` : `與 ${base} 比較：${bad.length} 個視角超過門檻：${bad.map((r) => r.view).join('、')}`);
+    if (bad.length > 0) process.exitCode = 1;
+  }
 }
 
 /** 視角：zone = 用區域的出生點（可加 offset）；feet = 指定腳底位置。yaw／pitch 為度（yaw 0 = 朝 −z，往左為正）。freeze = 傳送前就凍結（空中視角）。 */

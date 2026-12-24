@@ -2,11 +2,11 @@
 // 只用 Node 內建的 zlib（inflate／deflate／crc32），不新增套件。
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
-const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+export const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** 解碼 PNG → { width, height, rgba: Uint8Array }（只支援 8 位元、非交錯的 RGB／RGBA／調色盤）。 */
 export function decodePng(buf) {
-  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('不是 PNG');
+  if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error('不是 PNG');
   let off = 8;
   let width = 0;
   let height = 0;
@@ -146,7 +146,7 @@ function medianCut(rgba, colors) {
   });
 }
 
-function chunk(type, data) {
+export function chunk(type, data) {
   const out = Buffer.alloc(12 + data.length);
   out.writeUInt32BE(data.length, 0);
   out.write(type, 4, 'latin1');
@@ -194,5 +194,5 @@ export function quantizePng(buf, colors = 256) {
   ihdr[8] = 8;
   ihdr[9] = 3;
   const plte = Buffer.from(palette.flat());
-  return Buffer.concat([SIG, chunk('IHDR', ihdr), chunk('PLTE', plte), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([PNG_SIGNATURE, chunk('IHDR', ihdr), chunk('PLTE', plte), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
