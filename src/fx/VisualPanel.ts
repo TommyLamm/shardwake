@@ -2,9 +2,10 @@
 // 玩家可選的畫質等級與「畫面色差」在「設定」資料夾（存檔）；這裡的數值是開發調校用（不存檔）。
 import * as THREE from 'three';
 import { SystemOrder, type GameSystem } from '@/core/Game';
-import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityPreset } from '@/core/quality';
+import { PENDING_QUALITY_FIELDS, QUALITY_LEVELS, QUALITY_PRESETS, type QualityPreset } from '@/core/quality';
 import type { ConfigSchema, DebugPanel } from '@/debug/DebugPanel';
 import { describePasses, type PostFX, type PostFxConfig } from '@/fx/PostFX';
+import { OFFSCREEN_BUDGET_MIB } from '@/fx/renderTargets';
 import type { WarmupReport } from '@/fx/Warmup';
 import type { LookController } from '@/fx/Look';
 import type { HoloConfig } from '@/world/HoloBoards';
@@ -15,12 +16,23 @@ import type { Sky, SkyConfig } from '@/world/Sky';
 import type { SurfaceFinish } from '@/world/SurfaceShader';
 import type { SlabPattern } from '@/world/Textures';
 
-const LEVEL_LABELS = { low: '低', medium: '中', high: '高' } as const;
+const LEVEL_LABELS = { low: '低', medium: '中', high: '高', ultra: '極致' } as const;
 
-export const QUALITY_PANEL: ConfigSchema<QualityPreset> = {
+const QUALITY_FIELDS: ConfigSchema<QualityPreset> = {
+  pixelRatioCap: { label: '像素比上限', min: 1, max: 4, step: 0.25, description: '1 = 每個 CSS 像素最多畫一個像素；設定頁的「解析度」可以覆寫' },
   renderScale: { label: '渲染比例', min: 0.5, max: 1, step: 0.01, description: '乘在像素比上' },
   shadows: { label: '陰影' },
   shadowMapSize: { label: '陰影貼圖', options: { '512': 512, '1024': 1024, '2048': 2048, '4096': 4096 } },
+  farShadow: { label: '遠距陰影', options: { 關: 0, '1024': 1024, '2048': 2048, '4096': 4096 } },
+  contactAo: { label: '近距遮蔽', options: { 關: 'off', 半解析度: 'half', 取樣加倍: 'halfFine' } },
+  volumetric: { label: '體積光', options: { 關: 'off', 高度霧: 'heightFog', 光束面片: 'beams', 光線步進: 'raymarch' } },
+  fxLights: { label: '特效點光源', min: 2, max: 8, step: 1, description: '含槍口與爆炸；改變時會重新編譯著色器' },
+  distortion: { label: '熱扭曲', options: { 關: 0, '1/4': 0.25, '1/2': 0.5, 全: 1 } },
+  reflection: { label: '濕地反射', options: { 關: 0, '1/4': 0.25, '1/2': 0.5, 全: 1 } },
+  reliefDepth: { label: '浮雕視差' },
+  decorDensity: { label: '裝飾密度', min: 0, max: 3, step: 0.1 },
+  statueDetail: { label: '巨像細節', min: 0, max: 2, step: 1 },
+  particleScale: { label: '粒子數倍率', min: 0.1, max: 4, step: 0.1 },
   bloom: { label: 'Bloom' },
   smaa: { label: 'SMAA' },
   smaaQuality: { label: 'SMAA 品質', options: { 低: 'low', 中: 'medium', 高: 'high', 極高: 'ultra' } },
@@ -32,6 +44,14 @@ export const QUALITY_PANEL: ConfigSchema<QualityPreset> = {
   detailLayer: { label: '細節層', description: '關閉 = 省略細節取樣的著色器變體' },
   textureBudgetMiB: { label: '貼圖預算 MiB', min: 16, max: 1024, step: 16, description: '超過時監看顯示警告' },
 };
+
+/** 畫質欄位的控制項；效果還沒做的欄位標出負責的計畫。 */
+export const QUALITY_PANEL: ConfigSchema<QualityPreset> = Object.fromEntries(
+  Object.entries(QUALITY_FIELDS).map(([key, spec]) => {
+    const plan = PENDING_QUALITY_FIELDS[key as keyof QualityPreset];
+    return [key, plan ? { ...spec, label: `${spec.label}（${plan}）`, description: `效果由 ${plan} 完成，目前沒有作用` } : spec];
+  }),
+);
 
 export const POSTFX_PANEL: ConfigSchema<PostFxConfig> = {
   exposure: { label: '曝光', min: 0.1, max: 4, step: 0.01, description: '色調映射前；Bloom 閾值比較的是曝光前的值' },
@@ -186,6 +206,8 @@ export interface VisualPanelDeps {
   applyQuality: () => void;
   warmup: () => void;
   getWarmupReport: () => WarmupReport | null;
+  /** 目前的繪製尺寸（含動態解析度的倍率）。 */
+  getResolutionText: () => string;
   /** 色調檔（M2-00）。 */
   look: LookController;
 }
@@ -317,7 +339,10 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
     generation: '',
     sky: '',
     buffer: '',
+    resolution: '',
+    offscreen: '',
   };
+  let monitorTimer = 0;
   panel.bindConfig(
     '視覺/監看',
     m,
@@ -332,6 +357,8 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       generation: { label: '生成', readonly: true },
       sky: { label: '天空', readonly: true },
       buffer: { label: 'buffer', readonly: true },
+      resolution: { label: '繪製尺寸', readonly: true },
+      offscreen: { label: '離屏緩衝', readonly: true, description: '估計值：後處理與陰影；極致在 4K 的上限 700 MiB' },
     },
     { expanded: true },
   );
@@ -367,6 +394,14 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       m.generation = `${ts.mode}${ts.workers ? ` ×${ts.workers}` : '' }・${ts.generated} 次・${ts.generateMs.toFixed(0)} ms・批次 ${ts.lastBatchMs.toFixed(0)} ms・主執行緒最長 ${ts.maxSliceMs.toFixed(1)} ms${ts.pending ? `・進行中 ${ts.pending}` : ''}`;
       m.sky = `${sky.stats.beams} 梁・${sky.stats.windows} 窗・${sky.stats.stars} 星`;
       m.buffer = postfx.frameBufferType === THREE.HalfFloatType ? 'HalfFloat' : '8 位元';
+      m.resolution = d.getResolutionText();
+      // 找出所有緩衝要走訪整條管線，一秒一次就夠。
+      monitorTimer -= frame.realDt;
+      if (monitorTimer <= 0) {
+        monitorTimer = 1;
+        const o = postfx.offscreen([lighting.sun.shadow.map]);
+        m.offscreen = `${o.count} 張・${o.mib.toFixed(0)} / ${OFFSCREEN_BUDGET_MIB} MiB${o.withinBudget ? '' : ' ⚠ 超出預算'}`;
+      }
     },
   };
 }

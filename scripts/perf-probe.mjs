@@ -21,6 +21,10 @@
 //        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
 //        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
+//        [--quality ultra]（M7-02：第 1、3 段使用的畫質，預設 high）[--qualities ultra,high]（第 2 段輪流量的畫質，預設 high,medium,low）
+//        [--dpr 1.5]（M7-02：模擬 devicePixelRatio；--width／--height 仍是 CSS 像素）
+//        [--unlocked]（M7-02：解除幀率限制。預設跟隨螢幕更新（vsync），長任務以這個模式為準；解除限制時 GPU 佇列塞滿，
+//          瀏覽器自己的停頓會被算成長任務，所以那個模式只看平均）
 //        [--profile <資料夾>]（M5-08：指定並保留使用者設定檔；同一個資料夾跑第二次可量到有著色器快取的情況）
 //        --browser firefox（M5-08）：沒有 Tracing 與 HeapProfiler，略過 GC、長任務與配置剖析。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器程序。
@@ -44,8 +48,12 @@ const height = Number(opt('height', 1080));
 const jsonOut = opt('json', null);
 const dist = resolve(root, opt('dist', 'dist'));
 const flag = (name) => args.includes(`--${name}`);
-// --vsync：保留瀏覽器的幀率限制（預設解除限制以量吞吐量）；--panel：量測時保留調參面板開啟（預設關閉，量玩家實際情況）。
-const vsync = flag('vsync');
+// 預設保留瀏覽器的幀率限制（--unlocked 解除）；--panel：量測時保留調參面板開啟（預設關閉，量玩家實際情況）。
+const vsync = !flag('unlocked');
+const quality = opt('quality', 'high');
+const syncQualities = opt('qualities', 'high,medium,low').split(',').filter(Boolean);
+const dpr = Number(opt('dpr', 1));
+const BASE_SETTINGS = { quality, resolution: 'auto', targetFps: 'off', renderScale: 'auto', shadows: 'auto', bloom: 'auto' };
 const keepPanel = flag('panel');
 if (!existsSync(resolve(dist, 'index.html'))) {
   console.error('找不到 dist/index.html，請先執行 npm run build');
@@ -162,7 +170,7 @@ const flags = vsync ? GPU_FLAGS.filter((f) => f !== '--disable-gpu-vsync' && f !
 const cdp = browserName !== 'firefox';
 const profile = opt('profile', null);
 const browser = await launchBrowser({ browser: browserName, width, height, flags, userDataDir: profile ? resolve(root, profile) : undefined, prefs: { 'privacy.reduceTimerPrecision': false } });
-const report = { browser: browserName, date: new Date().toISOString(), width, height, vsync, panel: keepPanel };
+const report = { browser: browserName, date: new Date().toISOString(), width, height, dpr, quality, vsync, panel: keepPanel };
 try {
   const hubMode = flag('hub');
   const roomId = opt('room', null);
@@ -173,7 +181,8 @@ try {
   await page.waitFor(`document.documentElement.dataset.swBoot === 'ready' || document.documentElement.dataset.swBoot === 'error'`, { timeout: 90000 });
   const boot = await page.evaluate(`document.documentElement.dataset.swBoot`);
   if (boot !== 'ready') throw new Error(`遊戲啟動失敗：${page.errors.join('\n')}`);
-  await page.evaluate(`window.__shardwake.settings.update({ quality: 'high', renderScale: 'auto', shadows: 'auto', bloom: 'auto' })`);
+  if (dpr !== 1) await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
+  await page.evaluate(`window.__shardwake.settings.update(${JSON.stringify(BASE_SETTINGS)})`);
   await new Promise((r) => setTimeout(r, 1500));
   if (!keepPanel) await page.evaluate(`window.__shardwake.panel.close()`);
   Object.assign(report, await page.evaluate(SCENARIO));
@@ -412,7 +421,7 @@ try {
     })()`);
     console.log(`Boss：${JSON.stringify(report.boss)}`);
   }
-  console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}`);
+  console.log(`GPU：${report.gpu}；畫面 ${report.size.join(' × ')}，像素比 ${report.pixelRatio}、${quality} 畫質、${vsync ? '跟隨螢幕更新' : '解除幀率限制（長任務不準，只看平均）'}`);
   report.textures = await page.evaluate(`(() => { const ls = window.__shardwake.library.stats(); return { MiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, count: window.__shardwake.library.textures.size }; })()`);
   console.log(`程序貼圖：${report.textures.MiB} MiB／預算 ${report.textures.budgetMiB} MiB（${report.textures.count} 張）`);
   await new Promise((r) => setTimeout(r, 3000)); // 先打一陣子讓特效池與無人機進入穩態
@@ -441,6 +450,10 @@ try {
   const gc = { minor: 0, major: 0, totalMs: 0, maxMs: 0 };
   let longTasks = 0;
   let longestTask = 0;
+  // 長任務在哪個執行緒（M7-02）：遊戲的主執行緒是 CrRendererMain；CrGpuMain 是瀏覽器送繪圖指令的執行緒，顯示卡忙不過來時會等在那裡。
+  const threads = new Map();
+  for (const e of traceEvents) if (e.ph === 'M' && e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args?.name);
+  const longBy = {};
   for (const e of traceEvents) {
     if (e.ph !== 'X' && e.ph !== 'B') continue;
     const dur = (e.dur ?? 0) / 1000;
@@ -450,11 +463,28 @@ try {
       gc.totalMs += dur;
       gc.maxMs = Math.max(gc.maxMs, dur);
     } else if (e.name === 'RunTask' || e.name === 'ThreadControllerImpl::RunTask') {
-      if (e.tid !== undefined && dur > 50) longTasks++;
+      if (e.tid !== undefined && dur > 50) {
+        longTasks++;
+        const name = threads.get(`${e.pid}:${e.tid}`) ?? '其他';
+        longBy[name] = Math.max(longBy[name] ?? 0, +dur.toFixed(1));
+      }
       longestTask = Math.max(longestTask, dur);
     }
   }
   void gcNames;
+  // 最長的幾個主執行緒任務裡花最多時間的事件（查原因用）。
+  const longDetail = traceEvents
+    .filter((e) => e.ph === 'X' && /RunTask$/.test(e.name) && e.dur > 35000 && threads.get(`${e.pid}:${e.tid}`) === 'CrRendererMain')
+    .sort((a, b) => b.dur - a.dur)
+    .slice(0, 3)
+    .map((t) => ({
+      ms: +(t.dur / 1000).toFixed(1),
+      inside: traceEvents
+        .filter((e) => e !== t && e.ph === 'X' && e.pid === t.pid && e.tid === t.tid && e.ts >= t.ts && e.ts + e.dur <= t.ts + t.dur && e.dur > 3000)
+        .sort((a, b) => b.dur - a.dur)
+        .slice(0, 8)
+        .map((e) => `${e.name} ${(e.dur / 1000).toFixed(1)}`),
+    }));
   report.raf = {
     seconds,
     frames: live.cpu.length,
@@ -465,9 +495,12 @@ try {
     maxTriangles: live.triangles,
     gc: { minor: gc.minor, major: gc.major, totalMs: +gc.totalMs.toFixed(1), maxMs: +gc.maxMs.toFixed(2) },
     longTasks,
+    longBy,
+    longDetail,
     longestTaskMs: +longestTask.toFixed(1),
     heapDeltaKiB: +((heapAfter - heapBefore) / 1024).toFixed(0),
   };
+  if (longDetail.length) console.log('主執行緒最長的任務：', JSON.stringify(longDetail));
   report.raf.long = live.long; // 超過 45 ms 的畫面間隔（從開始錄製起的秒數）
   report.raf.spikes = live.spikes.length;
   report.raf.spikeSample = live.spikes.slice(0, 40);
@@ -523,7 +556,7 @@ try {
 
   // 3. 同步吞吐量（高／中／低）。
   report.sync = {};
-  for (const q of skipSync ? [] : ['high', 'medium', 'low']) {
+  for (const q of skipSync ? [] : syncQualities) {
     await page.evaluate(`window.__shardwake.settings.set('quality', '${q}')`);
     await new Promise((r) => setTimeout(r, 1500));
     await page.evaluate(SYNC(60)); // 暖機
@@ -543,7 +576,7 @@ try {
       'high-scale0.75': { renderScale: '0.75' },
     };
     for (const [name, o] of Object.entries(cases)) {
-      await page.evaluate(`window.__shardwake.settings.update(${JSON.stringify({ quality: 'high', renderScale: 'auto', shadows: 'auto', bloom: 'auto', ...o })})`);
+      await page.evaluate(`window.__shardwake.settings.update(${JSON.stringify({ ...BASE_SETTINGS, quality: 'high', ...o })})`);
       await new Promise((r) => setTimeout(r, 1500));
       await page.evaluate(SYNC(60));
       const r = await page.evaluate(SYNC(syncFrames));
@@ -551,7 +584,7 @@ try {
       console.log(`拆解 ${name}：`, JSON.stringify(report.matrix[name]));
     }
   }
-  await page.evaluate(`window.__shardwake.settings.update({ quality: 'high', renderScale: 'auto', shadows: 'auto', bloom: 'auto' })`);
+  await page.evaluate(`window.__shardwake.settings.update(${JSON.stringify(BASE_SETTINGS)})`);
   if (report.encounter) {
     const m = await page.evaluate(`window.__perfEncounter`);
     report.encounter = { ...report.encounter, runs: m.runs, maxAlive: m.maxAlive, avgAlive: +(m.sum / Math.max(1, m.samples)).toFixed(1), maxElites: m.maxElites, maxPending: m.maxPending };

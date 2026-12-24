@@ -31,6 +31,8 @@ import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import type { QualityPreset, SmaaQuality } from '@/core/quality';
 import { LuminanceProbePass } from '@/fx/LuminanceProbe';
 import { GradeEffect } from '@/fx/GradeEffect';
+import { GpuTimer } from '@/fx/GpuTimer';
+import { offscreenUsage, type OffscreenUsage } from '@/fx/renderTargets';
 import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
 const TONE_MAPPING_MODES: Record<ToneMappingId, ToneMappingMode> = {
@@ -180,6 +182,8 @@ export class PostFX implements GameSystem {
   readonly composer: EffectComposer;
   readonly renderPass: RenderPass;
   readonly aberration = new PulseEnvelope();
+  /** 整條管線（陰影、場景、槍模、後處理）的 GPU 時間；預設關閉，動態解析度與效能測試使用時才開（M7-02）。 */
+  readonly gpuTimer: GpuTimer;
   /** 實際使用的 buffer 類型（HalfFloat 或退回 8 位元）。 */
   readonly frameBufferType: THREE.TextureDataType;
   /** 設定「畫面色差」。 */
@@ -210,6 +214,7 @@ export class PostFX implements GameSystem {
     const r = this.renderer;
     r.toneMapping = THREE.NoToneMapping;
     r.info.autoReset = false;
+    this.gpuTimer = new GpuTimer(r.getContext() as WebGL2RenderingContext);
     const halfFloatOk = r.extensions.has('EXT_color_buffer_half_float') || r.extensions.has('EXT_color_buffer_float');
     this.frameBufferType = halfFloatOk ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this.composer = new EffectComposer(r, { frameBufferType: this.frameBufferType, multisampling: 0, stencilBuffer: false });
@@ -350,6 +355,11 @@ export class PostFX implements GameSystem {
     this.aberration.add(strength, duration);
   }
 
+  /** 離屏緩衝的數量與記憶體估計；extra：管線以外的緩衝（例如陰影貼圖）。 */
+  offscreen(extra: readonly unknown[] = []): OffscreenUsage {
+    return offscreenUsage([this.composer, ...extra]);
+  }
+
   setSize(width: number, height: number): void {
     this.composer.setSize(width, height, false);
   }
@@ -361,7 +371,9 @@ export class PostFX implements GameSystem {
     this.caOffset.set(a, a);
     this.ca.offset = this.caOffset;
     this.renderer.info.reset();
+    this.gpuTimer.begin();
     this.composer.render(dt);
+    this.gpuTimer.end();
   }
 
   /**
@@ -376,6 +388,7 @@ export class PostFX implements GameSystem {
   }
 
   dispose(): void {
+    this.gpuTimer.dispose();
     this.composer.dispose();
   }
 }

@@ -27,7 +27,9 @@ import { MusicSystem } from '@/audio/music/MusicSystem';
 import { bindCameraPanel } from '@/camera/CameraPanel';
 import { CameraRig } from '@/camera/CameraRig';
 import { FREE_CAMERA_CONFIG, FreeCamera } from '@/camera/FreeCamera';
+import { setupBenchmark, type BenchmarkHandles } from '@/benchmark/setup';
 import { LOOP_CONFIG, VIEWPORT_CONFIG } from '@/core/config';
+import { DynamicResolution, targetFrameMs } from '@/core/dynamicResolution';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents, GameMode } from '@/core/events';
 import { Game, SystemOrder, type GameSystem } from '@/core/Game';
@@ -97,6 +99,7 @@ import { AbilitiesWidget } from '@/ui/hud/AbilitiesWidget';
 import { GrappleHintWidget, MessagesWidget, TextWidget, TimerWidget } from '@/ui/hud/InfoWidgets';
 import { VitalsWidget } from '@/ui/hud/VitalsWidget';
 import { WeaponWidget } from '@/ui/hud/WeaponWidget';
+import { BenchmarkScreen, benchmarkRow, type BenchmarkView } from '@/ui/menu/BenchmarkScreen';
 import { ControlsScreen } from '@/ui/menu/ControlsScreen';
 import { Menu } from '@/ui/menu/Menu';
 import { menuStatus, type MenuStatusState } from '@/ui/menu/menuStatus';
@@ -191,6 +194,7 @@ import { setupAccessibility } from '@/ui/a11y/setup';
 import './style.css';
 import './ui/hud.css';
 import './ui/menu.css';
+import './ui/menu/benchmark.css';
 import './ui/inventory/inventory.css';
 import './ui/skills/skills.css';
 import './ui/hub/hub.css';
@@ -274,12 +278,15 @@ async function boot(ui: BootUi): Promise<void> {
   // 遠裁切 900 m：場地對角線約 226 m，遠景巨構剪影在 380–520 m（M1-09）。
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
 
+  // 封面一律用高畫質的解析度，不受玩家設定影響。
+  const bootQuality = coverMode ? resolveQualityPreset('high') : settings.qualityPreset;
   const viewport = new Viewport({
     container: app,
     renderer,
     bus,
     config: VIEWPORT_CONFIG,
-    renderScale: settings.qualityPreset.renderScale,
+    pixelRatioCap: bootQuality.pixelRatioCap,
+    renderScale: bootQuality.renderScale,
   });
   viewport.addCamera(camera);
 
@@ -488,6 +495,9 @@ async function boot(ui: BootUi): Promise<void> {
   let missionHandles: (MissionHandles & GameSystem) | null = null;
   // 手雷與超載（M5-02；在 Boss 與遭遇戰之後建立，武器與裝備先以這個參考讀取）。
   let support: SupportHandles | null = null;
+  // 效能測試（M7-02）：進行中時不產生掉落與獎勵、不套用雲端存檔。
+  let benchmark: BenchmarkHandles | null = null;
+  const benchmarking = (): boolean => benchmark?.active ?? false;
   const health = new PlayerHealth({
     bus,
     stats: playerStats,
@@ -739,7 +749,10 @@ async function boot(ui: BootUi): Promise<void> {
     isPlayerEvading: () => health.evading,
     onDodge: (source, weaponId) => health.dodge(source, weaponId),
     // M3-03：掉落帶難度（稀有度權重）與難度的等級加成；精英固定用「精英」來源。
-    onLoot: (source, at, ctx) => loot.spawner.drop(source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus }),
+    onLoot: (source, at, ctx) => {
+      if (benchmarking()) return;
+      loot.spawner.drop(source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus });
+    },
     clearStatus: (t) => statusEffects.clearTarget(t),
     getCameraPosition: () => camera.position,
   });
@@ -958,6 +971,7 @@ async function boot(ui: BootUi): Promise<void> {
     },
     terminals: () => (currentDataLevel()?.data.id === TRAINING_GROUND_ID ? ENCOUNTER_TERMINALS : null),
     onReward: (rewards, at, ctx) => {
+      if (benchmarking()) return;
       for (let i = 0; i < rewards.rolls; i++) loot.spawner.drop(rewards.source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus });
     },
   });
@@ -1198,7 +1212,7 @@ async function boot(ui: BootUi): Promise<void> {
   panel.bindConfig(
     '核心/畫面',
     VIEWPORT_CONFIG,
-    { maxPixelRatio: { label: '像素比上限', min: 0.5, max: 3, step: 0.25, description: 'devicePixelRatio 上限，預設 1' } },
+    { maxPixelRatio: { label: '像素比硬上限', min: 0.5, max: 4, step: 0.25, description: '開發用；玩家的上限在「視覺/畫質預設」與設定頁的「解析度」' } },
     { onChange: () => viewport.refresh() },
   );
   const settingsCopy: Settings = { ...settings.value };
@@ -1398,9 +1412,35 @@ async function boot(ui: BootUi): Promise<void> {
     warmupRunning = p;
     return p;
   };
+  // ── 解析度（M7-02）：畫質的像素比上限 × 渲染比例 × 動態解析度的倍率。──
+  const dynamicResolution = new DynamicResolution();
+  const applyResolution = (): void => {
+    const q = qualityPreset();
+    viewport.setResolution(q.pixelRatioCap, q.renderScale * dynamicResolution.scale);
+  };
+  const resolutionText = (): string => {
+    const d = viewport.drawSize;
+    const p = { width: d.width, height: d.height, screenWidth: d.screenWidth, screenHeight: d.screenHeight };
+    const scale = dynamicResolution.scale;
+    return scale < 1 ? t('settings.drawSizeScaled', { ...p, percent: Math.round(scale * 100) }) : t('settings.drawSize', p);
+  };
+  let targetMs = targetFrameMs(settings.get('targetFps'));
+  postfx.gpuTimer.enabled = targetMs !== null;
+  const onGpuTime = (ms: number, tag: number): void => {
+    if (benchmark?.active) benchmark.runner.gpuSample(ms, tag);
+    else if (game.mode === 'playing' && !sceneFlow.busy) dynamicResolution.sample('gpu', ms);
+  };
+  /** 每畫面開始時（繪製之前改尺寸，畫面不會閃）。 */
+  const updateResolution = (dt: number): void => {
+    postfx.gpuTimer.poll(onGpuTime);
+    if (targetMs === null || benchmarking() || game.mode !== 'playing' || sceneFlow.busy || postfx.holdFrames) return;
+    if (!postfx.gpuTimer.supported) dynamicResolution.sample('interval', dt * 1000);
+    // 有預警中的攻擊時不調整：重新配置緩衝可能讓那個畫面慢一點。
+    if (dynamicResolution.update(dt, targetMs, (enemies.visuals?.telegraphs.count ?? 0) > 0)) applyResolution();
+  };
   const applyQuality = (): void => {
     const q = qualityPreset();
-    viewport.setRenderScale(q.renderScale);
+    applyResolution();
     lighting.applyQuality(q);
     postfx.applyQuality(q);
     // M4-01：貼圖解析度、anisotropy 與細節層；以新解析度在背景重新生成，完成後預熱（上傳）。
@@ -1408,7 +1448,14 @@ async function boot(ui: BootUi): Promise<void> {
     void warmup('切換畫質');
   };
   settings.onChange((s, changed) => {
-    if (changed.some((k) => (QUALITY_SETTING_KEYS as readonly string[]).includes(k))) applyQuality();
+    if (changed.includes('targetFps')) {
+      targetMs = targetFrameMs(s.targetFps);
+      postfx.gpuTimer.enabled = targetMs !== null;
+    }
+    if (changed.includes('targetFps') || changed.some((k) => (QUALITY_SETTING_KEYS as readonly string[]).includes(k))) dynamicResolution.reset();
+    // 只改解析度時不需要重新生成貼圖與預熱。
+    if (changed.some((k) => k !== 'resolution' && k !== 'renderScale' && (QUALITY_SETTING_KEYS as readonly string[]).includes(k))) applyQuality();
+    else if (changed.some((k) => k === 'resolution' || k === 'renderScale' || k === 'targetFps')) applyResolution();
     if (changed.includes('brightness')) postfx.setExposureEv(s.brightness);
     if (changed.includes('chromaticAberration')) {
       postfx.aberrationEnabled = s.chromaticAberration;
@@ -1460,6 +1507,7 @@ async function boot(ui: BootUi): Promise<void> {
       applyQuality,
       warmup: () => void warmup('手動'),
       getWarmupReport: () => warmupReport,
+      getResolutionText: resolutionText,
     }),
   );
 
@@ -1691,7 +1739,7 @@ async function boot(ui: BootUi): Promise<void> {
       const s = statusState;
       s.mode = game.mode;
       s.pauseReason = game.pauseReason;
-      s.needsRelock = lockFlow.needsRelock && !panel.isOpen;
+      s.needsRelock = lockFlow.needsRelock && !panel.isOpen && !benchmarking();
       s.lockError = lockFlow.error;
       s.lockCooldown = pointerLock.inCooldown;
       s.storagePersistent = storage.isPersistent;
@@ -1708,7 +1756,7 @@ async function boot(ui: BootUi): Promise<void> {
     save: saveSystem,
     storage,
     panelOpen: panel.isOpen,
-    canApply: () => !(levels.current instanceof MissionLevel) && !sceneFlow.busy,
+    canApply: () => !(levels.current instanceof MissionLevel) && !sceneFlow.busy && !benchmarking(),
     message: (text, opts) => hudMessages.push(text, opts),
   });
   platform.attachMenu(menu);
@@ -1751,8 +1799,20 @@ async function boot(ui: BootUi): Promise<void> {
     audioLocked: () => audio.status === 'locked',
     message: (text, opts) => hudMessages.push(text, opts),
   });
+  // 效能測試（M7-02）的結果與「開始」按鈕；流程在場景切換建立之後接上（下方 setupBenchmark）。
+  const benchmarkView: BenchmarkView = {
+    get result() {
+      return benchmark?.view.result ?? null;
+    },
+    get notice() {
+      return benchmark?.view.notice ?? '';
+    },
+    blocked: () => (benchmark ? benchmark.view.blocked() : t('bench.blocked.busy')),
+    start: () => benchmark?.view.start(),
+  };
+  menu.register(new BenchmarkScreen(benchmarkView));
   const settingsScreen = menu.register(
-    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, extraPages: [...accessibility.pages, { label: t('settings.tab.save'), page: savePage }] }),
+    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, drawSizeText: resolutionText, pageExtras: [benchmarkRow(benchmarkView, () => void menu.open('benchmark'))], extraPages: [...accessibility.pages, { label: t('settings.tab.save'), page: savePage }] }),
   ) as SettingsScreen;
   const controlsScreen = menu.register(new ControlsScreen({ bindings })) as ControlsScreen;
   menu.register(new HelpScreen(bindings));
@@ -2278,7 +2338,7 @@ async function boot(ui: BootUi): Promise<void> {
     // 返回標題：下一次開始是新的一局。
     if (to === 'title' && (from === 'playing' || from === 'paused')) restartTraining();
     if (to === 'title' && inventoryWarm++ === 0) prewarmInventory();
-    if (to === 'playing' && from === 'title' && firstStart && HUD_CONFIG.messages.pauseHintDuration > 0) {
+    if (to === 'playing' && from === 'title' && firstStart && !benchmarking() && HUD_CONFIG.messages.pauseHintDuration > 0) {
       firstStart = false;
       hudMessages.push(t('hud.msg.pauseHint', { key: bindings.labelFor('pause') }), { key: 'pauseHint', duration: HUD_CONFIG.messages.pauseHintDuration });
     }
@@ -2295,9 +2355,32 @@ async function boot(ui: BootUi): Promise<void> {
 
   // 遊玩中未鎖定（開過調參面板）時點擊畫面重新鎖定；選單與調參面板內的點擊不處理（選單按鈕自己處理開始／繼續）。
   app.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || game.mode !== 'playing') return;
+    if (e.button !== 0 || game.mode !== 'playing' || benchmarking()) return;
     if ((e.target as Element | null)?.closest('.sw-debug, .sw-menu')) return;
     void lockFlow.click();
+  });
+  // ── 效能測試（M7-02）──────────────────────────────────
+  benchmark = setupBenchmark({
+    container: app,
+    ...{ game, bus, renderer, postfx, viewport, settings, input, sceneFlow, weapons, health, audio, player },
+    save: saveSystem,
+    ammo: ammoPools,
+    encounters: encounterHandles.encounters,
+    boss: bossHandles,
+    resetScene: restartTraining,
+    resetResolution: () => {
+      if (dynamicResolution.reset()) applyResolution();
+    },
+    panelOpen: () => panel.isOpen,
+    unavailable: () => coverMode || vfx !== null || input.hasFrameSource,
+    onDone: (outcome) => {
+      postfx.gpuTimer.enabled = targetMs !== null;
+      if (!menu.isOpen) return;
+      menu.open('settings');
+      settingsScreen.showPage('display');
+      if (outcome.ok) menu.open('benchmark');
+    },
+    version: GAME_VERSION,
   });
   // ── 錯誤處理（M1-16）───────────────────────────────────
   // 遊戲迴圈的例外防護：偶發錯誤記錄後繼續，連續 3 個畫面出錯才停止並顯示錯誤畫面（不會凍結在最後一個畫面）。
@@ -2328,6 +2411,7 @@ async function boot(ui: BootUi): Promise<void> {
       oldEnv?.dispose();
       viewmodel.scene.environment = scene.environment;
       contextLost = false;
+      postfx.gpuTimer.restore();
       if (errorScreen.kind === 'contextLost') errorScreen.hide();
       hudMessages.push(t('hud.msg.contextRestored'), { key: 'context', tone: 'good' });
       warmup('恢復').catch((err: unknown) => console.warn('[shardwake] 恢復後預熱失敗', err));
@@ -2383,6 +2467,7 @@ async function boot(ui: BootUi): Promise<void> {
             startEncounter: startMissionEncounter,
           },
         },
+        ...{ benchmark, dynamicResolution },
         ...{ endgame, workshop: { ...workshop, screen: workshopScreen }, platform },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
@@ -2460,12 +2545,17 @@ async function boot(ui: BootUi): Promise<void> {
   bus.on('level:loaded', () => {
     if (!sceneFlow.busy) void warmup('關卡');
   });
+  let lastFrameAt = 0;
   renderer.setAnimationLoop((now: number) => {
     if (contextLost) return;
     frameGuard.run(() => {
       stats.beginFrame();
       panel.beginFrame();
+      benchmark?.runner.beginFrame(now);
+      updateResolution(lastFrameAt > 0 ? (now - lastFrameAt) / 1000 : 0);
+      lastFrameAt = now;
       game.frame(now);
+      benchmark?.runner.endFrame(now);
     });
   });
 

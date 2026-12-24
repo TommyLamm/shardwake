@@ -57,6 +57,10 @@
 //               擊殺只算一次、背包 5 個模組欄、重新整理後裝備仍在；著色器程式數不增加。有 --shots 時存下 M5-02-*.png。
 //   music       M5-06：按鍵解鎖後播放選單音樂 → 開始遊玩換曲 → 強度事件進入／離開交戰層 → Boss 戰換曲與變奏 → 爆炸時避讓 →
 //               暫停、隱藏、音樂音量 0 停止排程與恢復；排程沒有略過或丟棄、節點數有上限；離線渲染每首樂曲：音訊 CPU < 3%、沒有斷音與破音。
+//   ultra       M7-02：四個畫質輪兩圈再回到高（著色器程式數與 GPU 貼圖穩定、繪製尺寸與陰影貼圖正確）；像素比 1、1.25、1.5、2 的「原生」都畫滿
+//               實體像素；極致 4K 的離屏緩衝在上限內；設定頁顯示實際繪製尺寸；極致下切換關卡 6 次（--ultra-travels 24 = 完整版），GPU 貼圖與幾何回到基準。
+//   benchmark   M7-02：從設定頁開始效能測試（縮短版）→ 五個場景的結果卡與可複製的文字；Esc 取消；兩種結束都回到錨點站原位，存檔、背包、
+//               備彈、等級與 Boss 紀錄不變；不在錨點站時停用；沒有 GPU 計時器時改用同步量測。有 --shots 時存下 M7-02-*.png。
 //   gamepad     M5-07：假的 navigator.getGamepads，只用手把走完標題、設定（舒適預設、色盲模式）、背包裝備、技能樹、軍需官、倉庫、
 //               按鍵配置、操作說明、任務終端 → 任務 → 結算 → 錨點站、工坊重鑄、深潛第 1 → 2 層（換生態區）；拔除手把後暫停並切回鍵鼠。有 --shots 時存下 M5-07-*.png。
 //   endgame     M5-03：新存檔只有難度 1 → 完成任務解鎖難度 2 → 深潛兩層後撤離（獎金池只發放一次）→ 工坊重鑄、注入、強化
@@ -3584,6 +3588,169 @@ try {
       if (kept?.values?.hudScale !== 1.1 || kept.values.colorBlindMode === 'protan') throw new Error(`離開後設定改變：${after}`);
       if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
       return `換特效、時間點、背景、色調檔、灰階與色盲模擬、Boss 場地都可用；離開後照常開機，儲存內容不變`;
+    });
+
+    // M7-02：極致畫質與解析度。
+    await scenario('ultra', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      const size = (width, height, deviceScaleFactor) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+      const settle = async () => {
+        await sleep(200);
+        await page.evaluate(`__shardwake.library.whenReady().then(() => __shardwake.warmup('測試')).then(() => true)`);
+      };
+      await page.evaluate(`(__shardwake.panel.close(), __shardwake.game.start(), true)`);
+      const state = `(() => { const sw = __shardwake; const c = sw.renderer.domElement; const i = sw.renderer.info; return { draw: sw.viewport.drawSize, canvas: [c.width, c.height], programs: i.programs.length, textures: i.memory.textures, geometries: i.memory.geometries, shadow: sw.lighting.sun.shadow.mapSize.x, within: sw.library.stats().withinBudget, off: sw.postfx.offscreen([sw.lighting.sun.shadow.map]) }; })()`;
+      // 1. 四個畫質輪兩圈再回到高：第二圈的著色器程式數與第一圈相同。
+      await size(1280, 720, 1.5);
+      const laps = [];
+      for (let lap = 0; lap < 2; lap++) {
+        for (const q of ['low', 'medium', 'high', 'ultra', 'high']) {
+          await page.evaluate(`(__shardwake.settings.set('quality', '${q}'), true)`);
+          await settle();
+          laps.push({ q, ...(await page.evaluate(state)) });
+        }
+      }
+      for (const s of laps) {
+        const want = s.q === 'low' ? 0.67 : s.q === 'medium' ? 0.85 : s.q === 'ultra' ? 1.5 : 1;
+        if (Math.abs(s.canvas[0] - 1280 * want) > 1 || s.canvas[0] !== s.draw.width || s.canvas[1] !== s.draw.height) throw new Error(`${s.q} 的繪製尺寸 ${s.canvas}，預期寬 ${1280 * want}`);
+        if (!s.within) throw new Error(`${s.q} 的程序貼圖超出預算`);
+      }
+      if (laps[3].shadow !== 4096 || laps[4].shadow !== 2048) throw new Error(`陰影貼圖 ${laps[3].shadow}／${laps[4].shadow}`);
+      const programs = laps.map((s) => s.programs);
+      if (programs[9] !== programs[4] || programs[8] !== programs[3]) throw new Error(`著色器程式數沒有回到第一圈的值：${programs}`);
+      if (laps[9].textures !== laps[4].textures) throw new Error(`GPU 貼圖數 ${laps[4].textures} → ${laps[9].textures}`);
+      // 2. 原生解析度：各種像素比都畫滿實體像素。
+      await page.evaluate(`(__shardwake.settings.update({ quality: 'high', resolution: 'native' }), true)`);
+      const native = [];
+      for (const dpr of [1, 1.25, 1.5, 2]) {
+        await size(Math.round(1920 / dpr), Math.round(1080 / dpr), dpr);
+        await sleep(300);
+        const { canvas } = await page.evaluate(state);
+        if (Math.abs(canvas[0] - 1920) > 1 || Math.abs(canvas[1] - 1080) > 1) throw new Error(`像素比 ${dpr}：畫布 ${canvas}`);
+        native.push(`${dpr}→${canvas.join('×')}`);
+      }
+      // 3. 極致 4K 的離屏緩衝總量。
+      await page.evaluate(`(__shardwake.settings.update({ quality: 'ultra', resolution: 'auto' }), true)`);
+      await size(1920, 1080, 2);
+      await settle();
+      const k4 = await page.evaluate(state);
+      if (k4.canvas[0] !== 3840 || !k4.off.withinBudget) throw new Error(`4K：${JSON.stringify(k4)}`);
+      if (shotsDir) saveShot('M7-02-ultra-4k.png', await page.screenshot());
+      // 4. 設定頁：實際繪製尺寸。
+      await page.evaluate(`(__shardwake.game.pause('user'), __shardwake.menu.open('settings'), __shardwake.settingsScreen.showPage('display'), true)`);
+      await sleep(300);
+      const text = await page.evaluate(`document.querySelector('.sw-set-drawsize')?.textContent ?? ''`);
+      if (!/3840 × 2160.*3840 × 2160/.test(text)) throw new Error(`繪製尺寸文字：${text}`);
+      await size(1280, 720, 1);
+      await sleep(300);
+      if (shotsDir) saveShot('M7-02-settings.png', await page.screenshot());
+      await page.evaluate(`(__shardwake.game.resume(), true)`);
+      // 5. 極致下切換關卡：GPU 貼圖與幾何回到基準。每次約 7 秒（2048 px 貼圖重新生成），平常切換 6 次；--ultra-travels 24 = 完整的 20 次以上。
+      const travels = Math.max(6, Number(opt('ultra-travels', 6)));
+      const mem = await page.evaluate(`(async () => {
+        const sw = __shardwake;
+        const i = sw.renderer.info.memory;
+        const out = [];
+        for (let n = 0; n < ${travels}; n++) {
+          await sw.hub.travel(n % 2 ? 'hub' : 'training');
+          if (n % 2) out.push([i.textures, i.geometries]);
+        }
+        return out;
+      })()`);
+      const [base, last] = [mem[1], mem.at(-1)];
+      if (last[0] !== base[0] || last[1] > base[1]) throw new Error(`切換 ${travels} 次後 GPU 貼圖／幾何 ${base} → ${last}`);
+      // 同一個瀏覽器設定檔的下一個情境用預設畫質。
+      await page.evaluate(`(__shardwake.settings.reset(['quality', 'resolution']), true)`);
+      const errs = realErrors(page);
+      await page.close();
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `著色器 ${programs.join('、')}；原生 ${native.join('、')}；4K 離屏緩衝 ${k4.off.mib.toFixed(0)} MiB；切換 ${travels} 次貼圖／幾何 ${base} → ${last}`;
+    });
+
+    // M7-02：遊戲內效能測試（縮短版）。
+    await scenario('benchmark', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      const store = `JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith('shardwake:')).sort())`;
+      const live = `(() => { const sw = __shardwake; const b = sw.loot.backpack; return JSON.stringify({ items: b.items.length, equipped: b.equipped, credits: b.credits, shards: b.shards, slots: sw.weapons.slots.map((w) => w?.def.id ?? null), ammo: sw.ammoPools.amounts, level: sw.progression.progression.level, bosses: JSON.parse(sw.save.snapshotJson()).bosses }); })()`;
+      await page.evaluate(`(() => {
+        const sw = __shardwake;
+        sw.panel.close();
+        sw.game.start();
+        for (let i = 0; i < 3; i++) sw.loot.takeWeapon(sw.loot.generate({ level: 8, seed: 40 + i }), true);
+        sw.loot.backpack.addCredits?.(500);
+        sw.ammoPools.amounts.heavy = 3;
+        Object.assign(sw.benchmark.config, { warm: 0.5, record: 1.2, sync: 0.5 });
+        return true;
+      })()`);
+      await sleep(1500);
+      await page.evaluate(`(__shardwake.player.teleport({ x: 2, y: 0, z: 10 }, 0.5, 0), true)`);
+      await sleep(400);
+      await page.evaluate(`(__shardwake.game.pause('user'), __shardwake.save.save('test'), true)`);
+      const before = { store: await page.evaluate(store), live: await page.evaluate(live), pos: await page.evaluate(`[__shardwake.player.position.x, __shardwake.player.position.z]`) };
+      const openPage = `(__shardwake.menu.open('settings'), __shardwake.settingsScreen.showPage('display'), true)`;
+      const startBtn = `[...document.querySelectorAll('.sw-set-row[data-key="benchmark"] button')].find((b) => b.textContent === '開始測試')`;
+      const same = async (what) => {
+        await page.evaluate(`(__shardwake.save.flush('test'), true)`);
+        const now = { store: await page.evaluate(store), live: await page.evaluate(live) };
+        if (now.live !== before.live) throw new Error(`${what}後進度改變：${before.live} → ${now.live}`);
+        if (now.store !== before.store) throw new Error(`${what}後儲存內容改變`);
+        const s = await page.evaluate(`(() => { const sw = __shardwake; return { here: sw.hub.flow.here, mode: sw.game.mode, invulnerable: sw.health.config.invulnerable, immortal: sw.boss.system.config.immortal, source: sw.input.hasFrameSource, suspended: sw.save.suspended, enemies: sw.enemies.count, pos: [sw.player.position.x, sw.player.position.z] }; })()`);
+        if (s.here !== 'hub' || s.mode !== 'paused' || s.invulnerable || s.immortal || s.source || s.suspended || s.enemies) throw new Error(`${what}後沒有還原：${JSON.stringify(s)}`);
+        if (Math.hypot(s.pos[0] - before.pos[0], s.pos[1] - before.pos[1]) > 0.1) throw new Error(`${what}後玩家位置 ${s.pos}，原本 ${before.pos}`);
+      };
+      // 1. 從設定頁按「開始測試」跑完五個場景。
+      await page.evaluate(openPage);
+      await sleep(200);
+      await page.evaluate(`(${startBtn}.click(), true)`);
+      const shots = {};
+      for (;;) {
+        const s = await page.evaluate(`({ active: __shardwake.benchmark.active, title: document.querySelector('.sw-bench-bar strong').textContent, status: document.querySelector('.sw-bench-bar .sw-num').textContent })`);
+        if (!s.active) break;
+        if (shotsDir && s.status.includes('量測中') && !shots[s.title]) {
+          shots[s.title] = true;
+          saveShot(`M7-02-bench-${Object.keys(shots).length}.png`, await page.screenshot());
+        }
+        await sleep(100);
+      }
+      await sleep(400);
+      const r = await page.evaluate(`({ r: __shardwake.benchmark.view.result, notice: __shardwake.benchmark.view.notice, menu: document.documentElement.dataset.swMenu, rows: document.querySelectorAll('.sw-bench-table tbody tr').length, text: document.querySelector('.sw-bench-text')?.value ?? '' })`);
+      if (!r.r || r.r.scenes.length !== 5 || r.menu !== 'benchmark' || r.rows !== 5) throw new Error(`沒有結果：${JSON.stringify(r)}`);
+      for (const s of r.r.scenes) if (!(s.interval.n > 20 && s.cpu.mean > 0 && (s.gpu ?? s.sync)?.mean > 0)) throw new Error(`${s.name}：${JSON.stringify(s)}`);
+      if (!r.text.startsWith('SHARDWAKE 效能測試') || r.text.split('\n').length < 9) throw new Error(r.text);
+      if (shotsDir) saveShot('M7-02-benchmark.png', await page.screenshot());
+      await same('測試');
+      // 2. 中途按 Esc 取消。
+      await page.evaluate(`(__shardwake.benchmark.view.start(), true)`);
+      await page.waitFor(`document.querySelector('.sw-bench-bar .sw-num').textContent.includes('量測中')`, { timeout: 30000 });
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'Escape', key: 'Escape' });
+      await page.waitFor(`!__shardwake.benchmark.active`, { timeout: 30000 });
+      await sleep(300);
+      const notice = await page.evaluate(`document.querySelector('.sw-set-row[data-key="benchmark"] .sw-set-hint').textContent`);
+      if (!notice.includes('取消')) throw new Error(`取消後的說明：${notice}`);
+      await same('取消');
+      // 3. 不在錨點站：按鈕停用並寫明原因。
+      await page.evaluate(`__shardwake.hub.travel('training').then(() => true)`);
+      await page.evaluate(openPage);
+      await sleep(300);
+      const away = await page.evaluate(`({ off: ${startBtn}.disabled, why: document.querySelector('.sw-set-row[data-key="benchmark"] .sw-set-hint').textContent })`);
+      if (!away.off || !away.why.includes('錨點站')) throw new Error(JSON.stringify(away));
+      const errs = realErrors(page);
+      await page.close();
+      // 4. 瀏覽器沒有 GPU 計時器：改用同步量測，結果仍完整。
+      const p2 = await browser.newPage('about:blank');
+      await p2.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `{ const get = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return n.startsWith('EXT_disjoint') ? null : get.call(this, n); }; }`,
+      });
+      await p2.send('Page.navigate', { url: `${server.url}#debug&nolock` });
+      await p2.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      const sync = await p2.evaluate(`(__shardwake.panel.close(), __shardwake.benchmark.run({ warm: 0.3, record: 0.8, sync: 0.6 }, __shardwake.benchmark.scenes.slice(0, 1)).then((o) => ({ ok: o.ok, s: o.result?.scenes[0], text: document.querySelector('.sw-bench-text')?.value ?? '', mode: __shardwake.game.mode })))`);
+      if (!sync.ok || sync.s.gpu !== null || !(sync.s.sync.mean > 0) || !sync.text.includes('同步量測') || sync.mode !== 'title') throw new Error(`同步量測：${JSON.stringify(sync)}`);
+      errs.push(...realErrors(p2));
+      await p2.close();
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `五個場景 GPU ${r.r.scenes.map((s) => (s.gpu ? s.gpu.mean.toFixed(1) : '—')).join('、')} ms；取消、錨點站外停用、同步量測都正常；存檔與進度不變`;
     });
 
     await scenario('demo', async () => {

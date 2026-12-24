@@ -9,6 +9,7 @@
 //   save.flush('pause');                            // 暫停、離開頁面、離開任務：立即寫入
 //   save.update(realDt, playing);                   // 每畫面（累計遊玩時間、到時寫入、定時自動存檔）
 //   save.subscribe((e) => …);                       // 狀態與事件（已存檔、失敗、讀檔來源）
+//   save.suspend(); … save.resume();                // 效能測試（M7-02）：期間的變化都不算，結束時整份還原
 //
 // 儲存不可用（localStorage 不存在、丟例外、配額已滿）時遊戲照常進行：資料留在記憶體，status 說明原因，不丟例外。
 // 讀到較新格式的存檔或無法保留損毀資料時進入保護模式：本次不寫入，避免覆蓋玩家資料。
@@ -191,6 +192,12 @@ export class SaveSystem {
   private playDirty = false;
   private pendingReason = '';
   private loaded = false;
+  /** suspend() 當時的完整進度（JSON）；沒有暫停時 null。 */
+  private frozen: string | null = null;
+  /** 暫停前最後一次寫入失敗：恢復後要再試。 */
+  private frozenDirty = false;
+  /** resume() 之後略過幾個畫面的 request()：各系統以版本號偵測變更，會把還原誤認成新的變更。 */
+  private settling = 0;
 
   constructor(options: SaveSystemOptions) {
     this.storage = options.storage;
@@ -407,20 +414,56 @@ export class SaveSystem {
     this._status.dirty = true;
   }
 
+  /** 是否暫停中（效能測試）。 */
+  get suspended(): boolean {
+    return this.frozen !== null;
+  }
+
+  /**
+   * 暫停存檔（M7-02 效能測試）：先把目前進度寫入，之後的變更、定時存檔、匯入與刪除都不動作，直到 resume()。
+   * 頁面在暫停中關閉也沒有影響：存檔停在暫停前的內容。
+   */
+  suspend(): void {
+    if (this.frozen !== null) return;
+    this.flush('suspend');
+    this.frozen = this.snapshotJson();
+    this.frozenDirty = this._status.dirty;
+  }
+
+  /** 結束暫停：所有參與者（背包、裝備、晶幣、備彈、紀錄、技能…）還原成 suspend() 當時的內容；不寫入。 */
+  resume(): void {
+    const json = this.frozen;
+    if (json === null) return;
+    this.frozen = null;
+    const r = parseText(json, { ...this.parseOptions, now: this.now() });
+    if (r.kind === 'ok') {
+      this._data = r.data;
+      while (this._data.equipped.weapons.length < this.weaponSlots) this._data.equipped.weapons.push(null);
+      this.applyAll('load');
+    } else console.error('[shardwake] 無法還原暫停前的進度', r);
+    this._status.dirty = this.frozenDirty;
+    this.playDirty = false;
+    this.sinceAutosave = 0;
+    this.settling = 3;
+  }
+
   /** 標記內容已改變；節流後（minInterval）寫入。 */
   request(reason: string): void {
+    if (this.frozen !== null || this.settling > 0) return;
     this.markDirty(reason);
   }
 
   /** 有變更（或遊玩時間增加）時立即寫入；回傳寫入結果（沒有需要寫入時 null）。 */
   flush(reason: string): SaveWriteResult | null {
+    if (this.frozen !== null) return null;
     if (!this._status.dirty && !this.playDirty) return null;
     return this.save(reason);
   }
 
   /** 每畫面呼叫：累計遊玩時間、節流寫入、定時自動存檔。 */
   update(realDt: number, playing: boolean): void {
-    if (!(realDt > 0)) return;
+    if (!(realDt > 0) || this.frozen !== null) return;
+    if (this.settling > 0) this.settling--;
     this.sinceSave += realDt;
     if (playing) {
       this._data.profile.playTime += realDt;
@@ -434,6 +477,7 @@ export class SaveSystem {
   /** 收集目前狀態並立即寫入（主存檔前先把上一份完好的存檔移到備份）。永遠不丟例外。 */
   save(reason = 'manual'): SaveWriteResult {
     const st = this._status;
+    if (this.frozen !== null) return { ok: false, persistent: false, bytes: 0, error: '存檔暫停中' };
     this.sinceSave = 0;
     this.sinceAutosave = 0;
     for (const p of this.participants) {
@@ -538,6 +582,7 @@ export class SaveSystem {
 
   /** 目前進度的存檔 JSON（先收集最新狀態；不寫入）。雲端存檔（M5-05）上傳與比較用。 */
   snapshotJson(): string {
+    if (this.frozen !== null) return this.frozen;
     for (const p of this.participants) {
       try {
         p.write(this._data);
@@ -562,6 +607,7 @@ export class SaveSystem {
    */
   importString(text: string): { ok: true; items: number } | { ok: false; error: string } {
     if (!this.enabled) return { ok: false, error: '開發模式不使用存檔' };
+    if (this.frozen !== null) return { ok: false, error: '效能測試進行中，結束後再匯入' };
     if (this._status.kind === 'protected') return { ok: false, error: '目前處於存檔保護模式，不能匯入（請先匯出原始資料或刪除存檔）' };
     let json: string;
     try {
@@ -584,6 +630,7 @@ export class SaveSystem {
 
   /** 刪除存檔（主存檔、備份、損毀紀錄），以新存檔重新開始並立即寫入。保護模式也會解除。 */
   deleteSave(): void {
+    if (this.frozen !== null) return;
     if (this.enabled) {
       this.storage.remove(SAVE_KEY);
       this.storage.remove(SAVE_BACKUP_KEY);

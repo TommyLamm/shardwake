@@ -87,7 +87,7 @@ try {
       qualities: {},
     };
     console.log(`#${run} ${gpu}：載入 ${row.bootReadyMs} ms（牆鐘 ${wall} ms）、長任務 ${row.bootLongTasks} 個、最長 ${row.bootLongestTaskMs} ms；初始（${quality0}）${JSON.stringify(row.initial)}`);
-    for (const q of ['low', 'medium', 'high']) {
+    for (const q of ['low', 'medium', 'high', 'ultra']) {
       const before = await page.evaluate(`window.__probe.longTasks.length`);
       const tq = Date.now();
       await page.evaluate(`__shardwake.settings.set('quality', ${JSON.stringify(q)})`);

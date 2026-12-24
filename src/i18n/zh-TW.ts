@@ -4,9 +4,11 @@
 // - 設定項目（setting.<SettingsKey>）、設定說明（settingHint.<SettingsKey>）與動作（action.<Action>）的完整性由單元測試檢查。
 // - 調參面板（開發用）與主控台訊息不在此表。
 
+import { ZH_TW_BENCH } from '@/i18n/zh-TW.bench';
 import { ZH_TW_PLATFORM } from '@/i18n/zh-TW.platform';
 
 export const ZH_TW = {
+  ...ZH_TW_BENCH,
   ...ZH_TW_PLATFORM,
   // ── 遊戲 ───────────────────────────────────────────────
   'game.title': '碎晶航跡',
@@ -92,7 +94,9 @@ export const ZH_TW = {
   'setting.musicVolume': '音樂音量',
   'setting.brightness': '畫面亮度',
   'setting.quality': '畫質',
+  'setting.resolution': '解析度',
   'setting.renderScale': '渲染比例',
+  'setting.targetFps': '目標幀率',
   'setting.shadows': '陰影',
   'setting.bloom': 'Bloom 光暈',
   'setting.showFps': '顯示 FPS',
@@ -124,7 +128,9 @@ export const ZH_TW = {
   'settingHint.uiVolume': '選單與介面',
   'settingHint.musicVolume': '背景音樂；0% 時完全停止演奏',
   'settingHint.brightness': '曝光補償；0 為預設，每 +1 EV 亮一倍',
-  'settingHint.quality': '低：67% 無陰影無 Bloom；中：85%；高：100%',
+  'settingHint.quality': '低：67% 無陰影無 Bloom；中：85%；高：100%；極致：高 DPI 螢幕最高 2 倍像素，適合中高階獨立顯示卡',
+  'settingHint.resolution': '自動：跟隨畫質；原生：螢幕的實體像素；節省：較低的解析度，放大顯示',
+  'settingHint.targetFps': '跟不上時自動降低解析度（最低 70%），不改變畫質等級',
   'settingHint.renderScale': '「跟隨畫質」時使用畫質預設的比例',
   'settingHint.shadows': '方向光陰影',
   'settingHint.bloom': '發光處的光暈',
@@ -135,6 +141,10 @@ export const ZH_TW = {
   'option.low': '低',
   'option.medium': '中',
   'option.high': '高',
+  'option.ultra': '極致',
+  'option.native': '原生',
+  'option.saver': '節省',
+  'option.resolution.auto': '自動',
   'option.auto': '跟隨畫質',
   'option.all': '全部',
   'option.uncommon': '精良以上',

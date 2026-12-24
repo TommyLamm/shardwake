@@ -201,6 +201,17 @@ export async function runWarmup(options: WarmupOptions): Promise<WarmupReport> {
     uploadMs += tail;
     maxUploadSliceMs = Math.max(maxUploadSliceMs, tail);
     await Promise.all(compiling);
+    // M7-02：three 在程式第一次被畫到時才查詢編譯紀錄與 uniform 位置；查詢會等瀏覽器的繪圖執行緒做完手上的工作，
+    // 戰鬥中（尤其 4K）一次卡 40 ms 以上。在這裡先查完，結果由 three 快取，已查過的不花時間。
+    s0 = performance.now();
+    for (const p of renderer.info.programs ?? []) {
+      p.getUniforms();
+      p.getAttributes();
+      if (slice > 0 && performance.now() - s0 >= slice) {
+        await yieldTask();
+        s0 = performance.now();
+      }
+    }
   } finally {
     renderer.setRenderTarget(prevTarget);
     proxies.clear();

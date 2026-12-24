@@ -545,7 +545,7 @@ describe('畫質覆寫（渲染比例、陰影、Bloom）', () => {
       renderScale: 'auto',
       shadows: 'auto',
     });
-    expect(QUALITY_SETTING_KEYS).toEqual(['quality', 'renderScale', 'shadows', 'bloom']);
+    expect(QUALITY_SETTING_KEYS).toEqual(['quality', 'resolution', 'renderScale', 'shadows', 'bloom']);
   });
 
   it('auto 時等於畫質預設；覆寫個別欄位', () => {

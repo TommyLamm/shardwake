@@ -15,8 +15,8 @@ export interface SettingItem {
   format?: ValueFormat;
   /** 控制項（預設：數字 → slider、布林 → toggle、選項 ≤ 4 → choice、其他 → select）。 */
   control?: ControlKind;
-  /** 額外顯示：靈敏度旁的 cm/360。 */
-  extra?: 'cm360';
+  /** 額外顯示：靈敏度旁的 cm/360、解析度下方的實際繪製尺寸。 */
+  extra?: 'cm360' | 'drawSize';
 }
 
 export interface SettingsPage {
@@ -47,7 +47,9 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       { key: 'fovHorizontal', format: 'degrees' },
       { key: 'brightness', format: 'ev' },
       { key: 'quality' },
+      { key: 'resolution', extra: 'drawSize' },
       { key: 'renderScale', control: 'select' },
+      { key: 'targetFps', control: 'select' },
       { key: 'shadows' },
       { key: 'bloom' },
       { key: 'showFps' },
@@ -182,11 +184,11 @@ export function snapToStep(key: SettingsKey, value: number): number {
   return Math.min(spec.max, Math.max(spec.min, Number(snapped.toFixed(Math.max(d, 2) + 2))));
 }
 
-/** 列舉選項的顯示文字：字串表的 option.<value>（沒有時用 SETTINGS_SCHEMA 的 optionLabels，例如渲染比例的「67%」）。 */
+/** 列舉選項的顯示文字：字串表的 option.<key>.<value>（同一個值在不同設定意思不同時）、option.<value>（沒有時用 SETTINGS_SCHEMA 的 optionLabels，例如渲染比例的「67%」）。 */
 export function optionLabel(key: SettingsKey, value: string): string {
   const spec = specOf(key);
   if (spec.type !== 'enum') return value;
   const i = spec.options.indexOf(value);
   const fallback = (spec.optionLabels && i >= 0 ? spec.optionLabels[i] : undefined) ?? value;
-  return tDynamic(`option.${value}`, fallback);
+  return tDynamic(`option.${key}.${value}`, tDynamic(`option.${value}`, fallback));
 }

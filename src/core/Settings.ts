@@ -12,19 +12,22 @@ import {
   QUALITY_PRESETS,
   QUALITY_TOGGLES,
   RENDER_SCALE_OPTIONS,
+  RESOLUTION_OPTIONS,
   effectiveQuality,
   resolveQualityPreset,
   type QualityLevel,
   type QualityPreset,
   type QualityToggle,
   type RenderScaleOption,
+  type ResolutionOption,
 } from '@/core/quality';
+import { TARGET_FPS_OPTIONS, type TargetFpsOption } from '@/core/dynamicResolution';
 import type { GameStorage } from '@/core/Storage';
 
 export { QUALITY_PRESETS, effectiveQuality, resolveQualityPreset };
 export type { QualityLevel, QualityPreset, QualityToggle, RenderScaleOption };
-/** 影響畫質（渲染比例、陰影、後處理）的設定欄位。 */
-export const QUALITY_SETTING_KEYS = ['quality', 'renderScale', 'shadows', 'bloom'] as const;
+/** 影響畫質（解析度、渲染比例、陰影、後處理）的設定欄位。 */
+export const QUALITY_SETTING_KEYS = ['quality', 'resolution', 'renderScale', 'shadows', 'bloom'] as const;
 /** 蹲、開鏡、抓鉤的操作方式（M1-03 的 InputFrame 轉換）。 */
 export type HoldToggle = 'hold' | 'toggle';
 /** 掉落光柱的顯示門檻（M2-03）。 */
@@ -83,10 +86,14 @@ export interface Settings extends AccessibilitySettings {
   uiVolume: number;
   /** 音樂音量 0–1（music 匯流排；音樂在 M5-06）。 */
   musicVolume: number;
-  /** 畫質預設：渲染比例、陰影、Bloom、SMAA（內容見 core/quality.ts）。 */
+  /** 畫質預設：渲染比例、陰影、Bloom、SMAA（內容見 core/quality.ts）。沒有「極致」的舊版本讀到 'ultra' 時改用預設的「高」。 */
   quality: QualityLevel;
+  /** 解析度（M7-02）：'auto' 跟隨畫質的像素比上限、'native' 螢幕實體像素、'saver' 像素比 1；渲染比例乘在後面。 */
+  resolution: ResolutionOption;
   /** 渲染比例覆寫（M1-14）：'auto' 跟隨畫質，或 '0.5'–'1'。 */
   renderScale: RenderScaleOption;
+  /** 目標幀率（M7-02 動態解析度）：'off' 關閉；開啟時自動在 70–100% 之間調整渲染比例。 */
+  targetFps: TargetFpsOption;
   /** 陰影覆寫（M1-14）：auto／off／on。 */
   shadows: QualityToggle;
   /** Bloom 覆寫（M1-14）：auto／off／on。 */
@@ -141,16 +148,24 @@ export const SETTINGS_SCHEMA = {
   quality: {
     type: 'enum',
     default: 'high',
-    options: ['low', 'medium', 'high'],
-    optionLabels: ['低', '中', '高'],
+    options: ['low', 'medium', 'high', 'ultra'],
+    optionLabels: ['低', '中', '高', '極致'],
     label: '畫質',
   },
+  resolution: { type: 'enum', default: 'auto', options: RESOLUTION_OPTIONS, optionLabels: ['自動', '原生', '節省'], label: '解析度' },
   renderScale: {
     type: 'enum',
     default: 'auto',
     options: RENDER_SCALE_OPTIONS,
     optionLabels: ['跟隨畫質', '50%', '67%', '75%', '85%', '100%'],
     label: '渲染比例',
+  },
+  targetFps: {
+    type: 'enum',
+    default: 'off',
+    options: TARGET_FPS_OPTIONS,
+    optionLabels: ['關', '60 FPS', '90 FPS', '120 FPS', '144 FPS', '160 FPS'],
+    label: '目標幀率',
   },
   shadows: { type: 'enum', default: 'auto', options: QUALITY_TOGGLES, optionLabels: ['跟隨畫質', '關', '開'], label: '陰影' },
   bloom: { type: 'enum', default: 'auto', options: QUALITY_TOGGLES, optionLabels: ['跟隨畫質', '關', '開'], label: 'Bloom 光暈' },

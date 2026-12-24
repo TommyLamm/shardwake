@@ -1,0 +1,95 @@
+/* 效能測試（M7-02）：測試中的進度列（下方中央，不蓋住遭遇戰與 Boss 的 HUD）與結果卡。 */
+.sw-bench-overlay {
+  --u: var(--sw-ui-scale);
+
+  position: absolute;
+  inset: 0;
+  /* 在載入畫面與選單之上，低於錯誤畫面。 */
+  z-index: 31;
+  cursor: none;
+}
+
+.sw-bench-overlay[hidden] {
+  display: none;
+}
+
+.sw-bench-bar {
+  position: absolute;
+  bottom: calc(14px * var(--u));
+  left: 50%;
+  display: flex;
+  gap: calc(16px * var(--u));
+  align-items: baseline;
+  padding: calc(6px * var(--u)) calc(16px * var(--u));
+  font-size: calc(13px * var(--u));
+  color: var(--sw-text);
+  white-space: nowrap;
+  background: #17181d;
+  border: 1px solid var(--sw-line);
+  transform: translateX(-50%);
+}
+
+.sw-bench-bar .sw-num {
+  min-width: calc(130px * var(--u));
+}
+
+.sw-bench-cancel {
+  color: var(--sw-dim);
+}
+
+.sw-bench-body {
+  display: grid;
+  gap: calc(8px * var(--u));
+  align-content: start;
+}
+
+.sw-bench-body p {
+  margin: 0;
+  font-size: calc(13px * var(--u));
+}
+
+.sw-bench-body .sw-bench-gpu,
+.sw-bench-body .sw-bench-note {
+  font-size: calc(11px * var(--u));
+  color: var(--sw-dim);
+}
+
+.sw-bench-body .sw-bench-advice {
+  padding: calc(8px * var(--u)) calc(10px * var(--u));
+  color: var(--sw-ink);
+  border-left: 2px solid var(--sw-ink);
+}
+
+.sw-bench-table {
+  width: 100%;
+  font-size: calc(13px * var(--u));
+  border-collapse: collapse;
+}
+
+.sw-bench-table th,
+.sw-bench-table td {
+  padding: calc(5px * var(--u)) calc(8px * var(--u));
+  text-align: right;
+  border-bottom: 1px solid var(--sw-line);
+}
+
+.sw-bench-table th {
+  font-weight: 400;
+  color: var(--sw-dim);
+}
+
+.sw-bench-table th:first-child,
+.sw-bench-table td:first-child {
+  text-align: left;
+}
+
+.sw-bench-text {
+  min-height: 0;
+  white-space: pre;
+  word-break: normal;
+  resize: none;
+}
+
+.sw-bench-screen .sw-screen-footer > .sw-btn + .sw-btn {
+  margin-left: 0;
+}

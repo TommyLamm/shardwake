@@ -36,12 +36,24 @@ export interface SettingsExtraPage {
   update?(realDt: number): void;
 }
 
+/** 接在某個設定頁籤最後的內容（M7-02「效能測試」）。 */
+export interface SettingsPageExtra {
+  /** 頁籤 id（SETTINGS_PAGES）。 */
+  readonly page: string;
+  readonly root: HTMLElement;
+  /** 頁籤顯示中時每畫面呼叫；只在內容改變時寫 DOM。 */
+  update?(): void;
+}
+
 export interface SettingsScreenOptions {
   settings: SettingsStore;
   /** 設定是否會保存（儲存不可用時顯示提示）。 */
   isPersistent: () => boolean;
   /** 額外頁籤：[id → 顯示名稱, 頁面]。 */
   extraPages?: readonly { label: string; page: SettingsExtraPage }[];
+  pageExtras?: readonly SettingsPageExtra[];
+  /** 「解析度」下方的實際繪製尺寸（M7-02）；顯示中每畫面呼叫。 */
+  drawSizeText?: () => string;
 }
 
 let uid = 0;
@@ -58,6 +70,7 @@ export class SettingsScreen implements MenuScreen {
   private visible = false;
   private dirty = false;
   private resetBtn: HTMLButtonElement | null = null;
+  private drawSize: TextSlot | null = null;
 
   constructor(private readonly options: SettingsScreenOptions) {
     this.statusEl = h('span', { class: 'sw-settings-status' });
@@ -117,7 +130,12 @@ export class SettingsScreen implements MenuScreen {
 
   update(realDt: number): void {
     this.notes.set(this.options.isPersistent() ? [] : [t('note.storageUnavailable')]);
-    if (this.visible) this.extraPage(this.currentTab)?.update?.(realDt);
+    if (this.visible) {
+      const tab = this.currentTab;
+      this.extraPage(tab)?.update?.(realDt);
+      for (const x of this.options.pageExtras ?? []) if (x.page === tab) x.update?.();
+      if (tab === 'display' && this.options.drawSizeText) this.drawSize?.set(this.options.drawSizeText());
+    }
     if (this.statusTimer > 0) {
       this.statusTimer -= realDt;
       if (this.statusTimer <= 0) this.status.set('');
@@ -164,6 +182,7 @@ export class SettingsScreen implements MenuScreen {
         el.append(row);
         controls.push(control);
       }
+      for (const x of this.options.pageExtras ?? []) if (x.page === id) el.append(x.root);
       entry = { el, controls };
       this.pages.set(id, entry);
     }
@@ -196,7 +215,12 @@ export class SettingsScreen implements MenuScreen {
     const label = h('label', { class: 'sw-set-label', text: tDynamic(`setting.${key}`, specOf(key).label), attrs: { for: id } });
     const hint = h('span', { class: 'sw-set-hint', text: tDynamic(`settingHint.${key}`, '') });
     const control = this.buildControl(item, id);
-    const row = h('div', { class: 'sw-set-row', dataset: { key } }, [h('div', { class: 'sw-set-text' }, [label, hint]), control.el]);
+    const text = h('div', { class: 'sw-set-text' }, [label, hint]);
+    if (item.extra === 'drawSize') {
+      this.drawSize = new TextSlot(h('span', { class: 'sw-set-hint sw-set-drawsize sw-num' }));
+      text.append(this.drawSize.el);
+    }
+    const row = h('div', { class: 'sw-set-row', dataset: { key } }, [text, control.el]);
     return { row, control };
   }
 

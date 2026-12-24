@@ -267,6 +267,9 @@ export class AudioEngine implements AudioSink {
   /** 音效實際開始播放時通知（M5-06：音樂側鏈避讓）。 */
   onPlayed: ((id: string, category: string, position: Readonly<Vec3Like> | undefined) => void) | null = null;
 
+  /** 不播放新的一次性音效（M7-02 效能測試快轉場景時：幾秒的聲音會擠在同一刻）。 */
+  muted = false;
+
   private ctx: AudioContext | null = null;
   private failed = false;
   private hidden = false;
@@ -672,6 +675,7 @@ export class AudioEngine implements AudioSink {
 
   /** 播放單次音效；被丟棄（未解鎖、節流、發聲數已滿、未知 id）時回傳 false。 */
   play(id: string, opts?: PlayOptions): boolean {
+    if (this.muted) return false;
     const ctx = this.ctx;
     const pools = this.pools;
     if (!ctx || !pools || !this.running) {

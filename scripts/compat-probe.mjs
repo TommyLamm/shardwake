@@ -30,7 +30,18 @@ const FEATURES = `(async () => {
   const ctx = new (window.AudioContext ?? window.webkitAudioContext)();
   const audio = { state: ctx.state, sampleRate: ctx.sampleRate, baseLatency: ctx.baseLatency, stereoPanner: !!ctx.createStereoPanner, constantSource: !!ctx.createConstantSource, audioWorklet: !!ctx.audioWorklet, listenerPositionX: 'positionX' in ctx.listener, pannerPositionX: 'positionX' in ctx.createPanner() };
   await ctx.close();
+  // M7-02：「極致」在這個瀏覽器能不能用（切過去、畫一個畫面、再切回來），以及有沒有 GPU 計時器（效能測試用）。
+  const sw = window.__shardwake;
+  const quality0 = sw.settings.get('quality');
+  sw.settings.set('quality', 'ultra');
+  await sw.library.whenReady();
+  await sw.warmup('相容性');
+  const off = sw.postfx.offscreen([sw.lighting.sun.shadow.map]);
+  const ultra = { shadowMap: sw.lighting.sun.shadow.mapSize.x, programs: sw.renderer.info.programs.length, textureMiB: Math.round(sw.library.stats().bytes / 1048576), offscreenMiB: Math.round(off.mib), glError: gl.getError() };
+  sw.settings.set('quality', quality0);
+  await sw.library.whenReady();
   return {
+    ultra, gpuTimer: sw.postfx.gpuTimer.supported,
     ua: navigator.userAgent, renderer: gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER), version: gl.getParameter(gl.VERSION),
     limits: Object.fromEntries(['MAX_TEXTURE_SIZE', 'MAX_TEXTURE_IMAGE_UNITS', 'MAX_VARYING_VECTORS', 'MAX_VERTEX_UNIFORM_VECTORS', 'MAX_FRAGMENT_UNIFORM_VECTORS', 'MAX_SAMPLES'].map((k) => [k, gl.getParameter(gl[k])])),
     extensions: gl.getSupportedExtensions().sort(),

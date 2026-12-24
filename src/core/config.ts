@@ -17,12 +17,12 @@ export const LOOP_CONFIG: FixedLoopConfig = {
 };
 
 export interface ViewportConfig {
-  /** devicePixelRatio 上限；實際像素比 = min(dpr, 上限) × 畫質的渲染比例。 */
+  /** devicePixelRatio 的硬上限（開發用）；玩家實際的上限由畫質等級與「解析度」設定決定（QualityPreset.pixelRatioCap，M7-02）。 */
   maxPixelRatio: number;
 }
 
 export const VIEWPORT_CONFIG: ViewportConfig = {
-  maxPixelRatio: 1,
+  maxPixelRatio: 4,
 };
 
 export interface StatsConfig {

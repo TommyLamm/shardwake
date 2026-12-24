@@ -61,8 +61,8 @@ class MemBackend implements StorageBackend {
 }
 
 describe('畫質預設', () => {
-  it('三個等級：高 = 全開 2048 陰影、渲染比例 1；低 = 關陰影／Bloom／SMAA；渲染比例都在 0.5–1', () => {
-    expect(QUALITY_LEVELS).toEqual(['low', 'medium', 'high']);
+  it('四個等級：高 = 全開 2048 陰影、渲染比例 1；低 = 關陰影／Bloom／SMAA；渲染比例都在 0.5–1', () => {
+    expect(QUALITY_LEVELS).toEqual(['low', 'medium', 'high', 'ultra']);
     const high = resolveQualityPreset('high');
     expect(high).toMatchObject({ renderScale: 1, shadows: true, shadowMapSize: 2048, bloom: true, smaa: true });
     const low = resolveQualityPreset('low');
@@ -85,7 +85,7 @@ describe('畫質預設', () => {
     };
     expect(resolveQualityPreset('low', table)).toMatchObject({ renderScale: 0.5, shadowMapSize: 2048 });
     expect(resolveQualityPreset('medium', table)).toMatchObject({ renderScale: 1, shadowMapSize: 4096 });
-    expect(resolveQualityPreset('ultra')).toEqual(resolveQualityPreset('high'));
+    expect(resolveQualityPreset('unknown')).toEqual(resolveQualityPreset('high'));
     const a = resolveQualityPreset('high');
     a.renderScale = 0.5;
     expect(QUALITY_PRESETS.high.renderScale).toBe(1);

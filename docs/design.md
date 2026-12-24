@@ -177,9 +177,11 @@ Boss 是機器對守序者的模仿，所以路上看到的巨像就是 Boss 的
 - 手把與無障礙（M5-07，`src/input/Gamepad*.ts`、`src/ui/a11y/`）：手把經 `InputSystem.source` 送進同一個 `InputFrameBuilder`，只對應既有動作（短按、長按、組合鍵），類比搖桿覆寫 `InputFrame.move` 並直接轉動視角；瞄準輔助只在使用手把時作用。`InputDeviceTracker` 記錄目前的裝置，提示文字經 `Bindings.labelFor` 跟著切換，使用手把時不需要滑鼠鎖定。介面導覽掃描目前畫面的可操作元素並依位置移動焦點，新面板用一般的按鈕、輸入與 `role="tablist"` 就能操作，不需要登記。色盲模式與減少閃光以 `ConfigOverrides` 暫時改寫各系統的設定資料，關閉時還原；要納入新的顏色或閃光，加進 `AccessibilityVisuals.ts` 的清單。新的按住動作要加進 `TOGGLEABLE_ACTIONS` 與 `HOLD_MODE_KEYS`。
 - 難度、深潛與製作（M5-03，`src/endgame/`、`src/crafting/`、`src/ui/workshop/`）：難度是 10 列的資料表（存檔用索引 0–9），`EndgameProgress` 管解鎖與紀錄（存檔 `endgame`；沒有這個欄位的舊存檔視為已解鎖 4 級），只限制任務終端，不限制除錯入口。深潛沿用 `MissionFlow`：`delveLayer` 是純函式（種子、難度、層數 → 任務、修飾詞、收斂的倍率），`Delve` 管「進行中 → 選擇 → 撤離或失去」與獎金池；`setupEndgame.settle` 是任務結果的唯一入口。工坊是純規則（`craft.ts`：先檢查再扣費，亂數由物品與改造次數決定），`setupWorkshop` 負責裝備中的即時更新與立即存檔。`endgame/balance.ts` 產生難度、深潛、收入與費用表，測試核對文件並檢查沒有套利。
 - 平台整合（M5-05，`src/platform/`、`src/ui/platform/`）：選填的 Playroom SDK，標題出現後才在背景載入，失敗時照常遊玩。`ScoreReporter` 逐畫面觀察深潛狀態並回報最深層數，用過除錯入口或調參面板就不回報（`RankGuard`）。`CloudSync` 以本機存檔為主，由 `tick()` 推進；只有確定是同一條進度的前後版本才自動上傳或載入，其他情況由玩家選擇，被取代的一份先備份。上傳的內容是 gzip + base64 包裝的存檔 JSON，存檔格式不變。
+- 畫質等級與解析度（M7-02，`src/core/quality.ts`、`dynamicResolution.ts`、`src/fx/GpuTimer.ts`、`src/benchmark/`）：四級畫質「低、中、高、極致」，預設「高」。繪製像素比 = `min(devicePixelRatio, 畫質的 pixelRatioCap)` × 渲染比例 × 動態解析度的倍率；設定「解析度」可以改成原生或節省。欄位的名稱、範圍與預設值都在 `QUALITY_PRESETS`，還沒有程式讀取的列在 `PENDING_QUALITY_FIELDS`。設定頁的「效能測試」跑 5 個固定場景並給出可複製的結果；期間 `SaveSystem.suspend()` 暫停存檔，結束時整份還原。
 - 效能目標：GTX 1650、1080p、高畫質 ≥ 30 FPS（p99 frame time < 50 ms）。固定 120 Hz 模擬與畫面插值讓低幀率下的手感與物理結果不變。
 - 畫質優先：守住上面的目標之內，盡量提高高畫質的畫面品質（陰影、後處理、貼圖解析度、細節層、特效與粒子量），不為了更高的幀率降低預設畫質；中、低畫質給較弱的電腦。
 - headless 量測的對照標準（同一張 GTX 1650，`npm run perf` 的同步吞吐量，不含合成器與 vsync）：高畫質 1080p 平均 ≤ 25 ms、p99 ≤ 33 ms，留給合成器、vsync 與長時間遊玩的餘裕。（2026-12-09 由「≥ 120 FPS」放寬；M1-09～M2-00 的紀錄仍以舊目標寫成。）
+- `npm run perf` 預設跟隨螢幕更新，長任務以這個模式為準；`--unlocked` 解除幀率限制，只看平均（M7-02）。「極致」的對象是中高階獨立顯示卡與 4K 螢幕，預算見 [M7 總覽](plans/M7-00-epic-myth-overview.md)。
 - 平台限制見 [PLAN.md 的「平台限制」](../PLAN.md#平台限制影響所有計畫)。
 
 ## 名詞表
