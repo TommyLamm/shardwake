@@ -160,7 +160,7 @@ export const REPAIR = [
     build: buildLantern,
   }),
   defineRuin<BannerParams>({
-    kind: 'banner', soft: true, label: '破旗', group: 'repair', limit: L300,
+    kind: 'banner', soft: true, sway: 0.06, label: '破旗', group: 'repair', limit: L300,
     defaults: { width: 1.6, length: 4, tear: 0.6 },
     ranges: { width: [0.6, 6, 0.1], length: [1, 16, 0.2], tear: [0, 1, 0.05] },
     variants: [{ label: '破旗', params: {} }, { label: '旗・完整', params: { tear: 0 } }],

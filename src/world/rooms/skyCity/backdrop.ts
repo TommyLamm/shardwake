@@ -4,8 +4,9 @@
 // - 遠景高樓與結構用不投射陰影的材質（cityFacadeFar／cityTrimFar），貼圖與模組內的立面、結構共用（同一個圖樣規格）。
 // - 數值在 SKY_CITY_BACKDROP（調參面板「房間模組/遠景」），同一個種子永遠產生同一片天際線。
 import { Rng } from '@/core/Rng';
-import type { LevelLabel, LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
+import type { DecorItem, LevelLabel, LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
 import type { TrainLine } from '@/world/rooms/RoomFormat';
+import { landmarkDecor, landmarkPlace, type LandmarkArea } from '@/world/rooms/skyCity/landmark';
 
 export interface SkyCityBackdropConfig {
   enabled: boolean;
@@ -41,6 +42,7 @@ export interface SkyCityBackdropConfig {
   signHeight: number;
 }
 
+
 export const SKY_CITY_BACKDROP: SkyCityBackdropConfig = {
   enabled: true,
   seed: 0x5c1c17,
@@ -64,7 +66,7 @@ export const SKY_CITY_BACKDROP: SkyCityBackdropConfig = {
   pylonSpacing: 76,
   trainSpeed: 38,
   trainCars: 6,
-  signs: 8,
+  signs: 0,
   signHeight: 7,
 };
 
@@ -88,6 +90,8 @@ export interface BackdropResult {
   primitives: LevelPrimitive[];
   labels: LevelLabel[];
   trainLines: TrainLine[];
+  /** 遠景巨像與列柱大道（M7-05 臨時版，M7-08 取代）。 */
+  decor: DecorItem[];
   /** 統計：高樓、天橋、軌道數。 */
   stats: { towers: number; skybridges: number; rails: number; signs: number };
 }
@@ -106,14 +110,17 @@ interface Tower {
  * 產生遠景。area = 關卡（模組或拼好的地圖）的水平範圍（local 座標，地面 y = 0）。
  * 高樓擺在範圍外 ringGap–ringGap + ringDepth 的環帶上（矩形環：沿四邊外推），互不重疊。
  */
-export function skyCityBackdrop(area: { min: [number, number]; max: [number, number] }, cfg: SkyCityBackdropConfig = SKY_CITY_BACKDROP): BackdropResult {
-  const out: BackdropResult = { primitives: [], labels: [], trainLines: [], stats: { towers: 0, skybridges: 0, rails: 0, signs: 0 } };
+export function skyCityBackdrop(area: LandmarkArea, cfg: SkyCityBackdropConfig = SKY_CITY_BACKDROP): BackdropResult {
+  const out: BackdropResult = { primitives: [], labels: [], trainLines: [], decor: [], stats: { towers: 0, skybridges: 0, rails: 0, signs: 0 } };
   if (!cfg.enabled) return out;
   const rng = new Rng(cfg.seed);
   const P = out.primitives;
   let n = 0;
   const id = (p: string): string => `bd-${p}-${n++}`;
+  // 巨像前後的視線要淨空：落在走廊裡的高樓不畫（亂數照常消耗，列車路線與其他高樓不變）。
+  let hidden = false;
   const box = (prefix: string, material: string, min: Vec3Tuple, max: Vec3Tuple): void => {
+    if (hidden) return;
     P.push({
       id: id(prefix),
       type: 'box',
@@ -152,7 +159,10 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
     if (overlaps(t)) continue;
     towers.push(t);
   }
+  const site = landmarkPlace(area);
+  const inView = (t: Tower): boolean => site !== null && t.z < area.min[1] && Math.abs(t.x - site.x) < t.w / 2 + site.clear;
   for (const t of towers) {
+    hidden = inView(t);
     const x0 = t.x - t.w / 2;
     const x1 = t.x + t.w / 2;
     const z0 = t.z - t.d / 2;
@@ -188,6 +198,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
     top += 2.2;
     t.top = top;
   }
+  hidden = false;
   out.stats.towers = towers.length;
 
   // ── 遠景玻璃天橋：相鄰的兩棟高樓之間（同一高度，玻璃 + 結構樑 + 底部發光條）──
@@ -203,6 +214,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
   for (let i = 0; i < cfg.skybridges && pairs.length > 0; i++) {
     const [a, b] = pairs.splice(rng.int(0, pairs.length - 1), 1)[0]!;
     const y = Math.min(a.top, b.top) * rng.range(0.35, 0.7);
+    hidden = inView(a) || inView(b);
     const alongX = Math.abs(a.x - b.x) >= Math.abs(a.z - b.z);
     if (alongX) {
       const [l, r] = a.x < b.x ? [a, b] : [b, a];
@@ -225,6 +237,7 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
     }
     out.stats.skybridges++;
   }
+  hidden = false;
 
   // ── 懸浮軌道：關卡外側的長直線（四邊輪流），支柱落到雲層下；列車在軌道上方 ──
   const sides = ['N', 'E', 'S', 'W'] as const;
@@ -257,7 +270,8 @@ export function skyCityBackdrop(area: { min: [number, number]; max: [number, num
   }
 
   // ── 巨型全息招牌：離關卡最近的高樓，貼在朝向關卡的那一面 ──
-  const near = [...towers].filter((t) => t.top > 45).sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  out.decor.push(...landmarkDecor(area));
+  const near = [...towers].filter((t) => t.top > 45 && !inView(t)).sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
   const pool = [...SKY_CITY_SIGN_TEXT];
   for (let i = 0; i < cfg.signs && i < near.length && pool.length > 0; i++) {
     const t = near[i]!;

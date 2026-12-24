@@ -5,7 +5,7 @@
 // - 整張地圖下方一個 killVolume（最低的房間地面 − killDepth）。
 // - M4-05：Boss 大門外接上 M3-04 的競技場（world/levels/BossArena.ts 的 missionArena；坑裡另一個 killVolume）。
 // - 生態區：biome 欄位與整張地圖範圍（含 Boss 預留空間）的遠景。
-import type { Checkpoint, DecorItem, KillVolume, LevelData, LevelLabel, LevelPrimitive, LightGap, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
+import type { Checkpoint, DecorItem, KillVolume, LevelData, LevelLabel, LevelPrimitive, LightGap, NavLink, SpawnPoint, Vec3Tuple, Zone } from '@/world/LevelData';
 import {
   ROOM_KIT_CONFIG,
   connectorSeal,
@@ -94,7 +94,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     // M7-04：伸進別間房（或 Boss 競技場預留的空間）的構件略過；相鄰關係在這裡才知道。
     if (placed.decor) {
       const others = [...layout.rooms.filter((q) => q !== r).map((q) => q.bounds), layout.bossReserve];
-      for (const d of placed.decor) if (!decorClashes(d, others)) decor.push(d);
+      for (const d of placed.decor) if (!decorClashes(d, others)) decor.push({ ...d, room: r.index });
     }
     for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
     for (const z of m.iceZones ?? []) iceZones.push(transformIce(z, r.transform, prefix));
@@ -150,10 +150,14 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   garden.write(data);
   const biome = biomeOf(lib.biome);
   if (biome && o.backdrop !== false) {
-    const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] });
+    // M7-05：遠景地標對準樣板房間（天穹廣場）；沒有這間房時對準地圖中央。
+    const hero = layout.rooms.find((r) => r.moduleId.startsWith('city-plaza'));
+    const focus: Vec3Tuple | undefined = hero && [(hero.bounds.min[0] + hero.bounds.max[0]) / 2, hero.bounds.min[1], (hero.bounds.min[2] + hero.bounds.max[2]) / 2];
+    const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]], ...(focus ? { focus } : {}) });
     data.primitives = [...primitives, ...bd.primitives];
     data.labels = [...labels, ...bd.labels];
     data.trainLines = [...trainLines, ...bd.trainLines];
+    if (bd.decor && bd.decor.length > 0) data.decor = [...decor, ...bd.decor];
   }
   return data;
 }

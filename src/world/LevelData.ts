@@ -189,6 +189,15 @@ export interface DecorItem {
   beam?: { length?: number; strength?: number };
   /** 可省略的小飾件：低畫質依 decorDensity 只放一部分。 */
   minor?: boolean;
+  /**
+   * 懸在半空的主角構件（M7-05）：離地這麼高（m，≥ 3）以上的部分不受「凸出 ≤ 0.35 m」限制（放置規則 2）；其餘規則照舊。
+   * 只給一間房一兩件的主角用——玩家與子彈會穿過這一段，所以要在頭頂以上、敵人走不到的地方。
+   */
+  overhang?: number;
+  /** 遠景（M7-05）：在地圖範圍外、玩家到不了。不投影、不收影子、不算環境光遮蔽，也不進遠距陰影。 */
+  far?: boolean;
+  /** 屬於任務的第幾間房（拼裝時填）：同一間房合併成一批，不跨房間。 */
+  room?: number;
 }
 
 export interface LevelData {

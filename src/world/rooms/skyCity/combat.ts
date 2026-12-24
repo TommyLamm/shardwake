@@ -1,6 +1,7 @@
 // 晴空市區（M4-03）：小型戰鬥 ×3、大型戰鬥 ×3（多層、可跑牆）。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { RoomKit, SIGN } from '@/world/rooms/RoomKit';
+import { dressPlaza } from '@/world/rooms/skyCity/plaza';
 import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity/params';
 
 /** 小型戰鬥「噴泉小廣場」：中央噴泉水池，東西兩側 3 m 的平台（坡道上去），南側玻璃雨遮；三個門（南、北、西）。 */
@@ -179,14 +180,11 @@ export function cityPlaza(cfg?: RoomKitConfig): RoomModule {
   k.spawn('north', -6, -24).spawn('north', 6, -24).spawn('west', -21, -18, 6).spawn('west', -21, 2, 6);
   k.spawn('east', 21, -16, 4).spawn('east', 21, -6, 4).spawn('south', -18, 24).spawn('south', 14, 22);
   k.spawn('center', -13, 0).spawn('center', 13, 2).spawn('center', 0, 10).spawn('north', 0, -20);
-  k.sign('天穹廣場', 'LUMA·RA 中央車站 ←', [0, 18, -26.85], 0, 3.5, SIGN.main);
-  k.sign('碎晶航運', 'SHARDWAKE CARGO', [-13, 7, -11.9], 0, 1.6, SIGN.plain);
-  k.sign('晴空電台', 'FM 88.6', [13, 7, -11.9], 0, 1.6, SIGN.accent);
-  k.sign('結構崩落', '小心落物', [26.85, 8, 10], -90, 1.0, SIGN.warn);
-  k.sign('觀景天橋', undefined, [0, 13.6, -13.3], 0, 0.6, SIGN.main);
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -12], yaw: 90 });
   k.zone('bridge', '觀景天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
+  // M7-05：外觀整個換成神殿廢墟（只動沒有碰撞的東西與材質）。
+  dressPlaza(k);
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 4, 6, 12, 22], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 

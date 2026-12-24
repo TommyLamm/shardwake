@@ -22,7 +22,8 @@ export function roomLevelData(module: RoomModule, options: RoomLevelOptions = {}
   const hz = module.size[2] / 2;
   const bd = biome.backdrop({ min: [-hx, -hz], max: [hx, hz] });
   const trainLines: TrainLine[] = [...(data.trainLines ?? []), ...bd.trainLines];
-  return { ...data, primitives: [...data.primitives, ...bd.primitives], labels: [...data.labels, ...bd.labels], trainLines };
+  const decor = [...(data.decor ?? []), ...(bd.decor ?? [])];
+  return { ...data, primitives: [...data.primitives, ...bd.primitives], labels: [...data.labels, ...bd.labels], trainLines, ...(decor.length > 0 ? { decor } : {}) };
 }
 
 export class RoomLevel extends DataLevel {

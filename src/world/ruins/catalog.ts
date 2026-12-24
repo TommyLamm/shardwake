@@ -2,6 +2,7 @@
 import { Rng, hashSeed } from '@/core/Rng';
 import type { DecorItem, LightGap } from '@/world/LevelData';
 import { ARCHES } from '@/world/ruins/arches';
+import { ASTROLABE } from '@/world/ruins/astrolabe';
 import { COLOSSI } from '@/world/ruins/colossus';
 import { COLUMNS } from '@/world/ruins/columns';
 import { CROWNS } from '@/world/ruins/crowns';
@@ -11,12 +12,13 @@ import { LATTICE } from '@/world/ruins/lattice';
 import { NATURE } from '@/world/ruins/nature';
 import { REPAIR } from '@/world/ruins/repair';
 import { STAIRS } from '@/world/ruins/stairs';
+import { TEMPLE } from '@/world/ruins/temple';
 import { RuinMesh, type BakedPart, type Box } from '@/world/ruins/mesh';
 import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...ASTROLABE, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 

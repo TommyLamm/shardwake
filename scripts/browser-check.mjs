@@ -1888,7 +1888,7 @@ try {
       await sleep(500);
       const stats = async () => {
         await page.send('HeapProfiler.collectGarbage').catch(() => {});
-        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), bodies: sw.physics.world.bodies.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0, scene: sw.scene.children.length, bp: sw.loot.backpack.items.map((i) => i.uid).join(), credits: sw.loot.backpack.credits }; })()`);
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), bodies: sw.physics.world.bodies.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures - (sw.library.stats().keptTextures ?? 0), heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0, scene: sw.scene.children.length, bp: sw.loot.backpack.items.map((i) => i.uid).join(), credits: sw.loot.backpack.credits }; })()`);
       };
       const base = await stats();
       const trips = [];
@@ -1969,7 +1969,7 @@ try {
       const valid = await page.evaluate(`(() => { const r = window.__shardwake.rooms.panel.validateAll(); return Object.entries(r).filter(([, e]) => e.length > 0).map(([id, e]) => id + ':' + e[0]); })()`);
       const stats = async () => {
         await page.send('HeapProfiler.collectGarbage').catch(() => {});
-        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0 }; })()`);
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, geoms: m.geometries, gpuTex: m.textures - (ls.keptTextures ?? 0), scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0 }; })()`);
       };
       const ids = await page.evaluate(`[...window.__shardwake.rooms.ids]`);
       const rows = [];
@@ -2272,7 +2272,7 @@ try {
       // 場景切換：另一個種子 → 回到原本的種子（資源回到基準）。
       const stats = async () => {
         await page.send('HeapProfiler.collectGarbage').catch(() => {});
-        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, gpuTex: m.textures, geoms: m.geometries, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, programs: sw.renderer.info.programs.length, calls: sw.renderer.info.render.calls }; })()`);
+        return page.evaluate(`(() => { const sw = window.__shardwake; const m = sw.renderer.info.memory; const ls = sw.library.stats(); return { level: sw.levels.current.id, colliders: sw.physics.world.colliders.len(), tex: sw.library.textures.size, mats: sw.library.all().length, gpuTex: m.textures - (ls.keptTextures ?? 0), geoms: m.geometries, scene: sw.scene.children.length, texMiB: +(ls.bytes / 1048576).toFixed(1), budgetMiB: ls.budgetMiB, within: ls.withinBudget, programs: sw.renderer.info.programs.length, calls: sw.renderer.info.render.calls }; })()`);
       };
       const base = await stats();
       const trips = [];

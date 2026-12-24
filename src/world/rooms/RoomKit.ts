@@ -57,6 +57,10 @@ export interface RuinPlacement {
   beam?: DecorItem['beam'];
   /** 可省略的小飾件：低畫質只放一部分。 */
   minor?: boolean;
+  /** 懸在半空的主角構件：離地幾公尺以上不受凸出限制（≥ 3）。 */
+  overhang?: number;
+  /** 遠景（房間範圍外）。 */
+  far?: boolean;
 }
 
 export interface RoomMeta {
@@ -161,6 +165,8 @@ export class RoomKit {
       ...(o.theme !== undefined ? { theme: o.theme } : {}),
       ...(o.beam ? { beam: o.beam } : {}),
       ...(o.minor ? { minor: true } : {}),
+      ...(o.overhang !== undefined ? { overhang: o.overhang } : {}),
+      ...(o.far ? { far: true } : {}),
     });
     return this;
   }

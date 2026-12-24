@@ -152,10 +152,10 @@ describe('網格品質', () => {
     }
   });
 
-  it('從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', () => {
-    const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut']);
-    // 箍一定套在柱子或管子外面，內側看不到。
-    for (const { name, item } of CASES.filter((c) => c.item.kind !== 'hoop')) expect(backfaces(buildRuin(item, q(1)), wall.has(item.kind)), name).toBeLessThanOrEqual(0.04);
+  const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut', 'bay', 'dado', 'portal']);
+  // 箍一定套在柱子或管子外面，內側看不到。
+  it.each(CASES.filter((c) => c.item.kind !== 'hoop'))('$name：從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', ({ item }) => {
+    expect(backfaces(buildRuin(item, q(1)), wall.has(item.kind))).toBeLessThanOrEqual(0.04);
   });
 
   it('鏡像：左右對調、三角形方向正確；晶紋帶的貼圖手性不變，字不會反', () => {

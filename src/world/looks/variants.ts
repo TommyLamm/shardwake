@@ -25,20 +25,20 @@ export const BIOME_LOOKS: Readonly<Record<string, readonly LookProfile[]>> = {
   skyCity: [
     SKY_CITY_LOOK,
     variant(SKY_CITY_LOOK, 'dusk', '黃昏', {
-      lighting: { hemiSky: 0xa9a2cc, hemiGround: 0x8e7468, hemiIntensity: 1.35, sunColor: 0xffb27c, sunIntensity: 2.9, sunAzimuth: 262, sunElevation: 26 },
-      sky: { zenith: 0x35457e, horizon: 0xf2ac7c, ground: 0xb08a7c, gradientPower: 0.5, bandColor: 0xffb878, bandStrength: 0.32, fogColor: 0xb0928c, fogDensity: 0.005, structureColor: 0x7c7282, windowIntensity: 0.8, sunGlow: 0.75, sunGlowPower: 6, planetAzimuth: 60, planetStrength: 0.9, cloudCover: 0.5, cloudColor: 0xffbe92, cloudShade: 0x645f86 },
+      lighting: { hemiSky: 0xa9a2cc, hemiGround: 0x967b6f, hemiIntensity: 1.5, sunColor: 0xffb27c, sunIntensity: 2.9, sunAzimuth: 262, sunElevation: 26 },
+      sky: { zenith: 0x35457e, horizon: 0xf2ac7c, ground: 0xb08a7c, gradientPower: 0.5, bandColor: 0xffb878, bandStrength: 0.32, fogColor: 0xa08480, fogDensity: 0.0036, structureColor: 0x7c7282, windowIntensity: 0.8, sunGlow: 0.75, sunGlowPower: 6, planetStrength: 0.95, cloudCover: 0.44, cloudColor: 0xffbe92, cloudShade: 0x645f86 },
       atmosphere: { scatterColor: 0xc9988a, scatterLevel: 0.46, sunBoost: 0.26, beamStrength: 1.3 },
       post: { exposure: 2.05, gradeShadow: 0x767890, gradeHighlight: 0x8c7e72 },
     }),
     variant(SKY_CITY_LOOK, 'overcast', '陰天', {
-      lighting: { hemiSky: 0xbcc9d8, hemiGround: 0x878b90, hemiIntensity: 1.85, sunColor: 0xe4eaf2, sunIntensity: 1.2, sunAzimuth: 205, sunElevation: 58 },
-      sky: { zenith: 0x74869a, horizon: 0xc6ced4, ground: 0xa6aeb4, gradientPower: 0.36, bandStrength: 0.04, fogColor: 0xa9b2b9, fogDensity: 0.0078, structureColor: 0x7f8992, structureHazeLow: 0.8, structureHazeHigh: 0.46, windowIntensity: 0.7, sunDiscIntensity: 0.6, sunGlow: 0.12, planetStrength: 0.12, beltStrength: 0, cloudCover: 0.94, cloudSoftness: 0.6, cloudColor: 0xd4dae0, cloudShade: 0x6f7b88 },
+      lighting: { hemiSky: 0xbcc9d8, hemiGround: 0x92969a, hemiIntensity: 2.1, sunColor: 0xe4eaf2, sunIntensity: 1.2, sunAzimuth: 205, sunElevation: 58 },
+      sky: { zenith: 0x74869a, horizon: 0xc6ced4, ground: 0xa6aeb4, gradientPower: 0.36, bandStrength: 0.04, fogColor: 0x9fa9b0, fogDensity: 0.0064, structureColor: 0x7f8992, structureHazeLow: 0.8, structureHazeHigh: 0.46, windowIntensity: 0.7, sunDiscIntensity: 0.6, sunGlow: 0.12, planetStrength: 0.12, beltStrength: 0, cloudCover: 0.94, cloudSoftness: 0.6, cloudColor: 0xd4dae0, cloudShade: 0x6f7b88 },
       atmosphere: { fogTop: 26, scatterColor: 0xb4bcc4, sunBoost: 0.02, beamStrength: 0.5, cloudShadow: 0.05 },
       post: { gradeSaturation: 0.94, gradeShadow: 0x72808e, gradeHighlight: 0x828588 },
     }),
     variant(SKY_CITY_LOOK, 'dawn', '清晨', {
-      lighting: { hemiSky: 0xb4c0ea, hemiGround: 0x92858a, hemiIntensity: 1.45, sunColor: 0xffd2b6, sunIntensity: 2.3, sunAzimuth: 112, sunElevation: 28 },
-      sky: { zenith: 0x4672b6, horizon: 0xf4cabc, ground: 0xc4a8a6, gradientPower: 0.46, bandColor: 0xffd4c0, bandStrength: 0.26, fogColor: 0xc2b2b8, fogDensity: 0.0062, structureColor: 0x8a8898, planetAzimuth: 290, planetElevation: 22, planetRadius: 18, cloudCover: 0.4, cloudColor: 0xffd8c8, cloudShade: 0x8088ae },
+      lighting: { hemiSky: 0xb4c0ea, hemiGround: 0x9c8f94, hemiIntensity: 1.7, sunColor: 0xffd2b6, sunIntensity: 2.3, sunAzimuth: 112, sunElevation: 28 },
+      sky: { zenith: 0x4672b6, horizon: 0xf4cabc, ground: 0xc4a8a6, gradientPower: 0.46, bandColor: 0xffd4c0, bandStrength: 0.26, fogColor: 0xb0a2aa, fogDensity: 0.005, structureColor: 0x8a8898, cloudCover: 0.36, cloudColor: 0xffd8c8, cloudShade: 0x8088ae },
       atmosphere: { fogDensity: 0.0064, scatterColor: 0xd0bcc0, sunBoost: 0.2, beamStrength: 1.2, cloudShadow: 0.12 },
       post: { gradeShadow: 0x767e90, gradeHighlight: 0x887f7c },
     }),

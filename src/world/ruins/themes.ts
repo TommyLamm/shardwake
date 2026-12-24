@@ -10,6 +10,8 @@ export interface RuinTheme {
   /** 守序者的名字（樣品間、調參面板）。 */
   name: string;
   slots: Readonly<Record<RuinSlot, LevelMaterialId>>;
+  /** 遠景（DecorItem.far）改用的材質：深一階，隔著薄霧才有明暗，不會糊成一片白；全部併成一個材質 = 一個 draw call。 */
+  far?: Readonly<Partial<Record<RuinSlot, LevelMaterialId>>>;
 }
 
 const COMMON = {
@@ -27,10 +29,11 @@ const COMMON = {
   ice: 'ruinIce',
   slag: 'forgeSlag',
   molten: 'ruinMolten',
+  inlay: 'ruinInlay',
 } as const satisfies Partial<Record<RuinSlot, LevelMaterialId>>;
 
 export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
-  skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' } },
+  skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' }, far: { stone: 'ruinFarSky', core: 'ruinFarSky', shade: 'ruinFarSky', steel: 'ruinFarSky', plate: 'ruinFarSky', brass: 'ruinFarSky', band: 'ruinFarSky' } },
   coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', lamp: 'lampCool', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost' } },
   forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale' } },
   domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot' } },

@@ -45,7 +45,20 @@ varying float vDist;
 varying float vSeed;
 varying float vLen;
 uniform highp sampler2D tLinear;
-uniform vec4 uBeam; // 強度、柔邊距離、時間、0
+uniform vec4 uBeam; // 強度、柔邊距離、時間、浮塵（0 = 沒有，交戰中減半）
+float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+// 緩慢往上飄的浮塵：每格最多一顆，亮度忽明忽暗；太遠時小於一個像素，直接淡掉。
+float motes( vec2 p, float dist ) {
+  float fade = smoothstep( 30.0, 8.0, dist );
+  if ( uBeam.w * fade <= 0.0 ) return 0.0;
+  p.y += uBeam.z * 0.12;
+  vec2 c = floor( p );
+  float h = hash( c + vSeed * 31.0 );
+  if ( h > 0.3 ) return 0.0;
+  vec2 o = 0.5 + 0.3 * sin( vec2( h * 91.0, h * 57.0 ) + uBeam.z * vec2( 0.5, 0.37 ) );
+  float d = length( ( fract( p ) - o ) * vec2( 1.0, 0.8 ) );
+  return uBeam.w * fade * smoothstep( 0.075, 0.02, d ) * ( 0.55 + 0.45 * sin( uBeam.z * 1.3 + h * 200.0 ) );
+}
 void main() {
   float x = vBeam.x;
   float edge = 1.0 - x * x;
@@ -57,7 +70,8 @@ void main() {
   float scene = texelFetch( tLinear, ivec2( gl_FragCoord.xy ), 0 ).r;
   float soft = clamp( ( scene - vDist ) / max( 0.05, uBeam.y ), 0.0, 1.0 );
   float near = smoothstep( 0.4, 3.0, vDist );
-  gl_FragColor = vec4( 0.0, vStrength * uBeam.x * edge * streak * dust * along * soft * near, 0.0, 1.0 );
+  float mote = motes( vec2( x * 7.0, vBeam.y * vLen * 1.6 ), vDist );
+  gl_FragColor = vec4( 0.0, vStrength * uBeam.x * edge * ( streak * dust + mote * 2.2 ) * along * soft * near, 0.0, 1.0 );
 }
 `;
 

@@ -67,6 +67,8 @@ export class WorldEffects extends Pass {
   readonly warmScene = new THREE.Scene();
   /** 「減少動態」：關閉扭曲。 */
   reduceMotion = false;
+  /** 光束裡的浮塵（M7-05）：1 = 平常、0.5 = 交戰中；減少動態時沒有。 */
+  dust = 1;
   /** 世界的深度貼圖（由 composer 的輸入緩衝持有）。 */
   depth: THREE.DepthTexture | null = null;
   timer: StepTimer = NO_TIMER;
@@ -283,7 +285,7 @@ export class WorldEffects extends Pass {
     if (this.needsHalf) {
       const h = this.mHalf.uniforms;
       const map = lighting.sun.shadow.map;
-      (h.uAo!.value as THREE.Vector4).set(Math.max(0.05, c.aoRadius), c.aoFadeFar, c.contactAo ? 1 : 0, 0);
+      (h.uAo!.value as THREE.Vector4).set(Math.max(0.05, c.aoRadius), c.aoFadeFar, c.contactAo ? 1 : 0, atmosphere.config.marchStrength);
       h.tNear!.value = map?.depthTexture ?? null;
       (h.uNearMat!.value as THREE.Matrix4).copy(lighting.sun.shadow.matrix);
       (h.uMarch!.value as THREE.Vector4).set(
@@ -307,7 +309,7 @@ export class WorldEffects extends Pass {
         T('光束', () => {
           const b = this.beams.mesh.material.uniforms;
           (b.uSunRay!.value as THREE.Vector3).copy(lighting.direction);
-          (b.uBeam!.value as THREE.Vector4).set(q.volumetric === 'raymarch' ? 0.3 : 0.34, c.beamSoftness, this.time, 0);
+          (b.uBeam!.value as THREE.Vector4).set(q.volumetric === 'raymarch' ? 0.3 : 0.34, c.beamSoftness, this.time, this.reduceMotion ? 0 : this.dust);
           renderer.setRenderTarget(this.halfA);
           renderer.render(this.beams.scene, camera);
           this.steps++;

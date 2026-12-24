@@ -43,6 +43,8 @@ export interface RuinDef<P extends RuinParams = RuinParams> {
   gaps?(p: P): LightGap[];
   /** 看得出來是軟的或懸空的細物（草、藤、纜線、旗、吊燈）：不受凸出與「能站」的規則限制。 */
   soft?: boolean;
+  /** 隨風擺動：往下垂 1 m 擺幾公尺（掛點 = 構件原點的高度；上限 0.3 m）。 */
+  sway?: number;
   build(m: RuinMesh, p: P, c: RuinContext): void;
 }
 

@@ -15,6 +15,8 @@ export const DECOR_RULES = {
   /** 凸出碰撞面的上限（m）：一般牆面、可跑牆的面。 */
   protrude: 0.35,
   protrudeRun: 0.2,
+  /** 懸在半空的主角構件（DecorItem.overhang）至少要離地多高才免除凸出上限（m）。 */
+  overhang: 3,
   /** 貼地的東西最高多少（m）。 */
   ground: 0.15,
   /** 走道的淨高與門口、地點的淨空距離（m）。 */
@@ -150,7 +152,8 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
     const tris = trianglesOf(d, quality, room.biome);
     box.setFromArray(tris as unknown as number[]);
     const near = solids.filter((q) => q.box.clone().expandByScalar(R.protrude + 0.1).intersectsBox(box));
-    const run = room.wallRunSurfaces.filter((w) => box.clone().expandByScalar(0.6).intersectsBox(runBox(w, 0.6)));
+    // 整件都貼在地上的（鑲嵌、碎石；高 ≤ ground）踩得過去，經過牆腳時不算牆面凸出。
+    const run = box.max.y - box.min.y <= R.ground ? [] : room.wallRunSurfaces.filter((w) => box.clone().expandByScalar(0.6).intersectsBox(runBox(w, 0.6)));
     let worst = 0;
     let at = '';
     let worstRun = 0;
@@ -164,16 +167,18 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
       c.fromArray(tris, k + 6);
       const low = Math.min(a.y, b.y, c.y);
       // 2：H 以下的每個角與重心都要貼著碰撞面。
-      if (low < H - R.eps && !def.soft) {
+      const free = Math.min(H, d.overhang !== undefined ? Math.max(R.overhang, d.overhang) : H);
+      if (low < free - R.eps && !def.soft) {
         for (const p of [a, b, c, s.copy(a).add(b).add(c).divideScalar(3)]) {
-          if (p.y >= H - R.eps) continue;
+          if (p.y >= free - R.eps) continue;
           let dist = Infinity;
           for (const q of near) dist = Math.min(dist, distance(q, p));
           if (dist > worst) {
             worst = dist;
             at = `${f(p.x)}, ${f(p.y)}, ${f(p.z)}`;
           }
-          for (const w of run) if (runBox(w, 0.6).containsPoint(p)) worstRun = Math.max(worstRun, runDistance(w, p));
+          // 藏在碰撞裡面、或剛好在碰撞面上的點看不到凸出（面板後面的牆面）。
+          if (dist > R.eps) for (const w of run) if (runBox(w, 0.6).containsPoint(p)) worstRun = Math.max(worstRun, runDistance(w, p));
         }
       }
       // 3、4。

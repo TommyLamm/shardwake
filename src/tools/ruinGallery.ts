@@ -152,7 +152,7 @@ function hall(): { primitives: LevelPrimitive[]; decor: DecorItem[] } {
   ];
   const wall = h - 1;
   const decor: DecorItem[] = [
-    { kind: 'dome', pos: [cx, H + 0.8, cz], params: { radius: 10, gap: 95, face: -52 }, seed: 5, beam: { length: 27, strength: 1.7 } },
+    { kind: 'dome', pos: [cx, H + 0.8, cz], params: { radius: 10, gap: 95, face: 28 }, seed: 5, beam: { length: 21, strength: 1.7 } },
     { kind: 'blindArch', pos: [cx, 0, cz + wall], rot: [0, 180, 0], params: { width: 12, height: 5, bays: 3 }, seed: 2 },
     { kind: 'niche', pos: [cx - wall, 0, cz], rot: [0, 90, 0], seed: 3 },
     { kind: 'niche', pos: [cx + wall, 0, cz], rot: [0, -90, 0], params: { broken: true }, seed: 4 },

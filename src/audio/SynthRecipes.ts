@@ -1513,6 +1513,21 @@ export const SOUND_DEFS: Record<string, SoundDef> = {
     { gainDb: -9, variants: 3, spatial: true, minInterval: 4 },
   ),
 
+  // 遠處神像掉落碎石（M7-05，LandmarkLife 排程）：低沉的崩落聲與零星撞擊。
+  'amb.city.fall': sound(
+    'ambient',
+    recipe(
+      2.6,
+      [
+        noise('brown', { gain: 0.9, env: { attack: 0.25, hold: 0.5, decay: 1.4 }, filter: { type: 'lowpass', freq: 240, lfoFreq: 5.3, lfoDepth: 0.5 } }),
+        noise('pink', { gain: 0.3, delay: 0.4, env: { attack: 0.02, decay: 0.5 }, filter: { type: 'bandpass', freq: 520, q: 1.2 }, amFreq: 11, amDepth: 0.8 }),
+        tone('sine', 62, { gain: 0.5, delay: 0.7, env: { attack: 0.01, decay: 0.6 } }),
+      ],
+      { reverb: { mix: 0.5, decay: 2, size: 1, damp: 0.7 } },
+    ),
+    { gainDb: -8, variants: 3, spatial: true, minInterval: 5 },
+  ),
+
   // 冷卻核心（M5-04a）：機組低鳴（循環）、冷卻液流動（空間循環音，跟著液艙）、冰裂、遠處洩壓；噴口的預警與噴發。
   'amb.coolant.hum': sound(
     'ambient',

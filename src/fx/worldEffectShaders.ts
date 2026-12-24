@@ -30,7 +30,7 @@ export const HALF_FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 uniform highp sampler2D tLinear;
 uniform vec2 uProj;  // 1 / projection[0][0], 1 / projection[1][1]
-uniform vec4 uAo;    // 半徑 m、淡出終點 m、開關、0
+uniform vec4 uAo;    // 半徑 m、淡出終點 m、開關、光線步進比例
 ${NOISE}
 vec3 viewPos( vec2 uv ) {
   float z = textureLod( tLinear, uv, 0.0 ).r;
@@ -137,7 +137,7 @@ void main() {
   if ( uAo.z > 0.5 && - P.z < uAo.y ) ao = contact( P, noise );
   #endif
   #ifdef RAYMARCH
-  light = shafts( - P.z, noise );
+  light = shafts( - P.z, noise ) * uAo.w;
   #endif
   gl_FragColor = vec4( ao, light, 0.0, 1.0 );
 }

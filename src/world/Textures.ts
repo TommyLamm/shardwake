@@ -79,6 +79,8 @@ export interface TextureStats {
   mib: number;
   /** 其中沒有使用者、保留給下次換關的（MiB；M7-04）。 */
   keptMiB: number;
+  /** 保留的 GPU 貼圖數（M7-05：洩漏檢查要先扣掉，走過用更多圖樣的房間後會變多）。 */
+  keptTextures: number;
   /** 各類別的目前解析度。 */
   sizes: TextureSizes;
   anisotropy: number;
@@ -478,6 +480,8 @@ export class TextureCache {
       bytes += entryBytes(e);
     }
     const kept = this.bytesOf(this.kept);
+    let keptTextures = 0;
+    for (const e of this.kept.values()) if (e.size > 0) keptTextures += (e.b ? 2 : 1) + (e.h ? 1 : 0);
     const jobs = this.jobs;
     return {
       textures,
@@ -485,6 +489,7 @@ export class TextureCache {
       bytes: Math.round(bytes),
       mib: +(bytes / 1048576).toFixed(2),
       keptMiB: +(kept / 1048576).toFixed(2),
+      keptTextures,
       sizes: { ...this.sizes },
       anisotropy: this.anisotropy,
       generated: this.generated,

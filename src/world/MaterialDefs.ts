@@ -637,7 +637,7 @@ export const LEVEL_MATERIALS = {
   },
   // 遠景高樓（M4-03 生態區遠景）：同一張立面貼圖，不投射陰影。
   cityHall: { label: '石造廳堂（市區）', color: 0xcfc5b2, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.9, metalness: 0.05, wear: 0.05, grime: 0.32, grimeHeight: 2, wearColor: 0xe2d7c2, relief: 0.025 }, // M6-04：共用房型的室內牆，沒有窗
-  cityFacadeFar: { label: '遠景高樓', emissive: 0xffb867, emissiveIntensity: 1.1, color: 0xccc6ba, surface: 'metal', pattern: 'cityFacade', roughness: 0.9, metalness: 0.4, wear: 0, grime: 0, castShadow: false },
+  cityFacadeFar: { label: '遠景高樓', emissive: 0xffb867, emissiveIntensity: 0.25, color: 0xbfb6a6, surface: 'metal', pattern: 'cityFacade', roughness: 0.9, metalness: 0.4, wear: 0, grime: 0, castShadow: false },
   cityRunWall: {
     label: '跑牆面板',
     color: 0x86a4ac,
@@ -652,6 +652,14 @@ export const LEVEL_MATERIALS = {
   cityTrimFar: { label: '遠景結構', color: 0x67666a, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b1bb, castShadow: false },
   // 懸浮列車車身（BiomeSystem 的 InstancedMesh；車窗帶用 glowCyan）。
   cityTrain: { label: '懸浮列車', color: 0xc4baa8, surface: 'metal', pattern: 'coverPanel', roughness: 0.55, metalness: 0.35, wear: 0.1, grime: 0.05, castShadow: false },
+  // M7-05：會碰撞的方塊換成神殿外觀時用的材質。表面種類、跑牆與抓鉤旗標和原本的材質相同（玩法不變），貼圖沿用既有圖樣。
+  templeWall: { label: '神殿牆面（可跑牆）', color: 0xd2c9b8, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.4, grimeHeight: 2.4, wearColor: 0xe2d7c2, variation: 0.11, variationMeters: 11, relief: 0.025 },
+  templeRun: { label: '跑牆面板（舊裝甲板）', color: 0xc4cac0, surface: 'metal', wallRunnable: true, pattern: 'wallPanel', roughness: 0.82, metalness: 0.3, wear: 0.5, wearColor: 0xa6a39a, grime: 0.35 },
+  templeTrim: { label: '神殿線腳（可抓鉤）', color: 0xbdb3a1, surface: 'metal', grappleable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xe2d7c2, grime: 0.3 },
+  templeDeck: { label: '神殿平台石板', color: 0xb9b2a5, surface: 'metal', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.15, grime: 0.3, wearColor: 0xe2d7c2 },
+  templeRail: { label: '晶格鋼樑（可抓鉤）', color: 0xa8a294, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.88, metalness: 0.12, wear: 0.45, wearWidth: 0.05, wearColor: 0xb0a288 },
+  templeGrate: { label: '便橋鋼板', color: 0x8a867c, surface: 'glass', pattern: 'floorPanel', roughness: 0.8, metalness: 0.35, wear: 0.4, wearColor: 0xb0a288 },
+  templeWreck: { label: '蒙塵的車身', color: 0xa19683, surface: 'metal', pattern: 'coverPanel', roughness: 0.92, metalness: 0.08, wear: 0.15, grime: 0.6, grimeHeight: 1.4, wearColor: 0xc4b9a4 },
   cityGlass: { label: '天橋玻璃', color: 0xb6cbd0, surface: 'glass', kind: 'glass', opacity: 0.16, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
   cityPool: { label: '池底磁磚', color: 0x7f9f98, surface: 'concrete', pattern: 'poolTile', roughness: 0.6, metalness: 0.05, wetness: 1, wetDarken: 0.35, wetRoughness: 0.45, grime: 0, wear: 0 },
   cityWater: { label: '淺水', color: 0x4f8884, surface: 'glass', kind: 'glass', opacity: 0.5, roughness: 0.4, metalness: 0.05, envIntensity: 1.4, water: true },
@@ -788,7 +796,8 @@ export const LEVEL_MATERIALS = {
   gardenAccent: { label: '橘色塗裝（穹頂花園）', color: 0xb87a3a, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   // ── 遺跡構件（M7-04）：世界各區共用 stationPanel 與 concreteSlab 兩張貼圖，只換底色；斷面（Core）比石材亮、沒有風化的灰。
   // 哪個生態區用哪個材質見 world/ruins/themes.ts。──
-  ruinStoneSky: { label: '遺跡石材（市區）', color: 0xcabfab, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xe2d7c2, edgeGrime: 0.15, grime: 0.35, grimeHeight: 1.2, variation: 0.1, variationMeters: 9 },
+  ruinStoneSky: { label: '遺跡石材（市區）', color: 0xd2c8b6, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xe2d7c2, edgeGrime: 0.15, grime: 0.35, grimeHeight: 1.2, variation: 0.1, variationMeters: 9 },
+  ruinFarSky: { label: '遠景神像（市區）', color: 0x857a6a, surface: 'concrete', pattern: 'stationPanel', roughness: 0.95, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
   ruinCoreSky: { label: '遺跡斷面（市區）', color: 0xdcd2c0, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinStoneCool: { label: '遺跡石材（冷卻核心）', color: 0x9fb0ba, surface: 'concrete', pattern: 'stationPanel', roughness: 0.9, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xd2dee6, edgeGrime: 0.12, grime: 0.3, grimeHeight: 1.2, grimeColor: 0x9fb6c4, variation: 0.1, variationMeters: 9 },
   ruinCoreCool: { label: '遺跡斷面（冷卻核心）', color: 0xbdcbd3, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
@@ -797,6 +806,7 @@ export const LEVEL_MATERIALS = {
   ruinStoneGarden: { label: '遺跡石材（穹頂花園）', color: 0xbcb294, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.35, wearWidth: 0.07, wearColor: 0xdcd6bc, edgeGrime: 0.25, grime: 0.5, grimeHeight: 2, grimeColor: 0x6e7c4c, variation: 0.13, variationMeters: 7 },
   ruinCoreGarden: { label: '遺跡斷面（穹頂花園）', color: 0xd6ceb4, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinShade: { label: '遺跡暗部（壁龕、裂縫、眼縫）', color: 0x35322f, surface: 'concrete', pattern: 'concreteSlab', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, envIntensity: 0.4, castShadow: false },
+  ruinInlay: { label: '遺跡鑲嵌深石', color: 0xa29a8b, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.82, metalness: 0.02, wear: 0, grime: 0.1, edgeGrime: 0, castShadow: false },
   ruinSnow: { label: '遺跡積雪', color: 0xa9b2ba, surface: 'concrete', pattern: 'softSheet', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinClothTeal: { label: '遺跡布幔・青綠', color: 0x2f6a70, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
   ruinClothRust: { label: '遺跡布幔・磚紅', color: 0x93452f, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
@@ -807,19 +817,19 @@ export const LEVEL_MATERIALS = {
   ruinIce: { label: '遺跡碎晶與冰', color: 0x7fabc2, surface: 'glass', pattern: 'iceSheet', roughness: 0.74, metalness: 0.02, wear: 0, grime: 0, transmission: 0.4 },
   ruinPlate: { label: '遺跡裝甲板', color: 0x7d8688, surface: 'metal', pattern: 'wallPanel', roughness: 0.8, metalness: 0.4, wear: 0.5, wearWidth: 0.05, wearColor: 0xa6a39a, grime: 0.2 },
   // 浮雕（邊長為環境貼圖的一半）。
-  ruinBandSky: { label: '晶紋帶（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
-  ruinBandCool: { label: '晶紋帶（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
-  ruinBandForge: { label: '晶紋帶（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
-  ruinBandGarden: { label: '晶紋帶（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
-  ruinLiveSky: { label: '發光晶紋（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
-  ruinLiveCool: { label: '發光晶紋（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
-  ruinLiveForge: { label: '發光晶紋（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
-  ruinLiveGarden: { label: '發光晶紋（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
-  ruinProcession: { label: '浮雕・隊伍', color: 0xc6bba7, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08 },
-  ruinOrbit: { label: '浮雕・星圖', color: 0xc6bca8, surface: 'concrete', pattern: 'reliefOrbit', roughness: 0.85, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.03 },
-  ruinFrost: { label: '浮雕・霜紋', color: 0xa9bcc7, surface: 'concrete', pattern: 'reliefFrost', roughness: 0.75, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.07 },
-  ruinScale: { label: '浮雕・甲片', color: 0x8a7a69, surface: 'metal', pattern: 'reliefScale', roughness: 0.7, metalness: 0.5, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08 },
-  ruinRoot: { label: '浮雕・根脈', color: 0xb6ab8a, surface: 'concrete', pattern: 'reliefRoot', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.1 },
+  ruinBandSky: { label: '晶紋帶（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
+  ruinBandCool: { label: '晶紋帶（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
+  ruinBandForge: { label: '晶紋帶（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
+  ruinBandGarden: { label: '晶紋帶（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
+  ruinLiveSky: { label: '發光晶紋（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
+  ruinLiveCool: { label: '發光晶紋（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
+  ruinLiveForge: { label: '發光晶紋（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
+  ruinLiveGarden: { label: '發光晶紋（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
+  ruinProcession: { label: '浮雕・隊伍', color: 0xc6bba7, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
+  ruinOrbit: { label: '浮雕・星圖', color: 0xc6bca8, surface: 'concrete', pattern: 'reliefOrbit', roughness: 0.85, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.03, castShadow: false },
+  ruinFrost: { label: '浮雕・霜紋', color: 0xa9bcc7, surface: 'concrete', pattern: 'reliefFrost', roughness: 0.75, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.07, castShadow: false },
+  ruinScale: { label: '浮雕・甲片', color: 0x8a7a69, surface: 'metal', pattern: 'reliefScale', roughness: 0.7, metalness: 0.5, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
+  ruinRoot: { label: '浮雕・根脈', color: 0xb6ab8a, surface: 'concrete', pattern: 'reliefRoot', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.1, castShadow: false },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 

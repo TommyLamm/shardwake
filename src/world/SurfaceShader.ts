@@ -1,11 +1,13 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v3`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v4`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
 // - 幾何邊緣與高度：關卡與槍模的幾何帶 swBox（基本體自己座標系內的位置，m）與 swHalf（半尺寸）兩個頂點屬性，
 //   片段著色器算出「到最近邊緣的距離」（磨損、邊緣污漬）與「離基本體底部的高度」（牆腳髒污）；沒有屬性的幾何（敵人）不套用。
+// - 隨風擺動（M7-05）：swHalf 全 0（沒有邊緣資訊）的頂點，swBox.z 改當擺幅（m）——破旗與垂藤由 RuinDecor 寫入，其他幾何是 0，不受影響。
+//   只在頂點著色器位移，減少動態時共用 uniform swWind.x = 0；陰影不跟著動（擺幅 ≤ 0.3 m 看不出來）。
 // - 發光遮罩在 B 的 alpha 以線性儲存（生成時已從 sRGB 解碼），過濾在線性空間，與舊版 sRGB 發光貼圖的遠處亮度一致。
 // - UV：關卡用網格的世界 UV（每 5 m 一張）；物件（槍模、敵人、掉落物）用物件座標的盒狀投影（swUv.x = 1，swUv.y = 1 / tile m）。
 // - 太陽光（M7-03）：關卡表面在近距陰影的邊緣換成整張地圖的遠距陰影（world/FarShadow.ts），再乘上緩慢移動的雲影；敵人、槍模不取樣。
@@ -111,6 +113,8 @@ export interface SurfaceUniforms {
 /** 所有表面材質共用的 uniform（時間、細節層貼圖）。 */
 export const SURFACE_SHARED = {
   swTime: { value: 0 } as THREE.IUniform<number>,
+  /** 風（M7-05）：(擺幅倍率，0 = 不動；水平方向 x、z)。 */
+  swWind: { value: new THREE.Vector3(1, 0.8, 0.6) } as THREE.IUniform<THREE.Vector3>,
   swDetailMap: { value: null } as THREE.IUniform<THREE.Texture | null>,
   /** 1 = 取樣細節層；0 = 省略（低畫質）。 */
   swDetailOn: { value: 1 } as THREE.IUniform<number>,
@@ -208,9 +212,25 @@ const VERTEX_PARS = /* glsl */ `
 attribute vec3 swBox;
 attribute vec3 swHalf;
 uniform vec4 swUv;
+uniform float swTime;
+uniform vec3 swWind;
 varying vec3 vSwBox;
 varying vec3 vSwHalf;
 varying vec3 vSwPos;
+`;
+
+const VERTEX_SWAY = /* glsl */ `
+if ( swHalf.x + swHalf.y + swHalf.z < 1e-4 && swBox.z * swWind.x > 0.0 ) {
+  vec3 swAt = position;
+  #ifdef USE_INSTANCING
+  swAt += instanceMatrix[ 3 ].xyz;
+  #endif
+  float swPh = dot( swAt.xz, vec2( 0.41, 0.33 ) );
+  float swGust = 0.6 + 0.4 * sin( swTime * 0.37 + swPh * 0.3 );
+  float swSlow = sin( swTime * 1.1 + swPh + swAt.y * 0.35 );
+  float swFast = sin( swTime * 2.9 + swPh * 2.0 + swAt.y * 1.7 );
+  transformed.xz += swBox.z * swWind.x * swGust * ( swWind.yz * swSlow * 0.75 + vec2( - swWind.z, swWind.y ) * swFast * 0.25 );
+}
 `;
 
 const VERTEX_UV = /* glsl */ `
@@ -486,7 +506,7 @@ export function patchLights(src: string): string {
 
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v3';
+  return 'sw-surface:v4';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */
@@ -504,6 +524,7 @@ export function patchSurfaceShader(vertex: string, fragment: string): { vertex: 
   let v = vertex;
   v = replaceOnce(v, 'void main() {', `${VERTEX_PARS}\nvoid main() {`, 'vertex');
   v = replaceOnce(v, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${VERTEX_UV}`, 'vertex');
+  v = replaceOnce(v, '#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_SWAY}`, 'vertex');
   v = replaceOnce(v, '#include <worldpos_vertex>', `#include <worldpos_vertex>\n${VERTEX_POS}`, 'vertex');
   let f = fragment;
   f = replaceOnce(f, 'void main() {', `${FRAGMENT_PARS}\nvoid main() {`, 'fragment');

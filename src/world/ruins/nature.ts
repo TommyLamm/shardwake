@@ -213,7 +213,7 @@ export const NATURE = [
     build: buildRoots,
   }),
   defineRuin<VineParams>({
-    kind: 'vine', soft: true, label: '垂藤', group: 'nature', limit: L600,
+    kind: 'vine', soft: true, sway: 0.03, label: '垂藤', group: 'nature', limit: L600,
     defaults: { width: 3, length: 3.5, count: 8, bloom: 0.08 },
     ranges: { width: [0.5, 16, 0.5], length: [0.5, 14, 0.5], count: [2, 9, 1], bloom: [0, 0.5, 0.02] },
     variants: [{ label: '垂藤', params: {} }, { label: '垂藤・開花', params: { bloom: 0.35 } }],

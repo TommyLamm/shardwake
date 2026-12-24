@@ -161,6 +161,9 @@ import { roomSpawnArea } from '@/world/rooms/RoomFormat';
 import { RoomLevel } from '@/world/rooms/RoomLevel';
 import { RUIN_QUALITY, setRuinQuality } from '@/world/ruins/RuinDecor';
 import { BiomeSystem } from '@/world/rooms/BiomeSystem';
+import { LandmarkLife } from '@/world/rooms/LandmarkLife';
+import { PLAZA_CONFIG, PLAZA_LANDMARK } from '@/world/rooms/skyCity/plazaConfig';
+import { SURFACE_SHARED } from '@/world/SurfaceShader';
 import { biomeOf, isBiome } from '@/world/rooms/biomes';
 import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
 import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
@@ -1485,6 +1488,8 @@ async function boot(ui: BootUi): Promise<void> {
   const applyComfort = (): void => {
     renderFx.world.reduceMotion = settings.get('reduceMotion');
     renderFx.reduceFlashes = settings.get('reduceFlashes');
+    // 破旗與垂藤停住（M7-05）。
+    SURFACE_SHARED.swWind.value.x = settings.get('reduceMotion') ? 0 : 1;
   };
   applyComfort();
   settings.onChange((s, changed) => {
@@ -2240,6 +2245,22 @@ async function boot(ui: BootUi): Promise<void> {
   });
   biomeSystem.attach();
   game.addSystem(biomeSystem);
+  // 遠景神像的動態（M7-05）：環繞的機械鳥群與偶爾掉落的碎石；光束的浮塵在交戰中減半。
+  const landmarkLife = new LandmarkLife({
+    scene,
+    bus,
+    getLevel: () => currentDataLevel()?.data ?? null,
+    material: (id, owner) => library.material(id, owner),
+    audio,
+    timeScale: () => (game.mode === 'playing' ? game.loop.timeScale : 0),
+    reduceMotion: () => settings.get('reduceMotion'),
+    visible: () => RUIN_QUALITY.detail > 0,
+    onFrame: () => {
+      renderFx.world.dust = music.director.state === 'explore' ? 1 : 0.5;
+    },
+  });
+  landmarkLife.attach();
+  game.addSystem(landmarkLife);
   // 調參面板「房間模組」：單獨預覽模組（SceneFlow 的 'room:<id>'）、連接點與標記的疊加顯示、驗證與導航網格監看、各項設定。
   const roomPanel = new RoomPanel({
     panel,
@@ -2252,6 +2273,7 @@ async function boot(ui: BootUi): Promise<void> {
     onLookChange: () => {
       if (look.profileId === 'skyCity') look.setProfile('skyCity');
     },
+    onLandmarkDrop: () => landmarkLife.drop(),
   });
   game.addSystem(roomPanel);
   // 調參面板「遺跡/構件」（M7-04）：在樣品間即時調種子、破損與大小。
@@ -2525,7 +2547,8 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },
         ...{ hazards: { ...hazardHandles, forge: forgeHazards, ...gardenHazards, allRoomIds: ALL_ROOM_IDS } },
-        ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
+        ...{ plaza: { config: PLAZA_CONFIG, landmark: PLAZA_LANDMARK } },
+        ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, life: landmarkLife, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
         ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;

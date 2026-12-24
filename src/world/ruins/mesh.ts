@@ -12,7 +12,7 @@ export type V3 = readonly [number, number, number];
 /** 材質槽：各生態區對應到哪個材質見 themes.ts。 */
 export const RUIN_SLOTS = [
   'stone', 'core', 'shade', 'steel', 'plate', 'brass', 'cloth', 'lamp', 'band', 'bandLive', 'procession', 'motif',
-  'leaf', 'leafLight', 'bark', 'bloom', 'snow', 'ice', 'slag', 'molten',
+  'leaf', 'leafLight', 'bark', 'bloom', 'snow', 'ice', 'slag', 'molten', 'inlay',
 ] as const;
 export type RuinSlot = (typeof RUIN_SLOTS)[number];
 

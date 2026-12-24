@@ -99,6 +99,8 @@ export interface LookAtmosphere {
   sunBoost: number;
   /** 光束強度（高：開口的光束面片；極致：光線步進）。 */
   beamStrength: number;
+  /** 極致的光線步進占多少（0–1；開口的面片不受影響）。開闊的場景整片空氣都受光，步進太強會像起霧，看不出一束一束。 */
+  marchStrength: number;
   /** 雲影：太陽光最多減弱多少（0 = 沒有）。 */
   cloudShadow: number;
 }
@@ -251,6 +253,7 @@ export const DAYLIGHT_LOOK: LookProfile = {
     sunBoost: 0.12,
     // 訓練場四面開闊，沒有遮擋來分出光束，太強只會泛白。
     beamStrength: 0.45,
+    marchStrength: 1,
     cloudShadow: 0.15,
   },
   post: {
@@ -476,11 +479,12 @@ export const SKY_CITY_LOOK: LookProfile = {
     ...DAYLIGHT_LOOK.lighting,
     hemiSky: 0xacc4e6,
     hemiGround: 0x968b7c,
-    hemiIntensity: 1.35,
+    hemiIntensity: 1.5,
     sunColor: 0xffe2b8,
     sunIntensity: 2.6,
-    sunAzimuth: 232,
-    sunElevation: 44,
+    // M7-05：太陽從東南方射進天穹廣場，照亮正北的巨像；牆高 30 m，高度要到 66° 戰鬥區（中央 40 × 35 m）才有六成直接受光。
+    sunAzimuth: 152,
+    sunElevation: 66,
   },
   environment: { intensity: 0.15 },
   sky: {
@@ -489,26 +493,29 @@ export const SKY_CITY_LOOK: LookProfile = {
     horizon: 0xeed9b8,
     ground: 0xcdbca0,
     gradientPower: 0.42,
-    fogColor: 0xc4b9a8,
-    fogDensity: 0.0046,
+    // 60 m 外才起薄霧：再濃的話遠處的巨像與高樓會糊成一片白。
+    fogColor: 0xb8b0a4,
+    fogDensity: 0.003,
     structureColor: 0x8c8d90,
     structureHazeLow: 0.72,
     structureHazeHigh: 0.34,
-    planetAzimuth: 48,
-    planetElevation: 27,
-    planetRadius: 15,
-    planetStrength: 0.85,
+    // 巨星在巨像背後偏東（三個方位角是一組，見 skyCity/landmark.ts）。
+    planetAzimuth: 14,
+    planetElevation: 34,
+    planetRadius: 17,
+    planetStrength: 1,
     planetBands: 12,
-    planetHaze: 0.3,
+    planetHaze: 0.16,
     beltStrength: 0.34,
     beltTilt: 34,
     beltAzimuth: 140,
     beltWidth: 2.8,
-    cloudCover: 0.56,
+    cloudCover: 0.42,
     cloudScale: 1.3,
   },
-  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, scatterColor: 0xd2c6b4, fogTop: 18, fogDensity: 0.0052, beamStrength: 1 },
-  post: { ...DAYLIGHT_LOOK.post },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, scatterColor: 0xd2c6b4, fogTop: 18, fogDensity: 0.0052, beamStrength: 1.15, marchStrength: 0.35 },
+  // 分離調色：受光偏象牙、陰影偏藍灰。
+  post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x707f90, gradeHighlight: 0x887f72, gradeAmount: 0.6, gradeBalance: 0.48 },
   materials: {},
   patterns: {},
 };
@@ -581,6 +588,7 @@ export const LOOK_RANGES = {
     scatterLevel: [0, 2],
     sunBoost: [0, 2],
     beamStrength: [0, 4],
+    marchStrength: [0, 1],
     cloudShadow: [0, 0.6],
   },
   post: {

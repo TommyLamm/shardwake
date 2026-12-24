@@ -14,6 +14,8 @@ import { ROOM_KIT_CONFIG, dirVector, validateRoomModule, type RoomModule } from 
 import { RoomLevel } from '@/world/rooms/RoomLevel';
 import { validateDecor } from '@/world/ruins/rules';
 import { SKY_CITY_AMBIENCE, SKY_CITY_TRAINS } from '@/world/rooms/biomes';
+import { LANDMARK_LIFE } from '@/world/rooms/LandmarkLife';
+import { PLAZA_CONFIG, PLAZA_LANDMARK } from '@/world/rooms/skyCity/plazaConfig';
 import { SKY_CITY_BACKDROP } from '@/world/rooms/skyCity/backdrop';
 import { ALL_ROOM_IDS, buildBiomeRoom, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
 
@@ -214,6 +216,8 @@ export interface RoomPanelOptions {
   onBiomeChange?: () => void;
   /** 晴空市區的霧與天空改了之後（目前色調檔是晴空市區時重新套用）。 */
   onLookChange?: () => void;
+  /** 遠景神像掉一次碎石（LandmarkLife.drop）。 */
+  onLandmarkDrop?: () => void;
 }
 
 export class RoomPanel implements GameSystem {
@@ -317,6 +321,31 @@ export class RoomPanel implements GameSystem {
       signHeight: { label: '招牌字高（m）', min: 2, max: 16, step: 0.5 },
     });
     panel.bindButtons('房間模組/遠景', [{ title: '重新載入預覽（套用遠景）', onClick: () => o.travel(ROOM_PREVIEW.room) }]);
+    // M7-05：樣板房間的破損度與遠景神像。破損度、神像改了要重新載入；鳥群與碎石即時生效（鳥的數量除外）。
+    const plaza = '房間模組/天穹廣場';
+    panel.bindConfig(plaza, PLAZA_CONFIG, { damage: { label: '破損度', options: { 輕: 'light', 中: 'medium', 重: 'heavy' } } });
+    panel.bindConfig(plaza, PLAZA_LANDMARK, {
+      enabled: { label: '遠景神像' },
+      size: { label: '神像高（m）', min: 40, max: 240, step: 5 },
+      distance: { label: '離廣場中心（m）', min: 90, max: 500, step: 5 },
+      edge: { label: '至少離地圖北緣（m）', min: 40, max: 200, step: 5 },
+      offset: { label: '往東偏（m）', min: -60, max: 60, step: 1 },
+      base: { label: '腳底高度（m）', min: -60, max: 80, step: 5 },
+      detail: { label: '細節級別', min: 0, max: 2, step: 1 },
+      columns: { label: '列柱（每側）', min: 0, max: 8, step: 1 },
+      clear: { label: '視線走廊半寬（m）', min: 0, max: 120, step: 2 },
+    });
+    panel.bindConfig(plaza, LANDMARK_LIFE, {
+      birds: { label: '鳥群', min: 0, max: 40, step: 1 },
+      wingspan: { label: '翼展（m）', min: 0.5, max: 8, step: 0.1 },
+      speed: { label: '鳥速（m/s）', min: 0, max: 30, step: 0.5 },
+      fallMin: { label: '碎石間隔・短（s）', min: 5, max: 300, step: 5 },
+      fallMax: { label: '碎石間隔・長（s）', min: 5, max: 300, step: 5 },
+    });
+    panel.bindButtons(plaza, [
+      { title: '載入天穹廣場（套用）', onClick: () => o.travel('city-plaza') },
+      { title: '掉一次碎石', onClick: () => o.onLandmarkDrop?.() },
+    ]);
     panel.bindConfig('房間模組/列車', SKY_CITY_TRAINS, {
       carLength: { label: '車廂長（m）', min: 4, max: 30, step: 0.5 },
       carWidth: { label: '車廂寬（m）', min: 1.5, max: 6, step: 0.1 },

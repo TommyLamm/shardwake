@@ -9,7 +9,7 @@ import type { QualityPreset } from '@/core/quality';
 import type { LevelVisuals } from '@/world/Greybox';
 import { degToRad, type DecorItem, type LevelData, type LightGap, type Vec3Tuple } from '@/world/LevelData';
 import { ruinDef, ruinGaps, ruinPiece, type RuinQuality } from '@/world/ruins/catalog';
-import type { BakedPart, Box } from '@/world/ruins/mesh';
+import type { BakedPart, Box, RuinSlot } from '@/world/ruins/mesh';
 import { ruinTheme } from '@/world/ruins/themes';
 
 export const RUIN_DECOR_CONFIG = {
@@ -81,7 +81,7 @@ export interface DecorSolid {
 export function decorSolids(data: Pick<LevelData, 'decor' | 'biome'>, quality: RuinQuality = RUIN_QUALITY): DecorSolid[] {
   const out: DecorSolid[] = [];
   for (const d of data.decor ?? []) {
-    if (d.minor) continue;
+    if (d.minor || d.far) continue;
     const { solids } = ruinPiece(d, quality, data.biome);
     if (solids.length === 0) continue;
     const matrix = decorMatrix(d);
@@ -103,6 +103,8 @@ export interface RuinDecorStats {
 interface Batch {
   matrix: THREE.Matrix4;
   part: BakedPart;
+  /** 每垂 1 m 的擺幅（RuinDef.sway）。 */
+  sway: number;
 }
 
 export class RuinDecor {
@@ -127,11 +129,13 @@ export class RuinDecor {
     const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
     for (const d of this.data.decor ?? []) {
       if (!decorKept(d, RUIN_QUALITY.density)) continue;
-      const key = `${Math.floor(d.pos[0] / chunk)},${Math.floor(d.pos[2] / chunk)}`;
+      // 任務裡一間房一批（視錐剔除剛好以房間為單位）；其他以原點為中心的區塊——單獨一間房不會被切成四塊。
+      const key = d.far ? 'far' : d.room !== undefined ? `room${d.room}` : `${Math.round(d.pos[0] / chunk)},${Math.round(d.pos[2] / chunk)}`;
       (chunks.get(key) ?? chunks.set(key, []).get(key)!).push(d);
       stats.items++;
     }
     stats.chunks = chunks.size;
+    const merged: Partial<Record<RuinSlot, RuinSlot>> = RUIN_QUALITY.detail === 0 ? MERGE_LOW : RUIN_QUALITY.density < 1 ? MERGE_MEDIUM : {};
     for (const [name, items] of chunks) {
       const byPiece = new Map<string, DecorItem[]>();
       for (const d of items) {
@@ -142,13 +146,15 @@ export class RuinDecor {
       for (const list of byPiece.values()) {
         const first = list[0]!;
         const piece = ruinPiece(first, RUIN_QUALITY, this.data.biome);
-        const slots = ruinTheme(first.theme ?? this.data.biome).slots;
+        const theme = ruinTheme(first.theme ?? this.data.biome);
+        const slots = first.far && theme.far ? { ...theme.slots, ...theme.far } : theme.slots;
+        const sway = first.far ? 0 : (ruinDef(first.kind).sway ?? 0);
         stats.triangles += piece.triangles * list.length;
         for (const part of piece.parts) {
-          const id = slots[part.slot];
+          const id = slots[merged[part.slot] ?? part.slot];
           // 發光的燈不受光、面數少，一律合併（不必多一個實例化的著色器程式）。
           if (list.length >= instanceMin && part.slot !== 'lamp') {
-            const mesh = new THREE.InstancedMesh(this.geometry([{ part, matrix: IDENTITY }]), this.visuals.material(id, this.data.id), list.length);
+            const mesh = new THREE.InstancedMesh(this.geometry([{ part, matrix: IDENTITY, sway }]), this.visuals.material(id, this.data.id), list.length);
             list.forEach((d, i) => mesh.setMatrixAt(i, decorMatrix(d)));
             mesh.instanceMatrix.needsUpdate = true;
             mesh.computeBoundingSphere();
@@ -156,7 +162,7 @@ export class RuinDecor {
             stats.instanced++;
           } else {
             const batch = merge.get(id) ?? merge.set(id, []).get(id)!;
-            for (const d of list) batch.push({ part, matrix: decorMatrix(d) });
+            for (const d of list) batch.push({ part, matrix: decorMatrix(d), sway });
           }
         }
       }
@@ -168,11 +174,12 @@ export class RuinDecor {
     this.root.updateMatrixWorld(true);
   }
 
+  /** 遠景不投影不收影；低畫質的構件不投影（有碰撞的方塊照常投影），省下一次送全部石材。 */
   private add(mesh: THREE.Mesh, id: string, chunk: string): void {
     mesh.name = `level:${this.data.id}:decor:${id}:${chunk}`;
     const shadow = this.visuals.shadowFlags?.(id);
-    mesh.castShadow = shadow?.cast ?? false;
-    mesh.receiveShadow = shadow?.receive ?? false;
+    mesh.castShadow = chunk !== 'far' && !THIN.has(id) && RUIN_QUALITY.detail > 0 && (shadow?.cast ?? false);
+    mesh.receiveShadow = chunk !== 'far' && (shadow?.receive ?? false);
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
   }
@@ -195,7 +202,7 @@ export class RuinDecor {
     let v = 0;
     let q = 0;
     const nm = new THREE.Matrix3();
-    for (const { part, matrix } of batch) {
+    for (const { part, matrix, sway } of batch) {
       const n = part.position.length / 3;
       const e = matrix.elements;
       nm.getNormalMatrix(matrix);
@@ -221,8 +228,13 @@ export class RuinDecor {
         uv[(v + i) * 2] = part.uv[i * 2]! * k;
         uv[(v + i) * 2 + 1] = part.uv[i * 2 + 1]! * k;
       }
-      swBox.set(part.swBox, v * 3);
-      swHalf.set(part.swHalf, v * 3);
+      if (sway > 0) {
+        // 會擺動的構件不用邊緣磨損：swHalf 留 0，swBox.z = 擺幅（越往下越大）。
+        for (let i = 0; i < n; i++) swBox[(v + i) * 3 + 2] = Math.min(0.3, Math.max(0, -part.position[i * 3 + 1]!) * sway);
+      } else {
+        swBox.set(part.swBox, v * 3);
+        swHalf.set(part.swHalf, v * 3);
+      }
       for (let i = 0; i < part.index.length; i++) index[q + i] = part.index[i]! + v;
       v += n;
       q += part.index.length;
@@ -252,6 +264,13 @@ export class RuinDecor {
     this.root.removeFromParent();
   }
 }
+
+/** 中、低畫質把相近的材質併在一起，每間房少 2–4 個 draw call（低畫質沒有細節層，差別幾乎看不出來）。 */
+const MERGE_MEDIUM: Partial<Record<RuinSlot, RuinSlot>> = { leafLight: 'leaf', bark: 'leaf' };
+const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel', core: 'stone' };
+
+/** 細枝與花瓣：葉片已經投影，不為幾個像素的影子多送一次。 */
+const THIN = new Set(['gardenBark', 'gardenBloom']);
 
 const IDENTITY = new THREE.Matrix4();
 

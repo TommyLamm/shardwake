@@ -147,7 +147,7 @@ export const HOLO_PANEL: ConfigSchema<HoloConfig> = {
   scanSpeed: { label: '掃描線速度 m/s', min: -5, max: 5, step: 0.05 },
 };
 
-/** 大氣（M7-03；前九項在色調檔裡）。 */
+/** 大氣（M7-03；前十項在色調檔裡）。 */
 export const ATMOSPHERE_PANEL: ConfigSchema<AtmosphereConfig> = {
   fogBase: { label: '霧底 m', min: -40, max: 40, step: 0.5 },
   fogTop: { label: '霧頂 m', min: -30, max: 80, step: 0.5 },
@@ -157,6 +157,7 @@ export const ATMOSPHERE_PANEL: ConfigSchema<AtmosphereConfig> = {
   scatterLevel: { label: '散射亮度', min: 0, max: 2, step: 0.01 },
   sunBoost: { label: '朝太陽增強', min: 0, max: 2, step: 0.01 },
   beamStrength: { label: '光束強度', min: 0, max: 4, step: 0.05 },
+  marchStrength: { label: '光線步進比例', min: 0, max: 1, step: 0.05, description: '極致；開闊的場景調低，避免像起霧' },
   cloudShadow: { label: '雲影', min: 0, max: 0.6, step: 0.01 },
   fogAmount: { label: '高度霧倍率', min: 0, max: 2, step: 0.05, description: '0 = 關；全部色調檔共用' },
   fogMax: { label: '最大霧量', min: 0, max: 1, step: 0.01 },
