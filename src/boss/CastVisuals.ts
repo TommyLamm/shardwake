@@ -1,5 +1,6 @@
 // Boss「鑄核巨像」的外觀（M5-04b）：交替澆道的地面標記與熔流、鍛擊的外圈、爐心爆燃的擴散光球，以及機體外掛的鑄錠。
 // 用一般的 MeshBasicMaterial（不新增自訂著色器）；由 BossVisuals 建立並在每畫面呼叫。圓形標記與光束走共用的 TelegraphVisuals。
+import { capFog } from '@/world/Atmosphere';
 import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { BossSystem } from '@/boss/BossSystem';
@@ -33,12 +34,12 @@ export class CastVisuals {
   /** 奇偶各一份填色與邊線材質。 */
   private readonly fill: THREE.MeshBasicMaterial[] = [];
   private readonly edge: THREE.InstancedMesh;
-  private readonly edgeMat = new THREE.MeshBasicMaterial({ name: 'boss:laneEdge' });
+  private readonly edgeMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:laneEdge' }));
   private readonly ring: THREE.Mesh;
-  private readonly ringMat = new THREE.MeshBasicMaterial({ name: 'boss:hammerRing', transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  private readonly ringMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:hammerRing', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   private ringKey = '';
   private readonly burst: THREE.Mesh;
-  private readonly burstMat = new THREE.MeshBasicMaterial({ name: 'boss:burst', transparent: true, depthWrite: false, side: THREE.BackSide });
+  private readonly burstMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:burst', transparent: true, depthWrite: false, side: THREE.BackSide }));
   private readonly view: LaneView = { mode: 'off', progress: 0 };
   private readonly p: Vec3Like = { x: 0, y: 0, z: 0 };
   private readonly m4 = new THREE.Matrix4();
@@ -46,7 +47,7 @@ export class CastVisuals {
   constructor(private readonly sys: BossSystem) {
     this.root.name = 'boss:cast';
     const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    for (let i = 0; i < 2; i++) this.fill.push(new THREE.MeshBasicMaterial({ name: `boss:lane-${i}`, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    for (let i = 0; i < 2; i++) this.fill.push(capFog(new THREE.MeshBasicMaterial({ name: `boss:lane-${i}`, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     for (let i = 0; i < MAX_LANES; i++) {
       const m = new THREE.Mesh(plane, this.fill[i & 1]!);
       m.name = `boss:lane-${i}`;

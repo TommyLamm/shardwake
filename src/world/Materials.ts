@@ -51,7 +51,7 @@ import {
   type SurfaceUniforms,
   type SurfaceVariant,
 } from '@/world/SurfaceShader';
-import { buildOcclusionVolume, OCCLUSION_CONFIG } from '@/world/OcclusionVolume';
+import { buildOcclusionVolume, OCCLUSION_CONFIG, sampleOpenness, type OcclusionVolume } from '@/world/OcclusionVolume';
 import { patternTile } from '@/world/patterns';
 import { checkTextureBudget, TEXTURE_CONFIG, TextureCache, type PackedTextures, type TextureConfig, type TextureStats } from '@/world/Textures';
 
@@ -153,6 +153,8 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   private time = 0;
   private glowScaleValue = 1;
   private aoTexture: THREE.Data3DTexture | null = null;
+  private reliefOn = false;
+  private aoVolume: OcclusionVolume | null = null;
 
   constructor(options: MaterialLibraryOptions = {}) {
     this.table = options.table ?? LEVEL_MATERIALS;
@@ -160,6 +162,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     this.textures = options.textures ?? new TextureCache(texCfg);
     this.anisotropy = Math.max(1, options.maxAnisotropy ?? 1);
     this.textures.setMaxAnisotropy(this.anisotropy);
+    this.textures.onRelief = () => this.refresh();
     this.uvTileMeters = texCfg.tileMeters;
     this.holo = options.holo ?? HOLO_CONFIG;
     applyHoloUniforms(this.holoUniforms, this.holo, 0);
@@ -243,6 +246,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     this.aoTexture = null;
     const blocks = (id: string): boolean => (this.table[id]?.kind ?? 'standard') === 'standard' && this.table[id]?.castShadow !== false;
     const v = data ? buildOcclusionVolume(data.primitives, blocks) : null;
+    this.aoVolume = v;
     if (!v) {
       SURFACE_SHARED.swAo.value.x = 0;
       return;
@@ -258,6 +262,11 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     SURFACE_SHARED.swAoMin.value.set(...v.min);
     SURFACE_SHARED.swAoInv.value.set(1 / (v.nx * v.cell[0]), 1 / (v.ny * v.cell[1]), 1 / (v.nz * v.cell[2]));
     SURFACE_SHARED.swAo.value.set(OCCLUSION_CONFIG.strength, OCCLUSION_CONFIG.normalOffset, OCCLUSION_CONFIG.floor, 0);
+  }
+
+  /** 某個位置的開闊度（0 = 被包住、1 = 四周無遮蔽；M7-03：室內的霧與光束、環境貼圖的位置）。 */
+  openness(p: Readonly<{ x: number; y: number; z: number }>): number {
+    return this.aoVolume ? sampleOpenness(this.aoVolume, p) : 1;
   }
 
   /** 共用的不受光發光材質（M1-11 的特效、viewmodel 細節可用）；顏色 × 強度。 */
@@ -315,12 +324,23 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     }
     const opacity = def?.opacity ?? 1;
     s.transparent = kind === 'glass' || opacity < 1;
+    if (def?.water) {
+      // 水面（M7-03）：顏色照一般混合，alpha 寫 0 標成最濕的表面，極致的反射才知道哪裡是水。
+      s.blending = THREE.CustomBlending;
+      s.blendSrcAlpha = THREE.ZeroFactor;
+      s.blendDstAlpha = THREE.ZeroFactor;
+    }
     s.opacity = opacity;
-    s.depthWrite = !s.transparent;
+    // 水面在極致要寫深度：反射與遮蔽才會從水面算，不是從池底。
+    s.depthWrite = !s.transparent || (def?.water === true && this.reliefOn);
     if (e.tex) {
       e.uniforms ??= createSurfaceUniforms();
       writeSurfaceUniforms(e.uniforms, resolveFinish(def), { projection: 'mesh', uvMeters: spec ? patternTile(spec, this.uvTileMeters) : this.uvTileMeters, meshMeters: this.uvTileMeters, glowMask: true });
       applySurfaceShader(s, e.uniforms);
+      // 浮雕視差（M7-03）：只有寫了 relief 的材質，而且畫質開啟時才生成高度圖。
+      if ((def?.relief ?? 0) > 0) this.textures.setRelief(e.tex, this.reliefOn);
+      e.uniforms.swReliefMap.value = (def?.relief ?? 0) > 0 ? e.tex.h : null;
+      if (!e.uniforms.swReliefMap.value) e.uniforms.swExtra.value.x = 0;
     }
     // 只有貼圖有無或透明改變時才需要 needsUpdate（重新選擇著色器變體）；其他數值是 uniform。
     const sig = `${s.map ? 1 : 0}|${s.normalMap ? 1 : 0}|${s.transparent ? 1 : 0}`;
@@ -369,9 +389,14 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
    * 畫質的貼圖設定（M4-01）：解析度、anisotropy、細節層。解析度改變時以新尺寸重新生成（非同步，whenReady() 等待）；
    * 細節層開關只改共用 uniform（不重新編譯）。回傳是否有改變。
    */
-  applyQuality(q: Pick<QualityPreset, 'textureSize' | 'detailSize' | 'objectTextureSize' | 'anisotropy' | 'detailLayer' | 'textureBudgetMiB'>): boolean {
+  applyQuality(q: Pick<QualityPreset, 'textureSize' | 'detailSize' | 'objectTextureSize' | 'anisotropy' | 'detailLayer' | 'textureBudgetMiB'> & Partial<Pick<QualityPreset, 'reliefDepth'>>): boolean {
     this.budgetMiB = q.textureBudgetMiB;
     let changed = this.textures.setQuality({ env: q.textureSize, detail: q.detailSize, object: q.objectTextureSize, anisotropy: q.anisotropy });
+    if (q.reliefDepth !== undefined && q.reliefDepth !== this.reliefOn) {
+      this.reliefOn = q.reliefDepth;
+      this.refresh();
+      changed = true;
+    }
     const variant: SurfaceVariant = q.detailLayer ? 'full' : 'lite';
     if (variant !== this.variant) {
       this.variant = variant;

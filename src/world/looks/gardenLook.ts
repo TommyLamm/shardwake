@@ -45,6 +45,7 @@ export const GARDEN_LOOK: LookProfile = {
     cloudColor: 0xfff6e0,
     cloudShade: 0x8ea0a4,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogTop: 12, fogDensity: 0.005, scatterColor: 0xbac8bc, sunBoost: 0.14, beamStrength: 1.1 },
   post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x778378, gradeHighlight: 0x878272, gradeSaturation: 1.04 },
   materials: {},
   patterns: {},

@@ -5,6 +5,7 @@
 // 顏色語言：Boss 主色紅橘（機體縫隙）、弱點熱橘（發射器、晶核）、裝甲層黃、護盾層藍、雷射牆紅、電弧紫、飛彈橘。
 // 著色器都在載入時預熱（物件一直在場景內；warmup() 讓模型在出生點前方畫一個畫面，含陰影深度）。
 // draw call：模型約 20、特效 6（雷射牆、電弧、飛彈本體 ×2、飛彈尾焰、屏障）。
+import { capFog } from '@/world/Atmosphere';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOSS_SHAPE, petalTransform } from '@/boss/Boss';
@@ -400,14 +401,14 @@ export class BossVisuals {
   private readonly matBody: THREE.MeshStandardMaterial;
   private readonly matTrim: THREE.MeshStandardMaterial;
   private readonly matArmor: THREE.MeshStandardMaterial;
-  private readonly matGlow = new THREE.MeshBasicMaterial({ name: 'boss:glow' });
-  private readonly matArmorGlow = new THREE.MeshBasicMaterial({ name: 'boss:armorGlow' });
+  private readonly matGlow = capFog(new THREE.MeshBasicMaterial({ name: 'boss:glow' }));
+  private readonly matArmorGlow = capFog(new THREE.MeshBasicMaterial({ name: 'boss:armorGlow' }));
 
   /** 受光的機體材質（M4-01：main.ts 套用物件表面 bossHull）。 */
   litMaterials(): THREE.MeshStandardMaterial[] {
     return [this.matBody, this.matTrim, this.matArmor];
   }
-  private readonly matWeak = new THREE.MeshBasicMaterial({ name: 'boss:weak' });
+  private readonly matWeak = capFog(new THREE.MeshBasicMaterial({ name: 'boss:weak' }));
   private readonly armor: THREE.Group;
   private readonly arms: THREE.Group[] = [];
   private readonly petals: THREE.Group[] = [];

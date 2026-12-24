@@ -177,13 +177,6 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
 
 /** 已經有值、但效果還沒做的欄位 → 負責的計畫（調參面板標示用；做完效果就移除）。 */
 export const PENDING_QUALITY_FIELDS: Readonly<Partial<Record<keyof QualityPreset, string>>> = {
-  farShadow: 'M7-03',
-  contactAo: 'M7-03',
-  volumetric: 'M7-03',
-  fxLights: 'M7-03',
-  distortion: 'M7-03',
-  reflection: 'M7-03',
-  reliefDepth: 'M7-03',
   decorDensity: 'M7-04',
   statueDetail: 'M7-04',
   particleScale: 'M7-06',

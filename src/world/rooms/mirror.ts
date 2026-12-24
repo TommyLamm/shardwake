@@ -60,6 +60,7 @@ export function mirrorModule(m: RoomModule): RoomModule {
     grappleAnchors: at(m.grappleAnchors),
     wallRunSurfaces: m.wallRunSurfaces.map((w) => ({ ...w, a: flip(w.a), b: flip(w.b) })),
   };
+  if (m.lightGaps) out.lightGaps = at(m.lightGaps).map((g) => ({ ...g, ...(g.yaw ? { yaw: neg(g.yaw) } : {}) }));
   if (m.trainLines) out.trainLines = m.trainLines.map((t) => ({ ...t, a: flip(t.a), b: flip(t.b) }));
   if (m.iceZones) out.iceZones = at(m.iceZones);
   if (m.vents) out.vents = at(m.vents).map((v) => ({ ...v, dir: flip(v.dir) }));

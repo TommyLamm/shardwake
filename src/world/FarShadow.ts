@@ -1,0 +1,216 @@
+// 遠距陰影與雲影（M7-03）：關卡載入時用太陽方向對整張地圖的靜態幾何拍一張深度貼圖，之後不再更新。
+// - 近距陰影（Lighting.ts）只涵蓋相機周圍 90 × 90 m；表面著色器在它的邊緣 10 m 內換成這張（SurfaceShader 的 swFarShadow），
+//   巨像與高樓的影子不會在走近時突然出現。敵人、槍模與特效不取樣。
+// - 只收關卡本身的網格中會投射陰影的（LevelBuilder 依材質合併）；會移動的東西（門、列車）不收。
+// - 太陽方向由色調檔決定，換關卡或換色調檔就重拍（RenderFx 決定時機）。
+// - 雲影：一張可拼接的雜訊圖沿太陽光投影到場景，緩慢移動；強度在 LookProfile.atmosphere.cloudShadow。
+import * as THREE from 'three';
+import type { QualityPreset } from '@/core/quality';
+import { RENDER_FX_CONFIG, type RenderFxConfig } from '@/fx/RenderFxConfig';
+import { SURFACE_SHARED } from '@/world/SurfaceShader';
+
+const CLOUD_SIZE = 128;
+
+/** 可拼接的雲圖（值雜訊疊四層，0–255；純函式）。 */
+export function cloudPixels(size = CLOUD_SIZE, seed = 7): Uint8Array {
+  const hash = (x: number, y: number, k: number): number => {
+    let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263) ^ Math.imul(seed + k * 31, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const sum = new Float32Array(size * size);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let v = 0;
+      let amp = 1;
+      for (let o = 0, cells = 4; o < 4; o++, cells *= 2, amp *= 0.55) {
+        const fx = (x / size) * cells;
+        const fy = (y / size) * cells;
+        const ix = Math.floor(fx);
+        const iy = Math.floor(fy);
+        const u = fx - ix;
+        const w = fy - iy;
+        const su = u * u * (3 - 2 * u);
+        const sw = w * w * (3 - 2 * w);
+        const a = hash(ix, iy, o);
+        const b = hash((ix + 1) % cells, iy, o);
+        const c = hash(ix, (iy + 1) % cells, o);
+        const d = hash((ix + 1) % cells, (iy + 1) % cells, o);
+        v += amp * (a + (b - a) * su + (c - a) * sw + (a - b - c + d) * su * sw);
+      }
+      sum[y * size + x] = v;
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+  }
+  const out = new Uint8Array(size * size);
+  for (let i = 0; i < out.length; i++) out[i] = Math.round(((sum[i]! - lo) / Math.max(1e-6, hi - lo)) * 255);
+  return out;
+}
+
+const _box = new THREE.Box3();
+const _p = new THREE.Vector3();
+
+/**
+ * 把正交相機對準太陽方向，剛好包住 bounds 的八個角（純計算，可測試）。
+ * dir：光的行進方向（單位向量）。回傳畫面一格代表的公尺數。
+ */
+export function fitSunCamera(cam: THREE.OrthographicCamera, bounds: readonly THREE.Box3[], dir: Readonly<THREE.Vector3>, size: number): number {
+  cam.position.set(0, 0, 0);
+  cam.up.set(0, 1, 0);
+  if (Math.abs(dir.y) > 0.999) cam.up.set(0, 0, 1);
+  cam.lookAt(dir.x, dir.y, dir.z);
+  cam.updateMatrixWorld();
+  cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  const lo = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  for (const b of bounds) {
+    for (let i = 0; i < 8; i++) {
+      _p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(cam.matrixWorldInverse);
+      lo.min(_p);
+      hi.max(_p);
+    }
+  }
+  // 邊緣留 2 格，取樣時不會碰到貼圖邊界。
+  const extent = Math.max(hi.x - lo.x, hi.y - lo.y, 1);
+  const pad = (extent / size) * 2;
+  cam.left = lo.x - pad;
+  cam.right = hi.x + pad;
+  cam.bottom = lo.y - pad;
+  cam.top = hi.y + pad;
+  cam.near = -hi.z - 1;
+  cam.far = -lo.z + 1;
+  cam.updateProjectionMatrix();
+  return (extent + pad * 2) / size;
+}
+
+export class FarShadow {
+  readonly config: RenderFxConfig;
+  /** 目前畫質的邊長（0 = 關閉）。 */
+  size = 0;
+  target: THREE.WebGLRenderTarget | null = null;
+  /** 深度貼圖是否已經拍好（沒有關卡或畫質關閉時為 false）。 */
+  ready = false;
+  /** 一格代表幾公尺。 */
+  texel = 0;
+  lastCaptureMs = 0;
+  readonly camera = new THREE.OrthographicCamera();
+  private readonly scene = new THREE.Scene();
+  private readonly material: THREE.MeshBasicMaterial;
+  private readonly cloud: THREE.DataTexture;
+  private cloudX = 0;
+  private cloudZ = 0;
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    config: RenderFxConfig = RENDER_FX_CONFIG,
+  ) {
+    this.config = config;
+    // 畫背面（與近距陰影相同）：受光面不會因為深度誤差出現條紋。
+    this.material = new THREE.MeshBasicMaterial({ name: 'farShadow:depth', side: THREE.BackSide, fog: false });
+    this.scene.name = 'farShadow:scene';
+    this.scene.matrixWorldAutoUpdate = false;
+    this.cloud = new THREE.DataTexture(cloudPixels(), CLOUD_SIZE, CLOUD_SIZE, THREE.RedFormat);
+    this.cloud.name = 'farShadow:cloud';
+    this.cloud.wrapS = this.cloud.wrapT = THREE.RepeatWrapping;
+    this.cloud.minFilter = THREE.LinearMipmapLinearFilter;
+    this.cloud.magFilter = THREE.LinearFilter;
+    this.cloud.generateMipmaps = true;
+    this.cloud.needsUpdate = true;
+    SURFACE_SHARED.swCloudMap.value = this.cloud;
+  }
+
+  applyQuality(q: Pick<QualityPreset, 'farShadow' | 'shadows'>): void {
+    const size = q.shadows ? q.farShadow : 0;
+    if (size === this.size) return;
+    this.size = size;
+    this.ready = false;
+    this.target?.dispose();
+    this.target = null;
+    SURFACE_SHARED.swFarMap.value = null;
+    if (size === 0) return;
+    // 顏色附件用不到，取最小的格式；深度 16 位元（300 m 的範圍約 5 mm 一階）。
+    const rt = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true });
+    rt.texture.name = 'farShadow:color';
+    const depth = new THREE.DepthTexture(size, size, THREE.UnsignedShortType);
+    depth.name = 'farShadow:depth';
+    depth.compareFunction = THREE.LessEqualCompare;
+    depth.minFilter = THREE.LinearFilter;
+    depth.magFilter = THREE.LinearFilter;
+    rt.depthTexture = depth;
+    this.target = rt;
+  }
+
+  /** 拍一張（root 之下會投射陰影的網格）；dir：光的行進方向。回傳花費的毫秒數（CPU；GPU 只有幾個 draw call）。 */
+  capture(root: THREE.Object3D | null, dir: Readonly<THREE.Vector3>): number {
+    this.ready = false;
+    const rt = this.target;
+    if (!rt || !root) return 0;
+    const t0 = performance.now();
+    root.updateWorldMatrix(true, true);
+    const bounds: THREE.Box3[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.castShadow || !m.visible || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+      m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
+      bounds.push(_box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld).clone());
+      const proxy = new THREE.Mesh(m.geometry, this.material);
+      proxy.matrixAutoUpdate = false;
+      proxy.matrixWorld.copy(m.matrixWorld);
+      proxy.frustumCulled = false;
+      this.scene.add(proxy);
+    });
+    if (bounds.length > 0) {
+      this.texel = fitSunCamera(this.camera, bounds, dir, rt.width);
+      const r = this.renderer;
+      const prev = r.getRenderTarget();
+      const shadows = r.shadowMap.autoUpdate;
+      r.shadowMap.autoUpdate = false;
+      r.setRenderTarget(rt);
+      r.clear(true, true, false);
+      r.render(this.scene, this.camera);
+      r.setRenderTarget(prev);
+      r.shadowMap.autoUpdate = shadows;
+      const m = SURFACE_SHARED.swFarMat.value;
+      m.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+      m.multiply(this.camera.projectionMatrix).multiply(this.camera.matrixWorldInverse);
+      SURFACE_SHARED.swFarMap.value = rt.depthTexture;
+      this.ready = true;
+    }
+    this.scene.clear();
+    this.lastCaptureMs = performance.now() - t0;
+    return this.lastCaptureMs;
+  }
+
+  /** 每畫面更新共用的 uniform：開關、混合距離與雲影（strength：色調檔的 cloudShadow；sunDir：從場景指向太陽）。 */
+  update(dt: number, shadowExtent: number, strength: number, sunDir: Readonly<THREE.Vector3>): void {
+    const c = this.config;
+    const on = this.size > 0;
+    const w = c.cloudSpeed * Math.max(0, dt);
+    this.cloudX = (this.cloudX + (w * 0.86) / c.cloudMeters) % 1;
+    this.cloudZ = (this.cloudZ + (w * 0.51) / c.cloudMeters) % 1;
+    SURFACE_SHARED.swSunFx.value.set(
+      on && this.ready && c.farShadow ? 1 : 0,
+      (shadowExtent * 2) / Math.max(0.1, c.farBlend),
+      on ? Math.min(0.9, Math.max(0, strength * c.cloudAmount)) : 0,
+      0,
+    );
+    SURFACE_SHARED.swFarTexel.value.set(1 / Math.max(1, this.size), this.texel * c.farOffset);
+    SURFACE_SHARED.swCloud.value.set(1 / Math.max(1, c.cloudMeters), this.cloudX, this.cloudZ, 0);
+    const y = Math.max(0.15, sunDir.y);
+    SURFACE_SHARED.swCloudDir.value.set(sunDir.x / y, sunDir.z / y);
+  }
+
+  dispose(): void {
+    this.target?.dispose();
+    this.target = null;
+    this.ready = false;
+    this.material.dispose();
+    this.cloud.dispose();
+    SURFACE_SHARED.swFarMap.value = null;
+    SURFACE_SHARED.swCloudMap.value = null;
+    SURFACE_SHARED.swSunFx.value.set(0, 0, 0, 0);
+  }
+}

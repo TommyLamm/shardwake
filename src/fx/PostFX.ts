@@ -1,8 +1,9 @@
 // 後處理管線（M1-09，pmndrs postprocessing）：
-//   RenderPass（主場景）
+//   RenderPass（主場景；高與極致同時輸出深度貼圖）
+//   → [世界效果：M7-03 的 WorldEffects——近距遮蔽、光束、濕地反射、扭曲；需要深度，所以在槍模清掉深度之前]
 //   → [viewmodel 插入點：M1-11 用 addViewmodelPass() 在這裡加「清深度 + 第二個 RenderPass」]
 //   → 定標監看（M2-00：LuminanceProbePass，只在 #debug 要求時讀回 HDR 緩衝，不畫任何東西）
-//   → 主合成 EffectPass：色差 → Bloom（mipmap blur、亮度閾值約 0.8，只抓發光處）→ 色調映射（M2-00 起 Neutral，全部色調檔共用）→ 暗角
+//   → 主合成 EffectPass：色差 → Bloom（mipmap blur、亮度閾值約 0.8，只抓發光處）→ 鏡頭光暈（高、極致）→ 色調映射（M2-00 起 Neutral，全部色調檔共用）→ 暗角
 //   → SMAA EffectPass（在色調映射之後的 LDR 畫面上偵測邊緣）
 // - 內部 buffer 用 HalfFloat（HDR，發光材質強度 > 1 才有意義）；顯示卡不支援時退回 8 位元。
 // - renderer 本身不做色調映射（NoToneMapping），由 ToneMappingEffect 執行；曝光沿用 renderer.toneMappingExposure
@@ -32,6 +33,8 @@ import type { QualityPreset, SmaaQuality } from '@/core/quality';
 import { LuminanceProbePass } from '@/fx/LuminanceProbe';
 import { GradeEffect } from '@/fx/GradeEffect';
 import { GpuTimer } from '@/fx/GpuTimer';
+import { LensFlareEffect } from '@/fx/LensFlareEffect';
+import { describeWorldEffects, type WorldEffects } from '@/fx/WorldEffects';
 import { offscreenUsage, type OffscreenUsage } from '@/fx/renderTargets';
 import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
@@ -68,6 +71,7 @@ export interface PostFxConfig {
   gradeShadow: number;
   gradeHighlight: number;
   gradeAmount: number;
+  gradeBalance: number;
   /** 色差最大偏移（畫面寬度比例）與中心不受影響的半徑（radial modulation）。 */
   aberrationMax: number;
   aberrationCenter: number;
@@ -154,10 +158,16 @@ const SMAA_PRESETS: Record<SmaaQuality, SMAAPreset> = {
   ultra: SMAAPreset.ULTRA,
 };
 
+/** 鏡頭光暈：有光束的畫質（高、極致）才有。 */
+function hasFlare(q: Pick<QualityPreset, 'volumetric'>): boolean {
+  return q.volumetric === 'beams' || q.volumetric === 'raymarch';
+}
+
 /** 依畫質列出效果 pass 的組成（純函式，給測試與除錯顯示）。 */
-export function describePasses(q: Pick<QualityPreset, 'bloom' | 'smaa'>): string[] {
-  const main = ['chromaticAberration', ...(q.bloom ? ['bloom'] : []), 'toneMapping', 'grade', 'vignette'];
-  return ['render', 'viewmodel*', 'probe', `effects(${main.join('+')})`, ...(q.smaa ? ['smaa'] : [])];
+export function describePasses(q: Pick<QualityPreset, 'bloom' | 'smaa' | 'contactAo' | 'volumetric' | 'distortion' | 'reflection'>): string[] {
+  const main = ['chromaticAberration', ...(q.bloom ? ['bloom'] : []), ...(hasFlare(q) ? ['flare'] : []), 'toneMapping', 'grade', 'vignette'];
+  const world = describeWorldEffects(q);
+  return ['render', ...(world.length > 0 ? [`world(${world.join('+')})`] : []), 'viewmodel*', 'probe', `effects(${main.join('+')})`, ...(q.smaa ? ['smaa'] : [])];
 }
 
 export interface ViewmodelPassHandle {
@@ -200,6 +210,14 @@ export class PostFX implements GameSystem {
   private ca!: ChromaticAberrationEffect;
   private toneMapping!: ToneMappingEffect;
   private grade!: GradeEffect;
+  /** 鏡頭光暈（高、極致；每畫面由 RenderFx 更新）。 */
+  flare: LensFlareEffect | null = null;
+  /** 世界效果（M7-03）；沒有註冊時為 null。 */
+  world: WorldEffects | null = null;
+  private profileTimer: GpuTimer | null = null;
+  private readonly profileNames: string[] = [];
+  /** 每個 pass 的 GPU 時間（ms，平滑後；setProfiling(true) 時才更新）。 */
+  readonly passTimes = new Map<string, number>();
   private vignette!: VignetteEffect;
   private quality: QualityPreset;
   private readonly caOffset = new THREE.Vector2();
@@ -262,7 +280,8 @@ export class PostFX implements GameSystem {
     this.toneMapping = new ToneMappingEffect({ mode: TONE_MAPPING_MODES[cfg.toneMapping] ?? ToneMappingMode.NEUTRAL });
     this.grade = new GradeEffect();
     this.vignette = new VignetteEffect({ offset: cfg.vignetteOffset, darkness: cfg.vignetteDarkness });
-    const effects = [this.ca, ...(this.bloom ? [this.bloom] : []), this.toneMapping, this.grade, this.vignette];
+    this.flare = hasFlare(q) ? new LensFlareEffect() : null;
+    const effects = [this.ca, ...(this.bloom ? [this.bloom] : []), ...(this.flare ? [this.flare] : []), this.toneMapping, this.grade, this.vignette];
     const main = new EffectPass(this.camera, ...effects);
     main.name = 'effects';
     this.effectPasses.push(main);
@@ -278,10 +297,90 @@ export class PostFX implements GameSystem {
 
   /** 套用畫質；Bloom／SMAA 改變時重建效果 pass。回傳是否重建。 */
   applyQuality(q: QualityPreset): boolean {
-    const changed = q.bloom !== this.quality.bloom || q.smaa !== this.quality.smaa || q.smaaQuality !== this.quality.smaaQuality;
+    const changed = q.bloom !== this.quality.bloom || q.smaa !== this.quality.smaa || q.smaaQuality !== this.quality.smaaQuality || hasFlare(q) !== hasFlare(this.quality);
     this.quality = { ...q };
+    this.applyWorldQuality();
     if (changed) this.buildEffectPasses();
     return changed;
+  }
+
+  /**
+   * 世界效果的插入點（M7-03）：緊接在主場景之後、槍模之前（槍模會清掉深度，也不能被霧與扭曲蓋到）。只能有一個。
+   */
+  setWorldEffects(fx: WorldEffects): void {
+    if (this.world) throw new Error('世界效果已經註冊過');
+    this.world = fx;
+    this.composer.addPass(fx, this.composer.passes.indexOf(this.renderPass) + 1);
+    this.applyWorldQuality();
+  }
+
+  /** 世界效果需要主場景的深度：開啟時把緩衝的深度換成可以讀取的貼圖，關閉時換回來。 */
+  private applyWorldQuality(): void {
+    const fx = this.world;
+    if (!fx) return;
+    fx.applyQuality(this.quality);
+    const rt = this.composer.inputBuffer;
+    if (fx.active === (rt.depthTexture !== null)) return;
+    rt.dispose();
+    rt.depthTexture?.dispose();
+    if (fx.active) {
+      const depth = new THREE.DepthTexture(rt.width, rt.height, THREE.UnsignedIntType);
+      depth.name = 'world:depth';
+      rt.depthTexture = depth;
+    } else rt.depthTexture = null;
+  }
+
+  /** 逐一量每個 pass 的 GPU 時間（調參面板）；開啟時整條管線的計時暫停（計時查詢不能巢狀）。 */
+  setProfiling(on: boolean): void {
+    if (on === (this.profileTimer !== null)) return;
+    this.passTimes.clear();
+    this.profileNames.length = 0;
+    if (on) {
+      this.profileTimer = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext, 96);
+      this.profileTimer.enabled = true;
+      if (this.world) this.world.timer = (name, run) => this.timed(name, run);
+    } else {
+      this.profileTimer!.dispose();
+      this.profileTimer = null;
+      if (this.world) this.world.timer = (_n, run) => run();
+    }
+  }
+
+  get profiling(): boolean {
+    return this.profileTimer !== null;
+  }
+
+  private timed(name: string, run: () => void): void {
+    const t = this.profileTimer;
+    if (!t) return run();
+    let tag = this.profileNames.indexOf(name);
+    if (tag < 0) tag = this.profileNames.push(name) - 1;
+    t.begin(tag);
+    run();
+    t.end();
+  }
+
+  /** 量測用的一個畫面：把每個 pass 各自包起來（世界效果自己分成幾步）。 */
+  private renderProfiled(dt: number): void {
+    const t = this.profileTimer!;
+    t.poll((ms, tag) => {
+      const name = this.profileNames[tag]!;
+      const prev = this.passTimes.get(name);
+      this.passTimes.set(name, prev === undefined ? ms : prev + (ms - prev) * 0.1);
+    });
+    const wrapped: Pass[] = [];
+    for (const p of this.composer.passes) {
+      if (p === this.world || !p.enabled) continue;
+      const orig = p.render;
+      p.render = (...a) => this.timed(p === this.renderPass ? '陰影＋場景' : p.name, () => orig.apply(p, a));
+      wrapped.push(p);
+    }
+    try {
+      this.composer.render(dt);
+    } finally {
+      // 還原成原型上的方法。
+      for (const p of wrapped) delete (p as { render?: unknown }).render;
+    }
   }
 
   /** 把設定寫入效果（調參面板 onChange；bloomLevels 需要 rebuild()）。 */
@@ -331,7 +430,8 @@ export class PostFX implements GameSystem {
     pass.clear = false;
     pass.ignoreBackground = true;
     pass.skipShadowMapUpdate = true;
-    const index = 1 + this.viewmodelPasses.length;
+    // 主場景與世界效果之後（不要寫死位置：世界效果可能先註冊，也可能後註冊）。
+    const index = this.composer.passes.indexOf(this.world ?? this.renderPass) + 1 + this.viewmodelPasses.length;
     this.composer.addPass(clear, index);
     this.composer.addPass(pass, index + 1);
     this.viewmodelPasses.push(clear, pass);
@@ -371,6 +471,10 @@ export class PostFX implements GameSystem {
     this.caOffset.set(a, a);
     this.ca.offset = this.caOffset;
     this.renderer.info.reset();
+    if (this.profileTimer) {
+      this.renderProfiled(dt);
+      return;
+    }
     this.gpuTimer.begin();
     this.composer.render(dt);
     this.gpuTimer.end();
@@ -389,6 +493,8 @@ export class PostFX implements GameSystem {
 
   dispose(): void {
     this.gpuTimer.dispose();
+    this.profileTimer?.dispose();
+    this.composer.inputBuffer.depthTexture?.dispose();
     this.composer.dispose();
   }
 }

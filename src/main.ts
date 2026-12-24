@@ -51,6 +51,8 @@ import { LookController } from '@/fx/Look';
 import { PostFX } from '@/fx/PostFX';
 import { SpeedLines } from '@/fx/SpeedLines';
 import { bindVisualPanel } from '@/fx/VisualPanel';
+import { bindDistortionSources } from '@/fx/distortionSources';
+import { RenderFx } from '@/fx/RenderFx';
 import { registerWarmup, runWarmup, type WarmupReport } from '@/fx/Warmup';
 import { WeaponFx } from '@/fx/WeaponFx';
 import { PHYSICS_CONFIG } from '@/physics/config';
@@ -118,6 +120,7 @@ import { BootScreen, ErrorScreen } from '@/ui/ErrorScreen';
 import demoClip from '@/debug/demo-clip.json';
 import { version as GAME_VERSION } from '../package.json';
 import { DataLevel, LevelManager } from '@/world/Level';
+import { Atmosphere } from '@/world/Atmosphere';
 import { SceneLighting } from '@/world/Lighting';
 import { ENVIRONMENT_CONFIG, MaterialLibrary, setupEnvironment } from '@/world/Materials';
 import { Sky } from '@/world/Sky';
@@ -361,6 +364,17 @@ async function boot(ui: BootUi): Promise<void> {
   library.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
   const levels = new LevelManager({ physics, scene, visuals: library, bus });
   const currentDataLevel = (): DataLevel | null => (levels.current instanceof DataLevel ? levels.current : null);
+  // 大氣與渲染升級（M7-03）：高度霧、遠距陰影、雲影、近距遮蔽、光束、反射、扭曲、特效光源池、環境貼圖。
+  const atmosphere = new Atmosphere({ camera, sun: lighting.config, openness: (p) => library.openness(p) });
+  const renderFx = new RenderFx({
+    ...{ renderer, scene, camera, postfx, lighting, sky, atmosphere, bus },
+    openness: (p) => library.openness(p),
+    getLevel: () => {
+      const l = currentDataLevel();
+      return l?.built ? { data: l.data, root: l.built.root } : null;
+    },
+  });
+  renderFx.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
   const feet = new THREE.Vector3();
   // 武器系統在玩家之後建立；玩家的開鏡減速讀它（M1-10）。
   let weaponsRef: WeaponManager | null = null;
@@ -623,6 +637,7 @@ async function boot(ui: BootUi): Promise<void> {
     ballistics,
     getArchetype: archetypeOf,
     getQuality: () => settings.get('quality'),
+    lights: renderFx.lights,
   });
   registerWarmup(weaponFx.root);
   game.addSystem(weaponFx);
@@ -1184,6 +1199,11 @@ async function boot(ui: BootUi): Promise<void> {
   });
   game.addSystem(lighting);
   game.addSystem(sky);
+  game.addSystem(atmosphere);
+  game.addSystem(renderFx);
+  // 扭曲（M7-03）：持續中的來源，以及不受扭曲影響的敵方預警。
+  bindDistortionSources(renderFx.world.distortionField, { camera, grenades: support.grenades, overdrive: support.overdrive, molten: () => forgeHazards.moltenZones });
+  renderFx.world.protect(enemyVisuals.telegraphs.mesh);
   game.addSystem({
     name: 'materials',
     order: SystemOrder.fx,
@@ -1379,6 +1399,8 @@ async function boot(ui: BootUi): Promise<void> {
   // 視覺（M1-09）：畫質預設、後處理、燈光、天空與霧、全息看板、材質；畫質切換與著色器預熱。
   let warmupReport: WarmupReport | null = null;
   let warmupRunning: Promise<void> | null = null;
+  // 光源數變了（M7-03）：下一次預熱先釋放舊光源數的程式。
+  let releasePrograms = false;
   const warmup = (reason: string): Promise<void> => {
     const run = async (): Promise<void> => {
       // M4-01：立即編譯（畫質切換後的新著色器在下一個畫面之前開始平行編譯，不在 render 時同步卡住）；
@@ -1388,7 +1410,9 @@ async function boot(ui: BootUi): Promise<void> {
       postfx.holdFrames = true;
       let report: WarmupReport;
       try {
-        report = await runWarmup({ ...opts, textures: library.textures.textures() });
+        const release = releasePrograms;
+        releasePrograms = false;
+        report = await runWarmup({ ...opts, releasePrograms: release, textures: library.textures.textures() });
       } finally {
         postfx.holdFrames = false;
       }
@@ -1399,6 +1423,8 @@ async function boot(ui: BootUi): Promise<void> {
         report.uploadMs = (report.uploadMs ?? 0) + (upload.uploadMs ?? 0);
         report.maxUploadSliceMs = Math.max(report.maxUploadSliceMs ?? 0, upload.maxUploadSliceMs ?? 0);
       }
+      // M7-03：著色器與貼圖都好了，拍遠距陰影與環境貼圖。
+      renderFx.capture();
       // 陰影深度材質與後處理的全螢幕材質在第一次 render 時編譯：先畫一個畫面。
       postfx.draw(0);
       report.programs = renderer.info.programs?.length ?? report.programs;
@@ -1443,10 +1469,17 @@ async function boot(ui: BootUi): Promise<void> {
     applyResolution();
     lighting.applyQuality(q);
     postfx.applyQuality(q);
+    if (renderFx.applyQuality(q)) releasePrograms = true;
     // M4-01：貼圖解析度、anisotropy 與細節層；以新解析度在背景重新生成，完成後預熱（上傳）。
     library.applyQuality(q);
     void warmup('切換畫質');
   };
+  // 減少動態：關閉扭曲；減少閃光：關閉鏡頭光暈（M7-03）。
+  const applyComfort = (): void => {
+    renderFx.world.reduceMotion = settings.get('reduceMotion');
+    renderFx.reduceFlashes = settings.get('reduceFlashes');
+  };
+  applyComfort();
   settings.onChange((s, changed) => {
     if (changed.includes('targetFps')) {
       targetMs = targetFrameMs(s.targetFps);
@@ -1457,6 +1490,7 @@ async function boot(ui: BootUi): Promise<void> {
     if (changed.some((k) => k !== 'resolution' && k !== 'renderScale' && (QUALITY_SETTING_KEYS as readonly string[]).includes(k))) applyQuality();
     else if (changed.some((k) => k === 'resolution' || k === 'renderScale' || k === 'targetFps')) applyResolution();
     if (changed.includes('brightness')) postfx.setExposureEv(s.brightness);
+    applyComfort();
     if (changed.includes('chromaticAberration')) {
       postfx.aberrationEnabled = s.chromaticAberration;
       if (!s.chromaticAberration) postfx.aberration.clear();
@@ -1472,6 +1506,8 @@ async function boot(ui: BootUi): Promise<void> {
     postfx,
     library,
     environment: ENVIRONMENT_CONFIG,
+    atmosphere,
+    onApplied: () => renderFx.invalidate(),
     speedLines,
     rope: grappleRope,
     targets: targets.visuals,
@@ -1491,7 +1527,10 @@ async function boot(ui: BootUi): Promise<void> {
   look.register(GARDEN_LOOK);
   for (const list of Object.values(BIOME_LOOKS)) for (const p of list.slice(1)) look.register(p);
   if (!look.setProfile(lookFor(level.id))) look.apply();
-  bus.on('level:loaded', ({ id }) => void look.setProfile(lookFor(id)));
+  bus.on('level:loaded', ({ id }) => {
+    look.setProfile(lookFor(id));
+    atmosphere.resetIndoor();
+  });
   game.addSystem(
     bindVisualPanel({
       look,
@@ -1505,6 +1544,8 @@ async function boot(ui: BootUi): Promise<void> {
       environment: ENVIRONMENT_CONFIG,
       getQualityLevel: () => settings.get('quality'),
       applyQuality,
+      renderFx,
+      atmosphere,
       warmup: () => void warmup('手動'),
       getWarmupReport: () => warmupReport,
       getResolutionText: resolutionText,
@@ -2408,8 +2449,9 @@ async function boot(ui: BootUi): Promise<void> {
     try {
       const oldEnv = scene.environment;
       setupEnvironment(renderer, scene, ENVIRONMENT_CONFIG);
-      oldEnv?.dispose();
+      if (oldEnv !== renderFx.probes.texture) oldEnv?.dispose();
       viewmodel.scene.environment = scene.environment;
+      renderFx.contextRestored(scene.environment);
       contextLost = false;
       postfx.gpuTimer.restore();
       if (errorScreen.kind === 'contextLost') errorScreen.hide();
@@ -2427,7 +2469,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ game, bus, settings, storage, viewport, panel, lifecycle, camera, renderer },
         ...{ input, bindings, pointerLock, lockFlow },
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
-        ...{ postfx, lighting, sky, library, look, getWarmupReport: () => warmupReport, warmup },
+        ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
@@ -2501,6 +2543,7 @@ async function boot(ui: BootUi): Promise<void> {
     const high = resolveQualityPreset('high');
     lighting.applyQuality(high);
     postfx.applyQuality(high);
+    renderFx.applyQuality(high);
     library.applyQuality(high);
   }
   // M4-01：Boss 機體表面；等所有程序貼圖（環境、細節層、槍模、敵人）生成完成再預熱。

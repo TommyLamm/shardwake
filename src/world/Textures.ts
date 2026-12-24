@@ -48,6 +48,8 @@ export interface PackedTextures {
   a: THREE.DataTexture;
   /** B：法線 XY + 金屬度 + 發光（細節層為 null）。 */
   b: THREE.DataTexture | null;
+  /** 高度圖（M7-03 浮雕視差；沒有要求或關閉時為 null）。 */
+  h: THREE.DataTexture | null;
   sizeClass: SizeClass;
   /** 目前像素的邊長（0 = 還是 1 × 1 的中性像素）。 */
   size: number;
@@ -57,7 +59,7 @@ export interface PackedTextures {
 }
 
 /** 生成函式（預設用 TextureJobs；測試可傳同步函式）。 */
-export type PatternGenerator = (spec: PatternSpec, size: number, tileMeters: number) => Promise<GenerationResult> | GenerationResult;
+export type PatternGenerator = (spec: PatternSpec, size: number, tileMeters: number, relief?: boolean) => Promise<GenerationResult> | GenerationResult;
 
 export interface TextureStats {
   /** GPU 貼圖數（不含 1 × 1 的占位）。 */
@@ -136,12 +138,12 @@ export function defaultJobs(): TextureJobs {
   return sharedJobs;
 }
 
-export const defaultGenerator: PatternGenerator = (spec, size, tile) => defaultJobs().generate(spec, size, tile);
+export const defaultGenerator: PatternGenerator = (spec, size, tile, relief) => defaultJobs().generate(spec, size, tile, relief);
 
 /** 同步生成（測試、工具用）。 */
-export const syncGenerator: PatternGenerator = (spec, size, tile) => {
+export const syncGenerator: PatternGenerator = (spec, size, tile, relief) => {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const px: PackedPixels = generatePacked(spec, size, tile);
+  const px: PackedPixels = generatePacked(spec, size, tile, relief);
   return { ...px, ms: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0, via: 'main' };
 };
 
@@ -150,6 +152,8 @@ interface Entry extends PackedTextures {
   owners: Set<string>;
   /** 要求的尺寸（進行中或已完成）。 */
   want: number;
+  /** 有材質要用浮雕視差。 */
+  relief: boolean;
   disposed: boolean;
 }
 
@@ -170,6 +174,8 @@ export class TextureCache {
   generateMs = 0;
   /** 最近一批（同時進行的工作）從開始到完成的牆鐘時間。 */
   lastBatchMs = 0;
+  /** 高度圖生成完成（材質庫把它接到材質上）。 */
+  onRelief: (() => void) | null = null;
   private batchStart = 0;
   private inFlight = 0;
 
@@ -264,6 +270,8 @@ export class TextureCache {
         pending: null,
         owners: new Set(),
         want: 0,
+        h: null,
+        relief: false,
         disposed: false,
       };
       this.entries.set(key, e);
@@ -271,6 +279,23 @@ export class TextureCache {
     }
     e.owners.add(owner);
     return e;
+  }
+
+  /**
+   * 浮雕視差（M7-03）：這個圖樣要不要高度圖。需要而還沒有時以同樣的規格重新生成（a、b 不變，多一張 R8、邊長一半）；
+   * 不需要時釋放。
+   */
+  setRelief(p: PackedTextures, on: boolean): void {
+    const e = p as Entry;
+    if (!e.b || e.relief === on) return;
+    e.relief = on;
+    if (on) {
+      e.want = 0;
+      this.ensure(e);
+    } else {
+      e.h?.dispose();
+      e.h = null;
+    }
   }
 
   /** 舊介面（M1-09）：以 'shared' 使用者取得環境貼圖。 */
@@ -332,6 +357,20 @@ export class TextureCache {
       if (e.disposed || e.want !== want) return; // 已釋放或又換了解析度：丟掉
       replacePixels(e.a, r.a, r.size);
       if (e.b && r.b) replacePixels(e.b, r.b, r.size);
+      if (e.relief && r.h) {
+        const n = Math.max(1, r.size >> 1);
+        if (!e.h) {
+          e.h = new THREE.DataTexture(r.h, n, n, THREE.RedFormat);
+          e.h.name = `${e.spec.kind}:h`;
+          e.h.wrapS = e.h.wrapT = THREE.RepeatWrapping;
+          e.h.magFilter = THREE.LinearFilter;
+          e.h.minFilter = THREE.LinearMipmapLinearFilter;
+          e.h.generateMipmaps = true;
+          e.h.unpackAlignment = 1;
+          e.h.needsUpdate = true;
+        } else replacePixels(e.h, r.h, n);
+        this.onRelief?.();
+      }
       e.size = r.size;
       e.hasGlow = r.hasGlow;
     };
@@ -341,7 +380,7 @@ export class TextureCache {
     };
     let result: Promise<GenerationResult> | GenerationResult;
     try {
-      result = this.generator(e.spec, want, tile);
+      result = this.generator(e.spec, want, tile, e.relief);
     } catch (err) {
       finish();
       throw err;
@@ -365,6 +404,7 @@ export class TextureCache {
     for (const e of this.entries.values()) {
       out.push(e.a);
       if (e.b) out.push(e.b);
+      if (e.h) out.push(e.h);
     }
     return out;
   }
@@ -378,6 +418,11 @@ export class TextureCache {
       const n = e.b ? 2 : 1;
       textures += n;
       bytes += n * textureBytes(e.size);
+      // 高度圖：邊長一半、單通道 = 一張的 1 / 16。
+      if (e.h) {
+        textures++;
+        bytes += textureBytes(e.size) / 16;
+      }
     }
     const jobs = this.jobs;
     return {
@@ -421,6 +466,8 @@ export class TextureCache {
     e.disposed = true;
     e.a.dispose();
     e.b?.dispose();
+    e.h?.dispose();
+    e.h = null;
   }
 
   dispose(): void {

@@ -269,7 +269,7 @@ describe('表面著色器（M4-01）', () => {
     expect(out.fragment).toContain('totalEmissiveRadiance *= swG');
     expect(out.fragment).not.toContain('#include <aomap_fragment>');
     expect(out.fragment).toContain('swAoMap');
-    expect(surfaceCacheKey()).toBe('sw-surface:v2');
+    expect(surfaceCacheKey()).toBe('sw-surface:v3');
     expect(() => patchSurfaceShader(std.vertexShader, 'void main() {}')).toThrow(/找不到/);
   });
 

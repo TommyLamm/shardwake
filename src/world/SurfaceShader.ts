@@ -1,6 +1,6 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v2`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v3`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
@@ -8,8 +8,12 @@
 //   片段著色器算出「到最近邊緣的距離」（磨損、邊緣污漬）與「離基本體底部的高度」（牆腳髒污）；沒有屬性的幾何（敵人）不套用。
 // - 發光遮罩在 B 的 alpha 以線性儲存（生成時已從 sRGB 解碼），過濾在線性空間，與舊版 sRGB 發光貼圖的遠處亮度一致。
 // - UV：關卡用網格的世界 UV（每 5 m 一張）；物件（槍模、敵人、掉落物）用物件座標的盒狀投影（swUv.x = 1，swUv.y = 1 / tile m）。
+// - 太陽光（M7-03）：關卡表面在近距陰影的邊緣換成整張地圖的遠距陰影（world/FarShadow.ts），再乘上緩慢移動的雲影；敵人、槍模不取樣。
+//   極致另有浮雕視差（swReliefMap，只有寫了 relief 的材質）與背光穿透（transmission：冰、葉片、布料）。關閉時走 uniform 分支，不增加程式。
+// - 輸出的 alpha（M7-03，不透明的材質）：1 = 一般、0.5 = 物件（敵人；光束與霧的上限）、0–0.45 = 濕潤的地面（越小越濕，給反射用）。
 // - 亮度定標（M2-00）：磨損只把顏色拉向 wearColor（比白色面板暗的拋光鋼），髒污與濕潤只會變暗；發光動畫只會讓發光 ≤ 原值。
 import * as THREE from 'three';
+import '@/world/Atmosphere';
 
 /** 細節層開（full）或關（lite，低畫質）；只改共用 uniform，不重新編譯。 */
 export type SurfaceVariant = 'full' | 'lite';
@@ -53,6 +57,10 @@ export interface SurfaceFinish {
   /** 發光脈衝：幅度（0–1）與頻率（Hz）。 */
   glowPulse: number;
   glowPulseRate: number;
+  /** 浮雕視差的深度（m；0 = 沒有；M7-03，極致才有作用）。 */
+  relief: number;
+  /** 背光穿透（0–1：太陽從背面照過來時透出多少；冰、葉片、布料；M7-03，極致才有作用）。 */
+  transmission: number;
 }
 
 export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
@@ -77,6 +85,8 @@ export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
   glowFlowFreq: 2,
   glowPulse: 0,
   glowPulseRate: 0.6,
+  relief: 0,
+  transmission: 0,
 };
 
 /** 物件表面的投影：mesh = 網格 UV（關卡世界 UV）；object = 物件座標盒狀投影。 */
@@ -92,6 +102,10 @@ export interface SurfaceUniforms {
   swWet: THREE.IUniform<THREE.Vector4>;
   swGlow: THREE.IUniform<THREE.Vector4>;
   swUv: THREE.IUniform<THREE.Vector4>;
+  /** 浮雕深度（m）、背光穿透、0、0。 */
+  swExtra: THREE.IUniform<THREE.Vector4>;
+  /** 浮雕高度圖（沒有時為 null）。 */
+  swReliefMap: THREE.IUniform<THREE.Texture | null>;
 }
 
 /** 所有表面材質共用的 uniform（時間、細節層貼圖）。 */
@@ -105,6 +119,18 @@ export const SURFACE_SHARED = {
   swAoMin: { value: new THREE.Vector3() } as THREE.IUniform<THREE.Vector3>,
   swAoInv: { value: new THREE.Vector3(1, 1, 1) } as THREE.IUniform<THREE.Vector3>,
   swAo: { value: new THREE.Vector4(0, 0.7, 0.22, 0) } as THREE.IUniform<THREE.Vector4>,
+  /** 遠距陰影（M7-03，world/FarShadow.ts）：深度貼圖、世界座標 → 貼圖座標、(開關, 近距陰影邊長 ÷ 混合距離, 雲影強度, 除錯)、(1 / 貼圖邊長, 沿法線偏移 m)。 */
+  swFarMap: { value: null } as THREE.IUniform<THREE.DepthTexture | null>,
+  swFarMat: { value: new THREE.Matrix4() } as THREE.IUniform<THREE.Matrix4>,
+  swSunFx: { value: new THREE.Vector4() } as THREE.IUniform<THREE.Vector4>,
+  swFarTexel: { value: new THREE.Vector2(1 / 1024, 0.1) } as THREE.IUniform<THREE.Vector2>,
+  /** 雲影：雲圖、(1 / 邊長, 移動 x, 移動 z, 太陽斜率)。 */
+  swCloudMap: { value: null } as THREE.IUniform<THREE.Texture | null>,
+  swCloud: { value: new THREE.Vector4(1 / 190, 0, 0, 0) } as THREE.IUniform<THREE.Vector4>,
+  /** 太陽的水平方向（單位向量 × cot 仰角；雲影沿光線投影用）。 */
+  swCloudDir: { value: new THREE.Vector2() } as THREE.IUniform<THREE.Vector2>,
+  /** 極致的表面效果：(浮雕倍率, 1 / 淡出距離, 背光穿透倍率, 0)；全 0 = 關。 */
+  swSurfFx: { value: new THREE.Vector4() } as THREE.IUniform<THREE.Vector4>,
 };
 
 /** 沒有遮蔽資料時的 1 × 1 × 1 全開體積（取樣結果 = 1）。 */
@@ -127,6 +153,8 @@ export function createSurfaceUniforms(): SurfaceUniforms {
     swWet: { value: new THREE.Vector4() },
     swGlow: { value: new THREE.Vector4() },
     swUv: { value: new THREE.Vector4() },
+    swExtra: { value: new THREE.Vector4() },
+    swReliefMap: { value: null },
   };
 }
 
@@ -154,6 +182,7 @@ export function writeSurfaceUniforms(u: SurfaceUniforms, f: Readonly<SurfaceFini
   u.swGrimeColor.value.setHex(f.grimeColor);
   u.swWet.value.set(c(f.wetness, 0, 1), c(f.wetDarken, 0, 0.9), c(f.wetRoughness, 0.02, 1), 0);
   u.swGlow.value.set(f.glowFlowSpeed, Math.max(0, f.glowFlowFreq), c(f.glowFlow, 0, 1), c(f.glowPulse, 0, 1));
+  u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), 0, 0);
   const object = o.projection === 'object';
   // object：1 / tile；mesh：網格 UV → 圖樣 UV 的倍率。
   const scale = object ? 1 / Math.max(1e-4, o.uvMeters) : (o.meshMeters ?? o.uvMeters) / Math.max(1e-4, o.uvMeters);
@@ -219,6 +248,16 @@ uniform vec3 swGrimeColor;
 uniform vec4 swWet;
 uniform vec4 swGlow;
 uniform vec4 swUv;
+uniform vec4 swExtra;
+uniform sampler2D swReliefMap;
+uniform vec4 swSurfFx;
+uniform highp sampler2DShadow swFarMap;
+uniform mat4 swFarMat;
+uniform vec4 swSunFx;
+uniform vec2 swFarTexel;
+uniform sampler2D swCloudMap;
+uniform vec4 swCloud;
+uniform vec2 swCloudDir;
 uniform float swTime;
 uniform float swDetailOn;
 uniform sampler2D swDetailMap;
@@ -243,13 +282,72 @@ float swNoise( vec3 x ) {
     mix( mix( swHash( i + vec3( 0.0, 0.0, 1.0 ) ), swHash( i + vec3( 1.0, 0.0, 1.0 ) ), f.x ), mix( swHash( i + vec3( 0.0, 1.0, 1.0 ) ), swHash( i + vec3( 1.0, 1.0, 1.0 ) ), f.x ), f.y ),
     f.z );
 }
-
+// 霧量上限（M7-03）：物件（敵人）不會整個沉進霧裡。
+#define SW_SURFACE
+#define SW_FOG_CAP ( swUv.x > 0.5 ? swAtmo[ 2 ].w : 1.0 )
+// 遠距陰影：整張地圖的靜態幾何，四次硬體比較取樣；貼圖範圍外 = 受光。
+float swFarShadow( vec3 p ) {
+  vec3 c = ( swFarMat * vec4( p, 1.0 ) ).xyz;
+  if ( c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0 ) return 1.0;
+  vec2 o = swFarTexel.x * vec2( 0.75, 0.3 );
+  return 0.25 * ( texture( swFarMap, vec3( c.xy + o, c.z ) ) + texture( swFarMap, vec3( c.xy - o, c.z ) )
+    + texture( swFarMap, vec3( c.xy + vec2( - o.y, o.x ), c.z ) ) + texture( swFarMap, vec3( c.xy + vec2( o.y, - o.x ), c.z ) ) );
+}
+// 雲影：沿太陽光投影到高度 0 的位置取樣（牆面上的雲影才會跟地面接起來）。
+float swCloudLight( vec3 p ) {
+  vec2 q = ( p.xz - swCloudDir * p.y ) * swCloud.x;
+  float n = texture2D( swCloudMap, q + swCloud.yz ).r * 0.65 + texture2D( swCloudMap, q * 2.7 - swCloud.zy ).r * 0.35;
+  return 1.0 - swSunFx.z * smoothstep( 0.42, 0.62, n );
+}
+vec3 swBackLight = vec3( 0.0 );
 `;
 
 const FRAGMENT_MAP = /* glsl */ `
 vec4 swA = texture2D( map, vMapUv );
 vec4 swB = texture2D( normalMap, vNormalMapUv );
 vec4 swD = vec4( 0.5, 0.5, 0.5, 0.0 );
+// 浮雕視差（M7-03，極致）：沿視線在高度圖裡步進 8–16 次，近處 12 m 內才做。
+if ( swSurfFx.x > 0.0 && swExtra.x > 0.0 && swUv.x < 0.5 ) {
+  vec3 swVv = cameraPosition - vSwPos;
+  float swVd = length( swVv );
+  float swRf = 1.0 - smoothstep( 0.6, 1.0, swVd * swSurfFx.y );
+  vec2 swDu = dFdx( vMapUv );
+  vec2 swDv = dFdy( vMapUv );
+  vec3 swQ0 = dFdx( vSwPos );
+  vec3 swQ1 = dFdy( vSwPos );
+  vec3 swFn = normalize( cross( swQ0, swQ1 ) );
+  if ( swRf > 0.0 ) {
+    swVv /= swVd;
+    // 表面切線方向走 1 m 時，貼圖座標改變多少（由螢幕微分解出，不需要切線屬性）。
+    vec3 swP0 = cross( swFn, swQ0 );
+    vec3 swP1 = cross( swQ1, swFn );
+    float swDet = dot( swQ0, swP1 );
+    vec3 swGu = ( swP1 * swDu.x + swP0 * swDv.x ) / swDet;
+    vec3 swGv = ( swP1 * swDu.y + swP0 * swDv.y ) / swDet;
+    float swNv = max( abs( dot( swVv, swFn ) ), 0.2 );
+    vec2 swShift = - vec2( dot( swGu, swVv ), dot( swGv, swVv ) ) * swExtra.x * swSurfFx.x * swRf / swNv;
+    float swSteps = floor( mix( 16.0, 8.0, swNv ) );
+    float swLayer = 1.0 / swSteps;
+    float swCur = 0.0;
+    float swPrevD = 0.0;
+    float swPrevH = 0.0;
+    vec2 swUvM = vMapUv;
+    for ( int i = 0; i < 16; i ++ ) {
+      float swH = 1.0 - textureGrad( swReliefMap, swUvM, swDu, swDv ).r;
+      if ( swCur >= swH || swCur >= 1.0 ) {
+        float swK = ( swCur - swH ) / max( 1e-4, ( swCur - swH ) + ( swPrevH - swPrevD ) );
+        swUvM -= swShift * swLayer * clamp( swK, 0.0, 1.0 );
+        break;
+      }
+      swPrevD = swCur;
+      swPrevH = swH;
+      swCur += swLayer;
+      swUvM += swShift * swLayer;
+    }
+    swA = textureGrad( map, swUvM, swDu, swDv );
+    swB = textureGrad( normalMap, swUvM, swDu, swDv );
+  }
+}
 if ( swDetailOn > 0.5 ) swD = texture2D( swDetailMap, vMapUv * swDetail.x );
 // 幾何邊緣（到最近邊的距離）與離底部的高度（側面）。
 float swEdge = 1e3;
@@ -314,15 +412,77 @@ if ( swUv.x < 0.5 && swAo.x > 0.0 ) {
   swWn = - swWn;
   #endif
   float swOpen = texture( swAoMap, ( vSwPos + swWn * swAo.y - swAoMin ) * swAoInv ).r;
+  // 背光穿透（M7-03）：太陽從背面照來時透出底色；被建築包住的地方透不出來。
+  reflectedLight.directDiffuse += swBackLight * swOpen;
   float swAoF = mix( 1.0, mix( swAo.z, 1.0, swOpen ), swAo.x );
   reflectedLight.indirectDiffuse *= swAoF;
   reflectedLight.indirectSpecular *= swAoF;
 }
 `;
 
+// 輸出遮罩（M7-03）：不透明的材質把 alpha 用來分辨物件與濕潤的地面（世界效果讀它；畫面本身不使用 alpha）。
+const FRAGMENT_MASK = /* glsl */ `
+#ifdef OPAQUE
+gl_FragColor.a = swUv.x > 0.5 ? 0.5 : ( swWetAmt > 0.6 ? 0.45 * ( 1.0 - swWetAmt ) : 1.0 );
+#endif
+`;
+
+/** 太陽光的迴圈（three 的 lights_fragment_begin）：近距陰影 → 遠距陰影 → 雲影；沒有照到的點光源跳過計算。 */
+const SUN_SHADOW_FIND = 'directionalLightShadow = directionalLightShadows[ i ];';
+const FRAGMENT_SUN = /* glsl */ `
+    if ( swUv.x < 0.5 ) {
+      float swNear = 1.0;
+      float swNearW = 0.0;
+      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+      {
+        directionalLightShadow = directionalLightShadows[ i ];
+        swNear = receiveShadow ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;
+        vec2 swEdgeD = 0.5 - abs( vDirectionalShadowCoord[ i ].xy - 0.5 );
+        swNearW = clamp( min( swEdgeD.x, swEdgeD.y ) * swSunFx.y, 0.0, 1.0 );
+      }
+      #endif
+      if ( swSunFx.x > 0.5 && receiveShadow ) {
+        vec3 swSn = inverseTransformDirection( normalize( vNormal ), viewMatrix );
+        #ifdef FLIP_SIDED
+        swSn = - swSn;
+        #endif
+        // 除錯：整個畫面只用遠距陰影。
+        swNearW *= 1.0 - swSunFx.w;
+        if ( swNearW < 1.0 ) swNear = mix( swFarShadow( vSwPos + swSn * swFarTexel.y ), swNear, swNearW );
+      }
+      if ( swSurfFx.z * swExtra.y > 0.0 ) {
+        float swBk = saturate( - dot( geometryNormal, directLight.direction ) );
+        float swThru = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 );
+        swBackLight = directLight.color * diffuseColor.rgb * RECIPROCAL_PI * swExtra.y * swSurfFx.z * swBk * ( 0.45 + 0.9 * swThru );
+      }
+      if ( swSunFx.z > 0.0 ) swNear *= swCloudLight( vSwPos );
+      directLight.color *= swNear;
+    }
+    #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+    else {
+`;
+
+/** 改寫 three 的燈光迴圈（字串處理；three 改版而找不到標記時丟出錯誤）。 */
+export function patchLights(src: string): string {
+  const dirStart = src.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  const dirEnd = src.indexOf('#pragma unroll_loop_end', dirStart);
+  if (dirStart < 0 || dirEnd < 0) throw new Error('表面著色器：找不到方向光迴圈（lights_fragment_begin）');
+  let head = src.slice(0, dirStart);
+  let dir = src.slice(dirStart, dirEnd);
+  const guard = '#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )';
+  dir = replaceOnce(dir, guard, FRAGMENT_SUN, 'lights_fragment_begin');
+  const at = dir.lastIndexOf(SUN_SHADOW_FIND);
+  const end = dir.indexOf('#endif', at);
+  if (at < 0 || end < 0) throw new Error('表面著色器：找不到方向光陰影（lights_fragment_begin）');
+  dir = `${dir.slice(0, end)}}\n\t\t${dir.slice(end)}`;
+  const point = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  head = replaceOnce(head, point, `if ( directLight.visible ) { ${point} }`, 'lights_fragment_begin');
+  return head + dir + src.slice(dirEnd);
+}
+
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v2';
+  return 'sw-surface:v3';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */
@@ -348,7 +508,9 @@ export function patchSurfaceShader(vertex: string, fragment: string): { vertex: 
   f = replaceOnce(f, '#include <metalnessmap_fragment>', FRAGMENT_METALNESS, 'fragment');
   f = replaceOnce(f, '#include <normal_fragment_maps>', FRAGMENT_NORMAL, 'fragment');
   f = replaceOnce(f, '#include <emissivemap_fragment>', FRAGMENT_EMISSIVE, 'fragment');
+  f = replaceOnce(f, '#include <lights_fragment_begin>', patchLights(THREE.ShaderChunk.lights_fragment_begin), 'fragment');
   f = replaceOnce(f, '#include <aomap_fragment>', FRAGMENT_AO, 'fragment');
+  f = replaceOnce(f, '#include <opaque_fragment>', `#include <opaque_fragment>\n${FRAGMENT_MASK}`, 'fragment');
   return { vertex: v, fragment: f };
 }
 

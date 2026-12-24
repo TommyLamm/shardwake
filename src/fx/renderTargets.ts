@@ -33,9 +33,11 @@ function texelBytes(t: THREE.Texture): number {
 
 /** 一個 render target 的位元組數（含深度與 mipmap）。 */
 export function renderTargetBytes(rt: THREE.WebGLRenderTarget): number {
-  const px = rt.width * rt.height * Math.max(1, rt.samples);
+  // 立方體貼圖有六個面（M7-03 的環境貼圖）。
+  const cube = (rt as THREE.WebGLRenderTarget & { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget === true;
+  const px = rt.width * rt.height * Math.max(1, rt.samples) * (cube ? 6 : 1);
   let bytes = 0;
-  for (const t of rt.textures) bytes += px * texelBytes(t) * (t.generateMipmaps ? 4 / 3 : 1);
+  for (const t of rt.textures) bytes += px * texelBytes(t) * (t.generateMipmaps || (cube && t.mipmaps.length > 1) ? 4 / 3 : 1);
   if (rt.depthTexture) bytes += px * texelBytes(rt.depthTexture);
   else if (rt.depthBuffer) bytes += px * 4;
   return bytes;

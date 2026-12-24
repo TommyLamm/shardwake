@@ -49,6 +49,7 @@ export const COOLANT_LOOK: LookProfile = {
     cloudColor: 0xdfe9ee,
     cloudShade: 0x6d8290,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogTop: 14, fogDensity: 0.0056, scatterColor: 0xa9c4d2, sunBoost: 0.08, beamStrength: 1, cloudShadow: 0.12 },
   post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x6c8492, gradeHighlight: 0x82868a, gradeSaturation: 1 },
   materials: {},
   patterns: {},

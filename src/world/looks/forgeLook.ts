@@ -51,6 +51,7 @@ export const FORGE_LOOK: LookProfile = {
     cloudColor: 0xf0c69a,
     cloudShade: 0x5f5556,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogTop: 20, fogDensity: 0.005, scatterColor: 0xb2927a, scatterLevel: 0.46, sunBoost: 0.18, beamStrength: 1.2, cloudShadow: 0.1 },
   post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x7e7a7c, gradeHighlight: 0x90806c, gradeContrast: 1.1 },
   materials: {},
   patterns: {},

@@ -559,6 +559,15 @@ try {
   for (const q of skipSync ? [] : syncQualities) {
     await page.evaluate(`window.__shardwake.settings.set('quality', '${q}')`);
     await new Promise((r) => setTimeout(r, 1500));
+    // 等貼圖換好、著色器編譯完（M7-03）：這段期間畫面暫停，量到的會是空畫面。極致的貼圖約要 10 秒。
+    await page.evaluate(`(async () => {
+      const sw = window.__shardwake;
+      const busy = () => sw.postfx.holdFrames || sw.library.textures.pendingCount > 0 || sw.renderFx?.pending;
+      for (let quiet = 0, i = 0; quiet < 10 && i < 600; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        quiet = busy() ? 0 : quiet + 1;
+      }
+    })()`);
     await page.evaluate(SYNC(60)); // 暖機
     const r = await page.evaluate(SYNC(syncFrames));
     const st = stats(r.times);

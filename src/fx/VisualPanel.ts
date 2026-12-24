@@ -6,7 +6,10 @@ import { PENDING_QUALITY_FIELDS, QUALITY_LEVELS, QUALITY_PRESETS, type QualityPr
 import type { ConfigSchema, DebugPanel } from '@/debug/DebugPanel';
 import { describePasses, type PostFX, type PostFxConfig } from '@/fx/PostFX';
 import { OFFSCREEN_BUDGET_MIB } from '@/fx/renderTargets';
+import type { RenderFx } from '@/fx/RenderFx';
+import type { RenderFxConfig } from '@/fx/RenderFxConfig';
 import type { WarmupReport } from '@/fx/Warmup';
+import type { Atmosphere, AtmosphereConfig } from '@/world/Atmosphere';
 import type { LookController } from '@/fx/Look';
 import type { HoloConfig } from '@/world/HoloBoards';
 import type { LightingConfig, SceneLighting } from '@/world/Lighting';
@@ -68,6 +71,7 @@ export const POSTFX_PANEL: ConfigSchema<PostFxConfig> = {
   gradeShadow: { label: '調色：暗部', params: { view: 'color' } },
   gradeHighlight: { label: '調色：亮部', params: { view: 'color' } },
   gradeAmount: { label: '調色：色偏量', min: 0, max: 1, step: 0.01 },
+  gradeBalance: { label: '調色：分界', min: 0.1, max: 0.9, step: 0.01, description: '越大越多畫面算暗部' },
   aberrationMax: { label: '色差最大偏移', min: 0, max: 0.03, step: 0.0005 },
   aberrationCenter: { label: '色差中心半徑', min: 0, max: 1, step: 0.01 },
   dashAberration: { label: 'Dash 色差', min: 0, max: 1, step: 0.01 },
@@ -143,6 +147,65 @@ export const HOLO_PANEL: ConfigSchema<HoloConfig> = {
   scanSpeed: { label: '掃描線速度 m/s', min: -5, max: 5, step: 0.05 },
 };
 
+/** 大氣（M7-03；前九項在色調檔裡）。 */
+export const ATMOSPHERE_PANEL: ConfigSchema<AtmosphereConfig> = {
+  fogBase: { label: '霧底 m', min: -40, max: 40, step: 0.5 },
+  fogTop: { label: '霧頂 m', min: -30, max: 80, step: 0.5 },
+  fogDensity: { label: '霧濃度 1/m', min: 0, max: 0.05, step: 0.0002 },
+  fogStart: { label: '起始距離 m', min: 0, max: 100, step: 1, description: '離相機多遠才開始有霧' },
+  scatterColor: { label: '散射色', params: { view: 'color' } },
+  scatterLevel: { label: '散射亮度', min: 0, max: 2, step: 0.01 },
+  sunBoost: { label: '朝太陽增強', min: 0, max: 2, step: 0.01 },
+  beamStrength: { label: '光束強度', min: 0, max: 4, step: 0.05 },
+  cloudShadow: { label: '雲影', min: 0, max: 0.6, step: 0.01 },
+  fogAmount: { label: '高度霧倍率', min: 0, max: 2, step: 0.05, description: '0 = 關；全部色調檔共用' },
+  fogMax: { label: '最大霧量', min: 0, max: 1, step: 0.01 },
+  fogCap: { label: '敵人的霧量上限', min: 0, max: 1, step: 0.01 },
+  fogObject: { label: '敵人的高度霧比例', min: 0, max: 1, step: 0.01 },
+  indoorOpen: { label: '室內：開闊度低於', min: 0, max: 1, step: 0.01 },
+  outdoorOpen: { label: '室外：開闊度高於', min: 0, max: 1, step: 0.01 },
+  indoorTime: { label: '室內切換 s', min: 0.05, max: 5, step: 0.05 },
+  indoorFog: { label: '室內霧倍率', min: 0, max: 1, step: 0.01 },
+  indoorBeam: { label: '室內光束倍率', min: 1, max: 4, step: 0.05 },
+  showFog: { label: '只看霧量' },
+};
+
+/** 渲染升級（M7-03）：開關只能再關掉，畫質預設沒有的效果不會因此打開。 */
+export const RENDER_FX_PANEL: ConfigSchema<RenderFxConfig> = {
+  view: { label: '只看緩衝', options: { 關: 'off', 深度: 'depth', 近距遮蔽: 'ao', 光束: 'light', 反射: 'reflection', 扭曲: 'distortion', 遠距陰影: 'farShadow' }, description: '高、極致' },
+  farShadow: { label: '遠距陰影' },
+  farBlend: { label: '陰影混合 m', min: 1, max: 30, step: 0.5 },
+  farOffset: { label: '遠影法線偏移 格', min: 0, max: 5, step: 0.1 },
+  cloudAmount: { label: '雲影倍率', min: 0, max: 3, step: 0.05 },
+  cloudMeters: { label: '雲圖邊長 m', min: 40, max: 600, step: 5 },
+  cloudSpeed: { label: '雲影速度 m/s', min: 0, max: 20, step: 0.1 },
+  contactAo: { label: '近距遮蔽' },
+  aoStrength: { label: '遮蔽強度', min: 0, max: 0.6, step: 0.01 },
+  aoRadius: { label: '遮蔽半徑 m', min: 0.1, max: 4, step: 0.05 },
+  aoFadeNear: { label: '遮蔽淡出起點 m', min: 5, max: 200, step: 1 },
+  aoFadeFar: { label: '遮蔽淡出終點 m', min: 10, max: 300, step: 1 },
+  beams: { label: '光束' },
+  beamAmount: { label: '光束倍率', min: 0, max: 4, step: 0.05 },
+  beamDistance: { label: '步進距離 m', min: 10, max: 200, step: 5 },
+  beamMax: { label: '光束亮度上限', min: 0.05, max: 1, step: 0.01 },
+  beamPhase: { label: '往前散射', min: 0, max: 0.9, step: 0.01 },
+  beamSoftness: { label: '面片柔邊 m', min: 0.1, max: 6, step: 0.1 },
+  distortion: { label: '扭曲' },
+  distortionMax: { label: '扭曲最大偏移', min: 0, max: 0.012, step: 0.0005 },
+  reflection: { label: '濕地反射' },
+  reflectionStrength: { label: '反射強度', min: 0, max: 1, step: 0.01 },
+  reflectionDistance: { label: '反射距離 m', min: 5, max: 120, step: 1 },
+  reflectionThickness: { label: '反射厚度 m', min: 0.05, max: 4, step: 0.05 },
+  relief: { label: '浮雕視差' },
+  reliefAmount: { label: '浮雕深度倍率', min: 0, max: 4, step: 0.05 },
+  reliefFade: { label: '浮雕淡出 m', min: 2, max: 40, step: 0.5 },
+  transmission: { label: '背光穿透', min: 0, max: 3, step: 0.05 },
+  levelEnv: { label: '關卡環境貼圖' },
+  flare: { label: '鏡頭光暈', min: 0, max: 3, step: 0.05 },
+  flareClearDeg: { label: '準星淡出 °', min: 0, max: 40, step: 1 },
+  fxLight: { label: '特效光源倍率', min: 0, max: 3, step: 0.05 },
+};
+
 const MATERIAL_PANEL: ConfigSchema<LevelMaterialDef> = {
   color: { label: '底色', params: { view: 'color' } },
   emissive: { label: '發光色', params: { view: 'color' } },
@@ -210,6 +273,9 @@ export interface VisualPanelDeps {
   getResolutionText: () => string;
   /** 色調檔（M2-00）。 */
   look: LookController;
+  /** 渲染升級與大氣（M7-03）。 */
+  renderFx: RenderFx;
+  atmosphere: Atmosphere;
 }
 
 /** 註冊「視覺」資料夾；回傳更新監看值的 Game 系統。 */
@@ -264,7 +330,36 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
   panel.bindConfig('視覺/後處理', postfx.config, POSTFX_PANEL, {
     onChange: (key) => (key === 'bloomLevels' ? postfx.rebuild() : postfx.applyConfig()),
   });
-  panel.bindConfig('視覺/燈光', lighting.config, LIGHTING_PANEL, { onChange: () => lighting.apply() });
+  panel.bindConfig('視覺/M7 渲染', d.renderFx.config, RENDER_FX_PANEL);
+  panel.bindConfig('視覺/M7 渲染/大氣', d.atmosphere.config, ATMOSPHERE_PANEL, { onChange: () => d.atmosphere.apply() });
+  const profile = { enabled: false, times: '', capture: '' };
+  panel.bindConfig(
+    '視覺/M7 渲染/GPU 時間',
+    profile,
+    {
+      enabled: { label: '逐一量測', description: '開啟時動態解析度的計時暫停' },
+      times: { label: '每個 pass ms', readonly: true, params: { multiline: true, rows: 14 } },
+      capture: { label: '載入時拍攝', readonly: true },
+    },
+    { onChange: () => postfx.setProfiling(profile.enabled) },
+  );
+  panel.bindButtons('視覺/M7 渲染', [
+    { title: '重拍遠距陰影與環境貼圖', onClick: () => (d.renderFx.invalidate(), d.renderFx.capture()) },
+    {
+      title: '在準星前方加一道光束',
+      onClick: () => {
+        const cam = d.renderFx.camera;
+        const p = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(12).add(cam.position);
+        d.renderFx.setExtraGaps([{ pos: [p.x, p.y + 8, p.z], size: [2.4, 2.4], length: 14 }]);
+      },
+    },
+  ]);
+  panel.bindConfig('視覺/燈光', lighting.config, LIGHTING_PANEL, {
+    onChange: () => {
+      lighting.apply();
+      d.renderFx.invalidate();
+    },
+  });
   panel.bindConfig(
     '視覺/環境反射',
     d.environment,
@@ -358,7 +453,7 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       sky: { label: '天空', readonly: true },
       buffer: { label: 'buffer', readonly: true },
       resolution: { label: '繪製尺寸', readonly: true },
-      offscreen: { label: '離屏緩衝', readonly: true, description: '估計值：後處理與陰影；極致在 4K 的上限 700 MiB' },
+      offscreen: { label: '離屏緩衝', readonly: true, description: '估計值：後處理、陰影與反射；極致在 4K 的上限 700 MiB' },
     },
     { expanded: true },
   );
@@ -399,7 +494,10 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       monitorTimer -= frame.realDt;
       if (monitorTimer <= 0) {
         monitorTimer = 1;
-        const o = postfx.offscreen([lighting.sun.shadow.map]);
+        const o = postfx.offscreen([lighting.sun.shadow.map, ...d.renderFx.targets]);
+        if (postfx.profiling) profile.times = [...postfx.passTimes].map(([k, v]) => `${v.toFixed(2)}  ${k}`).join('\n');
+        const st = d.renderFx.stats;
+        profile.capture = `陰影 ${st.farShadowMs.toFixed(1)}・環境 ${st.envMs.toFixed(1)} ms・共 ${st.captures} 次`;
         m.offscreen = `${o.count} 張・${o.mib.toFixed(0)} / ${OFFSCREEN_BUDGET_MIB} MiB${o.withinBudget ? '' : ' ⚠ 超出預算'}`;
       }
     },

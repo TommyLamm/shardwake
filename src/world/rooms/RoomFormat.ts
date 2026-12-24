@@ -23,6 +23,7 @@ import {
   type LevelData,
   type LevelLabel,
   type LevelPrimitive,
+  type LightGap,
   type NavLink,
   type SpawnPoint,
   type Vec3Tuple,
@@ -322,7 +323,7 @@ export function transformPrimitive(p: LevelPrimitive, t: RoomTransform, idPrefix
  * 模組 → 世界座標的 LevelData 片段（基本體、出生點、檢查點、區域、看板、導航連結；id 加上前綴）。
  * 區域與 killVolume 是軸對齊盒，旋轉後 x／z 互換（只允許 90° 倍數，結果仍是軸對齊）。
  */
-export function placeRoom(m: RoomModule, t: RoomTransform, idPrefix = ''): Pick<LevelData, 'primitives' | 'spawnPoints' | 'checkpoints' | 'killVolumes' | 'zones' | 'labels' | 'navLinks'> {
+export function placeRoom(m: RoomModule, t: RoomTransform, idPrefix = ''): Pick<LevelData, 'primitives' | 'spawnPoints' | 'checkpoints' | 'killVolumes' | 'zones' | 'labels' | 'navLinks' | 'lightGaps'> {
   const pre = (id: string): string => `${idPrefix}${id}`;
   const dyaw = t.quarter * 90;
   return {
@@ -337,6 +338,7 @@ export function placeRoom(m: RoomModule, t: RoomTransform, idPrefix = ''): Pick<
     }),
     labels: m.labels.map((l): LevelLabel => ({ ...l, pos: transformPoint(l.pos, t), yaw: l.yaw + dyaw })),
     navLinks: (m.navLinks ?? []).map((l): NavLink => ({ ...l, id: pre(l.id), start: transformPoint(l.start, t), end: transformPoint(l.end, t) })),
+    ...(m.lightGaps ? { lightGaps: m.lightGaps.map((g): LightGap => ({ ...g, pos: transformPoint(g.pos, t), yaw: (g.yaw ?? 0) + dyaw })) } : {}),
   };
 }
 

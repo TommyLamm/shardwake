@@ -188,3 +188,12 @@ export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], bloc
   for (let i = 0; i < n; i++) data[i] = Math.round(Math.min(1, Math.max(0, den[i]! > 0 ? num[i]! / den[i]! / total : 0)) * 255);
   return { data, nx, ny, nz, min: [ox, oy, oz], cell: [c, cy, c] };
 }
+
+/** 某個位置的開闊度（最近的一格；體積外 = 1）。鏡頭在室內還是室外用（M7-03）。 */
+export function sampleOpenness(v: Readonly<OcclusionVolume>, p: Readonly<{ x: number; y: number; z: number }>): number {
+  const x = Math.floor((p.x - v.min[0]) / v.cell[0]);
+  const y = Math.floor((p.y - v.min[1]) / v.cell[1]);
+  const z = Math.floor((p.z - v.min[2]) / v.cell[2]);
+  if (x < 0 || y < 0 || z < 0 || x >= v.nx || y >= v.ny || z >= v.nz) return 1;
+  return v.data[x + v.nx * (y + v.ny * z)]! / 255;
+}

@@ -5,7 +5,7 @@
 // - 整張地圖下方一個 killVolume（最低的房間地面 − killDepth）。
 // - M4-05：Boss 大門外接上 M3-04 的競技場（world/levels/BossArena.ts 的 missionArena；坑裡另一個 killVolume）。
 // - 生態區：biome 欄位與整張地圖範圍（含 Boss 預留空間）的遠景。
-import type { Checkpoint, KillVolume, LevelData, LevelLabel, LevelPrimitive, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
+import type { Checkpoint, KillVolume, LevelData, LevelLabel, LevelPrimitive, LightGap, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
 import {
   ROOM_KIT_CONFIG,
   connectorSeal,
@@ -58,6 +58,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   const labels: LevelLabel[] = [];
   const navLinks: NavLink[] = [];
   const trainLines: TrainLine[] = [];
+  const lightGaps: LightGap[] = [];
   const iceZones: IceZone[] = [];
   const vents: VentMarker[] = [];
   const forge = { moltenZones: [] as MoltenZone[], belts: [] as BeltZone[], presses: [] as PressMarker[] };
@@ -87,6 +88,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     zones.push(...placed.zones);
     labels.push(...placed.labels);
     navLinks.push(...(placed.navLinks ?? []));
+    lightGaps.push(...(placed.lightGaps ?? []));
     for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
     for (const z of m.iceZones ?? []) iceZones.push(transformIce(z, r.transform, prefix));
     for (const v of m.vents ?? []) vents.push(transformVent(v, r.transform, prefix));
@@ -131,6 +133,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     navLinks,
     trainLines,
   };
+  if (lightGaps.length > 0) data.lightGaps = lightGaps;
   if (iceZones.length > 0) data.iceZones = iceZones;
   if (vents.length > 0) data.vents = vents;
   if (forge.moltenZones.length > 0) data.moltenZones = forge.moltenZones;

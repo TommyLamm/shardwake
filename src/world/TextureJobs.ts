@@ -94,8 +94,8 @@ export class TextureJobs {
   }
 
   /** 生成打包像素。 */
-  generate(spec: PatternSpec, size: number, tileMeters: number): Promise<GenerationResult> {
-    const req: TextureJobRequest = { id: this.nextId++, spec: JSON.parse(JSON.stringify(spec)) as PatternSpec, size, tileMeters };
+  generate(spec: PatternSpec, size: number, tileMeters: number, relief = false): Promise<GenerationResult> {
+    const req: TextureJobRequest = { id: this.nextId++, spec: JSON.parse(JSON.stringify(spec)) as PatternSpec, size, tileMeters, relief };
     this.stats.jobs++;
     if (this.mode === 'worker' && this.config.useWorker) {
       const slot = this.pickWorker();
@@ -189,7 +189,7 @@ export class TextureJobs {
     this.stats.worker++;
     this.stats.totalMs += r.ms;
     this.stats.maxJobMs = Math.max(this.stats.maxJobMs, r.ms);
-    p.resolve({ size: r.size, a: r.a, b: r.b, aLinear: r.aLinear, hasGlow: r.hasGlow, ms: r.ms, via: 'worker' });
+    p.resolve({ size: r.size, a: r.a, b: r.b, aLinear: r.aLinear, hasGlow: r.hasGlow, h: r.h, ms: r.ms, via: 'worker' });
   }
 
   /** Worker 失敗：改用主執行緒，未完成的工作重新在主執行緒生成。 */
@@ -207,7 +207,7 @@ export class TextureJobs {
 
   private onMain(req: TextureJobRequest): Promise<GenerationResult> {
     const run = async (): Promise<GenerationResult> => {
-      const it = generatePackedSteps(req.spec, req.size, req.tileMeters);
+      const it = generatePackedSteps(req.spec, req.size, req.tileMeters, req.relief);
       let total = 0;
       for (;;) {
         const t0 = now();

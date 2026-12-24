@@ -286,6 +286,8 @@ export interface PatternPixels {
   glow: Uint8Array;
   /** glow 是否有任何非零像素。 */
   hasGlow: boolean;
+  /** 高度場（未量化；浮雕視差的高度圖由它縮小）。 */
+  height: Float32Array;
 }
 
 /** 打包後的像素（M4-01）：A = albedo + 粗糙度（sRGB 色彩、線性 alpha）；B = 法線 XY + 金屬度 + 發光（全部線性，發光已解碼）。細節層只有 A（線性）。 */
@@ -296,6 +298,8 @@ export interface PackedPixels {
   /** A 的 RGB 是否為線性（細節層）；否則為 sRGB。 */
   aLinear: boolean;
   hasGlow: boolean;
+  /** 高度圖（M7-03 浮雕視差；0–255，255 = 最高；邊長 = size / 2）。只有要求時才有。 */
+  h?: Uint8Array | null;
 }
 
 // ── 小工具 ─────────────────────────────────────────────
@@ -1257,7 +1261,7 @@ export function* generatePatternSteps(spec: PatternSpec, size: number, tileMeter
   // 高度以「像素」為單位換算斜率：bump 為 1 時，接縫邊緣約 45°。解析度改變時依比例換算（同樣的公尺斜率）。
   const normal = new Uint8Array(size * size * 4);
   yield* heightToNormalSteps(L.height, size, bump * bumpScale(size), normal);
-  return { size, albedo: L.albedo, surface: L.surface, normal, glow: L.glow, hasGlow: L.hasGlow };
+  return { size, albedo: L.albedo, surface: L.surface, normal, glow: L.glow, hasGlow: L.hasGlow, height: L.height };
 }
 
 /**
@@ -1318,20 +1322,42 @@ export function packLayers(px: PatternPixels): PackedPixels {
   }
 }
 
-/** 逐步生成打包像素（Worker 與主執行緒備援共用）。 */
-export function* generatePackedSteps(spec: PatternSpec, size: number, tileMeters = DEFAULT_TILE_METERS): Generator<void, PackedPixels> {
+/** 高度場 → 一半邊長的 R8 高度圖（2 × 2 平均；依實際的最低與最高拉滿 0–255）。 */
+export function packHeight(height: Readonly<Float32Array>, size: number): Uint8Array {
+  const n = Math.max(1, size >> 1);
+  const v = new Float32Array(n * n);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * 2 * size + x * 2;
+      const m = (height[i]! + height[i + 1]! + height[i + size]! + height[i + size + 1]!) / 4;
+      v[y * n + x] = m;
+      lo = Math.min(lo, m);
+      hi = Math.max(hi, m);
+    }
+  }
+  const out = new Uint8Array(n * n);
+  const k = hi > lo ? 255 / (hi - lo) : 0;
+  for (let i = 0; i < out.length; i++) out[i] = k > 0 ? Math.round((v[i]! - lo) * k) : 255;
+  return out;
+}
+
+/** 逐步生成打包像素（Worker 與主執行緒備援共用）；relief = 另外輸出高度圖。 */
+export function* generatePackedSteps(spec: PatternSpec, size: number, tileMeters = DEFAULT_TILE_METERS, relief = false): Generator<void, PackedPixels> {
   if (spec.kind === 'detail') {
     const a = new Uint8Array(size * size * 4);
     yield* detailPixels(spec, size, a);
     return { size, a, b: null, aLinear: true, hasGlow: false };
   }
   const px = yield* generatePatternSteps(spec, size, tileMeters);
-  return yield* packLayersSteps(px);
+  const packed = yield* packLayersSteps(px);
+  return relief ? { ...packed, h: packHeight(px.height, size) } : packed;
 }
 
 /** 打包像素（同步）。 */
-export function generatePacked(spec: PatternSpec, size: number, tileMeters = DEFAULT_TILE_METERS): PackedPixels {
-  const it = generatePackedSteps(spec, size, tileMeters);
+export function generatePacked(spec: PatternSpec, size: number, tileMeters = DEFAULT_TILE_METERS, relief = false): PackedPixels {
+  const it = generatePackedSteps(spec, size, tileMeters, relief);
   for (;;) {
     const r = it.next();
     if (r.done) return r.value;

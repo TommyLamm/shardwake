@@ -109,6 +109,11 @@ export class SceneLighting implements GameSystem {
     this.applyQuality(options.quality);
   }
 
+  /** 光的行進方向（單位向量；遠距陰影、光束用）。 */
+  get direction(): Readonly<THREE.Vector3> {
+    return this.dir;
+  }
+
   get shadowsEnabled(): boolean {
     return this.shadowsOn;
   }

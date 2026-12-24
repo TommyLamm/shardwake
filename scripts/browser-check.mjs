@@ -84,7 +84,8 @@
 //   platform    M5-05：平台模擬頁的 iframe 內以真正的 SDK 測試雲端存檔（上傳、衝突選擇、備份）、除錯成績不列入排行榜，以及訪客、失敗、
 //               平台不回應時都能遊玩。選擇畫面與設定頁只用（假的）手把操作。有 --shots 時存下 M5-05-choice.png、M5-05-settings.png。
 //   nostorage   localStorage 存取丟 SecurityError：仍可載入並開始遊玩；存檔狀態為「目前無法存檔」，拾取、存檔、匯出照常運作。
-//   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製。
+//   contextlost WEBGL_lose_context：顯示「3D 繪圖中斷」並暫停；恢復後錯誤畫面消失、繼續繪製，遠距陰影與環境貼圖重拍（M7-03）。
+//   rendering M7-03 渲染升級：四個畫質輪三次程式數穩定、換關卡 20 次離屏緩衝與貼圖數不變、極致沒有錯誤、減少動態與減少閃光。
 //   runtime     遊戲迴圈連續丟例外：停止並顯示「遊戲執行時發生錯誤」。
 //   nowebgl     以 --disable-3d-apis 停用 WebGL：顯示「無法使用 3D 繪圖」錯誤畫面與重試按鈕，不是白畫面。
 //   nowasm      WebAssembly.instantiate／compile 被封鎖：顯示「物理引擎載入失敗」。
@@ -3802,7 +3803,7 @@ try {
     await scenario('contextlost', async () => {
       const page = await browser.newPage(`${server.url}#debug&nolock&training`);
       await page.waitFor(`${bootState} === 'ready'`, { timeout: 90000 });
-      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start(); window.__lose = window.__shardwake.renderer.getContext().getExtension('WEBGL_lose_context'); window.__lose.loseContext();`);
+      await page.evaluate(`window.__shardwake.panel.close(); window.__shardwake.menuActions.start(); window.__captures = window.__shardwake.renderFx.stats.captures; window.__lose = window.__shardwake.renderer.getContext().getExtension('WEBGL_lose_context'); window.__lose.loseContext();`);
       await page.waitFor(`document.documentElement.dataset.swError === 'contextLost'`, { timeout: 5000 });
       const lost = await page.evaluate(`({ mode: window.__shardwake.game.mode, title: document.querySelector('.sw-error-title').textContent, visible: !document.querySelector('.sw-error').hidden })`);
       await sleep(500);
@@ -3810,16 +3811,74 @@ try {
       await page.evaluate(`window.__lose.restoreContext()`);
       await page.waitFor(`document.documentElement.dataset.swContext === 'restored' && !document.documentElement.dataset.swError`, { timeout: 10000 });
       await sleep(1500);
-      const after = await page.evaluate(`(() => { const sw = window.__shardwake; sw.menuActions.resume(); return { calls: sw.renderer.info.render.calls, lost: sw.renderer.getContext().isContextLost(), errors: sw.frameGuard.errors }; })()`);
+      const after = await page.evaluate(`(() => { const sw = window.__shardwake; sw.menuActions.resume(); return { calls: sw.renderer.info.render.calls, lost: sw.renderer.getContext().isContextLost(), errors: sw.frameGuard.errors, recaptured: sw.renderFx.stats.captures > window.__captures, far: sw.renderFx.farShadow.ready, env: sw.renderFx.probes.ready && sw.scene.environment === sw.renderFx.probes.texture }; })()`);
       await sleep(500);
       const shot = await page.screenshot();
       saveShot('M1-16-context-restored.png', shot);
       const errs = realErrors(page);
       await page.close();
       if (lost.mode !== 'paused' || !lost.visible) throw new Error(`中斷時 ${JSON.stringify(lost)}`);
-      if (after.lost || after.calls <= 0) throw new Error(`恢復後 ${JSON.stringify(after)}`);
+      if (after.lost || after.calls <= 0 || !after.recaptured || !after.far || !after.env) throw new Error(`恢復後 ${JSON.stringify(after)}`);
       if (errs.length || after.errors) throw new Error(`主控台錯誤：${errs.join('；')}（迴圈例外 ${after.errors}）`);
       return `中斷：「${lost.title}」並暫停；恢復後 draw calls ${after.calls}（截圖 ${shot.length} bytes）`;
+    });
+
+    await scenario('rendering', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock&training`);
+      await page.waitFor(`${bootState} === 'ready'`, { timeout: 90000 });
+      await page.evaluate(`(() => {
+        const sw = window.__shardwake;
+        sw.panel.close();
+        sw.game.start();
+        Object.assign(sw.hub.flow.config, { fadeIn: 0, fadeOut: 0, minShow: 0 });
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        window.__settle = async () => { await wait(200); for (let i = 0; i < 200 && (sw.renderFx.pending || sw.postfx.holdFrames || sw.library.textures.pendingCount > 0); i++) await wait(100); await wait(300); };
+        window.__state = () => {
+          const o = sw.postfx.offscreen([sw.lighting.sun.shadow.map, ...sw.renderFx.targets]);
+          return { programs: sw.renderer.info.programs.length, targets: o.count, mib: Math.round(o.mib), textures: sw.renderer.info.memory.textures, ms: Math.round(sw.renderFx.stats.totalMs) };
+        };
+      })()`);
+      // 四個畫質輪三次：第二、三輪的程式數、緩衝數、貼圖數相同（three 內建的陰影深度材質每種畫質第一次用到時才建立，第一輪會少幾個）。
+      const rounds = [];
+      for (let r = 0; r < 3; r++)
+        for (const q of ['low', 'medium', 'high', 'ultra'])
+          rounds.push(await page.evaluate(`(async () => { __shardwake.settings.update({ quality: '${q}' }); await __settle(); return { q: '${q}', ...__state() }; })()`));
+      for (let i = 0; i < 4; i++) {
+        const [a, b] = [rounds[i + 4], rounds[i + 8]];
+        if (a.programs !== b.programs || a.targets !== b.targets || a.textures !== b.textures) throw new Error(`${a.q}：第二輪 ${JSON.stringify(a)}，第三輪 ${JSON.stringify(b)}`);
+      }
+      if (rounds[7].programs > 125) throw new Error(`極致的程式數 ${rounds[7].programs} 超過 125`);
+      // 換關卡 20 次（高；極致每次要重新生成 2048 的貼圖，太久）：緩衝與貼圖不累積。
+      await page.evaluate(`(__shardwake.settings.update({ quality: 'high' }), __settle())`);
+      const trips = await page.evaluate(`(async () => {
+        const sw = __shardwake;
+        const out = [];
+        let slowest = 0;
+        for (let i = 0; i < 20; i++) {
+          const r = await sw.hub.travel(i % 2 ? 'training' : 'hub');
+          if (!r?.ok) return { error: JSON.stringify(r) };
+          await __settle();
+          slowest = Math.max(slowest, sw.renderFx.stats.totalMs);
+          out.push(__state());
+        }
+        return { first: out[1], last: out[19], slowest: Math.round(slowest) };
+      })()`);
+      if (trips.error) throw new Error(trips.error);
+      for (const k of ['programs', 'targets', 'mib', 'textures']) if (trips.first[k] !== trips.last[k]) throw new Error(`換關卡後 ${k} 改變：${JSON.stringify(trips)}`);
+      if (trips.slowest > 150) throw new Error(`載入時的拍攝花了 ${trips.slowest} ms`);
+      // 無障礙：減少動態關閉扭曲、減少閃光關閉鏡頭光暈。
+      const comfort = await page.evaluate(`(() => {
+        const sw = __shardwake;
+        sw.settings.update({ reduceMotion: true, reduceFlashes: true });
+        const on = [sw.renderFx.world.reduceMotion, sw.renderFx.reduceFlashes];
+        sw.settings.update({ reduceMotion: false, reduceFlashes: false });
+        return [...on, sw.renderFx.world.reduceMotion, sw.renderFx.reduceFlashes];
+      })()`);
+      if (comfort.join() !== 'true,true,false,false') throw new Error(`無障礙開關 ${comfort.join()}`);
+      const errs = realErrors(page);
+      await page.close();
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+      return `程式數 ${rounds.slice(4, 8).map((r) => `${r.q} ${r.programs}`).join('、')}（第二、三輪相同）；換關卡 20 次緩衝 ${trips.last.targets} 個、貼圖 ${trips.last.textures} 張不變；拍攝最久 ${trips.slowest} ms`;
     });
 
     await scenario('runtime', async () => {

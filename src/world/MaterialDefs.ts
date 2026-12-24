@@ -48,6 +48,8 @@ export interface LevelMaterialDef extends Partial<SurfaceFinish> {
   envIntensity?: number;
   /** 半透明（glass）。 */
   opacity?: number;
+  /** 水面（glass）：極致畫質有即時反射（M7-03）。 */
+  water?: boolean;
   /** 陰影（預設：standard 投射與接收；glow 都不；glass 只接收）。 */
   castShadow?: boolean;
   receiveShadow?: boolean;
@@ -542,7 +544,7 @@ export const LEVEL_MATERIALS = {
   trimStone: { label: '石材線腳', color: 0xd2cabb, surface: 'concrete', pattern: 'stationPanel', roughness: 0.92, metalness: 0.02, wearColor: 0xe2d7c2, grime: 0.3 },
   trimDark: { label: '暗色鋼框', color: 0x55585a, surface: 'metal', pattern: 'wornPlate', roughness: 0.7, metalness: 0.55, wear: 0.35, wearWidth: 0.03, wearColor: 0xa9a59c },
   clothTeal: { label: '旗幟・青綠', color: 0x2f6a70, surface: 'concrete', pattern: 'leafField', roughness: 1, metalness: 0, wear: 0, grime: 0 },
-  clothRust: { label: '旗幟・磚紅', color: 0x93452f, surface: 'concrete', pattern: 'leafField', roughness: 1, metalness: 0, wear: 0, grime: 0 },
+  clothRust: { label: '旗幟・磚紅', color: 0x93452f, surface: 'concrete', pattern: 'leafField', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.45 },
   lampWarm: { label: '暖色燈', color: 0xffd6a0, surface: 'metal', kind: 'glow', emissiveIntensity: 2.6 },
   lampCool: { label: '冷色燈', color: 0xd4eaff, surface: 'metal', kind: 'glow', emissiveIntensity: 2.2 },
   // ── 錨點站（M4-02）：白色面板、柔和的頂光；只有錨點站使用的材質在離開時釋放（共用的發光條、警示、抓鉤點保留）。──
@@ -587,7 +589,7 @@ export const LEVEL_MATERIALS = {
     wearColor: 0xe2d7c2,
   },
   // 遠景高樓（M4-03 生態區遠景）：同一張立面貼圖，不投射陰影。
-  cityHall: { label: '石造廳堂（市區）', color: 0xcfc5b2, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.9, metalness: 0.05, wear: 0.05, grime: 0.32, grimeHeight: 2, wearColor: 0xe2d7c2 }, // M6-04：共用房型的室內牆，沒有窗
+  cityHall: { label: '石造廳堂（市區）', color: 0xcfc5b2, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.9, metalness: 0.05, wear: 0.05, grime: 0.32, grimeHeight: 2, wearColor: 0xe2d7c2, relief: 0.025 }, // M6-04：共用房型的室內牆，沒有窗
   cityFacadeFar: { label: '遠景高樓', emissive: 0xffb867, emissiveIntensity: 1.1, color: 0xccc6ba, surface: 'metal', pattern: 'cityFacade', roughness: 0.9, metalness: 0.4, wear: 0, grime: 0, castShadow: false },
   cityRunWall: {
     label: '跑牆面板',
@@ -605,7 +607,7 @@ export const LEVEL_MATERIALS = {
   cityTrain: { label: '懸浮列車', color: 0xc4baa8, surface: 'metal', pattern: 'coverPanel', roughness: 0.55, metalness: 0.35, wear: 0.1, grime: 0.05, castShadow: false },
   cityGlass: { label: '天橋玻璃', color: 0xb6cbd0, surface: 'glass', kind: 'glass', opacity: 0.16, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
   cityPool: { label: '池底磁磚', color: 0x7f9f98, surface: 'concrete', pattern: 'poolTile', roughness: 0.6, metalness: 0.05, wetness: 1, wetDarken: 0.35, wetRoughness: 0.45, grime: 0, wear: 0 },
-  cityWater: { label: '淺水', color: 0x4f8884, surface: 'glass', kind: 'glass', opacity: 0.5, roughness: 0.4, metalness: 0.05, envIntensity: 1.4 },
+  cityWater: { label: '淺水', color: 0x4f8884, surface: 'glass', kind: 'glass', opacity: 0.5, roughness: 0.4, metalness: 0.05, envIntensity: 1.4, water: true },
   cityPlanter: { label: '花台', color: 0xc0b8a9, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.35, grimeHeight: 0.35, wearColor: 0xe2d7c2 },
   cityFoliage: { label: '綠籬', color: 0x64813f, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
   cityAccent: { label: '橘色塗裝', color: 0xb26f38, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
@@ -646,10 +648,10 @@ export const LEVEL_MATERIALS = {
   coolTank: { label: '冷卻槽', color: 0xb2bfc5, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.4, wear: 0.1, grime: 0.12, grimeHeight: 1.2, grimeColor: 0xa9cbdc },
   coolGlass: { label: '隔熱玻璃', color: 0xc6ecfb, surface: 'glass', kind: 'glass', opacity: 0.22, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
   coolBasin: { label: '槽底', color: 0x7ba3b0, surface: 'concrete', pattern: 'coolFloor', roughness: 0.6, metalness: 0.05, grime: 0, wear: 0 },
-  coolLiquid: { label: '冷卻液', color: 0x4aa6c0, surface: 'glass', kind: 'glass', opacity: 0.42, roughness: 0.4, metalness: 0.05, envIntensity: 1.3 },
+  coolLiquid: { label: '冷卻液', color: 0x4aa6c0, surface: 'glass', kind: 'glass', opacity: 0.42, roughness: 0.4, metalness: 0.05, envIntensity: 1.3, water: true },
   coolCurb: { label: '基座', color: 0x9caab0, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.12, grimeHeight: 0.35, grimeColor: 0x9fb6c4 },
   coolFrost: { label: '結霜', color: 0xc0cad0, surface: 'concrete', pattern: 'iceSheet', roughness: 0.95, metalness: 0 },
-  coolIce: { label: '冰面', color: 0x86b2c8, surface: 'glass', pattern: 'iceSheet', roughness: 0.55, metalness: 0.05, wear: 0, grime: 0 },
+  coolIce: { label: '冰面', color: 0x86b2c8, surface: 'glass', pattern: 'iceSheet', roughness: 0.55, metalness: 0.05, wear: 0, grime: 0, transmission: 0.4 },
   coolAccent: { label: '橘色塗裝（冷卻核心）', color: 0xb87434, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   // ── 熔爐工區（M5-04b）：暖白機台、石墨結構。與市區材質一一對應（FORGE_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
   // 熔融（forgeMolten、glowMolten）是偏紅的深橘並緩慢流動，和弱點的暖橘色（#ff8a1a）分開。──
@@ -670,7 +672,7 @@ export const LEVEL_MATERIALS = {
     variation: 0.1,
     variationMeters: 10,
   },
-  forgeHall: { label: '耐火砌牆', color: 0x8b7a6c, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.95, metalness: 0.05, wear: 0.05, grime: 0.34, grimeHeight: 2, grimeColor: 0x5c544e },
+  forgeHall: { label: '耐火砌牆', color: 0x8b7a6c, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.95, metalness: 0.05, wear: 0.05, grime: 0.34, grimeHeight: 2, grimeColor: 0x5c544e, relief: 0.03 },
   forgeWallFar: { label: '遠景廠房', color: 0x8e8074, surface: 'metal', pattern: 'forgePanel', roughness: 0.9, metalness: 0.2, wear: 0, grime: 0, castShadow: false },
   forgeRunWall: {
     label: '跑牆面板（熔爐工區）',
@@ -713,7 +715,7 @@ export const LEVEL_MATERIALS = {
     variation: 0.1,
     variationMeters: 10,
   },
-  gardenHall: { label: '砂岩牆', color: 0xc2b496, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.92, metalness: 0.03, wear: 0.05, grime: 0.36, grimeHeight: 2.4, grimeColor: 0x6e7c4c },
+  gardenHall: { label: '砂岩牆', color: 0xc2b496, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.92, metalness: 0.03, wear: 0.05, grime: 0.36, grimeHeight: 2.4, grimeColor: 0x6e7c4c, relief: 0.03 },
   gardenWallFar: { label: '遠景溫室', color: 0xbcb8a2, surface: 'metal', pattern: 'gardenPanel', roughness: 0.9, metalness: 0.15, wear: 0, grime: 0, castShadow: false },
   gardenRunWall: {
     label: '跑牆面板（穹頂花園）',
@@ -730,12 +732,12 @@ export const LEVEL_MATERIALS = {
   gardenTrimFar: { label: '遠景骨架', color: 0x78857c, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, wear: 0.3, wearWidth: 0.03, wearColor: 0xb2bcb4, castShadow: false },
   gardenGlass: { label: '穹頂玻璃', color: 0xd6f2ea, surface: 'glass', kind: 'glass', opacity: 0.18, roughness: 0.45, metalness: 0.1, envIntensity: 1.2 },
   gardenPool: { label: '水道底', color: 0x8aa892, surface: 'concrete', pattern: 'gardenPaver', roughness: 0.6, metalness: 0.05, grime: 0, wear: 0 },
-  gardenWater: { label: '灌溉水', color: 0x5aa098, surface: 'glass', kind: 'glass', opacity: 0.4, roughness: 0.4, metalness: 0.05, envIntensity: 1.3 },
+  gardenWater: { label: '灌溉水', color: 0x5aa098, surface: 'glass', kind: 'glass', opacity: 0.4, roughness: 0.4, metalness: 0.05, envIntensity: 1.3, water: true },
   gardenPlanter: { label: '植栽槽', color: 0xb8aa90, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.85, metalness: 0.05, grime: 0.35, grimeHeight: 0.35, grimeColor: 0x6e7c4c },
-  gardenLeaf: { label: '葉', color: 0x6a9148, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
-  gardenLeafLight: { label: '嫩葉', color: 0x9ab65e, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
+  gardenLeaf: { label: '葉', color: 0x6a9148, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0, transmission: 0.55 },
+  gardenLeafLight: { label: '嫩葉', color: 0x9ab65e, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0, transmission: 0.65 },
   gardenBark: { label: '樹皮', color: 0x8c755a, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
-  gardenBloom: { label: '花瓣', color: 0xd8a4b2, surface: 'concrete', pattern: 'leafField', roughness: 0.9, metalness: 0 },
+  gardenBloom: { label: '花瓣', color: 0xd8a4b2, surface: 'concrete', pattern: 'leafField', roughness: 0.9, metalness: 0, transmission: 0.5 },
   gardenAccent: { label: '橘色塗裝（穹頂花園）', color: 0xb87a3a, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;

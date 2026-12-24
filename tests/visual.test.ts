@@ -101,7 +101,7 @@ describe('畫質預設', () => {
     expect(postPassesChanged(high, low)).toBe(true);
     expect(postPassesChanged(high, { ...high, renderScale: 0.6, shadows: false })).toBe(false);
     expect(postPassesChanged(high, { ...high, smaaQuality: 'low' })).toBe(true);
-    expect(describePasses(high)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+bloom+toneMapping+grade+vignette)', 'smaa']);
+    expect(describePasses(high)).toEqual(['render', 'world(contactAo+beams+distortion)', 'viewmodel*', 'probe', 'effects(chromaticAberration+bloom+flare+toneMapping+grade+vignette)', 'smaa']);
     expect(describePasses(low)).toEqual(['render', 'viewmodel*', 'probe', 'effects(chromaticAberration+toneMapping+grade+vignette)']);
   });
 

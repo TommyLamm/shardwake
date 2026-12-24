@@ -1,5 +1,6 @@
 // Boss「萌芽主機」的攻擊外觀（M5-04c）：根列的地面標記（一個平面、一個 draw call）、竄出的根刺（InstancedMesh）、綻放的花瓣（InstancedMesh），
 // 以及附在機體上的根與葉。花區的範圍圈與蓄力光沿用敵人的 TelegraphVisuals。BossVisuals 建立並呼叫 render／telegraph／dispose。
+import { capFog } from '@/world/Atmosphere';
 import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { BossSystem } from '@/boss/BossSystem';
@@ -83,7 +84,7 @@ export class SproutVisuals {
   private readonly laneMat: THREE.ShaderMaterial;
   private readonly roots: THREE.InstancedMesh;
   private readonly petals: THREE.InstancedMesh;
-  private readonly petalMat = new THREE.MeshBasicMaterial({ name: 'boss:petals', side: THREE.DoubleSide });
+  private readonly petalMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:petals', side: THREE.DoubleSide }));
   private rootsKey = '';
   private readonly m = new THREE.Matrix4();
   private readonly p = new THREE.Vector3();

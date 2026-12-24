@@ -137,6 +137,11 @@ export interface WarmupOptions {
    * 一次全部上傳時不會變成超過 50 ms 的長任務。0 = 不切片。
    */
   uploadSliceMs?: number;
+  /**
+   * 先釋放全部材質現有的程式再編譯（M7-03）。光源數改變時，three 會為每個材質保留舊光源數的版本，
+   * 切換過幾種畫質後程式數就會倍增；驅動程式有快取，重編同樣的著色器很快。
+   */
+  releasePrograms?: boolean;
 }
 
 export interface WarmupReport {
@@ -172,6 +177,7 @@ export async function runWarmup(options: WarmupOptions): Promise<WarmupReport> {
   const materials = collectMaterials(scene);
   collectMaterials(proxies, materials);
   for (const s of extraScenes) collectMaterials(s, materials);
+  if (options.releasePrograms) for (const m of materials) m.dispose();
   const textures = collectTextures(materials);
   for (const t of options.textures ?? []) textures.add(t);
   const prevTarget = renderer.getRenderTarget();

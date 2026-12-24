@@ -148,6 +148,23 @@ export interface NavLink {
   radius?: number;
 }
 
+/**
+ * 透光的開口（M7-03；M7-04 的遺跡構件會輸出）：斷裂的穹頂、窗、屋頂的裂縫。高畫質在這裡放光束面片（方向跟著太陽），
+ * 極致用光線步進，直接看幾何，不讀這個標記。只影響畫面。
+ */
+export interface LightGap {
+  /** 開口中心。 */
+  pos: Vec3Tuple;
+  /** 開口的寬（x）與深（z），公尺；直立的窗也以水平投影的寬與深表示。 */
+  size: [number, number];
+  /** 開口繞 Y 軸的角度（度，預設 0）。 */
+  yaw?: number;
+  /** 光束長度（m，預設 12）：約等於開口沿光線到地面的距離。 */
+  length?: number;
+  /** 強度倍率（預設 1）。 */
+  strength?: number;
+}
+
 export interface LevelData {
   id: string;
   name: string;
@@ -170,6 +187,8 @@ export interface LevelData {
   biome?: string;
   /** 色調檔 id（M6-04，選填）：任務依種子挑的天候與時段；省略 = 生態區的基本色調檔。 */
   look?: string;
+  /** 透光的開口（M7-03，選填）。 */
+  lightGaps?: readonly LightGap[];
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;
@@ -299,6 +318,12 @@ export function validateLevelData(data: LevelData, knownMaterials?: ReadonlySet<
       default:
         errors.push(`${where}：未知的基本體類型 ${String((p as { type?: unknown }).type)}`);
     }
+  });
+  data.lightGaps?.forEach((g, i) => {
+    const where = `lightGaps[${i}]`;
+    if (!finiteTuple(g.pos)) errors.push(`${where}：pos 必須是 3 個有限數字`);
+    if (!(g.size[0] > 0 && g.size[1] > 0)) errors.push(`${where}：size 必須都 > 0`);
+    if (g.length !== undefined && !(g.length > 0)) errors.push(`${where}：length 必須 > 0`);
   });
   const uniq = (kind: string, list: readonly { id: string }[]): void => {
     const seen = new Set<string>();

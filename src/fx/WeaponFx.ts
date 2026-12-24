@@ -1,5 +1,5 @@
 // 武器特效（M1-11）：把武器事件轉成特效，並提供給敵人、元素（M2-02）沿用的生成 API。
-//   weapon:fire       → 世界中的槍口點光源閃一下（預先建立的固定點光源，只調亮度；槍模上的閃光在 Viewmodel）
+//   weapon:fire       → 世界中的槍口點光源閃一下（光源池 FxLightPool，數量固定、只調亮度；槍模上的閃光在 Viewmodel）
 //   weapon:hitscan    → 曳光（槍口 → 終點，霰彈依 tracerChance 降量）、命中火花（依表面換顏色）、彈孔貼花
 //   weapon:explosion  → 擴散球殼、火花、焦痕、爆炸點光源（鏡頭震動與色差在 main.ts）
 //   combat:damage（近戰）→ 火花
@@ -15,6 +15,7 @@ import { clamp01 } from '@/core/math';
 import { Rng } from '@/core/Rng';
 import { Decals } from '@/fx/Decals';
 import { Explosions } from '@/fx/Explosions';
+import { FxLightPool } from '@/fx/FxLightPool';
 import { FX_CONFIG, SURFACE_IMPACT, fxStyleFor, type FxConfig, type WeaponFxStyle } from '@/fx/FxConfig';
 import { PlasmaBolts, type BoltSource } from '@/fx/PlasmaBolts';
 import { FractionalCounter } from '@/fx/ring';
@@ -43,6 +44,8 @@ export interface WeaponFxOptions {
   /** 目前畫質（低畫質時火花與曳光減量）。 */
   getQuality?: () => string;
   config?: FxConfig;
+  /** 共用的特效光源池（省略 = 自己建立兩個）。 */
+  lights?: FxLightPool;
   rng?: Rng;
 }
 
@@ -89,9 +92,8 @@ export class WeaponFx implements GameSystem {
   readonly decals: Decals;
   readonly explosions: Explosions;
   readonly bolts: PlasmaBolts;
-  /** 預先建立的世界點光源（只調亮度；數量固定，不會讓材質重新編譯）。 */
-  readonly muzzleLight = new THREE.PointLight(0xffb070, 0, 9, 2);
-  readonly explosionLight = new THREE.PointLight(0xb36bff, 0, 14, 2);
+  /** 世界點光源（M7-03 光源池；同一個畫質內數量固定，不會讓材質重新編譯）。 */
+  readonly lights: FxLightPool;
   /** 特效時間（s，frame.dt 累加）。 */
   time = 0;
   /** 統計（監看）。 */
@@ -102,12 +104,7 @@ export class WeaponFx implements GameSystem {
   private pendingCount = 0;
   private readonly tracerCounter = new FractionalCounter();
   private readonly sparkCounter = new FractionalCounter();
-  private muzzleFlashAge = Infinity;
-  private muzzleFlashPeak = 0;
-  private muzzleFlashTime = 0.05;
-  private muzzleFlashPending = false;
-  private explosionAge = Infinity;
-  private explosionPeak = 0;
+  private muzzleFlash: WeaponFxStyle | null = null;
   private readonly unsubs: (() => void)[] = [];
 
   constructor(options: WeaponFxOptions) {
@@ -122,9 +119,8 @@ export class WeaponFx implements GameSystem {
     this.explosions = new Explosions(c.maxExplosions);
     this.bolts = new PlasmaBolts(c.maxBolts);
     this.root.name = 'fx:weapons';
-    this.muzzleLight.name = 'fx:muzzleLight';
-    this.explosionLight.name = 'fx:explosionLight';
-    this.root.add(this.decals.mesh, this.sparks.mesh, this.tracers.mesh, this.explosions.mesh, this.bolts.mesh, this.muzzleLight, this.explosionLight);
+    this.lights = options.lights ?? new FxLightPool();
+    this.root.add(this.decals.mesh, this.sparks.mesh, this.tracers.mesh, this.explosions.mesh, this.bolts.mesh, this.lights.root);
     options.scene.add(this.root);
     for (let i = 0; i < MAX_PENDING; i++) this.pending.push({ end: new THREE.Vector3(), style: fxStyleFor(undefined) });
 
@@ -150,12 +146,7 @@ export class WeaponFx implements GameSystem {
   }
 
   private onFire(weaponId: string): void {
-    const style = this.styleFor(weaponId);
-    this.muzzleFlashPending = true;
-    this.muzzleFlashAge = 0;
-    this.muzzleFlashPeak = style.flashLight;
-    this.muzzleFlashTime = Math.max(0.02, style.flashTime * 1.2);
-    this.muzzleLight.color.set(style.flashColor);
+    this.muzzleFlash = this.styleFor(weaponId);
   }
 
   private onHitscan(e: Readonly<GameEvents['weapon:hitscan']>): void {
@@ -245,10 +236,15 @@ export class WeaponFx implements GameSystem {
       if (size > 0) this.spawnDecal(point, normal, size, c.explosionScorchHeat);
     }
     if (opts.light ?? true) {
-      this.explosionAge = 0;
-      this.explosionPeak = c.explosionLight;
-      this.explosionLight.color.set(opts.color ?? c.explosionColor);
-      this.explosionLight.position.set(_lift.x + normal.x * 0.4, _lift.y + normal.y * 0.4, _lift.z + normal.z * 0.4);
+      _lift.x += normal.x * 0.4;
+      _lift.y += normal.y * 0.4;
+      _lift.z += normal.z * 0.4;
+      this.lights.request(1, _lift, opts.color ?? c.explosionColor, c.explosionLight, Math.max(0.01, c.explosionLightTime), {
+        distance: c.explosionLightDistance,
+        fade: 2,
+        // 只有兩個光時是固定位置；多的時候每次爆炸各自一個。
+        ...(this.lights.count <= 2 ? { key: 'explosion' } : {}),
+      });
     }
     this.stats.explosions++;
   }
@@ -263,7 +259,7 @@ export class WeaponFx implements GameSystem {
     const c = this.config;
     const muzzle = this.options.muzzle;
     // 排隊的曳光：從這一畫面的槍口出發。
-    if (this.pendingCount > 0 || this.muzzleFlashPending) {
+    if (this.pendingCount > 0 || this.muzzleFlash) {
       if (muzzle) muzzle.muzzleWorld(_muzzle);
       else _muzzle.set(0, 0, 0);
       for (let i = 0; i < this.pendingCount; i++) {
@@ -271,20 +267,14 @@ export class WeaponFx implements GameSystem {
         this.spawnTracer(_muzzle, p.end, p.style);
       }
       this.pendingCount = 0;
-      if (this.muzzleFlashPending) {
-        this.muzzleLight.position.copy(_muzzle);
-        this.muzzleFlashPending = false;
+      const flash = this.muzzleFlash;
+      if (flash) {
+        this.lights.request(2, _muzzle, flash.flashColor, flash.flashLight, Math.max(0.02, flash.flashTime * 1.2), { distance: c.muzzleLightDistance, key: 'muzzle' });
+        this.muzzleFlash = null;
       }
     }
-    // 槍口與爆炸點光源（固定存在，只調亮度）。
-    this.muzzleFlashAge += dt;
-    const mf = this.muzzleFlashAge < this.muzzleFlashTime ? 1 - this.muzzleFlashAge / this.muzzleFlashTime : 0;
-    this.muzzleLight.intensity = this.muzzleFlashPeak * mf;
-    this.muzzleLight.distance = c.muzzleLightDistance;
-    this.explosionAge += dt;
-    const ef = clamp01(1 - this.explosionAge / Math.max(0.01, c.explosionLightTime));
-    this.explosionLight.intensity = this.explosionPeak * ef * ef;
-    this.explosionLight.distance = c.explosionLightDistance;
+    // 光源池：槍口、爆炸與其他特效的亮度。
+    this.lights.update(dt);
 
     // 電漿投射物。
     const bolts = this.bolts;
@@ -321,6 +311,8 @@ export class WeaponFx implements GameSystem {
     this.tracers.clear();
     this.decals.clear();
     this.explosions.clear();
+    this.lights.clear();
+    this.muzzleFlash = null;
     this.pendingCount = 0;
     this.stats.decals = 0;
   }
@@ -333,5 +325,6 @@ export class WeaponFx implements GameSystem {
     this.decals.dispose();
     this.explosions.dispose();
     this.bolts.dispose();
+    this.lights.dispose();
   }
 }

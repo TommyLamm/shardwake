@@ -8,6 +8,7 @@ uniform float saturation;
 uniform vec3 shadowTint;
 uniform vec3 highlightTint;
 uniform float amount;
+uniform float balance;
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = clamp(inputColor.rgb, 0.0, 1.0);
   // 在接近人眼感受的空間（開根號）裡繞著中間調加對比。
@@ -15,9 +16,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   g = clamp((g - 0.5) * contrast + 0.5, 0.0, 1.0);
   float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
   g = mix(vec3(l), g, saturation);
-  vec3 tint = mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, l)) * 2.0;
+  vec3 tint = mix(shadowTint, highlightTint, smoothstep(balance - 0.35, balance + 0.35, l)) * 2.0;
   g = clamp(mix(g, g * tint, amount), 0.0, 1.0);
-  outputColor = vec4(g * g, inputColor.a);
+  // alpha 固定為 1：場景緩衝的 alpha 是表面標記（M7-03），留著會讓畫布透出網頁底色。
+  outputColor = vec4(g * g, 1.0);
 }
 `;
 
@@ -27,6 +29,8 @@ export interface GradeConfig {
   gradeShadow: number;
   gradeHighlight: number;
   gradeAmount: number;
+  /** 暗部與亮部的分界（M7-03；0.5 = 與之前相同）。 */
+  gradeBalance: number;
 }
 
 export class GradeEffect extends Effect {
@@ -39,6 +43,7 @@ export class GradeEffect extends Effect {
         ['shadowTint', new THREE.Uniform(new THREE.Vector3(0.5, 0.5, 0.5))],
         ['highlightTint', new THREE.Uniform(new THREE.Vector3(0.5, 0.5, 0.5))],
         ['amount', new THREE.Uniform(0)],
+        ['balance', new THREE.Uniform(0.5)],
       ]),
     });
   }
@@ -50,5 +55,6 @@ export class GradeEffect extends Effect {
     rgb(c.gradeShadow, this.uniforms.get('shadowTint')!.value as THREE.Vector3);
     rgb(c.gradeHighlight, this.uniforms.get('highlightTint')!.value as THREE.Vector3);
     this.uniforms.get('amount')!.value = c.gradeAmount;
+    this.uniforms.get('balance')!.value = c.gradeBalance;
   }
 }

@@ -14,6 +14,7 @@ ctx.onmessage = (e) => {
   if (reply.ok) {
     transfer.push(reply.a.buffer as ArrayBuffer);
     if (reply.b) transfer.push(reply.b.buffer as ArrayBuffer);
+    if (reply.h) transfer.push(reply.h.buffer as ArrayBuffer);
   }
   ctx.postMessage(reply, transfer);
 };

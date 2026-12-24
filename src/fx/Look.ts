@@ -18,6 +18,7 @@ import {
   LIT_LIMIT,
   LOOK_PROFILES,
   validateLookProfile,
+  type LookAtmosphere,
   type LookProfile,
   type MaterialLook,
 } from '@/world/LookProfile';
@@ -33,6 +34,8 @@ export interface LookTargets {
   postfx: Pick<PostFX, 'config' | 'applyConfig' | 'probe' | 'draw'>;
   library: Pick<MaterialLibrary, 'table' | 'holo' | 'refresh' | 'setGlowScale' | 'glowScale'>;
   environment: EnvironmentConfig;
+  /** 大氣（M7-03）：高度霧、光束與雲影。 */
+  atmosphere: { config: LookAtmosphere; apply(): void };
   /** 速度線設定（顏色、深色邊、不透明度）。 */
   speedLines?: { config: { color: number; edge: number; edgeColor: number; maxOpacity: number } };
   rope?: { setColor(color: number): void };
@@ -40,6 +43,8 @@ export interface LookTargets {
   viewmodel?: { config: { hemiScale: number; sunScale: number }; scene: THREE.Scene };
   /** 換了程序圖樣（貼圖內容）之後：重新上傳貼圖（main.ts 的預熱）。 */
   onTexturesChanged?: () => void;
+  /** 套用完成（M7-03：太陽方向與天空變了，遠距陰影與環境貼圖要重拍）。 */
+  onApplied?: () => void;
 }
 
 const LOOK_KEYS = ['color', 'emissive', 'emissiveIntensity', 'roughness', 'metalness', 'envIntensity'] as const;
@@ -113,6 +118,9 @@ export class LookController {
     t.environment.intensity = p.environment.intensity;
     t.scene.environmentIntensity = p.environment.intensity;
     Object.assign(t.sky.config, p.sky);
+    // 太陽的方向與顏色來自 lighting，所以在它之後。
+    Object.assign(t.atmosphere.config, p.atmosphere);
+    t.atmosphere.apply();
     Object.assign(t.postfx.config, p.post);
     t.postfx.applyConfig();
     Object.assign(t.library.holo, p.holo);
@@ -149,6 +157,7 @@ export class LookController {
       t.viewmodel.config.sunScale = p.viewmodel.sunScale;
     }
     this.applyCount++;
+    t.onApplied?.();
     if (patternsChanged) t.onTexturesChanged?.();
   }
 
@@ -194,6 +203,7 @@ export class LookController {
       lighting: pick(t.lighting.config, p.lighting),
       environment: { intensity: t.environment.intensity },
       sky: pick(t.sky.config, p.sky),
+      atmosphere: pick(t.atmosphere.config, p.atmosphere),
       post: pick(t.postfx.config, p.post),
       glowScale: this.glow,
       holo: pick(t.library.holo, p.holo),

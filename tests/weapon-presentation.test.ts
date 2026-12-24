@@ -527,25 +527,27 @@ describe('特效池', () => {
       if ((o as THREE.Light).isLight) lights++;
     });
     expect(lights).toBe(2);
+    // 低、中畫質：槍口與爆炸各有固定的位置（M7-03 光源池）。
+    const [muzzleLight, explosionLight] = fx.lights.lights as [THREE.PointLight, THREE.PointLight];
     bus.emit('weapon:explosion', { shotId: 1, weaponId: 'p', point: { x: 0, y: 0, z: -5 }, normal: { x: 0, y: 1, z: 0 }, radius: 4, targets: 0, selfKnockback: 0 });
     expect(fx.explosions.ring.total).toBe(1);
     expect(fx.sparks.ring.total).toBe(FX_CONFIG.explosionSparks);
     expect(fx.decals.count).toBe(1);
     fx.advance(0.01);
-    expect(fx.explosionLight.intensity).toBeGreaterThan(FX_CONFIG.explosionLight * 0.8);
+    expect(explosionLight.intensity).toBeGreaterThan(FX_CONFIG.explosionLight * 0.8);
     expect(fx.explosions.mesh.visible).toBe(true);
     fx.advance(1);
-    expect(fx.explosionLight.intensity).toBe(0);
+    expect(explosionLight.intensity).toBe(0);
     expect(fx.explosions.mesh.visible).toBe(false);
     bus.emit('weapon:fire', {
       weaponId: 'r', slot: 0, shotId: 2, time: 0, origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 }, pellets: 1, ammo: 31, mag: 32,
       spread: 1, ads: 0, mode: 'auto', firstShot: true, recoilPitch: 0, recoilYaw: 0,
     });
     fx.advance(0.005);
-    expect(fx.muzzleLight.intensity).toBeGreaterThan(0);
-    expect(fx.muzzleLight.position.toArray()).toEqual([0.2, 1.5, -0.5]);
+    expect(muzzleLight.intensity).toBeGreaterThan(0);
+    expect(muzzleLight.position.toArray()).toEqual([0.2, 1.5, -0.5]);
     fx.advance(0.2);
-    expect(fx.muzzleLight.intensity).toBe(0);
+    expect(muzzleLight.intensity).toBe(0);
   });
 
   it('電漿投射物：池中每顆一個實例，剛射出時外觀往槍口偏、飛遠後回到真實位置', () => {

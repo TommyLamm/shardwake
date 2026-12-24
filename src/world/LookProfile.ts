@@ -84,6 +84,25 @@ export interface LookSky {
   cloudShade: number;
 }
 
+/** 大氣（M7-03）：高度霧（中以上）、光束與雲影。高度是世界座標（m），距離與霧量的可讀性限制見 validateLookProfile。 */
+export interface LookAtmosphere {
+  /** 霧底（以下濃度固定）與霧頂（只剩約 5%）。 */
+  fogBase: number;
+  fogTop: number;
+  /** 霧底的濃度（1 / m）；0 = 沒有高度霧。 */
+  fogDensity: number;
+  /** 離相機多遠才開始有霧（m）。 */
+  fogStart: number;
+  /** 散射色與亮度倍率（線性 HDR）；朝向太陽時加上太陽色 × sunBoost。 */
+  scatterColor: number;
+  scatterLevel: number;
+  sunBoost: number;
+  /** 光束強度（高：開口的光束面片；極致：光線步進）。 */
+  beamStrength: number;
+  /** 雲影：太陽光最多減弱多少（0 = 沒有）。 */
+  cloudShadow: number;
+}
+
 export interface LookPost {
   /** 曝光（色調映射前的倍率；玩家的「畫面亮度」再乘 2^EV）。 */
   exposure: number;
@@ -100,6 +119,8 @@ export interface LookPost {
   gradeShadow: number;
   gradeHighlight: number;
   gradeAmount: number;
+  /** 分離調色的分界（M7-03）：0.5 = 中間調各半；越大越多畫面算暗部。各區的色彩腳本用它決定冷暖的比例。 */
+  gradeBalance: number;
 }
 
 export interface LookHolo {
@@ -148,6 +169,7 @@ export interface LookProfile {
   /** 環境反射強度（scene.environmentIntensity）。 */
   environment: { intensity: number };
   sky: LookSky;
+  atmosphere: LookAtmosphere;
   post: LookPost;
   /** 全域發光倍率：發光材質、表面發光線、全息看板、巨構窗格（定標監看可設為 0）。 */
   glowScale: number;
@@ -219,6 +241,18 @@ export const DAYLIGHT_LOOK: LookProfile = {
     cloudColor: 0xfff0d8,
     cloudShade: 0x8793a8,
   },
+  atmosphere: {
+    fogBase: 0,
+    fogTop: 16,
+    fogDensity: 0.0048,
+    fogStart: 24,
+    scatterColor: 0xc3cbd4,
+    scatterLevel: 0.5,
+    sunBoost: 0.12,
+    // 訓練場四面開闊，沒有遮擋來分出光束，太強只會泛白。
+    beamStrength: 0.45,
+    cloudShadow: 0.15,
+  },
   post: {
     exposure: 2,
     bloomIntensity: 0.6,
@@ -232,6 +266,7 @@ export const DAYLIGHT_LOOK: LookProfile = {
     gradeShadow: 0x767f88,
     gradeHighlight: 0x85807a,
     gradeAmount: 0.5,
+    gradeBalance: 0.5,
   },
   glowScale: 1,
   // 看板（M6-03）：刻在深色金屬牌上的字，幾乎不泛光、沒有掃描線。
@@ -339,6 +374,7 @@ export const NIGHT_LOOK: LookProfile = {
     cloudColor: 0x4a3a6a,
     cloudShade: 0x120f24,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, scatterColor: 0x2a2446, scatterLevel: 0.5, sunBoost: 0.04, beamStrength: 0.6, cloudShadow: 0 },
   post: {
     exposure: 1,
     bloomIntensity: 1.1,
@@ -352,6 +388,7 @@ export const NIGHT_LOOK: LookProfile = {
     gradeShadow: 0x808080,
     gradeHighlight: 0x808080,
     gradeAmount: 0,
+    gradeBalance: 0.5,
   },
   glowScale: 1,
   holo: { intensity: 2.4, backgroundAlpha: 0.55, scanAmount: 0.22 },
@@ -423,6 +460,7 @@ export const STATION_LOOK: LookProfile = {
     beltSparkle: 0.45,
     cloudCover: 0.46,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogBase: -6, fogTop: 10, fogDensity: 0.003, fogStart: 34, scatterColor: 0xc8ccd0, beamStrength: 0.9 },
   post: { ...DAYLIGHT_LOOK.post, vignetteDarkness: 0.38 },
   materials: {},
   patterns: {},
@@ -469,6 +507,7 @@ export const SKY_CITY_LOOK: LookProfile = {
     cloudCover: 0.56,
     cloudScale: 1.3,
   },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, scatterColor: 0xd2c6b4, fogTop: 18, fogDensity: 0.0052, beamStrength: 1 },
   post: { ...DAYLIGHT_LOOK.post },
   materials: {},
   patterns: {},
@@ -534,6 +573,16 @@ export const LOOK_RANGES = {
     cloudScale: [0.1, 6],
     cloudSpeed: [0, 0.1],
   },
+  atmosphere: {
+    fogBase: [-60, 60],
+    fogTop: [-50, 120],
+    fogDensity: [0, 0.05],
+    fogStart: [0, 200],
+    scatterLevel: [0, 2],
+    sunBoost: [0, 2],
+    beamStrength: [0, 4],
+    cloudShadow: [0, 0.6],
+  },
   post: {
     exposure: [0.1, 4],
     bloomIntensity: [0, 5],
@@ -545,6 +594,7 @@ export const LOOK_RANGES = {
     gradeContrast: [0.5, 1.6],
     gradeSaturation: [0, 2],
     gradeAmount: [0, 1],
+    gradeBalance: [0.1, 0.9],
   },
   holo: { intensity: [0, 8], backgroundAlpha: [0, 1], scanAmount: [0, 1] },
   fx: { rim: [0, 1], speedLineEdge: [0, 1], speedLineOpacity: [0, 1] },
@@ -577,6 +627,8 @@ export function validateLookProfile(p: LookProfile, ctx?: LookValidationContext)
   const T = DAYLIGHT_LOOK;
   checkSection('lighting', p.lighting, T.lighting, LOOK_RANGES.lighting);
   checkSection('sky', p.sky, T.sky, LOOK_RANGES.sky);
+  checkSection('atmosphere', p.atmosphere, T.atmosphere, LOOK_RANGES.atmosphere);
+  if (!(p.atmosphere?.fogTop > p.atmosphere?.fogBase)) errors.push('atmosphere.fogTop 要高於 fogBase');
   checkSection('post', p.post, T.post, LOOK_RANGES.post);
   checkSection('holo', p.holo, T.holo, LOOK_RANGES.holo);
   checkSection('fx', p.fx, T.fx, LOOK_RANGES.fx);

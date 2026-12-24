@@ -11,7 +11,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import { LIGHTING_CONFIG } from '@/world/Lighting';
+import { ATMOSPHERE_UNIFORM, HEIGHT_FOG_GLSL } from '@/world/Atmosphere';
 import { DAYLIGHT_LOOK, type LookSky } from '@/world/LookProfile';
+import { skyDirection } from '@/world/skyDirection';
 
 const _worldUp = new THREE.Vector3(0, 1, 0);
 
@@ -28,13 +30,7 @@ export const SKY_CONFIG: SkyConfig = {
   seed: 0x5ca1ab1e,
 };
 
-/** 方位（度，0 = 北 −Z，順時針）與仰角（度）→ 天空方向（單位向量，從觀察者指向天空）。 */
-export function skyDirection(azimuthDeg: number, elevationDeg: number, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
-  const az = THREE.MathUtils.degToRad(azimuthDeg);
-  const el = THREE.MathUtils.degToRad(elevationDeg);
-  const c = Math.cos(el);
-  return out.set(Math.sin(az) * c, Math.sin(el), -Math.cos(az) * c).normalize();
-}
+export { skyDirection };
 
 /** 碎片帶所在大圓的法線：升交點在 azimuth 方向的地平線上，對地平線傾斜 tilt 度。 */
 export function beltNormal(azimuthDeg: number, tiltDeg: number, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
@@ -261,7 +257,11 @@ void main() {
 `;
 
 // 天空球（M1-09 的漸層與霧光帶；M2-00 加上碎片帶、氣態巨星與恆星光盤，都畫在同一個著色器內，強度 0 時跳過）。
+/** 天空的高度霧走多遠（m）：約等於遠景巨構的距離。 */
+const SKY_HAZE_DISTANCE = 450;
+
 const SKY_FRAGMENT = /* glsl */ `
+#define SKY_HAZE_DISTANCE ${SKY_HAZE_DISTANCE.toFixed(1)}
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uGround;
@@ -297,7 +297,7 @@ uniform vec3 uCloudColor;
 uniform vec3 uCloudShade;
 uniform float uCloudTime;
 varying vec3 vDir;
-
+${HEIGHT_FOG_GLSL}
 float skyHash(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -386,6 +386,9 @@ void main() {
     disc *= 1.0 - cloud * 0.92;
     col += uSunColor * (uSunDisc * disc + uSunGlow * pow(max(sd, 0.0), uSunGlowPower));
   }
+  // 高度霧（M7-03）：地平線附近的天空沉進霧裡，和遠處的牆、巨構接得起來；恆星本身只蓋掉一半。
+  vec4 haze = swHeightFog(d * SKY_HAZE_DISTANCE, cameraPosition.y);
+  col = mix(col, haze.rgb, haze.a * (1.0 - 0.5 * smoothstep(0.98, 1.0, sd)));
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -494,6 +497,7 @@ export class Sky implements GameSystem {
         uCloudColor: { value: new THREE.Color() },
         uCloudShade: { value: new THREE.Color() },
         uCloudTime: { value: 0 },
+        swAtmo: { value: ATMOSPHERE_UNIFORM },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -536,8 +540,10 @@ export class Sky implements GameSystem {
     this.heights = built.heights;
     this.structures = new THREE.Mesh(
       built.structure,
-      new THREE.MeshBasicMaterial({ name: 'sky:structures', vertexColors: true, fog: false }),
+      new THREE.MeshBasicMaterial({ name: 'sky:structures', vertexColors: true, fog: true }),
     );
+    // 剪影的顏色自己做大氣透視（applyHaze），不受指數霧影響；M7-03 起疊上高度霧，底部沉進霧裡。
+    this.structures.material.defines = { ...this.structures.material.defines, SW_HEIGHT_FOG_ONLY: '' };
     this.structures.name = 'sky:structures';
     this.structures.matrixAutoUpdate = false;
     this.windows = new THREE.Mesh(
