@@ -6,6 +6,7 @@ import { ASTROLABE } from '@/world/ruins/astrolabe';
 import { COLOSSI } from '@/world/ruins/colossus';
 import { COLUMNS } from '@/world/ruins/columns';
 import { CROWNS } from '@/world/ruins/crowns';
+import { CRYPT } from '@/world/ruins/crypt';
 import { GROUND } from '@/world/ruins/ground';
 import type { RuinContext, RuinDef, RuinParams } from '@/world/ruins/kit';
 import { LATTICE } from '@/world/ruins/lattice';
@@ -14,12 +15,13 @@ import { REPAIR } from '@/world/ruins/repair';
 import { SANCTUM } from '@/world/ruins/sanctum';
 import { STAIRS } from '@/world/ruins/stairs';
 import { TEMPLE } from '@/world/ruins/temple';
+import { TOMB } from '@/world/ruins/tomb';
 import { RuinMesh, type BakedPart, type Box } from '@/world/ruins/mesh';
 import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 

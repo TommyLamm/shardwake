@@ -189,14 +189,15 @@ varying vec3 vWorld;
 varying vec4 vLook;
 flat varying vec3 vIds;
 void main() {
-  vec3 n = normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) );
+  vec3 n = cross( dFdx( vWorld ), dFdy( vWorld ) );
+  n *= inversesqrt( max( dot( n, n ), 1e-24 ) );
   vec3 v = normalize( cameraPosition - vWorld );
   if ( dot( n, v ) < 0.0 ) n = - n;
   float ndl = max( 0.0, dot( n, uSunDir ) );
   vec3 light = uSunCol * ndl * vLook.z + mix( uGroundCol, uSkyCol, n.y * 0.5 + 0.5 );
   int role = int( vIds.x + 0.5 );
   vec3 albedo = uPal[ 12 + int( max( vIds.y, 0.0 ) + 0.5 ) ];
-  float rim = pow( 1.0 - abs( dot( n, v ) ), 3.0 );
+  float rim = pow( max( 0.0, 1.0 - abs( dot( n, v ) ) ), 3.0 );
   vec3 r = reflect( - uSunDir, n );
   float spec = pow( max( 0.0, dot( r, v ) ), vIds.z < 0.5 ? 6.0 : 40.0 );
   vec3 c = albedo * light;
@@ -377,7 +378,8 @@ vec3 hexCell( vec2 p ) {
 }
 void main() {
   vec3 v = normalize( cameraPosition - vWorld );
-  float nv = abs( dot( normalize( vNormalW ), v ) );
+  // 夾在 0–1：內插誤差讓它略大於 1 時 pow() 會得到 NaN，經過 Bloom 整個畫面變黑（人站在光柱裡，M7-10）。
+  float nv = min( 1.0, abs( dot( normalize( vNormalW + vec3( 1e-6, 0.0, 0.0 ) ), v ) ) );
   int role = int( vIds.x + 0.5 );
   float age = vIds.w;
   if ( vIds.y > 5.5 ) {
@@ -394,7 +396,7 @@ void main() {
     if ( dot( oc, oc ) - b * b < vHole.w * vHole.w && length( vWorld - cameraPosition ) > b ) discard;
     float d = vUvh.y;
     float s = textureLod( tNoise, vec2( vUvh.x * 2.0 + age * 0.5 / ( 0.35 + d ), d * 0.55 + age * 0.35 + vUvh.x ), 0.5 ).r;
-    float ring_ = smoothstep( 0.0, 0.05, d ) * pow( 1.0 - d, 1.5 );
+    float ring_ = smoothstep( 0.0, 0.05, d ) * pow( max( 0.0, 1.0 - d ), 1.5 );
     float body = ring_ * ( 0.12 + 2.0 * s * s ) + ( 1.0 - smoothstep( 0.0, 0.05, abs( d - 0.07 ) ) ) * 0.8;
     float ink = uBloom.z * clamp( ring_ * 1.4, 0.0, 0.75 ) * clamp( 1.0 - body, 0.0, 1.0 );
     gl_FragColor = vec4( g * body + uRimColor * ink, clamp( body * 0.5 + ink, 0.0, 1.0 ) ) * vLook.y * guard();
@@ -413,11 +415,11 @@ void main() {
   if ( beam > 0.5 ) {
     // 光柱：中間亮、邊緣淡（看起來有厚度），往上漸淡，紋理往上流。
     float core = pow( nv, vIds.y > 4.5 ? 6.0 : 2.2 );
-    float up = pow( 1.0 - vUvh.z, vIds.y > 4.5 ? 0.6 : 1.5 ) * smoothstep( 0.0, 0.03, vUvh.z + 0.02 );
+    float up = pow( max( 0.0, 1.0 - vUvh.z ), vIds.y > 4.5 ? 0.6 : 1.5 ) * smoothstep( 0.0, 0.03, vUvh.z + 0.02 );
     body = core * up * ( 0.45 + 0.75 * n );
     a = body;
   } else {
-    float wall = vIds.y > 1.5 ? pow( 1.0 - vUvh.z, 1.6 ) : 1.0;
+    float wall = vIds.y > 1.5 ? pow( max( 0.0, 1.0 - vUvh.z ), 1.6 ) : 1.0;
     body = ( 0.05 + 0.95 * edge ) * wall;
     if ( vIds.z > 0.5 && vIds.z < 1.5 ) {
       vec3 hx = hexCell( vUvh.xy );

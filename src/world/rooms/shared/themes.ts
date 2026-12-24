@@ -2,7 +2,8 @@
 // 幾何骨架在 rooms.ts；這裡只決定「放什麼」。所有積木都登記在各區的 RoomKit 子類別上，驗證規則與手工房間相同。
 import type { Vec3Tuple } from '@/world/LevelData';
 import type { ConnectorDir, RoomKitConfig } from '@/world/rooms/RoomFormat';
-import { CoolantKit } from '@/world/rooms/coolantCore/kit';
+import type { CoolantKit } from '@/world/rooms/coolantCore/kit';
+import { COOLANT_THEME, coolantKit } from '@/world/rooms/coolantCore/theme';
 import { GardenKit } from '@/world/rooms/domeGarden/kit';
 import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
 import type { RoomKit } from '@/world/rooms/RoomKit';
@@ -76,9 +77,9 @@ const CITY: SharedTheme = {
 };
 
 const COOLANT: SharedTheme<CoolantKit> = {
-  ...CLASSIC_THEME,
+  ...COOLANT_THEME,
   biome: 'coolantCore',
-  make: (id, size, cfg) => new CoolantKit(id, size, cfg),
+  make: (id, size, cfg) => coolantKit(id, size, cfg),
   landmark: (k, id, x, z, d, h, y = 0) => void k.tank(id, x, z, d, h, y),
   low: (k, id, x, z, axis, side, y = 0) => void k.pump(id, x, z, axis, side, y),
   high: (k, id, x, z, w, d, side, y = 0) => void k.rack(id, x, z, w, d, side, y),

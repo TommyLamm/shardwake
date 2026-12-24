@@ -1,13 +1,14 @@
 // 冷卻核心（M5-04a）：入口、走廊 ×3、寶物房、Boss 前廳。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { CoolantKit } from '@/world/rooms/coolantCore/kit';
+import { coolantKit } from '@/world/rooms/coolantCore/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { COOLANT_PARAMS } from '@/world/rooms/coolantCore/params';
 
 /** 入口「氣閘大廳」：南側的氣閘平台，北門（主線）、東門（支線）；西側的小冰面與一座單獨的噴口讓玩家先認識機關。沒有遭遇戰。 */
 export function coolEntry(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-entry'];
-  const k = new CoolantKit('cool-entry', p.size, cfg);
+  const k = coolantKit('cool-entry', p.size, cfg);
   k.door('n', 'N', 0);
   k.door('e', 'E', -12);
   k.shell();
@@ -42,6 +43,7 @@ export function coolEntry(cfg?: RoomKitConfig): RoomModule {
   k.sign('地面結冰', '滑鏟會更快', [-14.7, 3, 0], 90, 0.7, SIGN.plain);
   k.sign('核心溫度', '−196 °C・穩定', [-14.85, 12, -2], 90, 1.6, SIGN.main);
   k.zone('pad', '氣閘平台', [-7, 1.5, 8], [7, 6, 17], { pos: [0, 1.5, 13], yaw: 0 });
+  applyTheme(k, 'entry');
   return k.build({
     name: p.name,
     kind: 'entry',
@@ -56,7 +58,7 @@ export function coolEntry(cfg?: RoomKitConfig): RoomModule {
 /** 走廊「冷凝廊道」：南北向窄廊。東側 3 m 的實心機台，兩座噴口從機台側面橫向噴出（錯開半個週期）；可從西側繞、跑牆越過或走機台上方。 */
 export function coolGallery(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-gallery'];
-  const k = new CoolantKit('cool-gallery', p.size, cfg);
+  const k = coolantKit('cool-gallery', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.shell();
@@ -81,13 +83,14 @@ export function coolGallery(cfg?: RoomKitConfig): RoomModule {
   k.sign('冷凝廊道', '回流管 A・B', [6.85, 7, 10], -90, 1.4, SIGN.main);
   k.sign('液氮排放', '看到藍光先退開', [3.9, 2.4, 1.6], -90, 0.45, SIGN.warn);
   k.sign('第二循環', undefined, [0, 16, -20.85], 0, 1.2, SIGN.plain);
+  applyTheme(k, 'gallery');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 走廊「冷卻機轉角」：L 形，南門轉東門。東南角是整座冷卻機組（可跑牆），西北角 4 m 的檢修平台；轉角的地面結冰。 */
 export function coolBend(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-bend'];
-  const k = new CoolantKit('cool-bend', p.size, cfg);
+  const k = coolantKit('cool-bend', p.size, cfg);
   k.door('s', 'S', -6);
   k.door('e', 'E', -6);
   k.shell();
@@ -110,13 +113,14 @@ export function coolBend(cfg?: RoomKitConfig): RoomModule {
   k.sign('冷卻機 07', '運轉中・請勿觸摸', [-1.1, 6, 8], -90, 1.4, SIGN.main);
   k.sign('→ 循環泵站', undefined, [6, 7, -1.1], 180, 1.2, SIGN.plain);
   k.zone('deck', '檢修平台', [-13, 4, -13], [-5, 8, -5], { pos: [-9, 4, -9], yaw: 0 });
+  applyTheme(k, 'bend');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 4], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 走廊「洩流閘道」：南門地面、北門高 6 m。兩側各一條坡道，中央是結冰的洩流道與正面的大噴口；兩側牆可跑牆抄捷徑。 */
 export function coolSluice(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-sluice'];
-  const k = new CoolantKit('cool-sluice', p.size, cfg);
+  const k = coolantKit('cool-sluice', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 6);
   k.shell();
@@ -142,13 +146,14 @@ export function coolSluice(cfg?: RoomKitConfig): RoomModule {
   k.sign('洩流閘道', '主閘 02・自動排放', [0, 15, -20.85], 0, 2.2, SIGN.warn);
   k.sign('↑ 上層機房', undefined, [-8.7, 10.5, 4], 90, 0.9, SIGN.main);
   k.zone('upper', '閘門平台', [-9, 6, -21], [9, 10, -8], { pos: [0, 6, -18], yaw: 180 });
+  applyTheme(k, 'sluice');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 6, 13], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 寶物房「低溫樣本庫」：死路。成排的樣本冷櫃與結冰的中央走道；兩個隱藏點：北牆 8 m 高台、東南角冷櫃頂。 */
 export function coolVault(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-vault'];
-  const k = new CoolantKit('cool-vault', p.size, cfg);
+  const k = coolantKit('cool-vault', p.size, cfg);
   k.door('s', 'S', 0);
   k.shell({ walls: { N: 'cityRunWall' } });
   for (const z of [-9, -3, 3, 9]) k.box(`roof-beam-${z}`, 'cityTrim', [-11, 10, z - 0.25], [11, 10.6, z + 0.25]);
@@ -172,13 +177,14 @@ export function coolVault(cfg?: RoomKitConfig): RoomModule {
   k.sign('低溫樣本庫', '保存溫度 −150 °C', [-10.7, 9.2, -2], 90, 1.2, SIGN.main);
   k.sign('限制區域', '取出樣本須經核准', [-10.85, 4, 11], 90, 0.7, SIGN.warn);
   k.zone('ledge', '北牆高台', [-6, 8, -13], [6, 11, -10.5], { pos: [0, 8, -11.5], yaw: 180 });
+  applyTheme(k, 'vault');
   return k.build({ name: p.name, kind: 'loot', tags: ['loot'], floorLevels: [0, 0.6, 6, 8], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** Boss 前廳「霜脈前廳」：北側 3 m 平台上的大門通往霜脈競技場。四座冷卻槽、補給、檢查點；沒有遭遇戰也沒有噴口（Boss 前的喘息）。 */
 export function coolAntechamber(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-antechamber'];
-  const k = new CoolantKit('cool-antechamber', p.size, cfg);
+  const k = coolantKit('cool-antechamber', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('boss', 'N', 0, 3, 'gate');
   k.shell();
@@ -205,5 +211,6 @@ export function coolAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.sign('補給站', undefined, [-16.6, 3, 16], 90, 0.9, SIGN.main);
   k.sign('補給站', undefined, [16.6, 3, 16], -90, 0.9, SIGN.main);
   k.zone('dais', '閘門平台', [-14, 3, -19], [14, 8, -8], { pos: [0, 3, -10], yaw: 0 });
+  applyTheme(k, 'antechamber');
   return k.build({ name: p.name, kind: 'antechamber', tags: ['boss'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

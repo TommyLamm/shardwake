@@ -1,6 +1,6 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v4`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v5`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
@@ -11,6 +11,8 @@
 // - 發光遮罩在 B 的 alpha 以線性儲存（生成時已從 sRGB 解碼），過濾在線性空間，與舊版 sRGB 發光貼圖的遠處亮度一致。
 // - UV：關卡用網格的世界 UV（每 5 m 一張）；物件（槍模、敵人、掉落物）用物件座標的盒狀投影（swUv.x = 1，swUv.y = 1 / tile m）。
 // - 太陽光（M7-03）：關卡表面在近距陰影的邊緣換成整張地圖的遠距陰影（world/FarShadow.ts），再乘上緩慢移動的雲影；敵人、槍模不取樣。
+// - 冰與積霜（M7-10，uniform 分支）：冰是不透明的，沿折射方向往裡 0.45 m 取樣程序霧斑與裂紋，走動時內部會動（極致再加 1.3 m 深的一層，低畫質只有底色）；
+//   積霜把朝上的面與高處牆腳的顏色拉向霜白，牆腳（敵人背後）因此最亮。發光的冰用內部的霧斑當發光遮罩。
 //   極致另有浮雕視差（swReliefMap，只有寫了 relief 的材質）與背光穿透（transmission：冰、葉片、布料）。關閉時走 uniform 分支，不增加程式。
 // - 輸出的 alpha（M7-03，不透明的材質）：1 = 一般、0.5 = 物件（敵人；光束與霧的上限）、0–0.45 = 濕潤的地面（越小越濕，給反射用）。
 // - 亮度定標（M2-00）：磨損只把顏色拉向 wearColor（比白色面板暗的拋光鋼），髒污與濕潤只會變暗；發光動畫只會讓發光 ≤ 原值。
@@ -63,6 +65,10 @@ export interface SurfaceFinish {
   relief: number;
   /** 背光穿透（0–1：太陽從背面照過來時透出多少；冰、葉片、布料；M7-03，極致才有作用）。 */
   transmission: number;
+  /** 冰（0–1）：內部的霧斑與裂紋有多明顯（M7-10）。 */
+  ice: number;
+  /** 積霜（0–1）：朝上的面與牆腳 2 m 變成霜白（M7-10）。 */
+  frost: number;
 }
 
 export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
@@ -89,6 +95,8 @@ export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
   glowPulseRate: 0.6,
   relief: 0,
   transmission: 0,
+  ice: 0,
+  frost: 0,
 };
 
 /** 物件表面的投影：mesh = 網格 UV（關卡世界 UV）；object = 物件座標盒狀投影。 */
@@ -104,7 +112,7 @@ export interface SurfaceUniforms {
   swWet: THREE.IUniform<THREE.Vector4>;
   swGlow: THREE.IUniform<THREE.Vector4>;
   swUv: THREE.IUniform<THREE.Vector4>;
-  /** 浮雕深度（m）、背光穿透、0、0。 */
+  /** 浮雕深度（m）、背光穿透、冰、積霜。 */
   swExtra: THREE.IUniform<THREE.Vector4>;
   /** 浮雕高度圖（沒有時為 null）。 */
   swReliefMap: THREE.IUniform<THREE.Texture | null>;
@@ -190,7 +198,7 @@ export function writeSurfaceUniforms(u: SurfaceUniforms, f: Readonly<SurfaceFini
   u.swGrimeColor.value.setHex(f.grimeColor);
   u.swWet.value.set(c(f.wetness, 0, 1), c(f.wetDarken, 0, 0.9), c(f.wetRoughness, 0.02, 1), 0);
   u.swGlow.value.set(f.glowFlowSpeed, Math.max(0, f.glowFlowFreq), c(f.glowFlow, 0, 1), c(f.glowPulse, 0, 1));
-  u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), 0, 0);
+  u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), c(f.ice, 0, 1), c(f.frost, 0, 1) * s);
   const object = o.projection === 'object';
   // object：1 / tile；mesh：網格 UV → 圖樣 UV 的倍率。
   const scale = object ? 1 / Math.max(1e-4, o.uvMeters) : (o.meshMeters ?? o.uvMeters) / Math.max(1e-4, o.uvMeters);
@@ -414,6 +422,41 @@ vec3 swCol = diffuseColor.rgb * swA.rgb * ( 1.0 + ( swN1 - 0.5 ) * 2.0 * swVar.y
 swCol = mix( swCol, swWearColor, swWearMask * 0.6 );
 swCol *= mix( vec3( 1.0 ), swGrimeColor, swGrimeMask );
 swCol *= 1.0 - swWetAmt * swWet.y;
+float swIceGlow = 1.0;
+float swFrost = 0.0;
+if ( swExtra.z + swExtra.w > 0.0 && swUv.x < 0.5 ) {
+  // 三角形極小或正好側對鏡頭時外積是 0：直接 normalize 會得到 NaN，經過 Bloom 整個畫面變黑。
+  vec3 swWfn = cross( dFdx( vSwPos ), dFdy( vSwPos ) );
+  swWfn *= inversesqrt( max( dot( swWfn, swWfn ), 1e-24 ) );
+  if ( swExtra.z > 0.0 ) {
+    swIceGlow = 0.55;
+    if ( swDetailOn > 0.5 ) {
+      // 往冰裡走 0.45 m：霧斑與裂紋跟著視線移動。
+      vec3 swRay = refract( normalize( vSwPos - cameraPosition ), swWfn, 0.76 );
+      vec3 swQ = vSwPos + swRay * 0.45;
+      float swMilk = swNoise( swQ * vec3( 0.8, 0.45, 0.8 ) ) * 0.65 + swNoise( swQ * 2.3 + 7.0 ) * 0.35;
+      float swVein = swNoise( swQ * vec3( 0.62, 0.4, 0.62 ) + 31.0 );
+      float swLine = 1.0 - smoothstep( 0.0, 0.016 + fwidth( swVein ) * 1.2, abs( swVein - 0.5 ) );
+      vec3 swIn = swCol * mix( 0.5, 1.22, smoothstep( 0.3, 0.72, swMilk ) );
+      if ( swSurfFx.x > 0.0 ) {
+        swQ = vSwPos + swRay * 1.3;
+        float swDeep = swNoise( swQ * vec3( 0.5, 0.3, 0.5 ) + 53.0 );
+        float swVein2 = swNoise( swQ * 0.45 + 71.0 );
+        swIn *= mix( 0.72, 1.1, smoothstep( 0.32, 0.7, swDeep ) );
+        swLine = max( swLine, 0.5 * ( 1.0 - smoothstep( 0.0, 0.02 + fwidth( swVein2 ) * 1.2, abs( swVein2 - 0.5 ) ) ) );
+      }
+      swIn += swCol * swLine * 0.55;
+      swCol = mix( swCol, swIn, swExtra.z );
+      swIceGlow = 0.16 + 0.84 * smoothstep( 0.34, 0.76, swMilk ) + swLine * 0.35;
+    }
+  }
+  if ( swExtra.w > 0.0 ) {
+    float swUp = smoothstep( 0.35, 0.8, swWfn.y );
+    float swLow = vSwHalf.y > 2.0 ? exp( - max( swHeight, 0.0 ) * 0.55 ) : 0.0;
+    swFrost = swExtra.w * clamp( max( swUp * 0.85, swLow ) * ( 0.45 + 0.9 * swN2 ) + ( swN1 - 0.62 ) * 0.5 * swLow, 0.0, 1.0 );
+    swCol = mix( swCol, vec3( 0.40, 0.46, 0.50 ), swFrost );
+  }
+}
 diffuseColor.rgb = swCol;
 `;
 
@@ -423,6 +466,7 @@ roughnessFactor *= 1.0 + ( swN2 - 0.5 ) * 2.0 * swVar.z + ( swD.b - 0.5 ) * swDe
 roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.6, swWearMask );
 roughnessFactor = mix( roughnessFactor, min( 1.0, roughnessFactor + 0.25 ), swGrimeMask );
 roughnessFactor = mix( roughnessFactor, swWet.z, swWetAmt );
+roughnessFactor = mix( roughnessFactor, 0.95, swFrost );
 roughnessFactor = clamp( roughnessFactor, 0.04, 1.0 );
 `;
 
@@ -439,7 +483,7 @@ normal = normalize( tbn * mapN );
 `;
 
 const FRAGMENT_EMISSIVE = /* glsl */ `
-float swG = swUv.w > 0.5 ? swB.a : 1.0;
+float swG = swExtra.z > 0.0 ? swIceGlow : ( swUv.w > 0.5 ? swB.a : 1.0 );
 float swFlow = 0.5 + 0.5 * sin( 6.2831853 * ( vMapUv.x * swGlow.y - swTime * swGlow.x ) );
 float swPulse = 0.5 + 0.5 * sin( 6.2831853 * swTime * swUv.z );
 swG *= mix( 1.0, swFlow, swGlow.z ) * ( 1.0 - swGlow.w * ( 1.0 - swPulse ) );
@@ -528,7 +572,7 @@ export function patchLights(src: string): string {
 
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v4';
+  return 'sw-surface:v5';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */

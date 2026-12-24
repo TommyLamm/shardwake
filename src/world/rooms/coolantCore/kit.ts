@@ -5,6 +5,7 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import type { IceZone, VentMarker } from '@/hazards/roomHazards';
 import { ROOM_KIT_CONFIG, dirVector, type ConnectorDir, type RoomKitConfig, type RoomModule } from '@/world/rooms/RoomFormat';
 import { RoomKit, type RoomMeta } from '@/world/rooms/RoomKit';
+import type { RoomTheme } from '@/world/rooms/theme';
 
 /** 市區材質 → 冷卻核心材質（表面類型與跑牆、抓鉤旗標一致，玩法不變）。生成器的隱藏平台與競技場也用這張表。 */
 export const COOLANT_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialId>>> = {
@@ -31,8 +32,8 @@ export class CoolantKit extends RoomKit {
   readonly iceZones: IceZone[] = [];
   readonly vents: VentMarker[] = [];
 
-  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG) {
-    super(id, size, cfg, 'coolantCore');
+  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG, theme?: RoomTheme) {
+    super(id, size, cfg, 'coolantCore', theme);
   }
 
   /** 結冰地面：薄冰層（無碰撞，地板照舊）＋ 兩側結霜的邊；登記 IceZone。 */

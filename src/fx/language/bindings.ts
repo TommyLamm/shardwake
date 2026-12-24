@@ -16,9 +16,11 @@ import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
 import { SPAWN_RULES } from '@/encounters/encounters';
 import { TERMINAL_COLORS } from '@/encounters/Terminals';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
+import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
+import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
@@ -230,6 +232,8 @@ export function fxBindings(): FxBinding[] {
   const main = new Set(out.map((b) => b.id));
   for (const r of [...GRENADE_RECIPES, ...OVERDRIVE_RECIPES])
     if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-07' });
+  // 冷卻核心噴口的冰霧與空氣（M7-10）：主項目 hazard.vent 仍由 M7-19 統一轉換，這裡只登記配方。噴流的邊框是環境的訊號紅，填色是冷凍。
+  for (const r of [...VENT_RECIPES, ...COLD_AIR_RECIPES]) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: r.owner === 'environment' ? 'lane' : null, plan: 'M7-10' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

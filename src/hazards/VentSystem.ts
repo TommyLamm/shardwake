@@ -106,6 +106,8 @@ export class VentSystem implements GameSystem {
   /** 世界時間倍率（M5-02 時間緩流）。 */
   timeScale = 1;
   clock = 0;
+  /** 換關卡時加一（外觀據此重建）。 */
+  version = 0;
   readonly stats = { hits: 0 };
   private vents: VentRuntime[] = [];
   private readonly info: DamageInfo = createDamageInfo();
@@ -124,6 +126,7 @@ export class VentSystem implements GameSystem {
   /** 換關卡：換掉全部噴口，時鐘歸零（同一張地圖每次都從同一個相位開始）。 */
   setVents(list: readonly VentMarker[]): void {
     this.clock = 0;
+    this.version++;
     this.vents = list.map((marker) => ({ marker, state: ventState(0, marker.phase, this.config), tickTimer: 0 }));
   }
 
@@ -158,7 +161,8 @@ export class VentSystem implements GameSystem {
     }
   }
 
-  private near(v: VentMarker): boolean {
+  /** 在顯示距離內（從玩家算）。 */
+  near(v: VentMarker): boolean {
     return Math.hypot(v.pos[0] - this.feet.x, v.pos[1] - this.feet.y, v.pos[2] - this.feet.z) <= this.config.range;
   }
 
@@ -219,7 +223,8 @@ export class VentSystem implements GameSystem {
         else tg.laser(a, b, s.progress, false, color, time, 1);
         tg.charge(a, s.progress, color, time, 1);
       } else {
-        tg.laser(a, b, 1, true, color, time, m.radius * 15);
+        // 噴流本體是特效工具箱的錐形冰霧（VentVisuals）；這裡只留一條貫穿全長的亮芯，低畫質或特效滿載時也看得到範圍。
+        tg.laser(a, b, 1, true, color, time, 0.6);
         if (m.dir[1] > 0.5) tg.ground(a, m.radius, 1, color, time);
       }
     }

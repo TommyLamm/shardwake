@@ -176,6 +176,8 @@ import { biomeOf, isBiome } from '@/world/rooms/biomes';
 import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
 import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
+import { COLD_AIR_PANEL, ColdAir } from '@/fx/ColdAir';
+import type { HazardSource } from '@/hazards/roomHazards';
 import { setupHazards } from '@/hazards/setup';
 import { setupForgeHazards } from '@/hazards/forgeSetup';
 import { FORGE_LOOK } from '@/world/looks/forgeLook';
@@ -1107,12 +1109,35 @@ async function boot(ui: BootUi): Promise<void> {
     game,
     bus,
     panel,
+    scene,
+    materials: library,
+    vfx: vfxSystem,
     player,
     health,
     levelData: () => currentDataLevel()?.data,
     telegraphHooks: enemies.telegraphHooks,
     play: (id, at) => void audio.play(id, { position: at }),
   });
+  // 冷卻核心的空氣（M7-10）：貼地冷霧、霜晶、站定時的白氣（P3，只是裝飾）。
+  const breathAt = new THREE.Vector3();
+  const coldAir = new ColdAir({
+    play: (id, o) => vfxSystem.play(id, o),
+    feet: () => (player.enabled ? player.position : null),
+    mouth: () => {
+      const v = player.velocity;
+      if (!player.enabled || v.x * v.x + v.y * v.y + v.z * v.z > 1 || input.frame.held !== 0) return null; // 站定而且沒按任何鍵
+      return breathAt.set(0, -0.3, -0.7).applyQuaternion(camera.quaternion).add(camera.position);
+    },
+  });
+  const syncColdAir = (): void => {
+    const d = currentDataLevel()?.data;
+    coldAir.setLevel(d?.biome === 'coolantCore' ? ((d as HazardSource).iceZones ?? []) : null);
+  };
+  bus.on('level:loaded', syncColdAir);
+  bus.on('level:unloaded', () => coldAir.setLevel(null));
+  syncColdAir();
+  game.addSystem(coldAir);
+  panel.bindConfig('冷卻核心/空氣', coldAir.config, COLD_AIR_PANEL, { expanded: false });
   // ── 熔爐工區的機關（M5-04b）：熔融地面、輸送帶與液壓機 ──
   const forgeHazards = setupForgeHazards({
     game,
@@ -2610,7 +2635,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ hazards: { ...hazardHandles, forge: forgeHazards, ...gardenHazards, allRoomIds: ALL_ROOM_IDS } },
         ...{ plaza: { config: PLAZA_CONFIG, landmark: PLAZA_LANDMARK } },
         ...{ rooms: { ids: SKY_CITY_ROOM_IDS, params: SKY_CITY_PARAMS, panel: roomPanel, biome: biomeSystem, preview: ROOM_PREVIEW, life: landmarkLife, travel: (id: string) => sceneFlow.travel(`room:${id}`), current: () => (levels.current instanceof RoomLevel ? levels.current.module : null) } },
-        ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
+        ...{ enemies, nav, flyGraph, enemyVisuals, aiDebug, ai: { TEST_ENEMIES, ENEMY_ROSTER, ALL_ENEMY_DEFS, ENEMY_SQUADS, AI_CONFIG, AI_TEST_AREA, spawnInArea, spawnMixed, spawnRoster, spawnSquad: spawnSquadById, area: aiArea, rebuildNav } },
       };
       (globalThis as Record<string, unknown>).__shardwake = handles;
     }

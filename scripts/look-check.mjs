@@ -16,7 +16,7 @@
 //   每個特效一張對照表（四個時間點 × 三種背景），另有灰階與色盲版本；--only 比對 id 的一部分（例如 grenade、boss.frostVein），
 //   --look 換色調檔（daylight、skyCity、coolantCore、forgeWorks、domeGarden），--list 只列出名稱，--layers 只拍圖層總覽，--clear 只量八個技能的遮擋（準星 6°、0.5 s）。見 lib/look-vfx.mjs。
 // M7-04 遺跡構件：npm run look -- --group ruins [--views arch,colossus-1] [--shots artifacts/ruins] [--docs] [--calibrate] [--list]：樣品間逐件四個角度的總表，見 lib/look-ruins.mjs。
-// M7-09 逐房總表：npm run look -- --group city29 [--views plaza,coil] [--angles entry,hero] [--mirror] [--clean] [--looks 色調檔,…] [--calibrate]：29 間各四個視角，見 lib/look-rooms.mjs。
+// M7-09、M7-10 逐房總表：npm run look -- --group city29｜cool29 [--views plaza,coil] [--angles entry,hero] [--mirror] [--clean] [--looks 色調檔,…] [--calibrate]：29 間各四個視角，見 lib/look-rooms.mjs。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

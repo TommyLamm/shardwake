@@ -1,13 +1,14 @@
 // 冷卻核心（M5-04a）：小型戰鬥 ×3、大型戰鬥 ×3（多層、可跑牆、冰面與噴口）。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { CoolantKit } from '@/world/rooms/coolantCore/kit';
+import { coolantKit } from '@/world/rooms/coolantCore/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { COOLANT_PARAMS } from '@/world/rooms/coolantCore/params';
 
 /** 小型戰鬥「循環泵站」：四座冷卻槽圍著結冰的中庭，東西兩側 3 m 的平台；三個門（南、北、西）。 */
 export function coolPumps(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-pumps'];
-  const k = new CoolantKit('cool-pumps', p.size, cfg);
+  const k = coolantKit('cool-pumps', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.door('w', 'W', -6);
@@ -44,13 +45,14 @@ export function coolPumps(cfg?: RoomKitConfig): RoomModule {
   k.sign('循環泵站', '流量 100%・壓力正常', [0, 10, -14.85], 0, 2, SIGN.main);
   k.sign('結冰中庭', undefined, [14.85, 8, 0], -90, 1.1, SIGN.plain);
   k.zone('terrace-e', '東平台', [9, 3, -13], [15, 7, 12], { pos: [12, 3, 0], yaw: 90 });
+  applyTheme(k, 'pumps');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「資料冷櫃」：三排高冷櫃隔出的走道（擋視線），走道結冰；西側 4.5 m 的檢修步道，東牆的跑牆面板。 */
 export function coolRacks(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-racks'];
-  const k = new CoolantKit('cool-racks', p.size, cfg);
+  const k = coolantKit('cool-racks', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('e', 'E', -8);
   k.shell();
@@ -77,13 +79,14 @@ export function coolRacks(cfg?: RoomKitConfig): RoomModule {
   k.sign('資料冷櫃', '備援節點 12・離線', [0, 9, -16.85], 0, 2.2, SIGN.main);
   k.sign('↑ 檢修步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.plain);
   k.zone('gantry', '檢修步道', [-13, 4.5, -16], [-8, 8, 7], { pos: [-10.5, 4.5, -6], yaw: 0 });
+  applyTheme(k, 'racks');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「高架管廊」：西門地面、東門高 6 m；高架管廊下方是結冰的低層，牆上的噴口橫掃低層。 */
 export function coolCatwalk(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-catwalk'];
-  const k = new CoolantKit('cool-catwalk', p.size, cfg);
+  const k = coolantKit('cool-catwalk', p.size, cfg);
   k.door('w', 'W', 4);
   k.door('e', 'E', -4, 6);
   k.shell();
@@ -111,13 +114,14 @@ export function coolCatwalk(cfg?: RoomKitConfig): RoomModule {
   k.sign('高架管廊', '主幹管・−80 °C', [0, 13, -12.85], 0, 2.2, SIGN.main);
   k.sign('↓ 低層結冰', undefined, [16.85, 9, 6], -90, 0.9, SIGN.warn);
   k.zone('deck', '高架管廊', [2, 6, -9], [17, 10, 1], { pos: [8, 6, -3], yaw: 90 });
+  applyTheme(k, 'catwalk');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「凍結蓄水池」：中央整片冰湖與主槽，四座噴口輪流噴發；西側 6 m 高台（接西門）、東側 4 m 平台、北側雙塔與 12 m 天橋。 */
 export function coolBasin(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-basin'];
-  const k = new CoolantKit('cool-basin', p.size, cfg);
+  const k = coolantKit('cool-basin', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('e', 'E', 10);
@@ -169,13 +173,14 @@ export function coolBasin(cfg?: RoomKitConfig): RoomModule {
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -8], yaw: 90 });
   k.zone('bridge', '熱交換天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
+  applyTheme(k, 'basin');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 4, 6, 12, 20], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「冷凝峽谷」：南北向長谷。兩側 6 m 陽台（西陽台接西門）、6 m 與 12 m 的橋；谷底中央整條冰道，噴口沿路錯開。 */
 export function coolRavine(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-ravine'];
-  const k = new CoolantKit('cool-ravine', p.size, cfg);
+  const k = coolantKit('cool-ravine', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('w', 'W', -12, 6);
@@ -228,13 +233,14 @@ export function coolRavine(cfg?: RoomKitConfig): RoomModule {
   k.sign('排放中勿停留', undefined, [20.85, 16, 6], -90, 1.4, SIGN.warn);
   k.zone('balcony-w', '西陽台', [-21, 6, -30], [-14, 10, 30], { pos: [-17.5, 6, -12], yaw: -90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: -90 });
+  applyTheme(k, 'ravine');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「主冷卻機房」：結冰的中央槽道兩側是 3 m 機台，機台側面的噴口橫掃槽道；北側 9 m 夾層（接北門）與長坡道。 */
 export function coolReactor(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-reactor'];
-  const k = new CoolantKit('cool-reactor', p.size, cfg);
+  const k = coolantKit('cool-reactor', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('e', 'E', 0, 0, 'gate');
   k.door('n', 'N', -12, 9);
@@ -283,5 +289,6 @@ export function coolReactor(cfg?: RoomKitConfig): RoomModule {
   k.sign('機台南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [-25, 9, -23], [0, 13, -17], { pos: [-14, 9, -20], yaw: 180 });
   k.zone('bench-s', '南機台', [-21, 3, 6], [18, 7, 14], { pos: [0, 3, 10], yaw: 0 });
+  applyTheme(k, 'reactor');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

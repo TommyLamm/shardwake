@@ -1,13 +1,14 @@
 // 冷卻核心（M5-04a）：垂直井 ×2（入口在地面、出口高 18 m）。坡道坡度都在 27° 以下；噴口只放在地面，坡道與平台上沒有（不會把人推下去）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { CoolantKit } from '@/world/rooms/coolantCore/kit';
+import { coolantKit } from '@/world/rooms/coolantCore/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { COOLANT_PARAMS } from '@/world/rooms/coolantCore/params';
 
 /** 垂直井「螺旋冷卻井」：沿四面牆螺旋上升的坡道，南門地面進、東門 18 m 出；中央 12 m 高的冷卻槽頂可以抓鉤抄近路。 */
 export function coolShaft(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-shaft'];
-  const k = new CoolantKit('cool-shaft', p.size, cfg);
+  const k = coolantKit('cool-shaft', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('e', 'E', 5, 18);
   k.shell();
@@ -40,13 +41,14 @@ export function coolShaft(cfg?: RoomKitConfig): RoomModule {
   k.sign('螺旋冷卻井', '↑ 上層循環 18 m', [0, 4, 10.6], 180, 1.1, SIGN.main);
   k.sign('−196 °C', undefined, [-10.85, 22, 0], 90, 2, SIGN.plain);
   k.zone('top', '頂層出口', [4, 18, 2], [11, 22, 11], { pos: [9.5, 18, 9.5], yaw: -90 });
+  applyTheme(k, 'shaft');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 12, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 垂直井「維修升降井」：兩側牆的折返坡道，南門地面進、北門 18 m 出；中央的升降機柱可以跑牆，柱頂有抓鉤點。 */
 export function coolLift(cfg?: RoomKitConfig): RoomModule {
   const p = COOLANT_PARAMS['cool-lift'];
-  const k = new CoolantKit('cool-lift', p.size, cfg);
+  const k = coolantKit('cool-lift', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 18);
   k.shell();
@@ -72,5 +74,6 @@ export function coolLift(cfg?: RoomKitConfig): RoomModule {
   k.sign('主幹管接點', undefined, [0, 28, -12.85], 0, 1.6, SIGN.main);
   k.sign('↑ 頂層 18 m', undefined, [-8.85, 9, 4], 90, 0.8, SIGN.warn);
   k.zone('top', '頂層出口', [-9, 18, -13], [4, 22, -6], { pos: [0, 18, -8], yaw: 0 });
+  applyTheme(k, 'lift');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

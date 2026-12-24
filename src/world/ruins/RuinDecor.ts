@@ -312,7 +312,7 @@ export class RuinDecor {
 
 /** 中、低畫質把相近的材質併在一起，每間房少 2–4 個 draw call（低畫質沒有細節層，差別幾乎看不出來）。 */
 const MERGE_MEDIUM: Partial<Record<RuinSlot, RuinSlot>> = { leafLight: 'leaf', bark: 'leaf', core: 'stone', shade: 'steel' };
-const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel' };
+const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel', slag: 'steel' };
 
 /** 細枝與花瓣：葉片已經投影，不為幾個像素的影子多送一次。 */
 const THIN = new Set(['gardenBark', 'gardenBloom']);

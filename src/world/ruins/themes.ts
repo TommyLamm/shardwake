@@ -4,6 +4,7 @@ import type { LevelMaterialId } from '@/world/MaterialDefs';
 import type { WardenId } from '@/world/glyphs';
 import type { RuinSlot } from '@/world/ruins/mesh';
 
+// molten、slag 是「這一區裡面會發光的東西」與「它冷掉、變暗的樣子」：熔爐＝熔流與爐渣，冷卻核心＝內部發光的冰與冰裡的黑影（M7-10）。
 export interface RuinTheme {
   id: string;
   warden: WardenId;
@@ -34,7 +35,7 @@ const COMMON = {
 
 export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
   skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' }, far: { stone: 'ruinFarSky', core: 'ruinFarSky', shade: 'ruinFarSky', steel: 'ruinFarSky', plate: 'ruinFarSky', brass: 'ruinFarSky', band: 'ruinFarSky' } },
-  coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', lamp: 'lampCool', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost' } },
+  coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost', procession: 'tombProcession', inlay: 'tombInlay', ice: 'tombIce', molten: 'tombGlow', slag: 'tombDeep' } },
   forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale' } },
   domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot' } },
 };

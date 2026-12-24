@@ -11,6 +11,8 @@ import { RUINS, ruinBounds, ruinDef, ruinParams } from '@/world/ruins/catalog';
 import { RUIN_GROUPS } from '@/world/ruins/kit';
 import { RUIN_QUALITY, RuinDecor } from '@/world/ruins/RuinDecor';
 import { RUIN_THEMES } from '@/world/ruins/themes';
+import { CRYPT } from '@/world/ruins/crypt';
+import { TOMB } from '@/world/ruins/tomb';
 
 export const RUIN_GALLERY_ID = 'ruin-gallery';
 
@@ -25,6 +27,9 @@ export interface GalleryEntry {
   item: DecorItem;
 }
 
+/** 只屬於冰封陵寢的構件（M7-10）。 */
+const TOMB_KINDS = new Set([...TOMB, ...CRYPT].map((d) => d.kind));
+
 /** 依構件決定主題：柱頭、自然物與巨像用自己的守序者，其餘用市區。 */
 function themeOf(kind: string, params: DecorItem['params'], i: number): string {
   const ids = Object.keys(RUIN_THEMES);
@@ -32,6 +37,7 @@ function themeOf(kind: string, params: DecorItem['params'], i: number): string {
   const byWarden = Object.values(RUIN_THEMES).find((t) => t.warden === w);
   if (byWarden) return byWarden.id;
   if (typeof params?.biome === 'string') return params.biome;
+  if (TOMB_KINDS.has(kind)) return 'coolantCore';
   return kind === 'colossus' ? ids[i % 4]! : 'skyCity';
 }
 
@@ -80,6 +86,7 @@ function layout(): { items: DecorItem[]; entries: GalleryEntry[]; depth: number;
     row('colossus', poses.map((p) => ({ kind: 'colossus', label: `${p.name}・剪影級`, params: { pose: p.pose, detail: 0 } })));
     row('colossus', poses.map((p) => ({ kind: 'colossus', label: `${p.name}・頭與肩`, params: { pose: p.pose, state: 'buried', size: 14 } })));
     row('colossus', [{ kind: 'colossusHand', label: '掉落的手', params: {} }]);
+    row('colossus', CRYPT.filter((d) => d.group === 'colossus').flatMap((d) => d.variants.map((v) => ({ kind: d.kind, label: v.label, params: v.params as DecorItem['params'] }))));
   }
   return { items, entries, depth: -z, width };
 }

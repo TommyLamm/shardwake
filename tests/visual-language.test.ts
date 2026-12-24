@@ -140,7 +140,8 @@ describe('既有特效的對照表', () => {
 
   it('會傷到玩家的機關都有應對形狀；抓得到漏填', () => {
     const hazards = list.filter((b) => b.owner === 'environment');
-    expect(hazards.length).toBe(5);
+    // 機關本身五種；其餘是噴口的配方（M7-10）。
+    expect(hazards.filter((b) => b.group === 'hazard').length).toBe(5);
     expect(hazards.every((b) => b.response !== null)).toBe(true);
     expect(validateVisualLanguage([{ ...hazards[0]!, response: null }]).some((i) => i.code === 'response')).toBe(true);
   });

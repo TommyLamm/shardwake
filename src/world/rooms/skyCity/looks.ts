@@ -5,55 +5,20 @@
 import type { Vec3Tuple } from '@/world/LevelData';
 import type { ConnectorDir } from '@/world/rooms/RoomFormat';
 import { SIGN, type RoomKit } from '@/world/rooms/RoomKit';
+import type { CrownSpec, RoomLook } from '@/world/rooms/dress/theme';
 
-export interface CrownSpec {
-  /** 沿面的範圍（−1…1，佔半長的比例）。 */
-  at: readonly [number, number];
-  /** wall 斷牆／slab 外露樓板／merlon 城垛／rebar 鋼筋／arcade 連續拱／tower 轉角鐘樓。 */
-  kind: 'wall' | 'slab' | 'merlon' | 'rebar' | 'arcade' | 'tower';
-  height: number;
-  /** 比房間的破碎度多（少）多少。 */
-  ruin?: number;
-  /** 鐘樓的平面邊長。 */
-  size?: number;
-}
-
-export interface SkySign {
-  text: string;
-  sub?: string;
-  pos: Vec3Tuple;
-  yaw: number;
-  height: number;
-  color?: number;
-}
-
-export interface SkyLook {
-  /** 立面的樣式順序（window／relief／patched／lattice／plain）；shift = 從第幾個開始、掩體樣式也跟著錯開。 */
+/** 共用的欄位（主角、地面、牆頂、立面順序……）見 RoomLook；這裡是晴空市區自己的。 */
+export interface SkyLook extends RoomLook {
+  /** window／relief／patched／lattice／plain。 */
   styles: readonly ('window' | 'relief' | 'patched' | 'lattice' | 'plain')[];
-  /** 個別牆面改用自己的樣式（主角掛在那面牆上時留白）。 */
   wallStyles?: Partial<Record<ConnectorDir, SkyLook['styles']>>;
-  /** 個別牆面分幾格（主角掛在正中央時要奇數格，束柱才不會穿過去）。 */
-  bays?: Partial<Record<ConnectorDir, number>>;
-  shift?: number;
-  ruin?: number;
-  crownRuin?: number;
-  crown: Partial<Record<ConnectorDir, readonly CrownSpec[]>>;
   pier?: 'cluster' | 'plain' | 'live';
   column?: 'fluted' | 'poly' | 'cluster';
-  /** 門楣整條發亮的連接點（南北門與大門一定亮）。 */
-  main?: readonly string[];
   cabinets?: readonly ('shelf' | 'crate')[];
   /** 碎石與草叢的倍率。 */
   rubble?: number;
   grass?: number;
   vines?: readonly { dir: ConnectorDir; u: number; y?: number; width: number; length: number }[];
-  /** 外衣要薄一點的方柱（擋到抓鉤點視線的那根）。 */
-  slim?: readonly string[];
-  /** 頂上不加鐘樓的塔（主角另外放）。 */
-  bareTowers?: readonly string[];
-  sign?: SkySign;
-  hero(k: RoomKit): void;
-  ground(k: RoomKit): void;
 }
 
 const c = (kind: CrownSpec['kind'], a: number, b: number, height: number, o: Pick<CrownSpec, 'ruin' | 'size'> = {}): CrownSpec => ({ at: [a, b], kind, height, ...o });

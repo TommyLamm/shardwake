@@ -1,4 +1,4 @@
-// M7-09 晴空市區的神殿外衣：29 間都有自己的主角、每扇門都有門框、招牌的數量與大小、另外三區維持原樣，
+// M7-09 晴空市區的神殿外衣：29 間都有自己的主角、每扇門都有門框、招牌的數量與大小、還沒改的生態區維持原樣，
 // 渾天儀會轉、進入房間的提示。放置規則與鏡像在 decor-rules.test.ts。
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,8 +43,8 @@ describe('晴空市區 29 間', () => {
     }
   });
 
-  it('另外三區還沒改：沒有裝飾', () => {
-    for (const id of ALL_ROOM_IDS) if (!id.startsWith('city-')) expect(buildBiomeRoom(id).decor, id).toBeUndefined();
+  it('熔爐與花園還沒改：沒有裝飾', () => {
+    for (const id of ALL_ROOM_IDS) if (!/^(city|cool)-/.test(id)) expect(buildBiomeRoom(id).decor, id).toBeUndefined();
   });
 
   it('id 結尾 ~m 給鏡像版（預覽用），未知的照樣丟錯', () => {
