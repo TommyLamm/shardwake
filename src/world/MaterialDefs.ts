@@ -10,6 +10,7 @@
 // （細節層、大尺度變化、磨損、髒污、濕潤度、發光動畫，見 world/SurfaceShader.ts 的 SurfaceFinish），調參面板「視覺/材質」可調。
 // 物件表面（槍模、敵人、Boss、掉落物）在 OBJECT_FINISHES。
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
+import type { ColorRole } from '@/fx/language/VisualLanguage';
 import type { SurfaceFinish } from '@/world/SurfaceShader';
 import type {
   ConcretePattern,
@@ -19,6 +20,7 @@ import type {
   HazardPattern,
   PatternSpec,
   PipesPattern,
+  ReliefPattern,
   SlabPattern,
   VentPattern,
   WornPattern,
@@ -44,6 +46,8 @@ export interface LevelMaterialDef extends Partial<SurfaceFinish> {
   /** 發光色與強度：standard 乘在貼圖的發光遮罩上（沒有遮罩時整面發光）；glow 的強度乘在 color 上。 */
   emissive?: number;
   emissiveIntensity?: number;
+  /** 發光色改用戰鬥色的角色色（M7-04 還有電的晶紋；跟著色盲模式變）。 */
+  emissiveRole?: ColorRole;
   /** 環境反射強度倍率。 */
   envIntensity?: number;
   /** 半透明（glass）。 */
@@ -334,6 +338,9 @@ const gardenPanel: SlabPattern = { ...SLAB_BASE, rows: 5, minW: 1.8, maxW: 4.6, 
 const gardenPaver: SlabPattern = { ...SLAB_BASE, rows: 8, minW: 0.9, maxW: 2.6, jointWidth: 0.045, bevel: 0.05, base: 0.74, variation: 0.08, tint: 0xc2c2a4, tintAmount: 0.45, jointDark: 0.45, crack: 0.15, chips: 0.8, stain: 0.5, relief: 0.4, seed: 151 };
 
 /** 葉面：沒有接縫與發光線，明暗斑駁、細葉脈（葉、草地、樹皮共用，靠底色區分）。 */
+/** 柔軟的東西（積雪、布幔，M7-04）：只有細微起伏，沒有裂紋與孔洞。 */
+const softSheet: ConcretePattern = { ...mineralSheet, base: 0.86, variation: 0.1, noise: 0.05, pores: 0, crack: 0, bump: 1, roughPanel: 0.95, half: true, seed: 211 };
+
 const leafField: ConcretePattern = {
   ...mineralSheet,
   base: 0.78,
@@ -349,6 +356,36 @@ const leafField: ConcretePattern = {
   roughSeam: 1,
   seed: 157,
 };
+
+/** 浮雕（M7-04）：遺跡構件的雕刻紋樣，邊長是環境貼圖的一半；深度寫在材質的 relief（極致的視差）。 */
+const RELIEF_BASE: ReliefPattern = {
+  kind: 'relief',
+  motif: 'band',
+  tile: 6,
+  warden: 'ringbearer',
+  depth: 0.05,
+  base: 0.78,
+  tint: 0xddd2be,
+  tintAmount: 0.35,
+  noise: 0.05,
+  wear: 0.45,
+  dirt: 0.5,
+  rough: 0.9,
+  metal: 1,
+  seed: 211,
+};
+/** 晶紋帶：每位守序者一張（字形不同）。 */
+const reliefBandRing: ReliefPattern = { ...RELIEF_BASE };
+const reliefBandSleep: ReliefPattern = { ...RELIEF_BASE, warden: 'sleeper', tint: 0xb4cbd8, seed: 223 };
+const reliefBandSmith: ReliefPattern = { ...RELIEF_BASE, warden: 'smith', tint: 0xc4a284, base: 0.74, seed: 227 };
+const reliefBandGrow: ReliefPattern = { ...RELIEF_BASE, warden: 'grower', tint: 0xc6c6a8, seed: 229 };
+/** 隊伍：長袍人形、碎晶、環。 */
+const reliefProcession: ReliefPattern = { ...RELIEF_BASE, motif: 'procession', tile: 8, depth: 0.09, wear: 0.55, seed: 233 };
+/** 星圖（天穹城）、霜紋（冷卻核心）、甲片（熔爐工區）、根脈（穹頂花園）。 */
+const reliefOrbit: ReliefPattern = { ...RELIEF_BASE, motif: 'orbit', tile: 8, depth: 0.04, wear: 0.3, seed: 239 };
+const reliefFrost: ReliefPattern = { ...RELIEF_BASE, motif: 'frost', warden: 'sleeper', depth: 0.09, tint: 0xb4cbd8, wear: 0.25, dirt: 0.35, seed: 241 };
+const reliefScale: ReliefPattern = { ...RELIEF_BASE, motif: 'scale', warden: 'smith', tile: 5, depth: 0.1, tint: 0xc4a284, wear: 0.2, rough: 0.75, seed: 251 };
+const reliefRoot: ReliefPattern = { ...RELIEF_BASE, motif: 'root', warden: 'grower', depth: 0.14, tint: 0xb8b48c, wear: 0.25, seed: 257 };
 
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
 export const PATTERNS = {
@@ -375,6 +412,16 @@ export const PATTERNS = {
   gardenPanel,
   gardenPaver,
   leafField,
+  softSheet,
+  reliefBandRing,
+  reliefBandSleep,
+  reliefBandSmith,
+  reliefBandGrow,
+  reliefProcession,
+  reliefOrbit,
+  reliefFrost,
+  reliefScale,
+  reliefRoot,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -739,6 +786,40 @@ export const LEVEL_MATERIALS = {
   gardenBark: { label: '樹皮', color: 0x8c755a, surface: 'concrete', pattern: 'leafField', roughness: 0.95, metalness: 0 },
   gardenBloom: { label: '花瓣', color: 0xd8a4b2, surface: 'concrete', pattern: 'leafField', roughness: 0.9, metalness: 0, transmission: 0.5 },
   gardenAccent: { label: '橘色塗裝（穹頂花園）', color: 0xb87a3a, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
+  // ── 遺跡構件（M7-04）：世界各區共用 stationPanel 與 concreteSlab 兩張貼圖，只換底色；斷面（Core）比石材亮、沒有風化的灰。
+  // 哪個生態區用哪個材質見 world/ruins/themes.ts。──
+  ruinStoneSky: { label: '遺跡石材（市區）', color: 0xcabfab, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xe2d7c2, edgeGrime: 0.15, grime: 0.35, grimeHeight: 1.2, variation: 0.1, variationMeters: 9 },
+  ruinCoreSky: { label: '遺跡斷面（市區）', color: 0xdcd2c0, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinStoneCool: { label: '遺跡石材（冷卻核心）', color: 0x9fb0ba, surface: 'concrete', pattern: 'stationPanel', roughness: 0.9, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xd2dee6, edgeGrime: 0.12, grime: 0.3, grimeHeight: 1.2, grimeColor: 0x9fb6c4, variation: 0.1, variationMeters: 9 },
+  ruinCoreCool: { label: '遺跡斷面（冷卻核心）', color: 0xbdcbd3, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinStoneForge: { label: '遺跡石材（熔爐工區）', color: 0x84776b, surface: 'concrete', pattern: 'stationPanel', roughness: 0.95, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xb3a28f, edgeGrime: 0.2, grime: 0.45, grimeHeight: 1.6, grimeColor: 0x4e443c, variation: 0.12, variationMeters: 9 },
+  ruinCoreForge: { label: '遺跡斷面（熔爐工區）', color: 0xb29f8a, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinStoneGarden: { label: '遺跡石材（穹頂花園）', color: 0xbcb294, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.35, wearWidth: 0.07, wearColor: 0xdcd6bc, edgeGrime: 0.25, grime: 0.5, grimeHeight: 2, grimeColor: 0x6e7c4c, variation: 0.13, variationMeters: 7 },
+  ruinCoreGarden: { label: '遺跡斷面（穹頂花園）', color: 0xd6ceb4, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinShade: { label: '遺跡暗部（壁龕、裂縫、眼縫）', color: 0x35322f, surface: 'concrete', pattern: 'concreteSlab', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, envIntensity: 0.4, castShadow: false },
+  ruinSnow: { label: '遺跡積雪', color: 0xa9b2ba, surface: 'concrete', pattern: 'softSheet', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinClothTeal: { label: '遺跡布幔・青綠', color: 0x2f6a70, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
+  ruinClothRust: { label: '遺跡布幔・磚紅', color: 0x93452f, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
+  ruinMolten: { label: '遺跡熔流', color: 0x3a140a, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff5212, emissiveIntensity: 0.62, wear: 0, grime: 0, castShadow: false, glowFlow: 0.35, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
+  // 氧化的黃銅、暗鋼與冰：比各區的 trimBrass、trimDark、coolIce 粗糙，細桿與稜角逆光時才不會閃過 Bloom 閾值。
+  ruinBrass: { label: '遺跡黃銅', color: 0x94744a, surface: 'metal', pattern: 'wornPlate', roughness: 0.82, metalness: 0.6, wear: 0.25, wearWidth: 0.02, wearColor: 0xb8925e, castShadow: false },
+  ruinSteel: { label: '遺跡暗鋼', color: 0x505355, surface: 'metal', pattern: 'wornPlate', roughness: 0.84, metalness: 0.45, wear: 0.3, wearWidth: 0.03, wearColor: 0x8f8b83 },
+  ruinIce: { label: '遺跡碎晶與冰', color: 0x7fabc2, surface: 'glass', pattern: 'iceSheet', roughness: 0.74, metalness: 0.02, wear: 0, grime: 0, transmission: 0.4 },
+  ruinPlate: { label: '遺跡裝甲板', color: 0x7d8688, surface: 'metal', pattern: 'wallPanel', roughness: 0.8, metalness: 0.4, wear: 0.5, wearWidth: 0.05, wearColor: 0xa6a39a, grime: 0.2 },
+  // 浮雕（邊長為環境貼圖的一半）。
+  ruinBandSky: { label: '晶紋帶（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
+  ruinBandCool: { label: '晶紋帶（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
+  ruinBandForge: { label: '晶紋帶（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
+  ruinBandGarden: { label: '晶紋帶（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05 },
+  ruinLiveSky: { label: '發光晶紋（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
+  ruinLiveCool: { label: '發光晶紋（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
+  ruinLiveForge: { label: '發光晶紋（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
+  ruinLiveGarden: { label: '發光晶紋（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6 },
+  ruinProcession: { label: '浮雕・隊伍', color: 0xc6bba7, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08 },
+  ruinOrbit: { label: '浮雕・星圖', color: 0xc6bca8, surface: 'concrete', pattern: 'reliefOrbit', roughness: 0.85, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.03 },
+  ruinFrost: { label: '浮雕・霜紋', color: 0xa9bcc7, surface: 'concrete', pattern: 'reliefFrost', roughness: 0.75, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.07 },
+  ruinScale: { label: '浮雕・甲片', color: 0x8a7a69, surface: 'metal', pattern: 'reliefScale', roughness: 0.7, metalness: 0.5, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08 },
+  ruinRoot: { label: '浮雕・根脈', color: 0xb6ab8a, surface: 'concrete', pattern: 'reliefRoot', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.1 },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
 

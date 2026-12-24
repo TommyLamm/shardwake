@@ -17,6 +17,7 @@ import type { Atmosphere } from '@/world/Atmosphere';
 import { EnvProbes, largestArea, probeHeight } from '@/world/EnvProbes';
 import { FarShadow } from '@/world/FarShadow';
 import type { LevelData, LightGap } from '@/world/LevelData';
+import { decorGaps } from '@/world/ruins/RuinDecor';
 import type { SceneLighting } from '@/world/Lighting';
 import type { Sky } from '@/world/Sky';
 import { SURFACE_SHARED } from '@/world/SurfaceShader';
@@ -146,7 +147,8 @@ export class RenderFx implements GameSystem {
   }
 
   private updateGaps(): void {
-    this.world.beams.setGaps([...(this.o.getLevel()?.data.lightGaps ?? []), ...this.extraGaps]);
+    const data = this.o.getLevel()?.data;
+    this.world.beams.setGaps([...(data?.lightGaps ?? []), ...decorGaps(data?.decor), ...this.extraGaps]);
   }
 
   /** 拍環境貼圖時只留下關卡、天空與燈光，恆星光盤不拍；近距陰影跟著玩家，這時一律用遠距陰影。 */

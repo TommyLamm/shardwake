@@ -224,7 +224,7 @@ GTX 1650、i5-10400F，1080p 同步量測，每段 900 個畫面，改動前（H
 
 ### 給後續計畫
 
-- **M7-04**：透光的開口輸出 `lightGaps: [{ pos, size: [寬, 深], yaw?, length?, strength? }]`（房間模組與 `LevelData` 都支援，鏡像與拼接會轉換）。`length` 約等於沿太陽方向到地面的距離。上限 192 片（約 50–90 個開口）。極致不讀標記，直接看幾何，所以開口要真的挖空而且構件要投射陰影。有浮雕的材質在 `MaterialDefs` 寫 `relief`（公尺），透光的寫 `transmission`（0–1）。
+- **M7-04**：透光的開口輸出 `lightGaps: [{ pos, size: [寬, 深], yaw?, length?, strength? }]`（房間模組與 `LevelData` 都支援，鏡像與拼接會轉換）。`length` 約等於沿太陽方向到地面的距離。上限 192 片（約 50–90 個開口）。極致的光線步進直接看幾何，所以開口要真的挖空而且構件要投射陰影（M7-04 起極致也疊上面片）。有浮雕的材質在 `MaterialDefs` 寫 `relief`（公尺），透光的寫 `transmission`（0–1）。
 - **M7-06**：光用 `weaponFx.lights.request(優先級, 位置, 顏色, 強度, 秒數, { distance, fade, key })`，0 = P0；低、中只有槍口與爆炸有光，其他要求回傳 `null`。扭曲用 `renderFx.world.distortionField`：`pulse()` 是會自己結束的衝擊環，`addSource()` 註冊每畫面寫入的 `lens`／`heat`／`border`。新的敵方預警網格要呼叫 `renderFx.world.protect(mesh)`；非表面著色器的敵人材質要包 `capFog()`。
 - **M7-08～M7-12**：大氣在 `LookProfile.atmosphere`，分離調色在 `post`（`gradeShadow`、`gradeHighlight`、`gradeAmount`、`gradeBalance`）。加濃霧後重跑剪影量測。開闊的場景把 `beamStrength` 調低，否則只會泛白。
 - **M7-05、M7-12**：極致的光線步進在現有花園只是整片泛白，看不出成束的光（`M7-03-beams.png` 下排），對比也下降。做場景時以斷裂的穹頂或葉隙讓光成束，並調低 `beamStrength`，拍開與關比較。

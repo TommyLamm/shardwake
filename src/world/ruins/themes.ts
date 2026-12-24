@@ -1,0 +1,42 @@
+// 遺跡構件的主題（M7-04）：每個生態區對應一位守序者，以及各材質槽用哪個關卡材質。
+// 石材共用 stationPanel／concreteSlab 兩張貼圖，換區只換底色；浮雕一區只用晶紋帶、隊伍與該區紋樣三張。
+import type { LevelMaterialId } from '@/world/MaterialDefs';
+import type { WardenId } from '@/world/glyphs';
+import type { RuinSlot } from '@/world/ruins/mesh';
+
+export interface RuinTheme {
+  id: string;
+  warden: WardenId;
+  /** 守序者的名字（樣品間、調參面板）。 */
+  name: string;
+  slots: Readonly<Record<RuinSlot, LevelMaterialId>>;
+}
+
+const COMMON = {
+  shade: 'ruinShade',
+  steel: 'ruinSteel',
+  plate: 'ruinPlate',
+  brass: 'ruinBrass',
+  lamp: 'lampWarm',
+  procession: 'ruinProcession',
+  leaf: 'gardenLeaf',
+  leafLight: 'gardenLeafLight',
+  bark: 'gardenBark',
+  bloom: 'gardenBloom',
+  snow: 'ruinSnow',
+  ice: 'ruinIce',
+  slag: 'forgeSlag',
+  molten: 'ruinMolten',
+} as const satisfies Partial<Record<RuinSlot, LevelMaterialId>>;
+
+export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
+  skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' } },
+  coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', lamp: 'lampCool', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost' } },
+  forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale' } },
+  domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot' } },
+};
+
+/** 不認得的生態區用市區的主題。 */
+export function ruinTheme(id: string | undefined): RuinTheme {
+  return RUIN_THEMES[id ?? 'skyCity'] ?? RUIN_THEMES.skyCity!;
+}

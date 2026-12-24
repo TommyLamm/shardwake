@@ -159,6 +159,7 @@ import { MissionLevel } from '@/missions/MissionLevel';
 import { MISSION_DEBUG, MissionPanel } from '@/missions/MissionPanel';
 import { roomSpawnArea } from '@/world/rooms/RoomFormat';
 import { RoomLevel } from '@/world/rooms/RoomLevel';
+import { RUIN_QUALITY, setRuinQuality } from '@/world/ruins/RuinDecor';
 import { BiomeSystem } from '@/world/rooms/BiomeSystem';
 import { biomeOf, isBiome } from '@/world/rooms/biomes';
 import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
@@ -255,6 +256,8 @@ async function boot(ui: BootUi): Promise<void> {
   const coverMode = hasHashFlag(location.hash, 'cover');
   // #vfx：特效展示台（M7-01 開發工具；動態載入）——空場逐一播放特效，不讀寫存檔與雲端進度，設定只留在記憶體。
   const vfx = hasHashFlag(location.hash, 'vfx') || hashValue(location.hash, 'vfx') !== null ? await import('@/tools/vfxStage') : null;
+  // room:ruin-gallery：遺跡構件樣品間（M7-04 開發工具；動態載入，只有 #debug 或直接指定時）。
+  const ruinGallery = hasHashFlag(location.hash, 'debug') || hashValue(location.hash, 'room') === 'ruin-gallery' ? await import('@/tools/ruinGallery') : null;
   const bus = new EventBus<GameEvents>();
   const storage = new GameStorage({
     ...(vfx ? { backend: () => sessionBackend() } : {}),
@@ -362,6 +365,7 @@ async function boot(ui: BootUi): Promise<void> {
   const library = new MaterialLibrary({ maxAnisotropy: renderer.capabilities.getMaxAnisotropy() });
   // M4-01：程序貼圖的解析度、anisotropy 與細節層跟著畫質（封面一律高畫質）；生成在 Worker（不可用時主執行緒分批）。
   library.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
+  setRuinQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
   const levels = new LevelManager({ physics, scene, visuals: library, bus });
   const currentDataLevel = (): DataLevel | null => (levels.current instanceof DataLevel ? levels.current : null);
   // 大氣與渲染升級（M7-03）：高度霧、遠距陰影、雲影、近距遮蔽、光束、反射、扭曲、特效光源池、環境貼圖。
@@ -430,11 +434,12 @@ async function boot(ui: BootUi): Promise<void> {
   const bootTraining = coverMode || hasHashFlag(location.hash, 'demo') || hasHashFlag(location.hash, 'training');
   // M4-03：#room=<模組 id>（例如 #room=city-plaza）直接進入房間模組的預覽（單獨載入一個模組遊玩，調參面板「房間模組」可切換）。
   const bootRoomId = hashValue(location.hash, ROOM_HASH_KEY);
+  const bootGallery = !bootTraining && ruinGallery !== null && bootRoomId === ruinGallery.RUIN_GALLERY_ID;
   const bootRoom = !bootTraining && bootRoomId !== null && isBiomeRoom(bootRoomId) ? bootRoomId : null;
-  if (bootRoomId !== null && !bootRoom) console.warn(`[shardwake] 未知的房間模組「${bootRoomId}」（可用：${ALL_ROOM_IDS.join('、')}）`);
+  if (bootRoomId !== null && !bootRoom && !bootGallery) console.warn(`[shardwake] 未知的房間模組「${bootRoomId}」（可用：${ALL_ROOM_IDS.join('、')}）`);
   if (bootRoom) ROOM_PREVIEW.room = bootRoom;
   // M4-04：#mission=<種子>（1–8 位十六進位，例如 #mission=1A2B-3C4D）直接進入生成的任務地圖。格式錯誤或生成失敗時改用錨點站。
-  const bootMissionText = !bootTraining && !bootRoom ? hashValue(location.hash, MISSION_HASH_KEY) : null;
+  const bootMissionText = !bootTraining && !bootRoom && !bootGallery ? hashValue(location.hash, MISSION_HASH_KEY) : null;
   const bootMissionSeed = parseSeed(bootMissionText);
   if (bootMissionText !== null && bootMissionSeed === null) console.warn(`[shardwake] 任務種子格式錯誤「${bootMissionText}」（1–8 位十六進位，例如 1A2B-3C4D），改用錨點站`);
   // M5-04a：#mission=<種子>&biome=coolantCore 指定生態區（省略 = 晴空市區）。
@@ -455,7 +460,7 @@ async function boot(ui: BootUi): Promise<void> {
   );
   // M4-01：不等程序貼圖（Worker 與後面的啟動工作同時進行；預熱前再等待）。
   const level = await runStage(bootRoom ? '建立模組預覽' : bootMission ? '建立任務地圖' : bootTraining ? '建立訓練場' : '建立錨點站', 'boot', () =>
-    levels.load(vfx ? new vfx.VfxStageLevel('base') : bootRoom ? createRoomLevel(bootRoom) : bootMission ?? (bootTraining ? new TrainingGround() : new Hub()), { waitForVisuals: false }),
+    levels.load(vfx ? new vfx.VfxStageLevel('base') : bootGallery ? new ruinGallery!.RuinGalleryLevel() : bootRoom ? createRoomLevel(bootRoom) : bootMission ?? (bootTraining ? new TrainingGround() : new Hub()), { waitForVisuals: false }),
   );
   const spawn = level.getSpawn();
   player.teleport(spawn.pos, spawn.yaw);
@@ -1472,6 +1477,8 @@ async function boot(ui: BootUi): Promise<void> {
     if (renderFx.applyQuality(q)) releasePrograms = true;
     // M4-01：貼圖解析度、anisotropy 與細節層；以新解析度在背景重新生成，完成後預熱（上傳）。
     library.applyQuality(q);
+    // M7-04：遺跡構件的密度與細節改變時重建（預熱前）。
+    if (setRuinQuality(q)) currentDataLevel()?.decor?.rebuild();
     void warmup('切換畫質');
   };
   // 減少動態：關閉扭曲；減少閃光：關閉鏡頭光暈（M7-03）。
@@ -2068,6 +2075,7 @@ async function boot(ui: BootUi): Promise<void> {
     create: (target) => {
       const room = roomOfTarget(target);
       if (room !== null) {
+        if (ruinGallery && room === ruinGallery.RUIN_GALLERY_ID) return new ruinGallery.RuinGalleryLevel();
         if (!isBiomeRoom(room)) throw new Error(`未知的房間模組「${room}」`);
         return createRoomLevel(room);
       }
@@ -2087,7 +2095,7 @@ async function boot(ui: BootUi): Promise<void> {
     targetOf: (id) => {
       if (id === HUB_ID) return 'hub';
       if (id === TRAINING_GROUND_ID) return 'training';
-      if (id !== null && isBiomeRoom(id)) return `room:${id}`;
+      if (id !== null && (isBiomeRoom(id) || id === ruinGallery?.RUIN_GALLERY_ID)) return `room:${id}`;
       const seed = missionSeedOfLevel(id);
       return seed !== null ? `mission:${seedKey(seed)}` : null;
     },
@@ -2246,6 +2254,8 @@ async function boot(ui: BootUi): Promise<void> {
     },
   });
   game.addSystem(roomPanel);
+  // 調參面板「遺跡/構件」（M7-04）：在樣品間即時調種子、破損與大小。
+  ruinGallery?.bindRuinPanel({ panel, level: () => levels.current, travel: () => void travelTo(`room:${ruinGallery.RUIN_GALLERY_ID}`) });
   bindCoolantPanel(panel, {
     onBiomeChange: () => biomeSystem.attach(),
     onLookChange: () => {
@@ -2510,6 +2520,7 @@ async function boot(ui: BootUi): Promise<void> {
           },
         },
         ...{ benchmark, dynamicResolution },
+        ...{ ruins: { gallery: ruinGallery?.GALLERY_ENTRIES ?? [], quality: RUIN_QUALITY } },
         ...{ endgame, workshop: { ...workshop, screen: workshopScreen }, platform },
         ...{ missionFlow: { ...missionHandles, debriefScreen, terminalScreen } },
         ...{ progression: { ...progressionHandles, screen: skillScreen, open: openSkills, close: closeSkills } },

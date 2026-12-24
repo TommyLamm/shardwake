@@ -50,6 +50,7 @@ export function cloudPixels(size = CLOUD_SIZE, seed = 7): Uint8Array {
   return out;
 }
 
+const _m = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
 
@@ -153,14 +154,23 @@ export class FarShadow {
     const bounds: THREE.Box3[] = [];
     root.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh || !m.castShadow || !m.visible || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+      if (!m.isMesh || !m.castShadow || !m.visible) return;
       m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
-      bounds.push(_box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld).clone());
-      const proxy = new THREE.Mesh(m.geometry, this.material);
-      proxy.matrixAutoUpdate = false;
-      proxy.matrixWorld.copy(m.matrixWorld);
-      proxy.frustumCulled = false;
-      this.scene.add(proxy);
+      const inst = m as unknown as THREE.InstancedMesh;
+      // 只收遺跡構件的實例（M7-04）：每個實例一個代理，和一般網格同一個著色器程式。列車等會動的實例不拍。
+      if (inst.isInstancedMesh && !m.name.includes(':decor:')) return;
+      for (let i = 0; i < (inst.isInstancedMesh ? inst.count : 1); i++) {
+        const proxy = new THREE.Mesh(m.geometry, this.material);
+        proxy.matrixAutoUpdate = false;
+        proxy.matrixWorld.copy(m.matrixWorld);
+        if (inst.isInstancedMesh) {
+          inst.getMatrixAt(i, _m);
+          proxy.matrixWorld.multiply(_m);
+        }
+        bounds.push(_box.copy(m.geometry.boundingBox!).applyMatrix4(proxy.matrixWorld).clone());
+        proxy.frustumCulled = false;
+        this.scene.add(proxy);
+      }
     });
     if (bounds.length > 0) {
       this.texel = fitSunCamera(this.camera, bounds, dir, rt.width);

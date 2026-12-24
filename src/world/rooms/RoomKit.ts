@@ -4,7 +4,7 @@
 // 外殼（shell）：地板（頂面 y = 0）、四面邊界牆（牆厚 ROOM_KIT_CONFIG.wallThickness，在邊界內側，連接點處開門洞）、頂部隱形天頂、
 // 石造門框、基座、壁柱、腰線與牆頂簷口（M6-03）。牆一律從地面到邊界頂，所以邊界面除了門洞以外都是封閉的。
 import type { LevelMaterialId } from '@/world/MaterialDefs';
-import type { Checkpoint, CylinderPrimitive, LevelLabel, LevelPrimitive, NavLink, PrimitiveFlags, SpawnPoint, Vec3Tuple, Zone } from '@/world/LevelData';
+import type { Checkpoint, CylinderPrimitive, DecorItem, LevelLabel, LevelPrimitive, NavLink, PrimitiveFlags, SpawnPoint, Vec3Tuple, Zone } from '@/world/LevelData';
 import {
   ROOM_KIT_CONFIG,
   dirVector,
@@ -23,7 +23,12 @@ import {
   type TrainLine,
   type WallRunSurface,
 } from '@/world/rooms/RoomFormat';
-import { Rng } from '@/core/Rng';
+import { Rng, hashSeed } from '@/core/Rng';
+import type { ArchParams } from '@/world/ruins/arches';
+import type { ColossusParams } from '@/world/ruins/colossus';
+import type { ColumnParams } from '@/world/ruins/columns';
+import type { CrownParams } from '@/world/ruins/crowns';
+import type { BarrelParams, DomeParams } from '@/world/ruins/vaults';
 import { leafBlob, mergeMeshes, plantSeed } from '@/world/rooms/domeGarden/plants';
 import { grappleVisuals, hullMesh, propPrimitive, type PropMesh } from '@/world/rooms/props';
 
@@ -37,6 +42,21 @@ export interface ShellOptions {
   walls?: Partial<Record<ConnectorDir, LevelMaterialId>>;
   /** 牆頂簷口（結構色的橫帶）高度，0 = 不加。 */
   cornice?: number;
+}
+
+/** 遺跡構件（M7-04）的擺放；seed 省略時由房間 id 與順序決定，每次相同。 */
+export interface RuinPlacement {
+  /** 繞 Y（度）；rot 給完整的旋轉。 */
+  yaw?: number;
+  rot?: Vec3Tuple;
+  scale?: number;
+  seed?: number;
+  /** 主題（省略 = 房間的生態區）。 */
+  theme?: string;
+  /** 透光構件的光束長度（m，到地面）與強度倍率。 */
+  beam?: DecorItem['beam'];
+  /** 可省略的小飾件：低畫質只放一部分。 */
+  minor?: boolean;
 }
 
 export interface RoomMeta {
@@ -63,6 +83,7 @@ export class RoomKit {
   readonly zones: Zone[] = [];
   readonly checkpoints: Checkpoint[] = [];
   readonly trainLines: TrainLine[] = [];
+  readonly decor: DecorItem[] = [];
   private seq = 0;
 
   constructor(
@@ -122,6 +143,66 @@ export class RoomKit {
   ramp(id: string | null, material: LevelMaterialId, x: number, z: number, width: number, rise: number, run: number, dir: ConnectorDir, base = 0): this {
     this.P.push({ id: id ?? this.nid('r'), type: 'ramp', material, pos: [x, base, z], size: [width, rise, run], rot: [0, dirYaw(dir), 0], thickness: 0.5 });
     return this;
+  }
+
+  // ── 遺跡構件（M7-04）───────────────────────────────
+  // 只往 decor 加東西，不動基本體：碰撞、導航與任務雜湊都不變。放置規則見 ruins/rules.ts。
+
+  /** 任何一種構件（kind 見 ruins/catalog.ts）。 */
+  ruin(kind: string, pos: Vec3Tuple, params?: DecorItem['params'], o: RuinPlacement = {}): this {
+    const rot = o.rot ?? (o.yaw ? ([0, o.yaw, 0] as Vec3Tuple) : undefined);
+    this.decor.push({
+      kind,
+      pos,
+      seed: o.seed ?? hashSeed(`${this.id}:${kind}:${this.decor.length}`) % 9973,
+      ...(params ? { params } : {}),
+      ...(rot ? { rot } : {}),
+      ...(o.scale !== undefined ? { scale: o.scale } : {}),
+      ...(o.theme !== undefined ? { theme: o.theme } : {}),
+      ...(o.beam ? { beam: o.beam } : {}),
+      ...(o.minor ? { minor: true } : {}),
+    });
+    return this;
+  }
+
+  arch(pos: Vec3Tuple, params?: Partial<ArchParams>, o?: RuinPlacement): this {
+    return this.ruin('arch', pos, params, o);
+  }
+
+  column(pos: Vec3Tuple, params?: Partial<ColumnParams>, o?: RuinPlacement): this {
+    return this.ruin('column', pos, params, o);
+  }
+
+  /** 穹頂：pos = 起拱線的中心（通常是牆頂 H）。 */
+  ruinDome(pos: Vec3Tuple, params?: Partial<DomeParams>, o?: RuinPlacement): this {
+    return this.ruin('dome', pos, params, o);
+  }
+
+  ruinBarrel(pos: Vec3Tuple, params?: Partial<BarrelParams>, o?: RuinPlacement): this {
+    return this.ruin('barrel', pos, params, o);
+  }
+
+  /** 牆頂：dir 面的邊界牆上，沿面座標 u0–u1。 */
+  crown(dir: ConnectorDir, u0: number, u1: number, params?: Partial<CrownParams>, o: RuinPlacement = {}): this {
+    const mid = (this.inner(dir) + (dir === 'N' ? -this.hz : dir === 'S' ? this.hz : dir === 'W' ? -this.hx : this.hx)) / 2;
+    const u = (u0 + u1) / 2;
+    const ns = dir === 'N' || dir === 'S';
+    return this.ruin('crown', ns ? [u, this.H, mid] : [mid, this.H, u], { length: Math.abs(u1 - u0), depth: this.t, ...params }, { ...o, yaw: dirYaw(dir) });
+  }
+
+  /** 貼牆的構件（壁龕、盲拱、門廊、裝甲板、旗、藤……）：dir 面內側、沿面座標 u、底邊高度 y。 */
+  onWall(kind: string, dir: ConnectorDir, u: number, y: number, params?: DecorItem['params'], o: RuinPlacement = {}): this {
+    const w = this.inner(dir);
+    return this.ruin(kind, dir === 'N' || dir === 'S' ? [u, y, w] : [w, y, u], params, { ...o, yaw: dirYaw(dir) });
+  }
+
+  /** 大階梯飾邊：參數和 ramp() 相同，蓋在同一座坡道上。 */
+  stairs(x: number, z: number, width: number, rise: number, run: number, dir: ConnectorDir, base = 0, params?: DecorItem['params'], o: RuinPlacement = {}): this {
+    return this.ruin('stairTrim', [x, base, z], { width, rise, run, ...params }, { ...o, yaw: dirYaw(dir) });
+  }
+
+  colossus(pos: Vec3Tuple, params?: Partial<ColossusParams>, o?: RuinPlacement): this {
+    return this.ruin('colossus', pos, params, o);
   }
 
   // ── 連接點與外殼 ───────────────────────────────────
@@ -631,6 +712,7 @@ export class RoomKit {
       flyHeight: meta.flyHeight ?? [5, 9],
     };
     if (this.trainLines.length > 0) m.trainLines = this.trainLines;
+    if (this.decor.length > 0) m.decor = this.decor;
     return m;
   }
 }

@@ -165,6 +165,32 @@ export interface LightGap {
   strength?: number;
 }
 
+/**
+ * 遺跡構件（M7-04）：純裝飾，沒有碰撞、不進導航，和 primitives 分開，所以不影響玩法與任務雜湊。
+ * kind 與 params 見 world/ruins/catalog.ts；放置規則見 world/ruins/rules.ts。
+ */
+export interface DecorItem {
+  kind: string;
+  /** 覆寫構件的預設參數（公尺、度、比例或選項）。 */
+  params?: Readonly<Record<string, number | string | boolean>>;
+  /** 構件原點（多半是底面中心）。 */
+  pos: Vec3Tuple;
+  /** 旋轉（度，Euler YXZ）。 */
+  rot?: Vec3Tuple;
+  /** 等比縮放（預設 1）。 */
+  scale?: number;
+  /** 破損與隨機細節的種子（預設 0）。 */
+  seed?: number;
+  /** 生態區（決定石材、字形與植物；省略 = 關卡的生態區）。 */
+  theme?: string;
+  /** 左右對調的副本（鏡像房間）：形狀反過來，字形不反。 */
+  mirror?: boolean;
+  /** 透光構件（破穹頂、斷拱）的光束：長度（m，沿陽光到地面）與強度倍率；構件只知道自己的大小，離地多高由擺放的人填。 */
+  beam?: { length?: number; strength?: number };
+  /** 可省略的小飾件：低畫質依 decorDensity 只放一部分。 */
+  minor?: boolean;
+}
+
 export interface LevelData {
   id: string;
   name: string;
@@ -189,6 +215,8 @@ export interface LevelData {
   look?: string;
   /** 透光的開口（M7-03，選填）。 */
   lightGaps?: readonly LightGap[];
+  /** 遺跡構件（M7-04，選填）：純裝飾。 */
+  decor?: readonly DecorItem[];
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;
@@ -324,6 +352,13 @@ export function validateLevelData(data: LevelData, knownMaterials?: ReadonlySet<
     if (!finiteTuple(g.pos)) errors.push(`${where}：pos 必須是 3 個有限數字`);
     if (!(g.size[0] > 0 && g.size[1] > 0)) errors.push(`${where}：size 必須都 > 0`);
     if (g.length !== undefined && !(g.length > 0)) errors.push(`${where}：length 必須 > 0`);
+  });
+  data.decor?.forEach((d, i) => {
+    const where = `decor[${i}]（${d.kind}）`;
+    if (!d.kind) errors.push(`${where}：缺少 kind`);
+    if (!finiteTuple(d.pos)) errors.push(`${where}：pos 必須是 3 個有限數字`);
+    if (d.rot !== undefined && !finiteTuple(d.rot)) errors.push(`${where}：rot 必須是 3 個有限數字`);
+    if (d.scale !== undefined && !(d.scale > 0)) errors.push(`${where}：scale 必須 > 0`);
   });
   const uniq = (kind: string, list: readonly { id: string }[]): void => {
     const seen = new Set<string>();

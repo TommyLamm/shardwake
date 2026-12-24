@@ -15,6 +15,7 @@
 // M7-01 特效展示台：npm run look -- --vfx [--only 名稱,名稱] [--look forgeWorks] [--shots artifacts/vfx]
 //   每個特效一張對照表（四個時間點 × 三種背景），另有灰階與色盲版本；--only 比對 id 的一部分（例如 grenade、boss.frostVein），
 //   --look 換色調檔（daylight、skyCity、coolantCore、forgeWorks、domeGarden），--list 只列出名稱。見 lib/look-vfx.mjs。
+// M7-04 遺跡構件：npm run look -- --group ruins [--views arch,colossus-1] [--shots artifacts/ruins] [--docs] [--calibrate] [--list]：樣品間逐件四個角度的總表，見 lib/look-ruins.mjs。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -22,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { quantizePng } from './lib/png.mjs';
 import { compareM7, M7_VIEWS, shootM7 } from './lib/look-m7.mjs';
+import { shootRuins } from './lib/look-ruins.mjs';
 import { shootVfx } from './lib/look-vfx.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,8 +35,8 @@ const opt = (name, def) => {
 const flag = (name) => args.includes(`--${name}`);
 const browserName = opt('browser', 'chrome');
 const group = opt('group', null);
-if (group !== null && group !== 'm7') {
-  console.error(`未知的視角群組「${group}」（可用：m7）`);
+if (group !== null && group !== 'm7' && group !== 'ruins') {
+  console.error(`未知的視角群組「${group}」（可用：m7、ruins）`);
   process.exit(1);
 }
 const width = Number(opt('width', group ? 1280 : 960));
@@ -58,6 +60,21 @@ if (!existsSync(resolve(dist, 'index.html'))) {
 
 if (flag('vfx')) {
   await shootVfx({ dist, browserName, only: opt('only', ''), look: opt('look', null), outDir: resolve(root, opt('shots', 'artifacts/vfx')), list: flag('list') });
+  process.exit(process.exitCode ?? 0);
+}
+
+if (group === 'ruins') {
+  await shootRuins({
+    dist,
+    serve: serveDir,
+    launch: (size) => launchBrowser({ browser: browserName, width: size, height: size, flags: GPU_FLAGS }),
+    views: opt('views', '').split(',').filter(Boolean),
+    quality: qualities[0],
+    outDir: resolve(root, opt('shots', 'artifacts/ruins')),
+    docsDir: flag('docs') ? resolve(root, 'docs/screenshots') : null,
+    list: flag('list'),
+    calibrate,
+  });
   process.exit(process.exitCode ?? 0);
 }
 

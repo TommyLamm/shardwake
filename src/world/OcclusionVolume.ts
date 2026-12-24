@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { primitiveTransform, rampGeometry } from '@/world/LevelBuilder';
 import { RAMP_DEFAULT_THICKNESS, type LevelPrimitive } from '@/world/LevelData';
+import type { DecorSolid } from '@/world/ruins/RuinDecor';
 
 export const OCCLUSION_CONFIG = {
   /** 體素邊長（m）與格數上限（超過時放大格子）。 */
@@ -13,6 +14,8 @@ export const OCCLUSION_CONFIG = {
   maxCells: 400_000,
   /** 最高只算到地面以上這麼多公尺。 */
   maxHeight: 48,
+  /** 有遺跡構件時，範圍往上多算幾公尺（M7-04；只有裝飾超過牆頂時）。 */
+  decorHeadroom: 8,
   /** 強度（0–1）、沿法線取樣距離（m）、完全被遮蔽時剩下的間接光。 */
   strength: 1,
   normalOffset: 0.75,
@@ -70,7 +73,7 @@ function boxSum(buf: Float32Array, len: number, stride: number, lines: number, s
   }
 }
 
-export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], blocks: (materialId: string) => boolean, cfg = OCCLUSION_CONFIG): OcclusionVolume | null {
+export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], blocks: (materialId: string) => boolean, cfg = OCCLUSION_CONFIG, decor: readonly DecorSolid[] = []): OcclusionVolume | null {
   // 範圍：有碰撞的實體（遠景不算）。
   const solids = primitives.filter((p) => !p.flags?.noRender && !p.flags?.noCollide && blocks(p.material) && p.type !== 'trimesh');
   if (solids.length === 0) return null;
@@ -93,6 +96,28 @@ export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], bloc
     const aligned = Math.abs(Math.abs(_quat.w) - 1) < 1e-6;
     return { h, pos, inv, ext, aligned, round: p.type === 'cylinder' };
   });
+  // 遺跡構件的近似方塊（M7-04，體積 > 1 m³）：水平範圍不變，超出的部分不算。
+  if (decor.length > 0) {
+    let top = max.y;
+    for (const { box, matrix } of decor) {
+      const pos = new THREE.Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2).applyMatrix4(matrix);
+      const quat = new THREE.Quaternion();
+      const s = new THREE.Vector3();
+      matrix.decompose(_v, quat, s);
+      const h: [number, number, number] = [((box.max[0] - box.min[0]) / 2) * s.x, ((box.max[1] - box.min[1]) / 2) * s.y, ((box.max[2] - box.min[2]) / 2) * s.z];
+      const ext = new THREE.Vector3();
+      for (const [i, a] of h.entries()) {
+        _v.set(i === 0 ? a : 0, i === 1 ? a : 0, i === 2 ? a : 0).applyQuaternion(quat);
+        ext.x += Math.abs(_v.x);
+        ext.y += Math.abs(_v.y);
+        ext.z += Math.abs(_v.z);
+      }
+      if (pos.x - ext.x > max.x || pos.x + ext.x < min.x || pos.z - ext.z > max.z || pos.z + ext.z < min.z) continue;
+      top = Math.max(top, pos.y + ext.y);
+      items.push({ h, pos, inv: quat.clone().invert(), ext, aligned: Math.abs(Math.abs(quat.w) - 1) < 1e-6, round: false });
+    }
+    max.y = Math.min(top, max.y + cfg.decorHeadroom);
+  }
   max.y = Math.min(max.y, min.y + cfg.maxHeight);
   const pad = 1;
   let c = cfg.cell;

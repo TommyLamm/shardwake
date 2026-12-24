@@ -35,6 +35,7 @@ import {
   TextureCache,
   textureBytes,
   type PatternSpec,
+  sizeClassOf,
 } from '@/world/Textures';
 import { createTrainingGroundData } from '@/world/levels/TrainingGround';
 
@@ -136,7 +137,8 @@ describe('畫質與記憶體預算（M4-01）', () => {
     const envPatterns = new Set((Object.values(LEVEL_MATERIALS) as LevelMaterialDef[]).flatMap((d) => (d.pattern ? [d.pattern] : [])));
     const objectPatterns = new Set(Object.values(OBJECT_FINISHES).map((f) => f.pattern));
     // 每個環境與物件圖樣 2 張（打包），細節層 1 張。
-    const counts = { env: envPatterns.size * 2, detail: 1, object: objectPatterns.size * 2 };
+    const reliefs = [...envPatterns].filter((id) => sizeClassOf(PATTERNS[id]) === 'relief').length;
+    const counts = { env: (envPatterns.size - reliefs) * 2, detail: 1, object: objectPatterns.size * 2 };
     for (const q of QUALITY_LEVELS) {
       const p = resolveQualityPreset(q);
       const bytes = estimateTextureMemory(counts, { env: p.textureSize, detail: p.detailSize, object: p.objectTextureSize });
@@ -144,6 +146,12 @@ describe('畫質與記憶體預算（M4-01）', () => {
       expect(b.ok, `${q}：${b.mib.toFixed(1)} MiB / ${p.textureBudgetMiB}`).toBe(true);
     }
     expect(checkTextureBudget(600 * 1048576, 512)).toMatchObject({ ok: false });
+    // 浮雕（M7-04）：邊長是環境貼圖的一半，另有自己的上限；一個生態區只用三張（晶紋帶、隊伍、該區紋樣），這裡算全部。
+    expect(reliefs).toBe(10); // 九張浮雕＋布與雪共用的一張
+    for (const [q, limit] of [['high', 48], ['ultra', 160]] as const) {
+      const size = resolveQualityPreset(q).textureSize / 2;
+      expect(estimateTextureMemory({ relief: reliefs * (2 + 1 / 16) }, { relief: size }) / 1048576, q).toBeLessThanOrEqual(limit);
+    }
   });
 });
 

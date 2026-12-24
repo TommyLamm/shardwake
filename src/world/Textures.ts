@@ -5,7 +5,8 @@
 //   細節層只有 A（線性：細節法線 XY、粗糙度變化、細刮痕）。解開的方式見 world/SurfaceShader.ts。
 // - TextureCache：
 //   - acquire(spec, owner, sizeClass)：同一個規格只建立一組貼圖物件、只生成一次（key = 規格欄位排序後的 JSON，不含尺寸）；
-//     owner 是使用者（材質 id、'detail'、物件表面），release(owner) 後沒有使用者的貼圖立即 dispose 並移出快取。
+//     owner 是使用者（材質 id、'detail'、物件表面），release(owner) 後沒有使用者的貼圖先保留（M7-04，見 setKeep）：
+//     回到去過的生態區不必重新生成；超過保留上限時丟掉最久沒用的。上限 0 = 立即 dispose。
 //   - 貼圖物件是穩定的 handle：先放 1 × 1 的中性像素，生成完成後換成正式像素（dispose 舊的 GPU 資源、下次使用時重新上傳）；
 //     切換畫質時以新解析度重新生成，同一組物件換內容，材質不用重建。
 //   - 生成在 Worker（world/TextureJobs.ts），不可用時退回主執行緒分批；whenReady() 等待全部完成。
@@ -25,21 +26,28 @@ export interface TextureConfig {
   tileMeters: number;
   /** anisotropy 上限（0 = 使用顯示卡最大值）。 */
   maxAnisotropy: number;
+  /** 沒有使用者的貼圖最多保留多少（畫質貼圖預算的比例；M7-04）。使用中加保留不超過預算。 */
+  keepRatio?: number;
 }
 
 export const TEXTURE_CONFIG: TextureConfig = {
   size: 1024,
   tileMeters: GREYBOX_CONFIG.tileMeters,
   maxAnisotropy: 0,
+  keepRatio: 0.375,
 };
 
-/** 貼圖尺寸類別：env = 環境（5 m 一張）、detail = 細節層、object = 槍模／敵人等物件表面。 */
-export type SizeClass = 'env' | 'detail' | 'object';
+/** 貼圖尺寸類別：env = 環境（5 m 一張）、detail = 細節層、object = 槍模／敵人等物件表面、relief = 雕刻紋樣與沒有細節的布、雪（M7-04；環境的一半）。 */
+export type SizeClass = 'env' | 'detail' | 'object' | 'relief';
+
+/** 環境材質的圖樣用哪一類尺寸。 */
+export const sizeClassOf = (spec: PatternSpec): SizeClass => (spec.kind === 'relief' || (spec.kind === 'concrete' && spec.half) ? 'relief' : 'env');
 
 export interface TextureSizes {
   env: number;
   detail: number;
   object: number;
+  relief: number;
 }
 
 export interface PackedTextures {
@@ -69,6 +77,8 @@ export interface TextureStats {
   /** 估計記憶體（位元組，RGBA8 含 mipmap）。 */
   bytes: number;
   mib: number;
+  /** 其中沒有使用者、保留給下次換關的（MiB；M7-04）。 */
+  keptMiB: number;
   /** 各類別的目前解析度。 */
   sizes: TextureSizes;
   anisotropy: number;
@@ -94,8 +104,8 @@ export function textureBytes(size: number): number {
 }
 
 /** 估計記憶體：各類別的貼圖張數 × 該類別的解析度。 */
-export function estimateTextureMemory(counts: Readonly<Record<SizeClass, number>>, sizes: Readonly<TextureSizes>): number {
-  return counts.env * textureBytes(sizes.env) + counts.detail * textureBytes(sizes.detail) + counts.object * textureBytes(sizes.object);
+export function estimateTextureMemory(counts: Readonly<Partial<Record<SizeClass, number>>>, sizes: Readonly<Partial<TextureSizes>>): number {
+  return (['env', 'detail', 'object', 'relief'] as const).reduce((sum, k) => sum + (counts[k] ?? 0) * textureBytes(sizes[k] ?? 0), 0);
 }
 
 /** 預算檢查（MiB）。 */
@@ -157,6 +167,11 @@ interface Entry extends PackedTextures {
   disposed: boolean;
 }
 
+/** 一組貼圖目前佔的記憶體（位元組）；高度圖邊長一半、單通道 = 一張的 1 / 16。 */
+function entryBytes(e: Readonly<Entry>): number {
+  return textureBytes(e.size) * ((e.b ? 2 : 1) + (e.h ? 1 / 16 : 0));
+}
+
 function isPromise<T>(x: unknown): x is Promise<T> {
   return typeof (x as Promise<T> | null)?.then === 'function';
 }
@@ -164,6 +179,10 @@ function isPromise<T>(x: unknown): x is Promise<T> {
 /** 程序貼圖快取：相同規格只生成一次；依使用者參照計數釋放。 */
 export class TextureCache {
   private readonly entries = new Map<string, Entry>();
+  /** 沒有使用者、先留著的貼圖（最久沒用的在最前面）。 */
+  private readonly kept = new Map<string, Entry>();
+  private keepBytes = 0;
+  private budgetBytes = Infinity;
   private readonly sizes: TextureSizes;
   private gpuMaxAnisotropy = 16;
   private anisotropyCap: number;
@@ -185,7 +204,7 @@ export class TextureCache {
     private readonly generator: PatternGenerator = defaultGenerator,
     private readonly jobs: TextureJobs | null = generator === defaultGenerator ? defaultJobs() : null,
   ) {
-    this.sizes = { env: config.size, detail: Math.max(64, config.size / 2), object: Math.max(64, config.size / 2) };
+    this.sizes = { env: config.size, detail: Math.max(64, config.size / 2), object: Math.max(64, config.size / 2), relief: Math.max(64, config.size / 2) };
     this.anisotropyCap = config.maxAnisotropy > 0 ? config.maxAnisotropy : 16;
     this.anisotropy = Math.max(1, Math.min(this.anisotropyCap, anisotropy));
   }
@@ -216,13 +235,15 @@ export class TextureCache {
    */
   setQuality(q: Partial<TextureSizes> & { anisotropy?: number }): boolean {
     let changed = false;
-    for (const k of ['env', 'detail', 'object'] as const) {
+    if (q.env !== undefined && q.relief === undefined) q = { ...q, relief: Math.max(64, q.env / 2) };
+    for (const k of ['env', 'detail', 'object', 'relief'] as const) {
       const v = q[k];
       if (v !== undefined && v > 0 && v !== this.sizes[k]) {
         this.sizes[k] = v;
         changed = true;
       }
     }
+    if (changed) this.dropKept(0);
     if (q.anisotropy !== undefined) {
       const cap = this.config.maxAnisotropy > 0 ? Math.min(this.config.maxAnisotropy, q.anisotropy) : q.anisotropy;
       this.anisotropyCap = Math.max(1, cap);
@@ -236,11 +257,41 @@ export class TextureCache {
     return changed;
   }
 
+  /**
+   * 保留沒有使用者的貼圖（M7-04）：最多 keepMiB，而且和使用中的合計不超過 budgetMiB。0 = 釋放時立即 dispose。
+   */
+  setKeep(keepMiB: number, budgetMiB = Infinity): void {
+    this.keepBytes = Math.max(0, keepMiB) * 1048576;
+    this.budgetBytes = budgetMiB * 1048576;
+    this.trimKept();
+  }
+
+  private bytesOf(map: ReadonlyMap<string, Entry>): number {
+    let n = 0;
+    for (const e of map.values()) if (e.size > 0) n += entryBytes(e);
+    return n;
+  }
+
+  private trimKept(): void {
+    if (this.kept.size > 0) this.dropKept(Math.min(this.keepBytes, this.budgetBytes - this.bytesOf(this.entries)));
+  }
+
+  /** 從最久沒用的開始丟，直到保留的量 ≤ limit。 */
+  private dropKept(limit: number): void {
+    let total = this.bytesOf(this.kept);
+    for (const [key, e] of this.kept) {
+      if (total <= limit && limit > 0) break;
+      total -= entryBytes(e);
+      this.kept.delete(key);
+      this.disposeEntry(e);
+    }
+  }
+
   private applyAnisotropy(a: number): void {
     const next = Math.max(1, Math.min(a, this.anisotropyCap));
     if (next === this.anisotropy) return;
     this.anisotropy = next;
-    for (const e of this.entries.values()) {
+    for (const e of [...this.entries.values(), ...this.kept.values()]) {
       for (const t of [e.a, e.b]) {
         if (!t) continue;
         t.anisotropy = next;
@@ -249,10 +300,14 @@ export class TextureCache {
     }
   }
 
-  /** 取得（必要時建立）圖樣的貼圖，並記錄使用者。 */
-  acquire(spec: PatternSpec, owner = 'shared', sizeClass: SizeClass = 'env'): PackedTextures {
+  /** 取得（必要時建立）圖樣的貼圖，並記錄使用者。relief = 新建立時一開始就要高度圖（不必先生成一次沒有高度圖的）。 */
+  acquire(spec: PatternSpec, owner = 'shared', sizeClass: SizeClass = 'env', relief = false): PackedTextures {
     const key = `${sizeClass}|${specKey(spec)}`;
     let e = this.entries.get(key);
+    if (!e && (e = this.kept.get(key))) {
+      this.kept.delete(key);
+      this.entries.set(key, e);
+    }
     if (!e) {
       const detail = spec.kind === 'detail';
       const a = makeDataTexture(new Uint8Array(detail ? NEUTRAL_DETAIL : NEUTRAL_A), 1, detail ? THREE.NoColorSpace : THREE.SRGBColorSpace, this.anisotropy);
@@ -271,7 +326,7 @@ export class TextureCache {
         owners: new Set(),
         want: 0,
         h: null,
-        relief: false,
+        relief,
         disposed: false,
       };
       this.entries.set(key, e);
@@ -315,11 +370,14 @@ export class TextureCache {
       if (only && e !== only) continue;
       if (!e.owners.delete(owner)) continue;
       if (e.owners.size === 0) {
-        this.disposeEntry(e);
         this.entries.delete(key);
+        // 已經生成好的先留著；還在生成的直接丟（結果回來時 disposed）。
+        if (this.keepBytes > 0 && e.size > 0 && !e.pending) this.kept.set(key, e);
+        else this.disposeEntry(e);
         n++;
       }
     }
+    if (n > 0) this.trimKept();
     return n;
   }
 
@@ -373,6 +431,7 @@ export class TextureCache {
       }
       e.size = r.size;
       e.hasGlow = r.hasGlow;
+      this.trimKept();
     };
     const finish = (): void => {
       this.inFlight--;
@@ -415,21 +474,17 @@ export class TextureCache {
     let bytes = 0;
     for (const e of this.entries.values()) {
       if (e.size <= 0) continue;
-      const n = e.b ? 2 : 1;
-      textures += n;
-      bytes += n * textureBytes(e.size);
-      // 高度圖：邊長一半、單通道 = 一張的 1 / 16。
-      if (e.h) {
-        textures++;
-        bytes += textureBytes(e.size) / 16;
-      }
+      textures += (e.b ? 2 : 1) + (e.h ? 1 : 0);
+      bytes += entryBytes(e);
     }
+    const kept = this.bytesOf(this.kept);
     const jobs = this.jobs;
     return {
       textures,
       patterns: this.entries.size,
       bytes: Math.round(bytes),
       mib: +(bytes / 1048576).toFixed(2),
+      keptMiB: +(kept / 1048576).toFixed(2),
       sizes: { ...this.sizes },
       anisotropy: this.anisotropy,
       generated: this.generated,
@@ -471,6 +526,7 @@ export class TextureCache {
   }
 
   dispose(): void {
+    this.dropKept(0);
     for (const e of this.entries.values()) this.disposeEntry(e);
     this.entries.clear();
   }

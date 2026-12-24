@@ -5,7 +5,7 @@
 // - 整張地圖下方一個 killVolume（最低的房間地面 − killDepth）。
 // - M4-05：Boss 大門外接上 M3-04 的競技場（world/levels/BossArena.ts 的 missionArena；坑裡另一個 killVolume）。
 // - 生態區：biome 欄位與整張地圖範圍（含 Boss 預留空間）的遠景。
-import type { Checkpoint, KillVolume, LevelData, LevelLabel, LevelPrimitive, LightGap, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
+import type { Checkpoint, DecorItem, KillVolume, LevelData, LevelLabel, LevelPrimitive, LightGap, NavLink, SpawnPoint, Zone } from '@/world/LevelData';
 import {
   ROOM_KIT_CONFIG,
   connectorSeal,
@@ -15,6 +15,7 @@ import {
   type TrainLine,
 } from '@/world/rooms/RoomFormat';
 import { biomeOf } from '@/world/rooms/biomes';
+import { decorClashes } from '@/world/ruins/rules';
 import { transformIce, transformVent, type IceZone, type VentMarker } from '@/hazards/roomHazards';
 import { collectForgeHazards, type BeltZone, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
 import { GardenHazardCollector, type MoverMarker, type SporeCloud, type VineMarker } from '@/hazards/gardenHazards';
@@ -59,6 +60,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   const navLinks: NavLink[] = [];
   const trainLines: TrainLine[] = [];
   const lightGaps: LightGap[] = [];
+  const decor: DecorItem[] = [];
   const iceZones: IceZone[] = [];
   const vents: VentMarker[] = [];
   const forge = { moltenZones: [] as MoltenZone[], belts: [] as BeltZone[], presses: [] as PressMarker[] };
@@ -89,6 +91,11 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     labels.push(...placed.labels);
     navLinks.push(...(placed.navLinks ?? []));
     lightGaps.push(...(placed.lightGaps ?? []));
+    // M7-04：伸進別間房（或 Boss 競技場預留的空間）的構件略過；相鄰關係在這裡才知道。
+    if (placed.decor) {
+      const others = [...layout.rooms.filter((q) => q !== r).map((q) => q.bounds), layout.bossReserve];
+      for (const d of placed.decor) if (!decorClashes(d, others)) decor.push(d);
+    }
     for (const tl of m.trainLines ?? []) trainLines.push({ ...tl, id: `${prefix}${tl.id}`, a: transformPoint(tl.a, r.transform), b: transformPoint(tl.b, r.transform) });
     for (const z of m.iceZones ?? []) iceZones.push(transformIce(z, r.transform, prefix));
     for (const v of m.vents ?? []) vents.push(transformVent(v, r.transform, prefix));
@@ -134,6 +141,7 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     trainLines,
   };
   if (lightGaps.length > 0) data.lightGaps = lightGaps;
+  if (decor.length > 0) data.decor = decor;
   if (iceZones.length > 0) data.iceZones = iceZones;
   if (vents.length > 0) data.vents = vents;
   if (forge.moltenZones.length > 0) data.moltenZones = forge.moltenZones;

@@ -1,6 +1,6 @@
 // 房間模組的鏡像（M6-04）：左右對調（x → −x）的副本。牆、門、標記、機關、導航連結與裝飾網格一起鏡射，看板的字不反轉。
 // 鏡像沿用同一套驗證規則；生成器把它當成同一個房型（baseRoomId），同一張地圖不會同時出現原版與鏡像。
-import type { LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
+import type { DecorItem, LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
 import type { ConnectorDir, RoomModule } from '@/world/rooms/RoomFormat';
 
 export const MIRROR_SUFFIX = '~m';
@@ -40,6 +40,12 @@ export function mirrorPrimitive(p: LevelPrimitive): LevelPrimitive {
   return out;
 }
 
+/** 鏡射遺跡構件（M7-04）：位置與旋轉同上，形狀由 mirror 旗標左右對調（RuinDecor 會讓字形維持正向）。 */
+export function mirrorDecor(d: DecorItem): DecorItem {
+  const { mirror, ...rest } = d;
+  return { ...rest, pos: flip(d.pos), ...(d.rot ? { rot: [d.rot[0], neg(d.rot[1]), neg(d.rot[2])] as Vec3Tuple } : {}), ...(mirror ? {} : { mirror: true }) };
+}
+
 export function mirrorModule(m: RoomModule): RoomModule {
   const at = <T extends { pos: Vec3Tuple }>(list: readonly T[]): T[] => list.map((x) => ({ ...x, pos: flip(x.pos) }));
   const facing = <T extends { pos: Vec3Tuple; yaw: number }>(list: readonly T[]): T[] => list.map((x) => ({ ...x, pos: flip(x.pos), yaw: neg(x.yaw) }));
@@ -61,6 +67,7 @@ export function mirrorModule(m: RoomModule): RoomModule {
     wallRunSurfaces: m.wallRunSurfaces.map((w) => ({ ...w, a: flip(w.a), b: flip(w.b) })),
   };
   if (m.lightGaps) out.lightGaps = at(m.lightGaps).map((g) => ({ ...g, ...(g.yaw ? { yaw: neg(g.yaw) } : {}) }));
+  if (m.decor) out.decor = m.decor.map(mirrorDecor);
   if (m.trainLines) out.trainLines = m.trainLines.map((t) => ({ ...t, a: flip(t.a), b: flip(t.b) }));
   if (m.iceZones) out.iceZones = at(m.iceZones);
   if (m.vents) out.vents = at(m.vents).map((v) => ({ ...v, dir: flip(v.dir) }));

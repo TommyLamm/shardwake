@@ -8,11 +8,14 @@
 // - 生成以 generator 函式逐列 yield（generatePatternSteps），主執行緒備援可以分批執行、不產生長任務；
 //   Worker 與 generatePattern() 用同一個 generator 跑到底，像素完全相同。
 // - 標誌字樣（編號、警示標語、廠商標記）用內建 5 × 7 點陣字型（純資料），不需要 Canvas 與字型，Worker 內也能生成。
+// - 浮雕（M7-04）：relief（晶紋帶、隊伍、星圖、甲片、根脈、霜紋）在 reliefPatterns.ts。
 // - 建築表面（M6-03）：slab（大小不一的石材與裝甲板）與 facade（石造樓面）在 archPatterns.ts。
 import { facadePixels, slabPixels, type FacadePattern, type SlabPattern } from '@/world/archPatterns';
+import { reliefBump, reliefPixels, type ReliefPattern } from '@/world/reliefPatterns';
 import { GREYBOX_CONFIG, makeGridPixels, type GreyboxConfig } from '@/world/Greybox';
 
 export type { FacadePattern, SlabPattern } from '@/world/archPatterns';
+export type { ReliefPattern } from '@/world/reliefPatterns';
 
 /** 預設 tile 尺寸（m；與 LevelBuilder 的世界 UV 相同）。 */
 export const DEFAULT_TILE_METERS = GREYBOX_CONFIG.tileMeters;
@@ -197,6 +200,8 @@ export interface PipesPattern {
 /** 混凝土與裂紋地面（M4-01，給錨點站與晴空市區）：雜訊、氣孔、裂紋、伸縮縫；可加速度感格線與 tile 邊界發光線。 */
 export interface ConcretePattern {
   kind: 'concrete';
+  /** 沒有細節可看，貼圖邊長減半就夠（M7-04）。 */
+  half?: boolean;
   base: number;
   variation: number;
   noise: number;
@@ -270,7 +275,8 @@ export type PatternSpec =
   | DetailPattern
   | GunPattern
   | FacadePattern
-  | SlabPattern;
+  | SlabPattern
+  | ReliefPattern;
 
 export type PatternKind = PatternSpec['kind'];
 
@@ -1254,6 +1260,10 @@ export function* generatePatternSteps(spec: PatternSpec, size: number, tileMeter
     case 'slab':
       yield* slabPixels(spec, layerWriter(L));
       bump = spec.bump;
+      break;
+    case 'relief':
+      yield* reliefPixels(spec, layerWriter(L));
+      bump = reliefBump(spec);
       break;
     case 'detail':
       throw new Error('detail 圖樣只有打包格式（generatePacked）');

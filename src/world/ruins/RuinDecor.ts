@@ -1,0 +1,274 @@
+// 遺跡構件的繪製（M7-04）：把關卡的 decor 收集成批次。
+// - 每 64 m 一個區塊，各自做視錐剔除；同一區塊裡同一種、同參數、同種子出現 3 次以上用 InstancedMesh，其餘依材質合併成一個網格。
+// - 材質由關卡的材質庫提供（owner = 關卡 id，卸載時一起釋放），幾何由這裡釋放。
+// - 畫質：decorDensity（小飾件放幾成、散布物的數量）、statueDetail（巨像與構件的細節級別）。改變時整批重建（不在遊玩中切換）。
+// - 沒有碰撞、不進導航；資料與 primitives 分開。
+import * as THREE from 'three';
+import { hashSeed } from '@/core/Rng';
+import type { QualityPreset } from '@/core/quality';
+import type { LevelVisuals } from '@/world/Greybox';
+import { degToRad, type DecorItem, type LevelData, type LightGap, type Vec3Tuple } from '@/world/LevelData';
+import { ruinDef, ruinGaps, ruinPiece, type RuinQuality } from '@/world/ruins/catalog';
+import type { BakedPart, Box } from '@/world/ruins/mesh';
+import { ruinTheme } from '@/world/ruins/themes';
+
+export const RUIN_DECOR_CONFIG = {
+  /** 區塊邊長（m）。 */
+  chunk: 64,
+  /** 同一件出現幾次以上改用實例化。 */
+  instanceMin: 3,
+};
+
+/** 目前的畫質（main.ts 在套用畫質時設定；測試與工具可直接改）。 */
+export const RUIN_QUALITY: RuinQuality = { detail: 1, density: 1 };
+
+/** 套用畫質；回傳有沒有改變（要重建目前關卡的構件）。 */
+export function setRuinQuality(q: Pick<QualityPreset, 'decorDensity' | 'statueDetail'>): boolean {
+  const detail = Math.min(2, Math.max(0, Math.round(q.statueDetail))) as RuinQuality['detail'];
+  const density = Math.max(0, q.decorDensity);
+  if (detail === RUIN_QUALITY.detail && density === RUIN_QUALITY.density) return false;
+  RUIN_QUALITY.detail = detail;
+  RUIN_QUALITY.density = density;
+  return true;
+}
+
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _v = new THREE.Vector3();
+
+export function decorMatrix(d: Pick<DecorItem, 'pos' | 'rot' | 'scale'>, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const r = d.rot ?? [0, 0, 0];
+  _q.setFromEuler(_e.set(degToRad(r[0]), degToRad(r[1]), degToRad(r[2]), 'YXZ'));
+  return out.compose(_p.set(...d.pos), _q, _s.setScalar(d.scale ?? 1));
+}
+
+/** 這個密度下要不要放（小飾件依位置決定順位，畫質越低放越少；同一間房每次相同）。 */
+export function decorKept(d: DecorItem, density: number): boolean {
+  if (!d.minor || density >= 1) return true;
+  const rank = (hashSeed(`${d.kind}:${d.pos.map((v) => v.toFixed(2)).join(',')}`) % 1000) / 1000;
+  return rank < density;
+}
+
+/** 構件的透光開口（世界座標；M7-03 的光束面片）。 */
+export function decorGaps(items: readonly DecorItem[] | undefined): LightGap[] {
+  const out: LightGap[] = [];
+  for (const d of items ?? []) {
+    for (const g of ruinGaps(d)) {
+      const m = decorMatrix(d);
+      _v.set(...g.pos).applyMatrix4(m);
+      const s = d.scale ?? 1;
+      out.push({
+        ...g,
+        pos: [_v.x, _v.y, _v.z] as Vec3Tuple,
+        size: [g.size[0] * s, g.size[1] * s],
+        yaw: (g.yaw ?? 0) + (d.rot?.[1] ?? 0),
+        length: d.beam?.length ?? (g.length ?? 12) * s,
+        strength: (g.strength ?? 1) * (d.beam?.strength ?? 1),
+      });
+    }
+  }
+  return out;
+}
+
+/** 大型構件的近似方塊（世界座標；環境光遮蔽用）。 */
+export interface DecorSolid {
+  box: Box;
+  matrix: THREE.Matrix4;
+}
+
+export function decorSolids(data: Pick<LevelData, 'decor' | 'biome'>, quality: RuinQuality = RUIN_QUALITY): DecorSolid[] {
+  const out: DecorSolid[] = [];
+  for (const d of data.decor ?? []) {
+    if (d.minor) continue;
+    const { solids } = ruinPiece(d, quality, data.biome);
+    if (solids.length === 0) continue;
+    const matrix = decorMatrix(d);
+    for (const box of solids) out.push({ box, matrix });
+  }
+  return out;
+}
+
+export interface RuinDecorStats {
+  items: number;
+  triangles: number;
+  /** 畫出來的網格數（實例化的算一個）。 */
+  meshes: number;
+  instanced: number;
+  chunks: number;
+  ms: number;
+}
+
+interface Batch {
+  matrix: THREE.Matrix4;
+  part: BakedPart;
+}
+
+export class RuinDecor {
+  readonly root = new THREE.Group();
+  stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
+  private readonly geometries: THREE.BufferGeometry[] = [];
+
+  constructor(
+    private readonly data: Pick<LevelData, 'id' | 'biome' | 'decor'>,
+    private readonly visuals: LevelVisuals,
+  ) {
+    this.root.name = `level:${data.id}:decor`;
+    this.rebuild();
+  }
+
+  /** 依目前的畫質重新建立。 */
+  rebuild(): void {
+    const t0 = performance.now();
+    this.clear();
+    const { chunk, instanceMin } = RUIN_DECOR_CONFIG;
+    const chunks = new Map<string, DecorItem[]>();
+    const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
+    for (const d of this.data.decor ?? []) {
+      if (!decorKept(d, RUIN_QUALITY.density)) continue;
+      const key = `${Math.floor(d.pos[0] / chunk)},${Math.floor(d.pos[2] / chunk)}`;
+      (chunks.get(key) ?? chunks.set(key, []).get(key)!).push(d);
+      stats.items++;
+    }
+    stats.chunks = chunks.size;
+    for (const [name, items] of chunks) {
+      const byPiece = new Map<string, DecorItem[]>();
+      for (const d of items) {
+        const { key } = ruinPiece(d, RUIN_QUALITY, this.data.biome);
+        (byPiece.get(key) ?? byPiece.set(key, []).get(key)!).push(d);
+      }
+      const merge = new Map<string, Batch[]>();
+      for (const list of byPiece.values()) {
+        const first = list[0]!;
+        const piece = ruinPiece(first, RUIN_QUALITY, this.data.biome);
+        const slots = ruinTheme(first.theme ?? this.data.biome).slots;
+        stats.triangles += piece.triangles * list.length;
+        for (const part of piece.parts) {
+          const id = slots[part.slot];
+          // 發光的燈不受光、面數少，一律合併（不必多一個實例化的著色器程式）。
+          if (list.length >= instanceMin && part.slot !== 'lamp') {
+            const mesh = new THREE.InstancedMesh(this.geometry([{ part, matrix: IDENTITY }]), this.visuals.material(id, this.data.id), list.length);
+            list.forEach((d, i) => mesh.setMatrixAt(i, decorMatrix(d)));
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.computeBoundingSphere();
+            this.add(mesh, id, name);
+            stats.instanced++;
+          } else {
+            const batch = merge.get(id) ?? merge.set(id, []).get(id)!;
+            for (const d of list) batch.push({ part, matrix: decorMatrix(d) });
+          }
+        }
+      }
+      for (const [id, batch] of merge) this.add(new THREE.Mesh(this.geometry(batch), this.visuals.material(id, this.data.id)), id, name);
+    }
+    stats.meshes = this.root.children.length;
+    stats.ms = +(performance.now() - t0).toFixed(1);
+    this.stats = stats;
+    this.root.updateMatrixWorld(true);
+  }
+
+  private add(mesh: THREE.Mesh, id: string, chunk: string): void {
+    mesh.name = `level:${this.data.id}:decor:${id}:${chunk}`;
+    const shadow = this.visuals.shadowFlags?.(id);
+    mesh.castShadow = shadow?.cast ?? false;
+    mesh.receiveShadow = shadow?.receive ?? false;
+    mesh.matrixAutoUpdate = false;
+    this.root.add(mesh);
+  }
+
+  /** 合併一批（位置換成世界座標；貼圖座標換成關卡的 UV 單位）。 */
+  private geometry(batch: readonly Batch[]): THREE.BufferGeometry {
+    let nv = 0;
+    let ni = 0;
+    for (const { part } of batch) {
+      nv += part.position.length / 3;
+      ni += part.index.length;
+    }
+    const position = new Float32Array(nv * 3);
+    const normal = new Float32Array(nv * 3);
+    const uv = new Float32Array(nv * 2);
+    const swBox = new Float32Array(nv * 3);
+    const swHalf = new Float32Array(nv * 3);
+    const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    const k = 1 / this.visuals.uvTileMeters;
+    let v = 0;
+    let q = 0;
+    const nm = new THREE.Matrix3();
+    for (const { part, matrix } of batch) {
+      const n = part.position.length / 3;
+      const e = matrix.elements;
+      nm.getNormalMatrix(matrix);
+      const g = nm.elements;
+      for (let i = 0; i < n; i++) {
+        const x = part.position[i * 3]!;
+        const y = part.position[i * 3 + 1]!;
+        const z = part.position[i * 3 + 2]!;
+        const o = (v + i) * 3;
+        position[o] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+        position[o + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+        position[o + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+        const nx = part.normal[i * 3]!;
+        const ny = part.normal[i * 3 + 1]!;
+        const nz = part.normal[i * 3 + 2]!;
+        const ax = g[0]! * nx + g[3]! * ny + g[6]! * nz;
+        const ay = g[1]! * nx + g[4]! * ny + g[7]! * nz;
+        const az = g[2]! * nx + g[5]! * ny + g[8]! * nz;
+        const l = Math.hypot(ax, ay, az) || 1;
+        normal[o] = ax / l;
+        normal[o + 1] = ay / l;
+        normal[o + 2] = az / l;
+        uv[(v + i) * 2] = part.uv[i * 2]! * k;
+        uv[(v + i) * 2 + 1] = part.uv[i * 2 + 1]! * k;
+      }
+      swBox.set(part.swBox, v * 3);
+      swHalf.set(part.swHalf, v * 3);
+      for (let i = 0; i < part.index.length; i++) index[q + i] = part.index[i]! + v;
+      v += n;
+      q += part.index.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('swBox', new THREE.BufferAttribute(swBox, 3));
+    geo.setAttribute('swHalf', new THREE.BufferAttribute(swHalf, 3));
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    this.geometries.push(geo);
+    return geo;
+  }
+
+  private clear(): void {
+    for (const c of this.root.children) if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose();
+    this.root.clear();
+    for (const g of this.geometries) g.dispose();
+    this.geometries.length = 0;
+  }
+
+  dispose(): void {
+    this.clear();
+    this.root.removeFromParent();
+  }
+}
+
+const IDENTITY = new THREE.Matrix4();
+
+/** 目錄裡有沒有這一種（關卡資料驗證用）。 */
+export function checkDecorKinds(items: readonly DecorItem[] | undefined): string[] {
+  const errors: string[] = [];
+  items?.forEach((d, i) => {
+    try {
+      const def = ruinDef(d.kind);
+      for (const [k, v] of Object.entries(d.params ?? {})) {
+        if (!(k in def.defaults)) errors.push(`decor[${i}]（${d.kind}）：沒有參數「${k}」`);
+        const opts = def.options?.[k];
+        if (opts && !opts.includes(String(v))) errors.push(`decor[${i}]（${d.kind}）：${k} 不可以是「${String(v)}」`);
+      }
+    } catch {
+      errors.push(`decor[${i}]：未知的構件「${d.kind}」`);
+    }
+  });
+  return errors;
+}

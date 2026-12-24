@@ -10,6 +10,7 @@ import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 import type { LevelVisuals } from '@/world/Greybox';
+import { RuinDecor } from '@/world/ruins/RuinDecor';
 import type { MaterialTable } from '@/world/MaterialDefs';
 import { buildLevel, type LevelBuild } from '@/world/LevelBuilder';
 import {
@@ -58,6 +59,7 @@ export class DataLevel implements Level {
   readonly id: string;
   readonly name: string;
   private _build: LevelBuild | null = null;
+  private _decor: RuinDecor | null = null;
   private ctx: LevelContext | null = null;
   private currentZone: Zone | null = null;
 
@@ -69,6 +71,11 @@ export class DataLevel implements Level {
   /** 建構結果（碰撞體、網格、統計）；尚未建構時為 null。 */
   get built(): LevelBuild | null {
     return this._build;
+  }
+
+  /** 遺跡構件（M7-04）；關卡沒有 decor 時為 null。 */
+  get decor(): RuinDecor | null {
+    return this._decor;
   }
 
   /** 追蹤對象目前所在的區域。 */
@@ -85,10 +92,16 @@ export class DataLevel implements Level {
       materials: ctx.materials,
     });
     ctx.root.add(this._build.root);
+    if (ctx.visuals && this.data.decor && this.data.decor.length > 0) {
+      this._decor = new RuinDecor(this.data, ctx.visuals);
+      this._build.root.add(this._decor.root);
+    }
     this.currentZone = null;
   }
 
   dispose(): void {
+    this._decor?.dispose();
+    this._decor = null;
     this._build?.dispose();
     this._build = null;
     this.ctx = null;

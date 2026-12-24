@@ -235,7 +235,11 @@ if ( swUv.x > 0.5 ) {
 `;
 
 const VERTEX_POS = /* glsl */ `
-vSwPos = swUv.x > 0.5 ? position : ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+vec4 swWorld = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  swWorld = instanceMatrix * swWorld;
+#endif
+vSwPos = swUv.x > 0.5 ? position : ( modelMatrix * swWorld ).xyz;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `

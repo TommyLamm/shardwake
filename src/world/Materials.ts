@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { QualityPreset } from '@/core/quality';
+import { roleHex, ROLE_PALETTE } from '@/fx/language/VisualLanguage';
 import type { LevelVisuals } from '@/world/Greybox';
 import {
   applyHoloUniforms,
@@ -52,8 +53,9 @@ import {
   type SurfaceVariant,
 } from '@/world/SurfaceShader';
 import { buildOcclusionVolume, OCCLUSION_CONFIG, sampleOpenness, type OcclusionVolume } from '@/world/OcclusionVolume';
-import { patternTile } from '@/world/patterns';
-import { checkTextureBudget, TEXTURE_CONFIG, TextureCache, type PackedTextures, type TextureConfig, type TextureStats } from '@/world/Textures';
+import { decorSolids } from '@/world/ruins/RuinDecor';
+import { patternTile, type PatternSpec } from '@/world/patterns';
+import { checkTextureBudget, sizeClassOf, TEXTURE_CONFIG, TextureCache, type PackedTextures, type TextureConfig, type TextureStats } from '@/world/Textures';
 
 export interface EnvironmentConfig {
   /** scene.environmentIntensity（環境反射整體強度）。 */
@@ -151,6 +153,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   private variant: SurfaceVariant = 'full';
   private budgetMiB = 512;
   private time = 0;
+  private roleVersion = ROLE_PALETTE.version;
   private glowScaleValue = 1;
   private aoTexture: THREE.Data3DTexture | null = null;
   private reliefOn = false;
@@ -245,7 +248,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     this.aoTexture?.dispose();
     this.aoTexture = null;
     const blocks = (id: string): boolean => (this.table[id]?.kind ?? 'standard') === 'standard' && this.table[id]?.castShadow !== false;
-    const v = data ? buildOcclusionVolume(data.primitives, blocks) : null;
+    const v = data ? buildOcclusionVolume(data.primitives, blocks, OCCLUSION_CONFIG, decorSolids(data)) : null;
     this.aoVolume = v;
     if (!v) {
       SURFACE_SHARED.swAo.value.x = 0;
@@ -296,10 +299,10 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     s.metalness = def?.metalness ?? MATERIAL_DEFAULTS.metalness;
     s.envMapIntensity = def?.envIntensity ?? MATERIAL_DEFAULTS.envIntensity;
     // 圖樣：規格改變（調參面板、色調檔）時取得新的貼圖、釋放舊的。
-    const spec = def?.pattern ? PATTERNS[def.pattern as PatternId] : undefined;
+    const spec: PatternSpec | undefined = def?.pattern ? PATTERNS[def.pattern as PatternId] : undefined;
     const owner = `mat:${id}`;
     if (spec) {
-      const tex = this.textures.acquire(spec, owner, 'env');
+      const tex = this.textures.acquire(spec, owner, sizeClassOf(spec), this.reliefOn && (def?.relief ?? 0) > 0);
       if (e.tex && e.tex !== tex) this.textures.release(owner, e.tex);
       e.tex = tex;
     } else if (e.tex) {
@@ -313,7 +316,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     s.emissiveMap = null;
     const ns = def?.normalScale ?? MATERIAL_DEFAULTS.normalScale;
     s.normalScale.set(ns, ns);
-    const emissive = def?.emissive;
+    const emissive = def?.emissiveRole ? roleHex(def.emissiveRole) : def?.emissive;
     if (emissive !== undefined) {
       s.emissive.setHex(emissive);
       // 表面著色器乘上貼圖的發光遮罩（沒有發光像素的圖樣自然不發光）。沒有圖樣時整面發光。
@@ -391,6 +394,8 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
    */
   applyQuality(q: Pick<QualityPreset, 'textureSize' | 'detailSize' | 'objectTextureSize' | 'anisotropy' | 'detailLayer' | 'textureBudgetMiB'> & Partial<Pick<QualityPreset, 'reliefDepth'>>): boolean {
     this.budgetMiB = q.textureBudgetMiB;
+    // 沒有使用者的貼圖留一部分（M7-04）：回到去過的生態區不必重新生成。
+    this.textures.setKeep(q.textureBudgetMiB * (this.textures.config.keepRatio ?? 0), q.textureBudgetMiB);
     let changed = this.textures.setQuality({ env: q.textureSize, detail: q.detailSize, object: q.objectTextureSize, anisotropy: q.anisotropy });
     if (q.reliefDepth !== undefined && q.reliefDepth !== this.reliefOn) {
       this.reliefOn = q.reliefDepth;
@@ -435,6 +440,11 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   /** 每畫面更新全息看板與表面著色器的共用 uniform（dt 為秒）。 */
   update(dt: number): void {
     this.time += Math.max(0, dt);
+    // 色盲模式改寫了角色色：發光晶紋跟著換。
+    if (ROLE_PALETTE.version !== this.roleVersion) {
+      this.roleVersion = ROLE_PALETTE.version;
+      for (const [id, e] of this.materials) if (this.table[id]?.emissiveRole) this.applyDef(id, e, this.table[id]);
+    }
     SURFACE_SHARED.swTime.value = this.time % 3600;
     applyHoloUniforms(this.holoUniforms, this.holo, this.time, this.glowScaleValue);
   }

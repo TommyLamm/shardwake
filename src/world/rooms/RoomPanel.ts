@@ -12,6 +12,7 @@ import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import { SKY_CITY_LOOK } from '@/world/LookProfile';
 import { ROOM_KIT_CONFIG, dirVector, validateRoomModule, type RoomModule } from '@/world/rooms/RoomFormat';
 import { RoomLevel } from '@/world/rooms/RoomLevel';
+import { validateDecor } from '@/world/ruins/rules';
 import { SKY_CITY_AMBIENCE, SKY_CITY_TRAINS } from '@/world/rooms/biomes';
 import { SKY_CITY_BACKDROP } from '@/world/rooms/skyCity/backdrop';
 import { ALL_ROOM_IDS, buildBiomeRoom, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms';
@@ -59,7 +60,10 @@ export function buildRoom(id: string): RoomModule {
 
 /** 預覽關卡（模組 + 封口 + 遠景）。 */
 export function createRoomLevel(id: string, state: Pick<RoomPreviewState, 'seals' | 'backdrop'> = ROOM_PREVIEW): RoomLevel {
-  return new RoomLevel(buildRoom(id), { seals: state.seals, backdrop: state.backdrop });
+  const room = buildRoom(id);
+  // 預覽是開發用的：構件違反放置規則就在主控台報錯（測試也會檢查所有房間）。
+  for (const e of validateDecor(room)) console.error(`[shardwake] ${id} ${e}`);
+  return new RoomLevel(room, { seals: state.seals, backdrop: state.backdrop });
 }
 
 // ── 疊加顯示（線段 + 文字）───────────────────────────────

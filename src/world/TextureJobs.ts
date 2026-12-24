@@ -1,6 +1,7 @@
 // 程序貼圖的生成排程（M4-01）：優先在 Web Worker 生成（不阻塞主執行緒），Worker 不可用或失敗時退回主執行緒分批生成。
 // - Worker：Vite 打包成 assets/ 下的獨立檔案、以相對路徑載入；像素以可轉移的 ArrayBuffer 傳回（不使用 SharedArrayBuffer）。
-//   小型 Worker 池（預設 CPU 執行緒數 − 1，最多 4 個）：工作交給進行中最少的 Worker，1024 px 的整組貼圖平行生成。
+//   小型 Worker 池（預設 CPU 執行緒數 − 1，最多 6 個）：每個 Worker 一次做一件，做完再領最費時的下一件（M7-04），
+//   整組貼圖平行生成、最後不會只剩一個 Worker 在忙。
 // - 主執行緒備援：同一個 generator（patterns.ts 的 generatePackedSteps）每次最多跑 sliceMs 毫秒就讓出主執行緒，
 //   不產生超過 50 ms 的長任務；結果與 Worker 逐位元相同（同一份純函式）。
 // - 統計：生成次數、累計與最長生成時間、主執行緒上最長的連續區段（maxSliceMs）。
@@ -27,7 +28,7 @@ export interface TextureJobsConfig {
 export const TEXTURE_JOBS_CONFIG: TextureJobsConfig = {
   useWorker: true,
   sliceMs: 8,
-  maxWorkers: 4,
+  maxWorkers: 6,
 };
 
 /** Worker 池大小：min(上限, CPU 執行緒數 − 1)，至少 1。 */
@@ -65,15 +66,20 @@ export function createTextureWorker(): Worker | null {
 
 interface Pending {
   req: TextureJobRequest;
-  slot: WorkerSlot;
+  /** 正在做的 Worker（還在排隊時為 null）。 */
+  slot: WorkerSlot | null;
   resolve: (r: GenerationResult) => void;
   reject: (err: Error) => void;
 }
 
 interface WorkerSlot {
   worker: Worker;
-  busy: number;
+  busy: boolean;
 }
+
+/** 各種圖樣的相對成本（2026-12-24 實測每像素的時間，slab = 1；沒列的約 0.5）。只影響排隊順序。 */
+const COST: Readonly<Partial<Record<PatternSpec['kind'], number>>> = { slab: 1, facade: 1, concrete: 0.8, worn: 0.7, relief: 0.8 };
+const costOf = (r: Readonly<TextureJobRequest>): number => r.size * r.size * (COST[r.spec.kind] ?? 0.5);
 
 export class TextureJobs {
   /** 目前的生成方式（Worker 失敗後改為 main）。 */
@@ -98,19 +104,10 @@ export class TextureJobs {
     const req: TextureJobRequest = { id: this.nextId++, spec: JSON.parse(JSON.stringify(spec)) as PatternSpec, size, tileMeters, relief };
     this.stats.jobs++;
     if (this.mode === 'worker' && this.config.useWorker) {
-      const slot = this.pickWorker();
-      if (slot) {
+      if (this.ensureWorkers()) {
         return new Promise((resolve, reject) => {
-          this.pending.set(req.id, { req, slot, resolve, reject });
-          slot.busy++;
-          try {
-            slot.worker.postMessage(req);
-          } catch (err) {
-            this.pending.delete(req.id);
-            slot.busy--;
-            this.fallback(err);
-            this.onMain(req).then(resolve, reject);
-          }
+          this.pending.set(req.id, { req, slot: null, resolve, reject });
+          this.dispatch();
         });
       }
     }
@@ -149,38 +146,54 @@ export class TextureJobs {
     this.pending.clear();
   }
 
-  /** 進行中最少的 Worker（第一次呼叫時建立整個池；一個都建立不了時退回主執行緒）。 */
-  private pickWorker(): WorkerSlot | null {
-    if (!this.workers) {
-      const n = workerPoolSize(this.config.maxWorkers, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
-      const slots: WorkerSlot[] = [];
-      for (let i = 0; i < n; i++) {
-        const w = this.makeWorker();
-        if (!w) break;
-        w.onmessage = (e: MessageEvent<TextureJobReply>) => this.onReply(e.data);
-        w.onerror = (e: ErrorEvent) => {
-          e.preventDefault?.();
-          this.fallback(new Error(e.message || 'Worker 錯誤'));
-        };
-        w.onmessageerror = () => this.fallback(new Error('Worker 訊息錯誤'));
-        slots.push({ worker: w, busy: 0 });
-      }
-      if (slots.length === 0) {
-        this.fallback(new Error('Worker 不可用'));
-        return null;
-      }
-      this.workers = slots;
+  /** 第一次呼叫時建立整個池；一個都建立不了時退回主執行緒。 */
+  private ensureWorkers(): boolean {
+    if (this.workers) return true;
+    const n = workerPoolSize(this.config.maxWorkers, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
+    const slots: WorkerSlot[] = [];
+    for (let i = 0; i < n; i++) {
+      const w = this.makeWorker();
+      if (!w) break;
+      w.onmessage = (e: MessageEvent<TextureJobReply>) => this.onReply(e.data);
+      w.onerror = (e: ErrorEvent) => {
+        e.preventDefault?.();
+        this.fallback(new Error(e.message || 'Worker 錯誤'));
+      };
+      w.onmessageerror = () => this.fallback(new Error('Worker 訊息錯誤'));
+      slots.push({ worker: w, busy: false });
     }
-    let best: WorkerSlot | null = null;
-    for (const s of this.workers) if (!best || s.busy < best.busy) best = s;
-    return best;
+    if (slots.length === 0) {
+      this.fallback(new Error('Worker 不可用'));
+      return false;
+    }
+    this.workers = slots;
+    return true;
+  }
+
+  /** 把排隊中最費時的工作交給空閒的 Worker。 */
+  private dispatch(): void {
+    for (const slot of this.workers ?? []) {
+      if (slot.busy) continue;
+      let next: Pending | null = null;
+      for (const p of this.pending.values()) if (!p.slot && (!next || costOf(p.req) > costOf(next.req))) next = p;
+      if (!next) return;
+      next.slot = slot;
+      slot.busy = true;
+      try {
+        slot.worker.postMessage(next.req);
+      } catch (err) {
+        this.fallback(err);
+        return;
+      }
+    }
   }
 
   private onReply(r: TextureJobReply): void {
     const p = this.pending.get(r.id);
     if (!p) return;
     this.pending.delete(r.id);
-    p.slot.busy = Math.max(0, p.slot.busy - 1);
+    if (p.slot) p.slot.busy = false;
+    this.dispatch();
     if (!r.ok) {
       // 圖樣本身的錯誤：主執行緒也會失敗，直接回報。
       p.reject(new Error(r.error));

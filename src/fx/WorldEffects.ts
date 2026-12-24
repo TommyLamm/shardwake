@@ -147,7 +147,7 @@ export class WorldEffects extends Pass {
     this.warm(new THREE.Mesh(FULLSCREEN, this.mBlur), () => this.needsHalf);
     this.warm(new THREE.Mesh(FULLSCREEN, this.mReflection), () => q().reflection > 0);
     this.warm(new THREE.Mesh(FULLSCREEN, this.mComposite), () => this.active);
-    this.warm(new THREE.Mesh(this.beams.mesh.geometry, this.beams.mesh.material), () => q().volumetric === 'beams');
+    this.warm(new THREE.Mesh(this.beams.mesh.geometry, this.beams.mesh.material), () => q().volumetric === 'beams' || q().volumetric === 'raymarch');
     this.warm(new THREE.Mesh(this.distortionField.mesh.geometry, this.distortionField.mesh.material), () => q().distortion > 0);
   }
 
@@ -301,11 +301,13 @@ export class WorldEffects extends Pass {
         this.mBlur.uniforms.tInput!.value = this.halfB!.texture;
         this.full(renderer, this.mBlur, (step.set(0, 1 / a.height), a));
       });
-      if (q.volumetric === 'beams' && beamsOn && this.beams.count > 0) {
+      // 極致也疊上面片（M7-04）：步進的塵粒密度要顧到開闊場景不泛白，在室內累積十幾公尺只有薄薄一層；
+      // 有標記開口的地方由面片補足對比，步進負責真實的遮擋形狀。
+      if (beamsOn && this.beams.count > 0) {
         T('光束', () => {
           const b = this.beams.mesh.material.uniforms;
           (b.uSunRay!.value as THREE.Vector3).copy(lighting.direction);
-          (b.uBeam!.value as THREE.Vector4).set(0.34, c.beamSoftness, this.time, 0);
+          (b.uBeam!.value as THREE.Vector4).set(q.volumetric === 'raymarch' ? 0.3 : 0.34, c.beamSoftness, this.time, 0);
           renderer.setRenderTarget(this.halfA);
           renderer.render(this.beams.scene, camera);
           this.steps++;

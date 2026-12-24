@@ -1,6 +1,6 @@
 // 任務生成的對照雜湊：[版面, 遭遇與寶箱, 關卡的玩法部分, 競技場的玩法部分]。
 // 玩法部分 = 有碰撞的基本體（形狀、位置、旋轉、表面、跑牆與抓鉤旗標）＋ 導航連結、區域、檢查點、墜落區；
-// 不含 id、材質 id、無碰撞裝飾與看板，所以只改美術時雜湊不變（M6-03 以改版前的提交 80c8063 核對過）。
+// 不含 id、材質 id、無碰撞裝飾、看板、光束開口與遺跡構件，所以只改美術時雜湊不變（M6-03 以改版前的提交 80c8063 核對過）。
 import { createHash } from 'node:crypto';
 import { LEVEL_MATERIAL_TABLE } from '@/world/MaterialDefs';
 import type { Mission } from '@/missions/generator';
@@ -8,6 +8,9 @@ import type { Mission } from '@/missions/generator';
 type Json = Record<string, unknown>;
 const TYPES = new Set(['box', 'ramp', 'cylinder', 'trimesh']);
 const r = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null));
+
+/** 純外觀的欄位：看板、光束開口（M7-03）、遺跡構件（M7-04）。 */
+const VISUAL_ONLY = new Set(['labels', 'lightGaps', 'decor']);
 
 /** 遞迴取出玩法部分。 */
 export function gameplayOnly(v: unknown): unknown {
@@ -22,7 +25,7 @@ export function gameplayOnly(v: unknown): unknown {
     return [o.type, r(o.pos), r(o.rot ?? [0, 0, 0]), r(o.size), r(o.thickness), r(o.segments), r(o.vertices), r(o.indices), m?.surface, f.wallRunnable ?? m?.wallRunnable ?? null, f.grappleable ?? m?.grappleable ?? null, f.noNav ?? null];
   }
   const out: Json = {};
-  for (const [k, x] of Object.entries(o)) if (k !== 'labels') out[k] = gameplayOnly(x);
+  for (const [k, x] of Object.entries(o)) if (!VISUAL_ONLY.has(k)) out[k] = gameplayOnly(x);
   return out;
 }
 
