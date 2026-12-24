@@ -6,7 +6,7 @@ import type { RoomModule, TrainLine } from '@/world/rooms/RoomFormat';
 import { VISTA_CONFIG, azimuthOf, routeLines, vistaHeading, vistaMain, type VistaArea, type VistaGate, type VistaSpec } from '@/world/vista/spec';
 
 /** 有巨門（正北）的主角房間：門的方向會對準神像。其他生態區的主角房間（M7-09～M7-11）把模組 id 的開頭加進來即可。 */
-export const VISTA_GATE_ROOMS: readonly string[] = ['city-plaza'];
+export const VISTA_GATE_ROOMS: readonly string[] = ['city-plaza', 'city-entry', 'city-overlook'];
 
 const floorCenter = (b: Box): Vec3Tuple => [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2];
 

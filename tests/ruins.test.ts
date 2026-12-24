@@ -152,10 +152,11 @@ describe('網格品質', () => {
     }
   });
 
-  const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut', 'bay', 'dado', 'portal']);
-  // 箍一定套在柱子或管子外面，內側看不到。
-  it.each(CASES.filter((c) => c.item.kind !== 'hoop'))('$name：從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', ({ item }) => {
-    expect(backfaces(buildRuin(item, q(1)), wall.has(item.kind))).toBeLessThanOrEqual(0.04);
+  const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut', 'bay', 'dado', 'portal', 'starChart', 'waymark', 'runLine', 'frieze', 'vaultDoor', 'guard', 'wallGod']);
+  const onWall = (item: { kind: string; params?: Readonly<Record<string, unknown>> }): boolean => wall.has(item.kind) || item.params?.['relief'] === true;
+  // 箍一定套在柱子或管子外面、盤旋的航跡貼在塔身上，內側看不到。
+  it.each(CASES.filter((c) => c.item.kind !== 'hoop' && c.item.kind !== 'spiral'))('$name：從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', ({ item }) => {
+    expect(backfaces(buildRuin(item, q(1)), onWall(item))).toBeLessThanOrEqual(0.04);
   });
 
   it('鏡像：左右對調、三角形方向正確；晶紋帶的貼圖手性不變，字不會反', () => {

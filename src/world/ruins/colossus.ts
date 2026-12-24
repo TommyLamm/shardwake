@@ -864,6 +864,9 @@ function builder(m: RuinMesh, c: RuinContext, S: number, p: { state: string; det
   return { m, c, S, d, lost: p.state === 'armless', buried: p.state === 'buried', human: p.human, q: (x, y, z) => (d === 0 ? x : d === 1 ? y : z) };
 }
 
+/** 從牆裡走出來的神像（M7-09）：同一份姿態，背後壓平在牆裡；turn = 側身幾度、out = 凸出的比例。 */
+export type WallGodParams = { size: number; turn: number; out: number; detail: number; /** 只有頭與肩（size = 露出來的高度；舉著的東西照舊）。 */ bust: boolean };
+
 export const COLOSSI = [
   defineRuin<ColossusParams>({
     kind: 'colossus',
@@ -907,6 +910,45 @@ export const COLOSSI = [
         humanScale(b, [0.02 * S, 0, 0.115 * S], null, 0, [-0.1, 0.09, 0.16].map((x): V3 => [x * S, 0, 0.17 * S]));
         if (b.d > 0) stairOnly(b, [-0.05 * S, 0, 0.09 * S], clamp(0.05 * S, 1.2, 5));
       }
+    },
+  }),
+  defineRuin<WallGodParams>({
+    kind: 'wallGod',
+    label: '從牆裡走出來的神像',
+    group: 'colossus',
+    // 都掛在近處的牆上：級別 0 是給遠景的剪影，近看頭是空的，所以低畫質也用級別 1。
+    limit: (p, d) => DETAIL_LIMIT[Math.min(Math.max(d, 1), p.detail) as Detail]! + 200,
+    defaults: { size: 24, turn: 0, out: 0.8, detail: 1, bust: false },
+    ranges: { size: [4, 40, 0.5], turn: [-80, 80, 5], out: [0.3, 1, 0.05], detail: [0, 2, 1] },
+    variants: [{ label: '正面', params: {} }, { label: '側身', params: { turn: 40 } }, { label: '頭與肩', params: { size: 13, bust: true } }],
+    bounds: (p) => p.bust ? { min: [-p.size * 1.1, -p.size * 0.2, -0.9], max: [p.size * 1.1, p.size * 1.9, p.size * 1.1 * p.out + 0.6] } : ({ min: [-p.size * 0.46, -p.size * 0.09, -0.9], max: [p.size * 0.46, p.size * 1.03, p.size * 0.42 * p.out + 0.6] }),
+    build: (m, p, c) => {
+      const pose = POSES[c.warden];
+      const [cs, sn] = [Math.cos((p.turn * Math.PI) / 180), Math.sin((p.turn * Math.PI) / 180)];
+      const S = p.bust ? p.size / (pose.crown - pose.cut) : p.size / pose.total;
+      const back = S * 0.4;
+      const cut = p.bust ? pose.cut * S : 0;
+      // 背後的半邊壓進牆裡：只剩牆厚以內的一層。
+      m.warp = ([x, y, z]) => {
+        const zz = -x * sn + z * cs;
+        // 腳下的台座壓成往外斜的圓錐，併進石托（不留能站的平面）。
+        if (p.bust) {
+          // 只留頭與肩：以下的都壓回牆面。
+          y -= cut;
+          if (y < 0) return [(x * cs + z * sn) * 0.6, 0, 0];
+          // 兜帽的頂收成尖的（不留能站的平面）；身體往前傾 14 度，俯視著房間。
+          if (y > p.size * 0.9) y += Math.max(0, p.size * 0.15 - Math.hypot(x, z)) * 0.95;
+          z += y * 0.25;
+          y -= Math.max(0, z) * 0.25;
+        } else if (y < p.size * 0.046) y -= Math.hypot(x, z) * 0.42 * Math.min(1, (0.046 - y / p.size) / 0.01);
+        return [x * cs + z * sn, y, zz < 0 ? (Math.max(zz, -back) / back) * 0.8 : zz * p.out];
+      };
+      const near = { ...c, detail: Math.max(c.detail, 1) as Detail };
+      pose.build(builder(m, near, S, { state: 'whole', detail: p.detail, human: false }));
+      m.warp = null;
+      // 腳下的石托：往下收進牆面。
+      const r = p.size * (p.bust ? 0.42 : 0.17);
+      loft(m, 'stone', [[0.25, 0.06, -0.085], [0.8, 0.5, -0.045], [1, 0.8, -0.02], [1, 0.8, 0], [0.1, 0.1, p.bust ? 0.3 : 0.085]].map(([w, z, y]) => [[-r * w!, y! * p.size, 0], [r * w!, y! * p.size, 0], [r * w! * 0.8, y! * p.size, r * z! * p.out], [-r * w! * 0.8, y! * p.size, r * z! * p.out]] as V3[]), { crease: 25, capA: false });
     },
   }),
   defineRuin<HandParams>({

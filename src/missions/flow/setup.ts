@@ -53,6 +53,8 @@ import { MissionProgress, missionsParticipant, nextBiome } from '@/missions/flow
 import { estimateReward } from '@/missions/flow/rewards';
 import { MissionVisuals } from '@/missions/flow/MissionVisuals';
 import { MissionCompassWidget, MissionObjectiveWidget } from '@/ui/mission/MissionWidgets';
+import { RoomTitleWidget } from '@/ui/mission/RoomTitleWidget';
+import { ruinTheme } from '@/world/ruins/themes';
 
 export interface MissionPlayerPort {
   readonly enabled: boolean;
@@ -391,6 +393,16 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   };
   o.hud.add(new MissionObjectiveWidget(hudOpts));
   o.hud.add(new MissionCompassWidget(hudOpts));
+  // 進入房間的提示（M7-09）：房名與守序者的字形。
+  const roomTitle = o.hud.add(new RoomTitleWidget({
+    room: () => (flow.inProgress && o.player.enabled ? (o.level()?.roomAt(o.player.position)?.index ?? null) : null),
+    title: (index) => {
+      const { biome, layout } = o.level()!.mission;
+      const { moduleId } = layout.rooms[index]!;
+      return { moduleId, name: biomeLibrary(biome).byId.get(moduleId)?.module.name ?? '', warden: ruinTheme(biome).warden };
+    },
+  }));
+  o.bus.on('level:loaded', () => roomTitle.reset());
 
   // ── 調參面板「任務流程」──
   o.panel.bindConfig('任務流程', cfg, MISSION_FLOW_PANEL, { expanded: false });

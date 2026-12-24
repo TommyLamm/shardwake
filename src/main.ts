@@ -2312,7 +2312,8 @@ async function boot(ui: BootUi): Promise<void> {
     timeScale: () => (game.mode === 'playing' ? game.loop.timeScale : 0),
     reduceMotion: () => settings.get('reduceMotion'),
     visible: () => RUIN_QUALITY.detail > 0,
-    onFrame: () => {
+    onFrame: (step) => {
+      if (step > 0) currentDataLevel()?.decor?.animate(step);
       renderFx.world.dust = music.director.state === 'explore' ? 1 : 0.5;
     },
   });

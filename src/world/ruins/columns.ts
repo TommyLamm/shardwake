@@ -19,6 +19,8 @@ export type ColumnParams = {
   breakAt: number;
   /** 下段的鋼夾板與管線。 */
   patched: boolean;
+  /** 托在牆上的柱（底下加一塊往下收的托石；M7-09）。 */
+  corbel: boolean;
 };
 
 export type ShaftRing = (r: number, y: number) => V3[];
@@ -104,7 +106,11 @@ function buildColumn(m: RuinMesh, p: ColumnParams, c: RuinContext): void {
   const broken = p.state !== 'whole';
   const top = broken ? Math.max(baseH + p.dia * 0.5, baseH + (y1 - baseH) * (p.state === 'stump' ? Math.min(0.2, p.breakAt) : p.breakAt)) : y1;
   // 柱礎。
-  boxOf(m, 'stone', [-R * 1.45, 0, -R * 1.45], [R * 1.45, plinth, R * 1.45], { bevel, skip: ['-y'], jitter: bevel * 0.2, rng });
+  if (p.corbel) {
+    const q = (k: number, y: number): V3[] => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]): V3 => [x! * R * k, y, z! * R * k]);
+    loft(m, 'stone', [q(0.35, -p.dia * 0.95), q(0.95, -p.dia * 0.4), q(0.95, -p.dia * 0.3), q(1.45, -p.dia * 0.06), q(1.45, 0.001), q(1, plinth + p.dia * 0.12)], { crease: 20, capB: false });
+  }
+  else boxOf(m, 'stone', [-R * 1.45, 0, -R * 1.45], [R * 1.45, plinth, R * 1.45], { bevel, skip: ['-y'], jitter: bevel * 0.2, rng });
   lathe(m, 'stone', BASE_PROFILE.map(([r, y]) => [r * R, plinth + y * p.dia] as const), 14, { capA: false, capB: false, crease: 40 });
   // 柱身。
   const ring = shaftRing(p.type);
@@ -211,7 +217,7 @@ export const COLUMNS = [
     label: '柱',
     group: 'column',
     limit: () => 700,
-    defaults: { type: 'fluted', state: 'whole', capital: 'theme', height: 10, dia: 1.5, taper: 0.14, breakAt: 0.55, patched: true },
+    defaults: { type: 'fluted', state: 'whole', capital: 'theme', height: 10, dia: 1.5, taper: 0.14, breakAt: 0.55, patched: true, corbel: false },
     options: { type: ['fluted', 'poly', 'cluster'], state: ['whole', 'broken', 'stump'], capital: ['theme', 'ringbearer', 'sleeper', 'smith', 'grower'] },
     ranges: { height: [4, 40, 0.5], dia: [0.6, 6, 0.1], taper: [0, 0.35, 0.01], breakAt: [0.1, 0.95, 0.05] },
     variants: [
@@ -225,7 +231,7 @@ export const COLUMNS = [
     ],
     bounds: (p) => {
       const r = p.dia * 0.84;
-      return { min: [-r, 0, -r], max: [r, p.state === 'whole' ? p.height : p.height * 0.95 + p.dia, r] };
+      return { min: [-r, p.corbel ? -p.dia : 0, -r], max: [r, p.state === 'whole' ? p.height : p.height * 0.95 + p.dia, r] };
     },
     build: buildColumn,
   }),

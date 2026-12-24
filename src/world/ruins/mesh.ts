@@ -164,6 +164,8 @@ export class RuinMesh {
     // 面積太小（邊長 1 mm 以下的碎片）直接略過，網格裡不會有退化三角形。
     const n = cross(sub(b, a), sub(c, a));
     if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 4e-12) return;
+    // 變換後切在地面的細條：兩個角近到會被併成同一個頂點（5e-4 m）的也不要。
+    if (this.warp && Math.min(len(sub(b, a)), len(sub(c, b)), len(sub(a, c))) < 1e-3) return;
     B.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     if (o.uv) B.uv.push(o.uv[0][0], o.uv[0][1], o.uv[1][0], o.uv[1][1], o.uv[2][0], o.uv[2][1]);
     else B.uv.push(NaN, NaN, NaN, NaN, NaN, NaN);

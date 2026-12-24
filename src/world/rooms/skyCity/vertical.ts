@@ -1,6 +1,7 @@
 // 晴空市區（M4-03）：垂直井 ×2（入口在地面、出口高 18 m）。坡道坡度都在 27° 以下（導航 40°、玩家 50°）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
-import { RoomKit, SIGN } from '@/world/rooms/RoomKit';
+import { skyKit } from '@/world/rooms/skyCity/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity/params';
 
 /**
@@ -9,7 +10,7 @@ import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity/params';
  */
 export function cityAtrium(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-atrium'];
-  const k = new RoomKit('city-atrium', p.size, cfg);
+  const k = skyKit('city-atrium', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('e', 'E', 5, 18);
   k.shell();
@@ -42,10 +43,8 @@ export function cityAtrium(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -5, -5).spawn('ground', 5, 5).spawn('ledge', 9.5, -8, 4.5).spawn('ledge', -9.5, -8, 9);
   k.spawn('ledge', -9.5, 7, 13.5).spawn('top', 9.5, 9.5, 18);
   k.loot('cache-float', 'cache', [0, 9, 0]);
-  k.sign('中庭', '↑ 第七環線月台 18 m', [0, 4, 10.6], 180, 1.2, SIGN.main);
-  k.sign('LUMA·RA', undefined, [-10.85, 22, 0], 90, 2.2, SIGN.main);
-  k.sign('晴空電台', 'FM 88.6', [0, 26, -10.85], 0, 1.6, SIGN.accent);
   k.zone('top', '頂層出口', [4, 18, 2], [11, 22, 11], { pos: [9.5, 18, 9.5], yaw: -90 });
+  applyTheme(k, 'atrium');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -55,7 +54,7 @@ export function cityAtrium(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityWell(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-well'];
-  const k = new RoomKit('city-well', p.size, cfg);
+  const k = skyKit('city-well', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 18);
   k.shell();
@@ -77,9 +76,7 @@ export function cityWell(cfg?: RoomKitConfig): RoomModule {
   k.spawn('ground', -4, 8).spawn('ground', 4, 6).spawn('ledge', -6, -9, 6).spawn('ledge', 5, -9, 6);
   k.spawn('ledge', -4, 10.5, 12).spawn('top', 4, -9, 18);
   k.loot('cache-ledge', 'cache', [-6, 12, 10.5]);
-  k.sign('塔樓天井', '晴空住宅・東棟', [0, 9, 12.6], 180, 1.4, SIGN.plain);
-  k.sign('QELVO', '水務・頂樓水塔', [0, 28, -12.85], 0, 1.8, SIGN.main);
-  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.warn);
   k.zone('top', '頂層出口', [-4, 18, -13], [9, 22, -6], { pos: [0, 18, -8], yaw: 0 });
+  applyTheme(k, 'well');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

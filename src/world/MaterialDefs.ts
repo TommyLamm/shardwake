@@ -653,10 +653,10 @@ export const LEVEL_MATERIALS = {
   // 懸浮列車車身（BiomeSystem 的 InstancedMesh；車窗帶用 glowCyan）。
   cityTrain: { label: '懸浮列車', color: 0xc4baa8, surface: 'metal', pattern: 'coverPanel', roughness: 0.55, metalness: 0.35, wear: 0.1, grime: 0.05, castShadow: false },
   // M7-05：會碰撞的方塊換成神殿外觀時用的材質。表面種類、跑牆與抓鉤旗標和原本的材質相同（玩法不變），貼圖沿用既有圖樣。
-  templeWall: { label: '神殿牆面（可跑牆）', color: 0xd2c9b8, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.4, grimeHeight: 2.4, wearColor: 0xe2d7c2, variation: 0.11, variationMeters: 11, relief: 0.025 },
+  templeWall: { label: '神殿牆面（可跑牆）', color: 0xd9d0bf, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.2, grimeHeight: 2.4, wearColor: 0xe2d7c2, variation: 0.11, variationMeters: 11, relief: 0.025 },
   templeRun: { label: '跑牆面板（舊裝甲板）', color: 0xc4cac0, surface: 'metal', wallRunnable: true, pattern: 'wallPanel', roughness: 0.82, metalness: 0.3, wear: 0.5, wearColor: 0xa6a39a, grime: 0.35 },
   templeTrim: { label: '神殿線腳（可抓鉤）', color: 0xbdb3a1, surface: 'metal', grappleable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xe2d7c2, grime: 0.3 },
-  templeDeck: { label: '神殿平台石板', color: 0xb9b2a5, surface: 'metal', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.15, grime: 0.3, wearColor: 0xe2d7c2 },
+  templeDeck: { label: '神殿平台石板', color: 0xc8c1b3, surface: 'metal', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.15, grime: 0.18, wearColor: 0xe2d7c2 },
   templeRail: { label: '晶格鋼樑（可抓鉤）', color: 0xa8a294, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.88, metalness: 0.12, wear: 0.45, wearWidth: 0.05, wearColor: 0xb0a288 },
   templeGrate: { label: '便橋鋼板', color: 0x8a867c, surface: 'glass', pattern: 'floorPanel', roughness: 0.8, metalness: 0.35, wear: 0.4, wearColor: 0xb0a288 },
   templeWreck: { label: '蒙塵的車身', color: 0xa19683, surface: 'metal', pattern: 'coverPanel', roughness: 0.92, metalness: 0.08, wear: 0.15, grime: 0.6, grimeHeight: 1.4, wearColor: 0xc4b9a4 },

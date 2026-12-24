@@ -30,6 +30,7 @@ import type { ColumnParams } from '@/world/ruins/columns';
 import type { CrownParams } from '@/world/ruins/crowns';
 import type { BarrelParams, DomeParams } from '@/world/ruins/vaults';
 import { leafBlob, mergeMeshes, plantSeed } from '@/world/rooms/domeGarden/plants';
+import { CLASSIC_THEME, type PierMark, type RoomTheme } from '@/world/rooms/theme';
 import { grappleVisuals, hullMesh, propPrimitive, type PropMesh } from '@/world/rooms/props';
 
 /** 看板顏色（M6-03：刻在深色金屬牌上的字）：象牙白（主色）、琥珀（警示）、淺白、灰青（少量）。 */
@@ -88,6 +89,10 @@ export class RoomKit {
   readonly checkpoints: Checkpoint[] = [];
   readonly trainLines: TrainLine[] = [];
   readonly decor: DecorItem[] = [];
+  /** 方柱（pier() 登記）；主題替它們穿外衣。 */
+  readonly piers: PierMark[] = [];
+  /** 牆頂簷口的高度（shell() 的設定）。 */
+  corniceHeight = 0;
   private seq = 0;
 
   constructor(
@@ -95,6 +100,8 @@ export class RoomKit {
     readonly size: Vec3Tuple,
     readonly cfg: RoomKitConfig = ROOM_KIT_CONFIG,
     readonly biome = 'skyCity',
+    /** 外觀的主題（M7-09）；共用房型由 SharedTheme 決定。 */
+    public theme: RoomTheme = CLASSIC_THEME,
   ) {}
 
   get hx(): number {
@@ -241,61 +248,75 @@ export class RoomKit {
     this.box('floor', floor, [-hx, -1, -hz], [hx, 0, hz]);
     // 天頂：隱形、不進導航網格（玩家不會從模組上方離開）。
     this.box('sky-lid', 'citySkyLid', [-hx, H - 0.2, -hz], [hx, H, hz], { noRender: true, noNav: true });
+    this.corniceHeight = o.cornice ?? 1.2;
     for (const d of ['N', 'S', 'W', 'E'] as const) this.faceWall(d, o.walls?.[d] ?? o.wall ?? 'cityFacade', o.cornice ?? 1.2);
     return this;
   }
 
+  /** 牆沿哪一軸。 */
+  along(d: ConnectorDir): 'x' | 'z' {
+    return d === 'N' || d === 'S' ? 'x' : 'z';
+  }
+
+  /** 牆的沿面範圍。N／S 牆橫跨整個 x；E／W 牆只在 N／S 牆之間（角落不重疊）。 */
+  wallSpan(d: ConnectorDir): [number, number] {
+    return this.along(d) === 'x' ? [-this.hx, this.hx] : [-this.hz + this.t, this.hz - this.t];
+  }
+
+  /** 這面牆的門洞，沿面座標由小到大。 */
+  openings(d: ConnectorDir): { c: RoomConnector; u: number }[] {
+    return this.connectors
+      .filter((c) => c.dir === d)
+      .map((c) => ({ c, u: this.along(d) === 'x' ? c.pos[0] : c.pos[2] }))
+      .sort((p, q) => p.u - q.u);
+  }
+
+  /** 牆面浮雕（M6-03）：貼在牆內側、凸出 depth 公尺的方塊，無碰撞（跑牆與射擊照舊以牆面計算）。 */
+  relief(d: ConnectorDir, u0: number, u1: number, y0: number, y1: number, depth: number, mat: LevelMaterialId): void {
+    if (u1 - u0 < 0.02 || y1 - y0 < 0.02 || y1 > this.H) return;
+    const ns = this.along(d) === 'x';
+    const plane = ns ? (d === 'N' ? -this.hz : this.hz) : d === 'W' ? -this.hx : this.hx;
+    const inward = d === 'N' || d === 'W' ? 1 : -1;
+    const f0 = plane + inward * (this.t - 0.05);
+    const f1 = plane + inward * (this.t + depth);
+    this.deco(null, mat, ns ? [u0, y0, Math.min(f0, f1)] : [Math.min(f0, f1), y0, u0], ns ? [u1, y1, Math.max(f0, f1)] : [Math.max(f0, f1), y1, u1]);
+  }
+
+  /** 方柱（可跑牆的柱身 + 柱頭），並登記給主題穿外衣。 */
+  pier(id: string, x: number, z: number, w: number, h: number, cap = 0.7, flare = 0.2): this {
+    this.box(id, 'cityRunWall', [x - w / 2, 0, z - w / 2], [x + w / 2, h, z + w / 2]);
+    this.box(`${id}-cap`, 'cityTrim', [x - w / 2 - flare, h, z - w / 2 - flare], [x + w / 2 + flare, h + cap, z + w / 2 + flare]);
+    const p: PierMark = { id, x, z, w, h };
+    this.piers.push(p);
+    if (!this.theme.late) this.theme.column(this, p);
+    return this;
+  }
+
   private faceWall(d: ConnectorDir, material: LevelMaterialId, cornice: number): void {
-    const { hx, hz, H, t } = this;
-    // N／S 牆橫跨整個 x；E／W 牆只在 N／S 牆之間（角落不重疊）。
-    const ns = d === 'N' || d === 'S';
-    const lo = ns ? -hx : -hz + t;
-    const hi = ns ? hx : hz - t;
-    const plane = ns ? (d === 'N' ? -hz : hz) : d === 'W' ? -hx : hx;
-    const inward = ns ? (d === 'N' ? 1 : -1) : d === 'W' ? 1 : -1;
+    const { H, t } = this;
+    const ns = this.along(d) === 'x';
+    const [lo, hi] = this.wallSpan(d);
+    const plane = ns ? (d === 'N' ? -this.hz : this.hz) : d === 'W' ? -this.hx : this.hx;
+    const inward = d === 'N' || d === 'W' ? 1 : -1;
     const a = plane;
     const b = plane + inward * t;
-    const span = (u0: number, u1: number, y0: number, y1: number, mat: LevelMaterialId = material, id: string | null = null, flags?: PrimitiveFlags): void => {
+    const span = (u0: number, u1: number, y0: number, y1: number, id: string): void => {
       if (u1 - u0 < 1e-6 || y1 - y0 < 1e-6) return;
-      const min: Vec3Tuple = ns ? [u0, y0, Math.min(a, b)] : [Math.min(a, b), y0, u0];
-      const max: Vec3Tuple = ns ? [u1, y1, Math.max(a, b)] : [Math.max(a, b), y1, u1];
-      if (flags) this.box(id, mat, min, max, flags);
-      else this.box(id, mat, min, max);
+      this.box(id, material, ns ? [u0, y0, Math.min(a, b)] : [Math.min(a, b), y0, u0], ns ? [u1, y1, Math.max(a, b)] : [Math.max(a, b), y1, u1]);
     };
-    // 牆面浮雕（M6-03）：貼在牆內側、凸出 depth 公尺的裝飾，無碰撞（跑牆與射擊照舊以牆面計算）。
-    const relief = (u0: number, u1: number, y0: number, y1: number, depth: number, mat: LevelMaterialId): void => {
-      if (u1 - u0 < 0.02 || y1 - y0 < 0.02 || y1 > H) return;
-      const f0 = plane + inward * (t - 0.05);
-      const f1 = plane + inward * (t + depth);
-      this.deco(null, mat, ns ? [u0, y0, Math.min(f0, f1)] : [Math.min(f0, f1), y0, u0], ns ? [u1, y1, Math.max(f0, f1)] : [Math.max(f0, f1), y1, u1]);
-    };
-    const opens = this.connectors
-      .filter((c) => c.dir === d)
-      .map((c) => ({ c, u: ns ? c.pos[0] : c.pos[2] }))
-      .sort((p, q) => p.u - q.u);
+    const now = !this.theme.late;
     let cursor = lo;
-    for (const { c, u } of opens) {
+    for (const { c, u } of this.openings(d)) {
       const u0 = u - c.width / 2;
       const u1 = u + c.width / 2;
-      span(cursor, u0, 0, H, material, `wall-${d}-${this.seq++}`);
-      span(u0, u1, c.pos[1] + c.height, H, material, `lintel-${c.id}`);
-      span(u0, u1, 0, c.pos[1], material, `sill-${c.id}`);
+      span(cursor, u0, 0, H, `wall-${d}-${this.seq++}`);
+      span(u0, u1, c.pos[1] + c.height, H, `lintel-${c.id}`);
+      span(u0, u1, 0, c.pos[1], `sill-${c.id}`);
       cursor = u1;
-      // 門框（M6-03）：石造門柱與門楣、黃銅內緣、門楣上的一盞暖色燈。都在門洞外側，無碰撞。
-      const y0 = c.pos[1];
-      const y1 = c.pos[1] + c.height;
-      const J = 0.6;
-      relief(u0 - J, u0 - 0.06, y0, y1 + 0.1, 0.3, 'trimStone');
-      relief(u1 + 0.06, u1 + J, y0, y1 + 0.1, 0.3, 'trimStone');
-      relief(u0 - J - 0.2, u1 + J + 0.2, y1 + 0.1, y1 + 0.75, 0.4, 'trimStone');
-      relief(u0 - J - 0.35, u1 + J + 0.35, y1 + 0.75, y1 + 0.9, 0.5, 'trimDark');
-      relief(u0 - 0.06, u0, y0, y1, 0.12, 'trimBrass');
-      relief(u1, u1 + 0.06, y0, y1, 0.12, 'trimBrass');
-      relief(u0 - 0.06, u1 + 0.06, y1, y1 + 0.06, 0.12, 'trimBrass');
-      relief(u - 1.1, u + 1.1, y1 + 0.36, y1 + 0.46, 0.44, 'lampWarm');
+      if (now) this.theme.door(this, c);
     }
-    span(cursor, hi, 0, H, material, `wall-${d}-${this.seq++}`);
-    // 牆頂簷口：結構色橫帶（略凸出牆面）。
+    span(cursor, hi, 0, H, `wall-${d}-${this.seq++}`);
+    // 牆頂簷口：結構色橫帶（略凸出牆面，有碰撞）。
     if (cornice > 0) {
       const f0 = plane + inward * t;
       const f1 = plane + inward * (t + 0.35);
@@ -303,33 +324,9 @@ export class RoomKit {
       const max: Vec3Tuple = ns ? [hi, H - 0.2, Math.max(f0, f1)] : [Math.max(f0, f1), H - 0.2, hi];
       this.box(`cornice-${d}`, 'cityTrim', min, max);
     }
-    if (cornice > 0) relief(lo, hi, H - cornice - 0.35, H - cornice, 0.2, 'trimStone');
-    // 牆面分段（M6-03）：石材基座、每 6–10 m 一道壁柱、每 5 m 一道腰線；門洞兩側各留一段。
-    const inside = ns ? [lo + t, hi - t] : [lo, hi];
-    const top = H - Math.max(cornice, 0.2) - 0.35;
-    const G = 1.3;
-    const segment = (a0: number, a1: number, y0: number, y1: number): void => {
-      if (a1 - a0 < 1.2 || y1 - y0 < 1) return;
-      if (y0 < 0.01) relief(a0, a1, 0, 0.75, 0.13, 'trimStone');
-      for (let y = 5; y < y1 - 1; y += 5) if (y > y0 + 0.2) relief(a0, a1, y, y + 0.4, 0.13, 'trimStone');
-    };
-    let cur = inside[0]!;
-    for (const { c, u } of opens) {
-      const g0 = u - c.width / 2 - G;
-      const g1 = u + c.width / 2 + G;
-      segment(cur, g0, 0, top);
-      segment(g0, g1, c.pos[1] + c.height + 1.2, top);
-      if (c.pos[1] > 2) segment(g0, g1, 0, c.pos[1] - 0.8);
-      cur = g1;
-    }
-    segment(cur, inside[1]!, 0, top);
-    const n = Math.max(2, Math.round((inside[1]! - inside[0]!) / 8));
-    for (let i = 0; i <= n; i++) {
-      const u = inside[0]! + 0.55 + ((inside[1]! - inside[0]! - 1.1) * i) / n;
-      const door = opens.find(({ c, u: du }) => Math.abs(u - du) < c.width / 2 + G + 0.5);
-      if (!door) relief(u - 0.5, u + 0.5, 0, top, 0.2, 'trimStone');
-      else relief(u - 0.5, u + 0.5, door.c.pos[1] + door.c.height + 1.2, top, 0.2, 'trimStone');
-    }
+    if (!now) return;
+    this.theme.crown(this, d);
+    this.theme.wall(this, d);
   }
 
   /** 高處連接點的門口平台：從邊界面往內 depth（不含牆厚）、寬 = 門寬 + 2 × margin，頂面 = 門口高度。 */

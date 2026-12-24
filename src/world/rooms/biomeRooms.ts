@@ -5,7 +5,7 @@ import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { COOLANT_PARAMS, COOLANT_ROOMS } from '@/world/rooms/coolantCore';
 import { FORGE_PARAMS, FORGE_ROOMS } from '@/world/rooms/forgeWorks';
 import { GARDEN_PARAMS, GARDEN_ROOMS } from '@/world/rooms/domeGarden';
-import { baseRoomId } from '@/world/rooms/mirror';
+import { baseRoomId, mirrorModule } from '@/world/rooms/mirror';
 import { sharedRoomSet } from '@/world/rooms/shared/rooms';
 import type { SHARED_THEMES } from '@/world/rooms/shared/themes';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOMS } from '@/world/rooms/skyCity';
@@ -39,7 +39,7 @@ function setOf(id: string): BiomeRoomSet | null {
 }
 
 export function isBiomeRoom(id: string): boolean {
-  return setOf(id) !== null;
+  return setOf(baseRoomId(id)) !== null;
 }
 
 /** 模組的設定（鏡像沿用原本的）。 */
@@ -48,11 +48,12 @@ export function roomParams(id: string): RoomParams | null {
   return setOf(base)?.params[base] ?? null;
 }
 
-/** 產生單一模組（未知 id 時丟錯）。 */
+/** 產生單一模組（未知 id 時丟錯）。id 結尾是 ~m 時給左右鏡像版（預覽與檢查用；M7-09）。 */
 export function buildBiomeRoom(id: string, cfg?: RoomKitConfig): RoomModule {
-  const build = setOf(id)?.rooms[id];
+  const base = baseRoomId(id);
+  const build = setOf(base)?.rooms[base];
   if (!build) throw new Error(`未知的房間模組「${id}」`);
-  return build(cfg);
+  return base === id ? build(cfg) : mirrorModule(build(cfg));
 }
 
 /** 產生一個生態區的全部模組（依設定表的順序）。 */

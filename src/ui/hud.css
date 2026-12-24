@@ -1201,6 +1201,34 @@ body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
   color: var(--sw-hud-warn);
 }
 
+/* 進入房間的提示（M7-09）：象牙白細字與黃銅色的守序者字形，不加框。 */
+.sw-roomtitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10px * var(--s));
+  margin-top: calc(10px * var(--s));
+  padding: calc(5px * var(--s)) calc(56px * var(--s));
+  background: linear-gradient(90deg, transparent, rgb(15 16 20 / 55%) 28%, rgb(15 16 20 / 55%) 72%, transparent);
+  font-size: calc(19px * var(--s));
+  letter-spacing: 0.16em;
+  color: var(--sw-hud-health);
+  text-shadow: var(--sw-hud-outline);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sw-roomtitle[hidden] {
+  display: none;
+}
+
+.sw-roomtitle-glyph {
+  flex: none;
+  width: calc(22px * var(--s));
+  height: calc(22px * var(--s));
+  color: #d9b56c;
+}
+
 /* ── 左下：手雷與超載（M5-02）──────────────────────── */
 .sw-support {
   white-space: nowrap;

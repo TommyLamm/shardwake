@@ -45,8 +45,8 @@ export interface LandmarkLifeOptions {
   reduceMotion?: () => boolean;
   /** 要不要畫鳥群與碎石（低畫質不畫）。 */
   visible?: () => boolean;
-  /** 每畫面呼叫一次（組裝端更新相關的設定）。 */
-  onFrame?: () => void;
+  /** 每畫面呼叫一次（組裝端更新相關的設定、轉動渾天儀）；step = 模擬時間，暫停與減少動態時是 0。 */
+  onFrame?: (step: number) => void;
 }
 
 /** 一隻鳥：身體在原點、朝 +z 飛，兩翼往上揚成 V 字；y 縮放由正到負就是拍翅。雙面都有三角形。 */
@@ -187,9 +187,9 @@ export class LandmarkLife implements GameSystem {
   }
 
   update(dt: number): void {
-    this.o.onFrame?.();
-    if (!this.birds || !this.rocks) return;
     const step = Math.min(0.1, Math.max(0, dt)) * (this.o.timeScale?.() ?? 1);
+    this.o.onFrame?.(this.o.reduceMotion?.() ? 0 : step);
+    if (!this.birds || !this.rocks) return;
     if (step > 0) {
       this.time += step;
       this.fallIn -= step;

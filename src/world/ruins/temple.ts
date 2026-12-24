@@ -173,7 +173,7 @@ function buildBay(m: RuinMesh, p: BayParams, c: RuinContext): void {
     }
     for (let i = 0; i < 6; i++) {
       const q = pts[(i * 2) % k]!;
-      rebar(m, [q[0], q[1], 0.08], [-q[0] * 0.2, (cy - q[1]) * 0.2, 0.1], rng.range(0.8, 1.5), 0.035, [rng.range(-0.4, 0.4), -0.5, 0.03], 3);
+      rebar(m, [q[0], q[1], 0.08], [-q[0] * 0.2, (cy - q[1]) * 0.2, 0.02], rng.range(0.8, 1.5), 0.035, [rng.range(-0.4, 0.4), -0.5, 0], 3);
     }
     return;
   }
@@ -413,7 +413,8 @@ function buildGatehead(m: RuinMesh, p: GateheadParams, c: RuinContext): void {
     const z = s + 0.03;
     const y = p.open + 1.7;
     bandPanel(m, { o: toFrame(f, 0, y, z), x: f.x, y: f.y, z: f.z }, Math.floor(p.size * 0.9), 1, (c.seed + k) % 6);
-    for (const q of [p.open + 0.85, p.open + 2.35]) boxOf(m, 'stone', [-s - 0.22, q, s - 0.2], [s + 0.22, q + 0.3, s + 0.22], { frame: f, bevel: 0.06, skip: ['-z'] });
+    // 線腳的頂面往外斜：不像能站的平台（放置規則 6）。
+    for (const q of [p.open + 0.85, p.open + 2.35]) loft(m, 'stone', ([[-0.2, 0], [0.16, 0], [0.22, 0.06], [0.22, 0.17], [-0.2, 0.34]] as const).map(([a, b]) => [toFrame(f, -s - Math.max(a, 0), q + b, s + a), toFrame(f, s + Math.max(a, 0), q + b, s + a)]), { open: true, solid: false, crease: 25 });
     const top = p.height * 0.62;
     if (top - y > 2.4) for (const x of [-1, 1]) {
       const pts = windowOutline(p.size * 0.16, y + 1.6, top - 0.6, 0, 5).map(([a, b]): V3 => toFrame(f, a + x * p.size * 0.2, b, z));
@@ -480,21 +481,29 @@ function buildDado(m: RuinMesh, p: DadoParams, c: RuinContext): void {
 
 // ── 門框 ────────────────────────────────────────────────
 
-export type PortalParams = { width: number; height: number; /** 門楣晶紋的寬度比例（主路線 1、支線 0.45、封死 0）。 */ live: number; ruin: number };
+export type PortalParams = { width: number; height: number; /** 門楣晶紋的寬度比例（主路線 1、支線 0.45、封死 0）。 */ live: number; ruin: number; /** 凸出（門旁的牆可跑時要淺）。 */ depth: number; /** 線腳與門楣往外伸多少（1 = 全寬；轉角太近時縮小）。 */ trim: number; /** 兩側的線腳、門楣要不要（生成點或抓鉤點貼著時省略）。 */ jambs: boolean; lintel: boolean };
 
 /** 貼在門洞外側的三層門框；門楣上一條發光晶紋指路。淨空 width × height。 */
 function buildPortal(m: RuinMesh, p: PortalParams, c: RuinContext): void {
   const { rng } = c;
+  if (p.depth < 0.34) m.warp = ([x, y, z]) => [x, y, (z * p.depth) / 0.36];
   const hw = p.width / 2;
   const h = p.height;
   // 門形的線腳：由外往內三層。
-  const jamb = (out: number, z: number): V3[] => [[hw + out, 0, z], [hw + out, h + out, z], [-hw - out, h + out, z], [-hw - out, 0, z]];
-  loft(m, 'stone', ([[1.25, 0], [1.25, 0.2], [1.12, 0.33], [0.72, 0.33], [0.66, 0.22], [0.4, 0.22], [0.34, 0.12], [0.04, 0.12], [0.04, 0]] as const).map(([o, z]) => jamb(o, z)), { open: true, solid: false, crease: 30 });
-  loft(m, 'brass', ([[0.64, 0.22], [0.62, 0.27], [0.46, 0.27], [0.44, 0.22]] as const).map(([o, z]) => jamb(o, z)), { open: true, solid: false, crease: 30 });
-  for (const s of [-1, 1]) boxOf(m, 'stone', [s > 0 ? hw + 0.06 : -hw - 1.42, 0, 0], [s > 0 ? hw + 1.42 : -hw - 0.06, 0.95, 0.34], { bevel: 0.06, skip: ['-z', '-y'] });
+  const k = p.trim;
+  const jamb = (o: number, z: number, out = o * k): V3[] => [[hw + out, 0, z], [hw + out, h + out, z], [-hw - out, h + out, z], [-hw - out, 0, z]];
+  if (p.jambs) {
+    loft(m, 'stone', ([[1.25, 0], [1.25, 0.2], [1.12, 0.33], [0.72, 0.33], [0.66, 0.22], [0.4, 0.22], [0.34, 0.12], [0.04, 0.12], [0.04, 0]] as const).map(([o, z]) => jamb(o, z)), { open: true, solid: false, crease: 30 });
+    loft(m, 'brass', ([[0.64, 0.22], [0.62, 0.27], [0.46, 0.27], [0.44, 0.22]] as const).map(([o, z]) => jamb(o, z)), { open: true, solid: false, crease: 30 });
+    for (const s of [-1, 1]) boxOf(m, 'stone', [s > 0 ? hw + 0.06 : -hw - 1.42 * k, 0, 0], [s > 0 ? hw + 1.42 * k : -hw - 0.06, 0.95, 0.34], { bevel: 0.06, skip: ['-z', '-y'] });
+  }
   // 門楣：石板與晶紋。
+  if (!p.lintel) {
+    m.warp = null;
+    return;
+  }
   const y = h + 1.25;
-  const L = hw + 1.3;
+  const L = hw + 1.3 * k;
   const bh = clamp(p.width * 0.105, 0.6, 1.05);
   boxOf(m, 'stone', [-L, y, 0], [L, y + bh + 0.5, 0.26], { bevel: 0.07, skip: ['-z'], jitter: 0.03 * p.ruin, rng });
   boxOf(m, 'stone', [-L - 0.18, y + bh + 0.5, 0], [L + 0.18, y + bh + 0.85, 0.34], { bevel: 0.07, skip: ['-z'] });
@@ -514,6 +523,7 @@ function buildPortal(m: RuinMesh, p: PortalParams, c: RuinContext): void {
     rock(m, 'core', [s * (L - 0.3), y + bh + 0.42, 0.16], [0.45, 0.2, 0.15], rng, 0);
     for (let i = 0; i < 2; i++) rebar(m, [s * (L - 0.4 + i * 0.3), y + bh + 0.6, 0.2], [s * 0.6, 0.6, 0.1], 0.7, 0.025, [s * 0.3, -0.8, 0], 3);
   }
+  m.warp = null;
 }
 
 // ── 石刻掩體 ────────────────────────────────────────────
@@ -530,7 +540,7 @@ function buildReliefBlock(m: RuinMesh, p: ReliefBlockParams, c: RuinContext): vo
   if (p.style === 'slab') {
     // 兩塊疊起來的斷板，接縫錯開。
     const k = foot + (h - foot) * 0.52;
-    boxOf(m, 'stone', [-x, foot, -z], [x, k, z], { bevel: 0.06, jitter: 0.035, rng });
+    boxOf(m, 'stone', [-x, foot, -z], [x, k, z], { bevel: 0.06, jitter: 0.028, rng });
     const cut = x * rng.range(0.1, 0.35) * rng.sign();
     boxOf(m, 'stone', [-x - 0.03, k, -z - 0.03], [cut - 0.02, h, z + 0.03], { bevel: 0.07, jitter: 0.04, rng });
     boxOf(m, 'stone', [cut + 0.02, k, -z], [x + 0.02, h - 0.04, z], { bevel: 0.07, jitter: 0.05, rng });
@@ -554,7 +564,7 @@ function buildReliefBlock(m: RuinMesh, p: ReliefBlockParams, c: RuinContext): vo
   }
   for (let i = 0; i < 4; i++) {
     const s = rng.range(0.1, 0.2);
-    rock(m, i % 2 ? 'core' : 'stone', [rng.sign() * (x + rng.range(0, 0.25)), 0, rng.range(-1, 1) * z], [s, Math.min(0.065, s * 0.5), s * 0.8], rng);
+    rock(m, i % 2 ? 'core' : 'stone', [rng.sign() * (x + rng.range(0, 0.2)), 0, rng.range(-1, 1) * z], [s, Math.min(0.065, s * 0.5), s * 0.8], rng);
   }
 }
 
@@ -691,8 +701,8 @@ export const TEMPLE = [
     label: '門框與晶紋',
     group: 'wall',
     limit: () => 420,
-    defaults: { width: 10, height: 8, live: 1, ruin: 0.4 },
-    ranges: { width: [4, 14, 0.5], height: [4, 12, 0.5], live: [0, 1, 0.05], ruin: [0, 1, 0.05] },
+    defaults: { width: 10, height: 8, live: 1, ruin: 0.4, depth: 0.36, trim: 1, jambs: true, lintel: true },
+    ranges: { width: [4, 14, 0.5], height: [4, 12, 0.5], live: [0, 1, 0.05], ruin: [0, 1, 0.05], depth: [0.05, 0.36, 0.01], trim: [0.3, 1, 0.05] },
     variants: [{ label: '主路線', params: {} }, { label: '支線', params: { width: 6, height: 6, live: 0.45 } }],
     bounds: (p) => ({ min: [-p.width / 2 - 2.8, 0, 0], max: [p.width / 2 + 2.8, p.height + 5, WALLY] }),
     build: buildPortal,

@@ -122,10 +122,16 @@ describe('RoomKit 與拼裝', () => {
 
   it('所有正式房間都通過規則', () => {
     for (const id of ALL_ROOM_IDS) expect(validateDecor(buildBiomeRoom(id)), id).toEqual([]);
-  });
+  }, 60000);
 
-  it('鏡像版也通過規則；天穹廣場三種破損度都通過', () => {
-    expect(validateDecor(mirrorModule(buildBiomeRoom('city-plaza')))).toEqual([]);
+  it('有裝飾的房間，鏡像版也通過規則', () => {
+    for (const id of ALL_ROOM_IDS) {
+      const room = buildBiomeRoom(id);
+      if (room.decor) expect(validateDecor(mirrorModule(room)), id).toEqual([]);
+    }
+  }, 60000);
+
+  it('天穹廣場三種破損度都通過', () => {
     const keep = PLAZA_CONFIG.damage;
     try {
       const golden = sha(gameplayOnly(buildBiomeRoom('city-plaza')));
@@ -141,8 +147,8 @@ describe('RoomKit 與拼裝', () => {
     }
   });
 
-  it('不畫的碰撞體（noRender）都被構件蓋住：沒有看不見的牆', () => {
-    const room = buildBiomeRoom('city-plaza');
+  it.each(ALL_ROOM_IDS.filter((id) => buildBiomeRoom(id).decor))('%s：不畫的碰撞體（noRender）都被構件蓋住，沒有看不見的牆', (id) => {
+    const room = buildBiomeRoom(id);
     const tris: number[] = [];
     const v = new THREE.Vector3();
     for (const d of room.decor!) {
@@ -154,7 +160,7 @@ describe('RoomKit 與拼裝', () => {
     const [q, at] = [new THREE.Quaternion(), new THREE.Vector3()];
     let hidden = 0;
     for (const p of room.primitives) {
-      if (!p.flags?.noRender || p.flags.noCollide || p.type === 'trimesh' || p.material === 'citySkyLid' || p.material === 'cityFoliage' || /^(grapple|car-)/.test(p.id ?? '')) continue; // 綠籬、抓鉤點、車輛另有看得見的方塊
+      if (!p.flags?.noRender || p.flags.noCollide || p.type === 'trimesh' || p.material === 'citySkyLid' || p.material === 'cityFoliage' || /^(grapple|car-|ship-)/.test(p.id ?? '')) continue; // 綠籬、抓鉤點、車輛、運輸艇另有看得見的外形
       hidden++;
       primitiveTransform(p, at, q);
       const reach = Math.hypot(...p.size) / 2 + 1;
@@ -168,24 +174,22 @@ describe('RoomKit 與拼裝', () => {
         expect(best, `${p.id} (${v.toArray().map((n) => n.toFixed(1)).join(', ')})`).toBeLessThan(v.y > 3 ? 1.6 : 0.36);
       }
     }
-    expect(hidden).toBeGreaterThan(8);
-  });
+    if (id === 'city-plaza') expect(hidden).toBeGreaterThan(8);
+  }, 20000);
 
   it('任務資料：有裝飾的房間帶著編號（一間一批）；裝飾不伸進別的房間；沒有裝飾的生態區欄位不存在', () => {
-    let plazas = 0;
     for (let seed = 1; seed <= 40; seed++) {
       const { data, layout } = generateMission(seed, { backdrop: false, biome: 'skyCity' });
       const rooms = layout.rooms;
       for (const d of data.decor ?? []) {
         const r = rooms[d.room!]!;
-        expect(r.moduleId.startsWith('city-plaza')).toBe(true);
         for (const o of rooms) if (o !== r) expect(decorClashes(d, [{ min: o.bounds.min as Vec3Tuple, max: o.bounds.max as Vec3Tuple }]), `${seed}：${d.kind}`).toBe(false);
       }
-      if (data.decor) plazas++;
+      // M7-09：晴空市區的 29 間都有裝飾。
+      for (const r of rooms) expect(data.decor!.filter((d) => d.room === r.index).length, `${seed}：${r.moduleId}`).toBeGreaterThan(20);
     }
-    expect(plazas).toBeGreaterThan(3);
     expect(generateMission(7, { backdrop: false, biome: 'forgeWorks' }).data.decor).toBeUndefined();
-  });
+  }, 30000);
 
   it('遠景神像：正北、對準天穹廣場，標記 far，不影響玩法雜湊', () => {
     const { data } = generateMission(7, { biome: 'skyCity' });

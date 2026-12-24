@@ -5,6 +5,7 @@ import { SIGN, type RoomKit } from '@/world/rooms/RoomKit';
 import { hullMesh } from '@/world/rooms/props';
 import { SHARED_PREFIX, SHARED_ROOM_KEYS, SHARED_ROOM_SPECS, type SharedRoomKey } from '@/world/rooms/shared/params';
 import { SHARED_THEMES, type SharedTheme } from '@/world/rooms/shared/themes';
+import { applyTheme, type RoomTheme } from '@/world/rooms/theme';
 
 interface Extra {
   floorLevels: number[];
@@ -13,14 +14,6 @@ interface Extra {
 type Skeleton = (k: RoomKit, th: SharedTheme, name: readonly [string, string]) => Extra;
 
 const TAG: Record<RoomKind, RoomTag> = { entry: 'entry', corridor: 'corridor', smallCombat: 'combat', largeCombat: 'combat', shaft: 'vertical', loot: 'loot', antechamber: 'boss' };
-
-/** 方柱：可跑牆的柱身、石座與柱頭。 */
-function pillar(k: RoomKit, id: string, x: number, z: number, w: number, h: number): void {
-  k.box(id, 'cityRunWall', [x - w / 2, 0, z - w / 2], [x + w / 2, h, z + w / 2]);
-  k.deco(null, 'trimStone', [x - w / 2 - 0.12, 0, z - w / 2 - 0.12], [x + w / 2 + 0.12, 0.6, z + w / 2 + 0.12]);
-  k.box(`${id}-cap`, 'cityTrim', [x - w / 2 - 0.2, h, z - w / 2 - 0.2], [x + w / 2 + 0.2, h + 0.7, z + w / 2 + 0.2]);
-  k.deco(null, 'trimBrass', [x - w / 2 - 0.04, h - 0.5, z - w / 2 - 0.04], [x + w / 2 + 0.04, h - 0.3, z + w / 2 + 0.04]);
-}
 
 /** 樓板下的圓柱。 */
 function columns(k: RoomKit, pts: readonly (readonly [number, number])[], top: number, d = 0.7): void {
@@ -117,7 +110,7 @@ const SKELETONS: Record<SharedRoomKey, Skeleton> = {
     k.ramp('dais-ramp', 'cityPaving', 3, -9, 7, 3, 6, 'N');
     k.link('dais-drop', [-5, 3, -12.5], [-5, 0, -9.5], false);
     for (const z of [15, 8, 1, -5]) {
-      for (const x of [-5, 5]) if (!(x === 5 && z === -5)) pillar(k, `pil-${x}-${z}`, x, z, 1.4, 11);
+      for (const x of [-5, 5]) if (!(x === 5 && z === -5)) k.pier(`pil-${x}-${z}`, x, z, 1.4, 11);
       k.box(`arch-${z}`, 'cityTrim', [-9, 11.7, z - 0.5], [9, 12.6, z + 0.5]);
     }
     k.terrace('mezz', -9, -9, -7, 12, 6, { thickness: 0.5, edges: ['E'] });
@@ -308,7 +301,7 @@ const SKELETONS: Record<SharedRoomKey, Skeleton> = {
     k.link('stand-e', [10, 3, 11.6], [10, 1.5, 9.6], true);
     k.terrace('stage', -3, -17, 12, -11, 1.5, { solid: true, edges: ['S', 'W', 'E'] });
     k.ramp('stage-ramp', 'cityTerrace', 4.5, -9.25, 5, 1.5, 3.5, 'N');
-    for (const x of [-2, 11]) pillar(k, `proscenium-${x}`, x, -12, 1.4, 11);
+    for (const x of [-2, 11]) k.pier(`proscenium-${x}`, x, -12, 1.4, 11);
     k.box('proscenium-beam', 'cityTrim', [-2.9, 11.7, -12.8], [11.9, 13, -11.2]);
     k.terrace('box-w', -17, -5, -13.5, 3, 6.5, { thickness: 0.5, edges: ['E'] });
     k.loot('cache-box', 'cache', [-15.2, 6.5, 1]);
@@ -524,7 +517,7 @@ const SKELETONS: Record<SharedRoomKey, Skeleton> = {
     k.shell({ wall: 'cityHall' });
     k.terrace('altar', 3, -11, 13, -2, 3, { solid: true, edges: ['S', 'W'] });
     k.ramp('altar-ramp', 'cityTerrace', 6, 1, 4, 3, 6, 'N');
-    for (const x of [4, 12]) pillar(k, `altar-pil-${x}`, x, -10, 1.2, 9);
+    for (const x of [4, 12]) k.pier(`altar-pil-${x}`, x, -10, 1.2, 9);
     k.loot('chest-main', 'chest', [8, 3, -8.5]);
     k.loot('chest-nw', 'chest', [-10.5, 0, -8.5]);
     k.loot('cache-door', 'cache', [-11, 0, 8]);
@@ -554,7 +547,7 @@ const SKELETONS: Record<SharedRoomKey, Skeleton> = {
     k.ramp('dais-ramp', 'cityPaving', 0, -9, 12, 3, 6, 'N');
     k.link('dais-drop', [-11, 3, -12.5], [-11, 0, -10], false);
     for (const z of [15, 6, -3]) {
-      for (const x of [-9, 9]) pillar(k, `pil-${x}-${z}`, x, z, 2, 17);
+      for (const x of [-9, 9]) k.pier(`pil-${x}-${z}`, x, z, 2, 17);
       k.box(`arch-${z}`, 'cityTrim', [-15, 17.7, z - 0.6], [15, 18.9, z + 0.6]);
     }
     k.deco('runner', 'trimBrass', [-3.2, 0, -6], [3.2, 0.012, 22]);
@@ -585,7 +578,9 @@ const SKELETONS: Record<SharedRoomKey, Skeleton> = {
 function buildShared<K extends RoomKit>(biome: string, key: SharedRoomKey, th: SharedTheme<K>, cfg?: RoomKitConfig, spec: { encounterBudget: number; flyHeight: readonly [number, number] } = SHARED_ROOM_SPECS[key]): RoomModule {
   const s = SHARED_ROOM_SPECS[key];
   const k = th.make(`${SHARED_PREFIX[biome]}-${key}`, [...s.size], cfg);
+  k.theme = th as unknown as RoomTheme;
   const e = SKELETONS[key](k, th as unknown as SharedTheme, th.names[key]);
+  applyTheme(k, key);
   th.dress?.(k, key);
   return k.build({ name: th.names[key][0], kind: s.kind, tags: [TAG[s.kind]], encounterBudget: spec.encounterBudget, flyHeight: spec.flyHeight, floorLevels: e.floorLevels, ...(e.spawn ? { spawn: e.spawn } : {}) });
 }

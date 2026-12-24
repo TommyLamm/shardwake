@@ -10,6 +10,7 @@ import type { LevelVisuals } from '@/world/Greybox';
 import { degToRad, type DecorItem, type LevelData, type LightGap, type Vec3Tuple } from '@/world/LevelData';
 import { ruinDef, ruinGaps, ruinPiece, type RuinQuality } from '@/world/ruins/catalog';
 import type { BakedPart, Box, RuinSlot } from '@/world/ruins/mesh';
+import { ARMILLARY_RINGS } from '@/world/ruins/sanctum';
 import { ruinTheme } from '@/world/ruins/themes';
 
 export const RUIN_DECOR_CONFIG = {
@@ -17,6 +18,8 @@ export const RUIN_DECOR_CONFIG = {
   chunk: 64,
   /** 同一件出現幾次以上改用實例化。 */
   instanceMin: 3,
+  /** 比關卡的方塊（0）早畫。 */
+  renderOrder: -1,
 };
 
 /** 目前的畫質（main.ts 在套用畫質時設定；測試與工具可直接改）。 */
@@ -111,6 +114,8 @@ export class RuinDecor {
   readonly root = new THREE.Group();
   stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** 會轉的環（渾天儀的內環；M7-09）。 */
+  private readonly spins: { group: THREE.Group; rate: number }[] = [];
 
   constructor(
     private readonly data: Pick<LevelData, 'id' | 'biome' | 'decor' | 'vista'>,
@@ -170,18 +175,55 @@ export class RuinDecor {
       }
       for (const [id, batch] of merge) this.add(new THREE.Mesh(this.geometry(batch), this.visuals.material(id, this.data.id)), id, name);
     }
+    this.addSpins(stats);
     stats.meshes = this.root.children.length;
     stats.ms = +(performance.now() - t0).toFixed(1);
     this.stats = stats;
     this.root.updateMatrixWorld(true);
   }
 
+  /** 渾天儀：三圈內環各自一個群組，animate() 轉動；不投影（影子快取不必為它更新）。 */
+  private addSpins(stats: RuinDecorStats): void {
+    for (const d of this.data.decor ?? []) {
+      if (d.kind !== 'armillary' || !decorKept(d, RUIN_QUALITY.density)) continue;
+      const R = Number(d.params?.radius ?? 4) * (d.scale ?? 1);
+      const theme = ruinTheme(d.theme ?? this.data.biome);
+      for (const r of ARMILLARY_RINGS) {
+        const group = new THREE.Group();
+        group.position.set(...d.pos);
+        group.rotation.set(THREE.MathUtils.degToRad(r.tilt), THREE.MathUtils.degToRad(r.yaw), 0, 'YXZ');
+        const piece = ruinPiece({ kind: 'spinRing', params: { radius: R * r.r, width: R * r.w } }, RUIN_QUALITY, this.data.biome);
+        stats.triangles += piece.triangles;
+        for (const part of piece.parts) {
+          const id = theme.slots[part.slot];
+          const mesh = new THREE.Mesh(this.geometry([{ part, matrix: IDENTITY, sway: 0 }]), this.visuals.material(id, this.data.id));
+          mesh.name = `level:${this.data.id}:decor:${id}:spin`;
+          mesh.receiveShadow = this.visuals.shadowFlags?.(id).receive ?? false;
+          group.add(mesh);
+        }
+        this.root.add(group);
+        this.spins.push({ group, rate: (r.rpm * Math.PI * 2) / 60 });
+      }
+    }
+  }
+
+  /** 每畫面轉動一次（繞各自傾斜的軸）；沒有會轉的東西時什麼都不做。 */
+  animate(dt: number): void {
+    for (const { group, rate } of this.spins) {
+      group.rotateX(rate * dt);
+      group.updateMatrixWorld(true);
+    }
+  }
+
   /** 遠景不投影不收影；低畫質的構件不投影（有碰撞的方塊照常投影），省下一次送全部石材。 */
   private add(mesh: THREE.Mesh, id: string, chunk: string): void {
     mesh.name = `level:${this.data.id}:decor:${id}:${chunk}`;
     const shadow = this.visuals.shadowFlags?.(id);
-    mesh.castShadow = chunk !== 'far' && !THIN.has(id) && RUIN_QUALITY.detail > 0 && (shadow?.cast ?? false);
+    mesh.castShadow = chunk !== 'far' && !THIN.has(id) && RUIN_QUALITY.detail > 0 && (RUIN_QUALITY.density >= 1 || CASTERS.test(id)) && (shadow?.cast ?? false);
     mesh.receiveShadow = chunk !== 'far' && (shadow?.receive ?? false);
+    // 構件蓋在牆面與掩體外面：先畫，後面的牆就不必再算一次光（天穹廣場中畫質省約 0.3 ms）。
+    // 晶紋、浮雕、黃銅貼在石面上，再早一步。低畫質的牆很便宜，提早畫反而慢（約 0.3 ms），維持原順序。
+    if (RUIN_QUALITY.detail > 0) mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder - (/^ruin(Stone|Core)/.test(id) ? 0 : 1);
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
   }
@@ -257,6 +299,7 @@ export class RuinDecor {
   private clear(): void {
     for (const c of this.root.children) if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose();
     this.root.clear();
+    this.spins.length = 0;
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
   }
@@ -268,11 +311,14 @@ export class RuinDecor {
 }
 
 /** 中、低畫質把相近的材質併在一起，每間房少 2–4 個 draw call（低畫質沒有細節層，差別幾乎看不出來）。 */
-const MERGE_MEDIUM: Partial<Record<RuinSlot, RuinSlot>> = { leafLight: 'leaf', bark: 'leaf' };
-const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel', core: 'stone' };
+const MERGE_MEDIUM: Partial<Record<RuinSlot, RuinSlot>> = { leafLight: 'leaf', bark: 'leaf', core: 'stone', shade: 'steel' };
+const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel' };
 
 /** 細枝與花瓣：葉片已經投影，不為幾個像素的影子多送一次。 */
 const THIN = new Set(['gardenBark', 'gardenBloom']);
+
+/** 中畫質只有石材、裝甲板與葉片投影：細鋼筋與黃銅線的影子只有幾個像素，卻各多一次繪製。 */
+const CASTERS = /^(ruinStone|ruinCore|ruinPlate|gardenLeaf)/;
 
 const IDENTITY = new THREE.Matrix4();
 

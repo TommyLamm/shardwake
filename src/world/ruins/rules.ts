@@ -318,8 +318,8 @@ export function decorWorldBounds(d: DecorItem): Bounds {
   return { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] };
 }
 
-/** 有沒有伸進別的房間（貼著邊界的 0.25 m 不算）。 */
-export function decorClashes(d: DecorItem, others: readonly Bounds[], slack = 0.25): boolean {
+/** 有沒有伸進別的房間。邊界內 0.45 m 不算：那是對方 1 m 厚的牆裡面，看不到（M7-09：轉角的束柱會伸進去 0.3 m）。 */
+export function decorClashes(d: DecorItem, others: readonly Bounds[], slack = 0.45): boolean {
   if (others.length === 0) return false;
   const w = decorWorldBounds(d);
   return others.some((o) => [0, 1, 2].every((k) => w.min[k]! < o.max[k]! - slack && w.max[k]! > o.min[k]! + slack));

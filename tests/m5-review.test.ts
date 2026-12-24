@@ -23,6 +23,7 @@ import { MOVEMENT_CONFIG } from '@/player/MovementConfig';
 
 // HUD 元件要 DOM，這裡不測。
 vi.mock('@/ui/mission/MissionWidgets', () => ({ MissionObjectiveWidget: class {}, MissionCompassWidget: class {} }));
+vi.mock('@/ui/mission/RoomTitleWidget', () => ({ RoomTitleWidget: class { reset(): void {} } }));
 
 class MemoryBackend implements StorageBackend {
   data = new Map<string, string>();

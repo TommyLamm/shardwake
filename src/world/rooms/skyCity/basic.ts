@@ -1,6 +1,7 @@
 // 晴空市區（M4-03）：入口、走廊 ×3、寶物房、Boss 前廳。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
-import { RoomKit, SIGN } from '@/world/rooms/RoomKit';
+import { skyKit } from '@/world/rooms/skyCity/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity/params';
 
 /**
@@ -9,7 +10,7 @@ import { SKY_CITY_PARAMS } from '@/world/rooms/skyCity/params';
  */
 export function cityEntry(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-entry'];
-  const k = new RoomKit('city-entry', p.size, cfg);
+  const k = skyKit('city-entry', p.size, cfg);
   k.door('n', 'N', 0);
   k.door('e', 'E', -12);
   k.shell();
@@ -50,13 +51,9 @@ export function cityEntry(cfg?: RoomKitConfig): RoomModule {
   k.coverAt(6, -8.5, 4, 3, 'S');
   k.vehicle('car-1', -4, -14, 'x', 'S');
   k.loot('cache-walk', 'cache', [12.5, 4.5, 2]);
-  // 看板：北牆上方的大招牌、東門的支線提示、步道上的電台廣告。
-  k.sign('晴空市區', '第三街區・抵達平台', [0, 13, -18.85], 0, 3, SIGN.main);
-  k.sign('支線 →', '東側街區', [14.85, 7.5, -12], -90, 1.1, SIGN.warn);
-  k.sign('晴空電台', 'FM 88.6・天氣晴', [14.85, 9, 4], -90, 1.4, SIGN.plain);
-  k.sign('LUMA·RA', '航運・碎晶港', [-14.85, 12, -2], 90, 1.8, SIGN.main);
   k.zone('pad', '降落平台', [-7, 1.5, 8], [7, 6, 17], { pos: [0, 1.5, 13], yaw: 0 });
   k.zone('walk', '東側步道', [10, 4.5, -4], [15, 8, 8], { pos: [12.5, 4.5, 2], yaw: 0 });
+  applyTheme(k, 'entry');
   return k.build({
     name: p.name,
     kind: 'entry',
@@ -74,7 +71,7 @@ export function cityEntry(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityStreet(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-street'];
-  const k = new RoomKit('city-street', p.size, cfg);
+  const k = skyKit('city-street', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.shell();
@@ -99,10 +96,8 @@ export function cityStreet(cfg?: RoomKitConfig): RoomModule {
   k.planter('pl-2', -6.5, -16, -4.5, -12, 0.9, 'E');
   k.cover('cv-1', 5.5, 0, 2, 1, 1.1, 'S', 3);
   k.spawn('north', -1, -16).spawn('north', -5, -9).spawn('east', 5.5, -10, 3).spawn('south', -5, 10);
-  k.sign('天橋街', 'SKYBRIDGE ST.', [6.85, 7, 10], -90, 1.6, SIGN.main);
-  k.sign('QELVO', '飲料・冰涼', [-6.85, 12, -12], 90, 1.4, SIGN.accent);
-  k.sign('注意列車', '軌道淨空 18 m', [0, 16, -20.85], 0, 1.0, SIGN.warn);
   k.zone('bridge', '天橋', [-5, 9, -6], [5, 12, -2], { pos: [0, 9, -4], yaw: -90 });
+  applyTheme(k, 'street');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -112,7 +107,7 @@ export function cityStreet(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityBend(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-bend'];
-  const k = new RoomKit('city-bend', p.size, cfg);
+  const k = skyKit('city-bend', p.size, cfg);
   k.door('s', 'S', -6);
   k.door('e', 'E', -6);
   k.shell();
@@ -132,9 +127,8 @@ export function cityBend(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', -8, -9, 1, 2.2, 1.1, 'S');
   k.vehicle('car-1', -5, 10, 'z', 'E');
   k.spawn('north', 6, -6).spawn('north', 10, -11).spawn('west', -8, 6).spawn('west', -11, 9).spawn('mezz', -9, -9, 4);
-  k.sign('拱廊商店街', '←  晴空市集', [-1.1, 6, 6], -90, 1.6, SIGN.main);
-  k.sign('碎晶航運', 'SHARDWAKE CARGO', [6, 7, -1.1], 180, 1.5, SIGN.plain);
   k.zone('mezz', '夾層平台', [-13, 4, -13], [-5, 8, -5], { pos: [-9, 4, -9], yaw: 0 });
+  applyTheme(k, 'bend');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 4], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -144,7 +138,7 @@ export function cityBend(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityRailway(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-railway'];
-  const k = new RoomKit('city-railway', p.size, cfg);
+  const k = skyKit('city-railway', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 6);
   k.shell();
@@ -164,9 +158,8 @@ export function cityRailway(cfg?: RoomKitConfig): RoomModule {
   k.vehicle('car-1', -5, 14, 'z', 'E');
   k.planter('pl-1', 5, 15, 8, 17, 0.9, 'N');
   k.spawn('upper', -5, -15, 6).spawn('upper', 5, -14, 6).spawn('lower', -6, 14).spawn('lower', 6, 12);
-  k.sign('第七環線', '軌道維修區・注意列車', [0, 15, -20.85], 0, 2.4, SIGN.warn);
-  k.sign('↑ 上行月台', undefined, [-8.85, 9, 4], 90, 0.9, SIGN.main);
   k.zone('upper', '北側平台', [-9, 6, -21], [9, 10, -8], { pos: [0, 6, -12], yaw: 0 });
+  applyTheme(k, 'railway');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -176,7 +169,7 @@ export function cityRailway(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityVault(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-vault'];
-  const k = new RoomKit('city-vault', p.size, cfg);
+  const k = skyKit('city-vault', p.size, cfg);
   k.door('s', 'S', 0);
   k.shell({ walls: { N: 'cityRunWall' } });
   // 溫室頂：結構樑（可抓鉤）與玻璃。
@@ -202,9 +195,8 @@ export function cityVault(cfg?: RoomKitConfig): RoomModule {
   k.runMark('shed-w', [5.98, 0, 12.5], [5.98, 0, 6.5], 5.5);
   k.loot('secret-shed', 'secret', [8.5, 6, 9.5], ['wallrun', 'grapple']);
   k.spawn('north', -6, -8).spawn('north', 6, -7).spawn('center', -6, 1).spawn('center', 8, 1);
-  k.sign('溫室寶庫', '晶格時代的種子庫', [-10.6, 9.2, -2], 90, 1.4, SIGN.main);
-  k.sign('限制區域', '未授權者禁止進入', [-10.85, 4, 10], 90, 0.8, SIGN.warn);
   k.zone('ledge', '北牆高台', [-6, 8, -13], [6, 11, -10.5], { pos: [0, 8, -11.5], yaw: 180 });
+  applyTheme(k, 'vault');
   return k.build({ name: p.name, kind: 'loot', tags: ['loot'], floorLevels: [0, 0.6, 6, 8], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
@@ -214,7 +206,7 @@ export function cityVault(cfg?: RoomKitConfig): RoomModule {
  */
 export function cityAntechamber(cfg?: RoomKitConfig): RoomModule {
   const p = SKY_CITY_PARAMS['city-antechamber'];
-  const k = new RoomKit('city-antechamber', p.size, cfg);
+  const k = skyKit('city-antechamber', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('boss', 'N', 0, 3, 'gate');
   k.shell();
@@ -223,9 +215,7 @@ export function cityAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.deco('gate-hazard', 'hazard', [-6, 3, -15], [6, 3.02, -13.6]);
   for (const x of [-9, 9]) {
     for (const z of [-2, 9]) {
-      k.box(`pillar-${x}-${z}`, 'cityRunWall', [x - 1, 0, z - 1], [x + 1, 14, z + 1]);
-      k.box(`pillar-${x}-${z}-cap`, 'cityTrim', [x - 1.2, 14, z - 1.2], [x + 1.2, 14.8, z + 1.2]);
-      k.deco(null, 'trimBrass', [x - 1.04, 13.1, z - 1.04], [x + 1.04, 13.4, z + 1.04]);
+      k.pier(`pillar-${x}-${z}`, x, z, 2, 14, 0.8);
     }
   }
   k.runPanel('w', 'W', -16, 16, 1, 10);
@@ -242,9 +232,7 @@ export function cityAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.deco(null, 'trimBrass', [14.98, 1.0, 10], [15.02, 1.1, 14]);
   k.loot('cache-w', 'cache', [-14, 0, 12]);
   k.loot('cache-e', 'cache', [14, 0, 12]);
-  k.sign('前方：守門者', '監序機群・高威脅', [0, 16, -18.85], 0, 3, SIGN.warn);
-  k.sign('補給站', undefined, [-16.6, 3, 12], 90, 0.9, SIGN.main);
-  k.sign('補給站', undefined, [16.6, 3, 12], -90, 0.9, SIGN.main);
   k.zone('dais', '閘門平台', [-14, 3, -19], [14, 8, -8], { pos: [0, 3, -10], yaw: 0 });
+  applyTheme(k, 'antechamber');
   return k.build({ name: p.name, kind: 'antechamber', tags: ['boss'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

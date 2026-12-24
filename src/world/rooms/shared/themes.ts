@@ -5,10 +5,13 @@ import type { ConnectorDir, RoomKitConfig } from '@/world/rooms/RoomFormat';
 import { CoolantKit } from '@/world/rooms/coolantCore/kit';
 import { GardenKit } from '@/world/rooms/domeGarden/kit';
 import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
-import { RoomKit } from '@/world/rooms/RoomKit';
+import type { RoomKit } from '@/world/rooms/RoomKit';
+import { SKY_THEME, skyKit } from '@/world/rooms/skyCity/theme';
 import type { SharedRoomKey } from '@/world/rooms/shared/params';
+import { CLASSIC_THEME, type RoomTheme } from '@/world/rooms/theme';
 
-export interface SharedTheme<K extends RoomKit = RoomKit> {
+/** 門、牆、牆頂、方柱、主角與地面見 RoomTheme（M7-09）；還沒改版的生態區展開 CLASSIC_THEME，外觀和 M6-03 相同。 */
+export interface SharedTheme<K extends RoomKit = RoomKit> extends RoomTheme<K> {
   biome: string;
   make(id: string, size: Vec3Tuple, cfg?: RoomKitConfig): K;
   /** 地標：實心、直徑約 d、高 h，中心 (x, z)、底面 y。 */
@@ -26,8 +29,9 @@ export interface SharedTheme<K extends RoomKit = RoomKit> {
 }
 
 const CITY: SharedTheme = {
+  ...SKY_THEME,
   biome: 'skyCity',
-  make: (id, size, cfg) => new RoomKit(id, size, cfg),
+  make: (id, size, cfg) => skyKit(id, size, cfg),
   landmark(k, id, x, z, d, h, y = 0) {
     // 紀念碑：石座、方碑、銅環。
     k.cyl(`${id}-base`, 'cityPlanter', x, z, d, y, y + 1, undefined, 24);
@@ -72,6 +76,7 @@ const CITY: SharedTheme = {
 };
 
 const COOLANT: SharedTheme<CoolantKit> = {
+  ...CLASSIC_THEME,
   biome: 'coolantCore',
   make: (id, size, cfg) => new CoolantKit(id, size, cfg),
   landmark: (k, id, x, z, d, h, y = 0) => void k.tank(id, x, z, d, h, y),
@@ -98,6 +103,7 @@ const COOLANT: SharedTheme<CoolantKit> = {
 };
 
 const FORGE: SharedTheme<ForgeKit> = {
+  ...CLASSIC_THEME,
   biome: 'forgeWorks',
   make: (id, size, cfg) => new ForgeKit(id, size, cfg),
   landmark: (k, id, x, z, d, h, y = 0) => void k.crucible(id, x, z, d, h, y),
@@ -124,6 +130,7 @@ const FORGE: SharedTheme<ForgeKit> = {
 };
 
 const GARDEN: SharedTheme<GardenKit> = {
+  ...CLASSIC_THEME,
   biome: 'domeGarden',
   make: (id, size, cfg) => new GardenKit(id, size, cfg),
   landmark(k, id, x, z, d, h, y = 0) {
