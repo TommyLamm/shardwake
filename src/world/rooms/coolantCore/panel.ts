@@ -9,17 +9,11 @@ import { COOLANT_PARAMS, COOLANT_ROOM_IDS } from '@/world/rooms/coolantCore/para
 
 export function bindCoolantPanel(panel: DebugPanel, o: { onBiomeChange: () => void; onLookChange: () => void }): void {
   panel.bindConfig('冷卻核心/敵人變體（下次生成任務時生效）', VARIANT_CONFIG, VARIANT_PANEL, { expanded: false });
-  panel.bindConfig('冷卻核心/遠景（重新載入關卡後生效）', COOLANT_BACKDROP, {
+  panel.bindConfig('冷卻核心/管線（重新載入關卡後生效）', COOLANT_BACKDROP, {
     enabled: { label: '啟用' },
-    towers: { label: '冷卻塔數量', min: 0, max: 120, step: 1 },
-    ringGap: { label: '最近距離 m', min: 10, max: 150, step: 1 },
-    ringDepth: { label: '環帶深度 m', min: 50, max: 600, step: 10 },
-    heightMin: { label: '塔高（最低）m', min: 5, max: 100, step: 1 },
-    heightMax: { label: '塔高（最高）m', min: 30, max: 250, step: 5 },
     pipes: { label: '管線數量', min: 0, max: 4, step: 1 },
     podSpeed: { label: '液艙速度 m/s', min: 1, max: 60, step: 1 },
     podCount: { label: '液艙節數', min: 1, max: 12, step: 1 },
-    signs: { label: '標示數量', min: 0, max: 6, step: 1 },
   });
   panel.bindConfig('冷卻核心/環境音', COOLANT_AMBIENCE, {
     windGain: { label: '機組低鳴音量', min: 0, max: 1, step: 0.01 },

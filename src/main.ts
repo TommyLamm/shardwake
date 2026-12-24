@@ -169,6 +169,7 @@ import { RoomLevel } from '@/world/rooms/RoomLevel';
 import { RUIN_QUALITY, setRuinQuality } from '@/world/ruins/RuinDecor';
 import { BiomeSystem } from '@/world/rooms/BiomeSystem';
 import { LandmarkLife } from '@/world/rooms/LandmarkLife';
+import { bindVistaPanel } from '@/world/vista/VistaPanel';
 import { PLAZA_CONFIG, PLAZA_LANDMARK } from '@/world/rooms/skyCity/plazaConfig';
 import { SURFACE_SHARED } from '@/world/SurfaceShader';
 import { biomeOf, isBiome } from '@/world/rooms/biomes';
@@ -182,7 +183,8 @@ import { bindForgePanel } from '@/world/rooms/forgeWorks/panel';
 import { setupGardenHazards } from '@/hazards/gardenSetup';
 import { bindGardenPanel } from '@/world/rooms/domeGarden/panel';
 import { GARDEN_LOOK } from '@/world/looks/gardenLook';
-import { BIOME_LOOKS } from '@/world/looks/variants';
+import { BIOME_LOOKS, EPIC_LOOKS, levelLook } from '@/world/looks/variants';
+import { Vista } from '@/world/vista/Vista';
 import { bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS } from '@/world/rooms/skyCity';
@@ -371,7 +373,7 @@ async function boot(ui: BootUi): Promise<void> {
   viewport.onResize((size) => postfx.setSize(size.width, size.height));
   setupEnvironment(renderer, scene, ENVIRONMENT_CONFIG);
   const lighting = new SceneLighting({ scene, camera, quality: qualityPreset() });
-  const sky = new Sky({ scene, camera, getPixelRatio: () => viewport.pixelRatio, sun: lighting.config });
+  const sky = new Sky({ scene, camera, getPixelRatio: () => viewport.pixelRatio, getRenderHeight: () => viewport.height * viewport.pixelRatio, sun: lighting.config });
   const library = new MaterialLibrary({ maxAnisotropy: renderer.capabilities.getMaxAnisotropy() });
   // M4-01：程序貼圖的解析度、anisotropy 與細節層跟著畫質（封面一律高畫質）；生成在 Worker（不可用時主執行緒分批）。
   library.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
@@ -380,6 +382,14 @@ async function boot(ui: BootUi): Promise<void> {
   const currentDataLevel = (): DataLevel | null => (levels.current instanceof DataLevel ? levels.current : null);
   // 大氣與渲染升級（M7-03）：高度霧、遠距陰影、雲影、近距遮蔽、光束、反射、扭曲、特效光源池、環境貼圖。
   const atmosphere = new Atmosphere({ camera, sun: lighting.config, openness: (p) => library.openness(p) });
+  // 遠景（M7-08）：神像、天際線、碎晶與裂紋；和天空共用漸層的 uniform。
+  const vista = new Vista({
+    ...{ scene, camera, sky, lighting, atmosphere, bus },
+    getLevel: () => currentDataLevel()?.data ?? null,
+    getBloomThreshold: () => postfx.config.bloomThreshold,
+    reduceMotion: () => settings.get('reduceMotion'),
+  });
+  vista.applyQuality(coverMode ? 'high' : settings.get('quality'));
   const renderFx = new RenderFx({
     ...{ renderer, scene, camera, postfx, lighting, sky, atmosphere, bus },
     openness: (p) => library.openness(p),
@@ -387,6 +397,7 @@ async function boot(ui: BootUi): Promise<void> {
       const l = currentDataLevel();
       return l?.built ? { data: l.data, root: l.built.root } : null;
     },
+    getBackdropCaster: () => vista.main,
   });
   renderFx.applyQuality(coverMode ? resolveQualityPreset('high') : qualityPreset());
   const feet = new THREE.Vector3();
@@ -1237,6 +1248,7 @@ async function boot(ui: BootUi): Promise<void> {
   });
   game.addSystem(lighting);
   game.addSystem(sky);
+  game.addSystem(vista);
   game.addSystem(atmosphere);
   game.addSystem(renderFx);
   // 扭曲（M7-03）：持續中的來源，以及不受扭曲影響的敵方預警。
@@ -1449,6 +1461,8 @@ async function boot(ui: BootUi): Promise<void> {
       // 編譯期間暫停畫面（保留上一個畫面），新著色器不會在 render 時同步編譯（切換畫質時的長任務）。
       postfx.holdFrames = true;
       let report: WarmupReport;
+      // 預熱途中生成完的貼圖也要再上傳一次：低畫質的貼圖小，常在編譯完成前就全部生成好，只看 pendingCount 會漏掉（M7-08）。
+      const generated = library.textures.generated;
       try {
         const release = releasePrograms;
         releasePrograms = false;
@@ -1456,7 +1470,7 @@ async function boot(ui: BootUi): Promise<void> {
       } finally {
         postfx.holdFrames = false;
       }
-      if (library.textures.pendingCount > 0) {
+      if (library.textures.pendingCount > 0 || library.textures.generated !== generated) {
         await library.whenReady();
         const upload = await runWarmup({ ...opts, textures: library.textures.textures() });
         report.ms += upload.ms;
@@ -1514,6 +1528,7 @@ async function boot(ui: BootUi): Promise<void> {
     library.applyQuality(q);
     // M7-04：遺跡構件的密度與細節改變時重建（預熱前）。
     if (setRuinQuality(q)) currentDataLevel()?.decor?.rebuild();
+    vista.applyQuality(settings.get('quality'));
     applyVfxContext();
     void warmup('切換畫質');
     void vfxSystem.textures.request(settings.get('quality'));
@@ -1521,6 +1536,7 @@ async function boot(ui: BootUi): Promise<void> {
   // 減少動態：關閉扭曲；減少閃光：關閉鏡頭光暈（M7-03）。
   const applyComfort = (): void => {
     renderFx.world.reduceMotion = settings.get('reduceMotion');
+    sky.still = settings.get('reduceMotion');
     renderFx.reduceFlashes = settings.get('reduceFlashes');
     // 破旗與垂藤停住（M7-05）。
     SURFACE_SHARED.swWind.value.x = settings.get('reduceMotion') ? 0 : 1;
@@ -1554,6 +1570,7 @@ async function boot(ui: BootUi): Promise<void> {
     library,
     environment: ENVIRONMENT_CONFIG,
     atmosphere,
+    vista: () => vista.objects(),
     onApplied: () => renderFx.invalidate(),
     speedLines,
     rope: grappleRope,
@@ -1567,15 +1584,19 @@ async function boot(ui: BootUi): Promise<void> {
     if (id === HUB_ID) return 'station';
     // M6-04：任務地圖依種子帶自己的天候與時段（data.look）。
     const data = currentDataLevel()?.data;
-    return data?.look ?? biomeOf(data?.biome)?.look ?? 'daylight';
+    // M7-08：抽中史詩天候時用它的外觀。
+    return levelLook(data) ?? biomeOf(data?.biome)?.look ?? 'daylight';
   };
   look.register(COOLANT_LOOK);
   look.register(FORGE_LOOK);
   look.register(GARDEN_LOOK);
   for (const list of Object.values(BIOME_LOOKS)) for (const p of list.slice(1)) look.register(p);
-  if (!look.setProfile(lookFor(level.id))) look.apply();
+  for (const { look: p } of Object.values(EPIC_LOOKS)) look.register(p);
+  vista.attach();
+  if (!look.setProfile(lookFor(level.id), vista.heading)) look.apply();
   bus.on('level:loaded', ({ id }) => {
-    look.setProfile(lookFor(id));
+    // 主角的方位：太陽、巨星、碎晶環與裂紋一起轉（M7-08）。
+    look.setProfile(lookFor(id), vista.heading);
     atmosphere.resetIndoor();
   });
   game.addSystem(
@@ -1598,6 +1619,7 @@ async function boot(ui: BootUi): Promise<void> {
       getResolutionText: resolutionText,
     }),
   );
+  bindVistaPanel(panel, { vista, look, renderFx });
 
   // 輸入：可調數值與監看。
   panel.bindConfig('輸入/滑鼠', INPUT_CONFIG, {
@@ -2539,7 +2561,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
         /** 時間緩流的去飽和強度（0 = 沒有；高、極致與低、中兩種路徑取大的）。 */
         slowLook: () => Math.max(SLOW_LOOK.uSlow.value.x, SLOW_LOOK.uSlowFlat.value),
-        ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, getWarmupReport: () => warmupReport, warmup },
+        ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, vista, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
         ...{ viewmodel, weaponFx, vfx: vfxSystem, crosshair, scopeOverlay },
@@ -2696,7 +2718,7 @@ async function boot(ui: BootUi): Promise<void> {
     game.start();
     await vfx.startVfxStage(
       {
-        ...{ container: app, game, bus, renderer, scene, camera, physics, postfx, player, input, actionBit: ACTION_BIT, health, hud, viewmodel, levels, look, library, sky, warmup },
+        ...{ container: app, game, bus, renderer, scene, camera, physics, postfx, player, input, actionBit: ACTION_BIT, health, hud, viewmodel, levels, look, library, sky, vista, warmup },
         ...{ weapons, ballistics, weaponFx, statusFx, vfx: vfxSystem, settings, renderFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
         hazards: { vents: hazardHandles.vents, forge: forgeHazards, movers: gardenHazards.movers },
         loot,

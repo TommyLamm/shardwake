@@ -23,6 +23,10 @@ import { POSTFX_CONFIG } from '@/fx/PostFX';
 import { LIGHTING_CONFIG } from '@/world/Lighting';
 import { SKY_CONFIG } from '@/world/Sky';
 import { HOLO_CONFIG } from '@/world/HoloBoards';
+import { VISTA_CONFIG_PANEL, VISTA_CROWD_PANEL, VISTA_LOOK_PANEL, VISTA_MAIN_PANEL } from '@/world/vista/VistaPanel';
+import { VISTA_CROWD } from '@/world/vista/compose';
+import { VISTA_CONFIG, VISTA_MAINS } from '@/world/vista/spec';
+import { VISTA_LOOK } from '@/world/vista/Vista';
 import { AUDIO_CONFIG, AUDIO_DYNAMICS_PANEL, AUDIO_EVENT_PANEL, AUDIO_MIX_PANEL, AUDIO_PLAYBACK_PANEL, AUDIO_SPATIAL_PANEL } from '@/audio/AudioConfig';
 
 /** 找出數值欄位中，預設值不在 [min, max] 的欄位。 */
@@ -46,6 +50,15 @@ describe('預設值都在調參面板的範圍內', () => {
     for (const g of VIEWMODEL_PANEL) bad.push(...outOfRange(`viewmodel/${g.folder}`, VIEWMODEL_CONFIG, g.schema));
     for (const g of WEAPON_SYSTEM_PANEL) bad.push(...outOfRange(`武器系統/${g.folder}`, WEAPON_SYSTEM_CONFIG, g.schema));
     expect(bad).toEqual([]);
+  });
+
+  it('遠景：構圖、主角、群眾、外觀', () => {
+    expect([
+      ...outOfRange('構圖', VISTA_CONFIG, VISTA_CONFIG_PANEL),
+      ...Object.entries(VISTA_MAINS).flatMap(([k, d]) => outOfRange(`主角/${k}`, d, VISTA_MAIN_PANEL)),
+      ...outOfRange('群眾', VISTA_CROWD, VISTA_CROWD_PANEL),
+      ...outOfRange('外觀', VISTA_LOOK, VISTA_LOOK_PANEL),
+    ]).toEqual([]);
   });
 
   it('9 種原型的每個面板欄位', () => {

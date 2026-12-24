@@ -44,6 +44,8 @@ export interface RenderFxOptions {
   atmosphere: Atmosphere;
   /** 目前的關卡（尚未載入時為 null）。 */
   getLevel: () => RenderFxLevel | null;
+  /** 遠景主角的網格（M7-08）：影子落得到地圖時參加遠距陰影。 */
+  getBackdropCaster?: () => THREE.Mesh | null;
   /** 某個位置的開闊度（MaterialLibrary.openness）。 */
   openness: (p: Readonly<THREE.Vector3>) => number;
   bus?: EventBus<GameEvents>;
@@ -191,7 +193,7 @@ export class RenderFx implements GameSystem {
     const level = this.o.getLevel();
     this.dirty = false;
     this.updateGaps();
-    this.stats.farShadowMs = this.farShadow.capture(level?.root ?? null, lighting.direction);
+    this.stats.farShadowMs = this.farShadow.capture(level?.root ?? null, lighting.direction, this.o.getBackdropCaster?.() ?? null);
     this.updateShared(0);
     this.stats.envMs = 0;
     if (this.probes.size > 0 && level && this.room) {
@@ -216,9 +218,11 @@ export class RenderFx implements GameSystem {
   private updateShared(dt: number): void {
     const { lighting, atmosphere } = this.o;
     const c = this.config;
-    this.farShadow.update(dt, lighting.config.shadowExtent, atmosphere.config.cloudShadow, atmosphere.sunDir);
+    this.farShadow.update(dt, lighting.config.shadowExtent, atmosphere.config.cloudShadow, atmosphere.sunDir, atmosphere.config.ringShadow);
     SURFACE_SHARED.swSunFx.value.w = c.view === 'farShadow' ? 1 : 0;
     SURFACE_SHARED.swSurfFx.value.set(this.relief && c.relief ? c.reliefAmount : 0, 1 / Math.max(1, c.reliefFade), this.transmission ? c.transmission : 0, 0);
+    // 漫射最亮到閾值的 70%（LIT_LIMIT），鏡面反光最多再加 28%。
+    SURFACE_SHARED.swSpecMax.value = this.o.postfx.config.bloomThreshold * 0.28;
     this.lights.scale = c.fxLight;
   }
 

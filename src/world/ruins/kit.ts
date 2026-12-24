@@ -20,6 +20,8 @@ export interface RuinContext {
   detail: 0 | 1 | 2;
   /** 鏡像的副本：立體字形要先反過來（貼圖的晶紋帶由 bake 處理）。 */
   mirror: boolean;
+  /** 只做一部分（遠景的星盤環要單獨轉動；M7-08）；省略 = 全部。 */
+  part?: 'body' | 'ring';
   /** 數量倍率（decorDensity）：葉片、碎石這種散布的小東西。 */
   density: number;
 }

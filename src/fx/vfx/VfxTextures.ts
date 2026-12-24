@@ -35,6 +35,8 @@ export class VfxTextures {
   private job: Promise<void> = Promise.resolve();
   private pending: THREE.DataArrayTexture | null = null;
   private layer = 0;
+  /** 剛換上、還沒上傳的噪聲與晶紋（M7-08：不等第一個特效畫出來才上傳，戰鬥中不會多一次上傳，換關前後的貼圖數也一致）。 */
+  private fresh: THREE.DataTexture[] = [];
   private stale: THREE.DataArrayTexture | null = null;
   private disposed = false;
 
@@ -66,6 +68,7 @@ export class VfxTextures {
       if (this.disposed) return;
       swap(this.noise, noiseTexture(atlas, NOISE_SIZE));
       swap(this.glyph, glyphTexture(glyphAtlas(), GLYPH_ATLAS.size));
+      this.fresh = [this.noise.value, this.glyph.value];
     }
     const layerBytes = size * size * 4;
     const data = new Uint8Array(layerBytes * SHEET_IDS.length);
@@ -91,6 +94,11 @@ export class VfxTextures {
     if (this.stale) {
       this.stale.dispose();
       this.stale = null;
+    }
+    const next = this.fresh.pop();
+    if (next) {
+      renderer.initTexture(next);
+      return;
     }
     const t = this.pending;
     if (!t) return;

@@ -29,7 +29,7 @@ import { snapToShadowTexels, sunDirection } from '@/world/Lighting';
 import { LEVEL_MATERIALS, LEVEL_MATERIAL_TABLE, materialShadowFlags, PATTERNS, type LevelMaterialDef } from '@/world/MaterialDefs';
 import { MaterialLibrary } from '@/world/Materials';
 import { createTrainingGroundData } from '@/world/levels/TrainingGround';
-import { buildMegastructureGeometry, generateMegastructure, generateStars, MEGASTRUCTURE_CONFIG } from '@/world/Sky';
+import { generateStars } from '@/world/Sky';
 import {
   generatePattern,
   heightToNormal,
@@ -331,25 +331,6 @@ describe('天空', () => {
       expect(y).toBeGreaterThanOrEqual(minY - 1e-6);
     }
     expect(generateStars(500, 8).dirs).not.toEqual(a.dirs);
-  });
-
-  it('巨構：可重現；都在場地外的環帶（遠裁切 900 m 內）；有發光窗格；幾何頂點數 = 梁數 × 24', () => {
-    const a = generateMegastructure(42);
-    const b = generateMegastructure(42);
-    expect(a).toEqual(b);
-    expect(a.beams.length).toBeGreaterThan(100);
-    expect(a.windows.length).toBeGreaterThan(20);
-    const cfg = MEGASTRUCTURE_CONFIG;
-    for (const beam of a.beams) {
-      const r = Math.hypot(beam.center[0], beam.center[2]);
-      expect(r).toBeGreaterThan(cfg.radiusMin - cfg.cellMax * 3);
-      // 最遠點 + 場地角落（約 113 m）仍在遠裁切 900 m 內。
-      expect(Math.hypot(beam.center[0], beam.center[1], beam.center[2]) + beam.size[2] + 113).toBeLessThan(900);
-    }
-    const geo = buildMegastructureGeometry(a);
-    expect(geo.structure.getAttribute('position').count).toBe(a.beams.length * 24);
-    expect(geo.windows.getAttribute('position').count).toBe(a.windows.length * 4);
-    expect(geo.heights.every((h) => h >= 0 && h <= 1)).toBe(true);
   });
 });
 

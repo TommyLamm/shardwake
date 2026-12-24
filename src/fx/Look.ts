@@ -17,6 +17,8 @@ import {
   DAYLIGHT_LOOK,
   LIT_LIMIT,
   LOOK_PROFILES,
+  HEADING_KEYS,
+  turnAzimuth,
   validateLookProfile,
   type LookAtmosphere,
   type LookProfile,
@@ -30,7 +32,9 @@ import type { Sky } from '@/world/Sky';
 export interface LookTargets {
   scene: THREE.Scene;
   lighting: Pick<SceneLighting, 'config' | 'apply'>;
-  sky: Pick<Sky, 'config' | 'apply' | 'glowScale' | 'follow' | 'structures' | 'windows'>;
+  sky: Pick<Sky, 'config' | 'apply' | 'glowScale' | 'follow'>;
+  /** 遠景的網格（M7-08）：定標量測時和天空一起隱藏。 */
+  vista?: () => readonly THREE.Object3D[];
   postfx: Pick<PostFX, 'config' | 'applyConfig' | 'probe' | 'draw'>;
   library: Pick<MaterialLibrary, 'table' | 'holo' | 'refresh' | 'setGlowScale' | 'glowScale'>;
   environment: EnvironmentConfig;
@@ -55,6 +59,15 @@ function pickLook(def: LevelMaterialDef): MaterialLook {
   return out;
 }
 
+/** 方位角的欄位加上 heading 度（其他欄位不變）。 */
+function turned<T extends object>(src: T, keys: readonly string[], heading: number): T {
+  if (heading === 0) return src;
+  const out = { ...src } as Record<string, unknown>;
+  // 四捨五入到 0.01 度：匯出再載入時數值不會越轉越多小數。
+  for (const k of keys) out[k] = Math.round(turnAzimuth(out[k] as number, heading) * 100) / 100;
+  return out as T;
+}
+
 export interface MeasureOptions {
   /** 全域發光倍率（省略 = 目前值）；0 時也隱藏不受光的物件。 */
   glow?: number;
@@ -73,6 +86,8 @@ export class LookController {
   /** 最近一次量測（面板監看）。 */
   lastLit: LuminanceStats | null = null;
   lastFull: LuminanceStats | null = null;
+  /** 遠景主角的方位（度；M7-08）：色調檔的方位角都以主角在正北為準，套用時加上它。 */
+  heading = 0;
   /** 套用次數（除錯）。 */
   applyCount = 0;
 
@@ -101,10 +116,11 @@ export class LookController {
     this.profiles[profile.id] = profile;
   }
 
-  /** 切換色調檔（未知 id 時忽略並回傳 false）。 */
-  setProfile(id: string): boolean {
+  /** 切換色調檔（未知 id 時忽略並回傳 false）；heading = 遠景主角的方位（省略時沿用目前的）。 */
+  setProfile(id: string, heading = this.heading): boolean {
     const p = this.profiles[id];
     if (!p) return false;
+    this.heading = heading;
     this.currentId = id;
     this.apply(p);
     return true;
@@ -113,11 +129,11 @@ export class LookController {
   /** 把色調檔寫進各系統（只改數值與貼圖內容）。 */
   apply(p: LookProfile = this.profile): void {
     const t = this.t;
-    Object.assign(t.lighting.config, p.lighting);
+    Object.assign(t.lighting.config, turned(p.lighting, HEADING_KEYS.lighting, this.heading));
     t.lighting.apply();
     t.environment.intensity = p.environment.intensity;
     t.scene.environmentIntensity = p.environment.intensity;
-    Object.assign(t.sky.config, p.sky);
+    Object.assign(t.sky.config, turned(p.sky, HEADING_KEYS.sky, this.heading));
     // 太陽的方向與顏色來自 lighting，所以在它之後。
     Object.assign(t.atmosphere.config, p.atmosphere);
     t.atmosphere.apply();
@@ -200,9 +216,9 @@ export class LookController {
     return {
       id: p.id,
       label: p.label,
-      lighting: pick(t.lighting.config, p.lighting),
+      lighting: turned(pick(t.lighting.config, p.lighting), HEADING_KEYS.lighting, -this.heading),
       environment: { intensity: t.environment.intensity },
-      sky: pick(t.sky.config, p.sky),
+      sky: turned(pick(t.sky.config, p.sky), HEADING_KEYS.sky, -this.heading),
       atmosphere: pick(t.atmosphere.config, p.atmosphere),
       post: pick(t.postfx.config, p.post),
       glowScale: this.glow,
@@ -222,7 +238,7 @@ export class LookController {
     const t = this.t;
     const prevGlow = this.glow;
     const hidden: THREE.Object3D[] = [];
-    const skyObjects: THREE.Object3D[] = [t.sky.follow, t.sky.structures, t.sky.windows];
+    const skyObjects: THREE.Object3D[] = [t.sky.follow, ...(t.vista?.() ?? [])];
     const skyVisible = skyObjects.map((o) => o.visible);
     const bg = t.scene.background instanceof THREE.Color ? t.scene.background.clone() : null;
     const glowOff = options.glow !== undefined && options.glow <= 0;

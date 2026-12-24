@@ -133,6 +133,10 @@ export const SURFACE_SHARED = {
   swCloud: { value: new THREE.Vector4(1 / 190, 0, 0, 0) } as THREE.IUniform<THREE.Vector4>,
   /** 太陽的水平方向（單位向量 × cot 仰角；雲影沿光線投影用）。 */
   swCloudDir: { value: new THREE.Vector2() } as THREE.IUniform<THREE.Vector2>,
+  /** 日蝕的星盤影子（M7-08）：位移（格）、環的半徑（m）、強度（0 = 沒有）。 */
+  swRing: { value: new THREE.Vector4(0, 0, 26, 0) } as THREE.IUniform<THREE.Vector4>,
+  /** 場景表面鏡面反光的上限（線性亮度；RenderFx 依 Bloom 閾值設定）。M7-08 起太陽在主角側後方，玩家常逆光看金屬邊。 */
+  swSpecMax: { value: 0.2 } as THREE.IUniform<number>,
   /** 極致的表面效果：(浮雕倍率, 1 / 淡出距離, 背光穿透倍率, 0)；全 0 = 關。 */
   swSurfFx: { value: new THREE.Vector4() } as THREE.IUniform<THREE.Vector4>,
 };
@@ -282,6 +286,8 @@ uniform vec2 swFarTexel;
 uniform sampler2D swCloudMap;
 uniform vec4 swCloud;
 uniform vec2 swCloudDir;
+uniform vec4 swRing;
+uniform float swSpecMax;
 uniform float swTime;
 uniform float swDetailOn;
 uniform sampler2D swDetailMap;
@@ -317,11 +323,23 @@ float swFarShadow( vec3 p ) {
   return 0.25 * ( texture( swFarMap, vec3( c.xy + o, c.z ) ) + texture( swFarMap, vec3( c.xy - o, c.z ) )
     + texture( swFarMap, vec3( c.xy + vec2( - o.y, o.x ), c.z ) ) + texture( swFarMap, vec3( c.xy + vec2( o.y, - o.x ), c.z ) ) );
 }
+// 日蝕時持環者的星盤影子：兩圈環加三根輻條，每 170 公尺一個，慢慢掃過去。q = 投影到高度 0 的位置（公尺）。
+float swRingShade( vec2 q ) {
+  vec2 c = ( fract( q / 170.0 - swRing.xy ) - 0.5 ) * 170.0;
+  float r = length( c );
+  float w = swRing.z * 0.055;
+  float s = max( smoothstep( w + 0.9, w - 0.5, abs( r - swRing.z ) ), smoothstep( w * 0.7 + 0.9, w * 0.7 - 0.5, abs( r - swRing.z * 0.62 ) ) );
+  float a = min( min( abs( c.x ), abs( c.x * 0.5 + c.y * 0.866 ) ), abs( c.x * 0.5 - c.y * 0.866 ) );
+  s = max( s, smoothstep( 1.5, 0.2, a ) * smoothstep( swRing.z + 0.6, swRing.z - 0.6, r ) );
+  return swRing.w * s;
+}
 // 雲影：沿太陽光投影到高度 0 的位置取樣（牆面上的雲影才會跟地面接起來）。
 float swCloudLight( vec3 p ) {
   vec2 q = ( p.xz - swCloudDir * p.y ) * swCloud.x;
   float n = texture2D( swCloudMap, q + swCloud.yz ).r * 0.65 + texture2D( swCloudMap, q * 2.7 - swCloud.zy ).r * 0.35;
-  return 1.0 - swSunFx.z * smoothstep( 0.42, 0.62, n );
+  float light = 1.0 - swSunFx.z * smoothstep( 0.42, 0.62, n );
+  if ( swRing.w > 0.0 ) light *= 1.0 - swRingShade( p.xz - swCloudDir * p.y );
+  return light;
 }
 vec3 swBackLight = vec3( 0.0 );
 `;
@@ -430,6 +448,10 @@ totalEmissiveRadiance *= swG;
 
 // 環境光遮蔽（M6-03）：只乘在間接光（半球光與環境反射），太陽光由陰影處理。物件（槍模、敵人）不套用，輪廓維持清楚。
 const FRAGMENT_AO = /* glsl */ `
+if ( swUv.x < 0.5 ) {
+  // 逆光的金屬邊與濕地：鏡面反光平滑地收在上限以下，受光表面不會越過 Bloom 閾值（M7-08）。
+  reflectedLight.directSpecular /= 1.0 + dot( reflectedLight.directSpecular, vec3( 0.2126, 0.7152, 0.0722 ) ) / swSpecMax;
+}
 if ( swUv.x < 0.5 && swAo.x > 0.0 ) {
   vec3 swWn = inverseTransformDirection( normalize( vNormal ), viewMatrix );
   #ifdef FLIP_SIDED

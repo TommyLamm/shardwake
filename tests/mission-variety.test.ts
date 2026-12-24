@@ -9,7 +9,7 @@ import { MissionProgress, nextBiome } from '@/missions/flow/progress';
 import { leastRepeated, repetition, roomShape, VARIETY_CONFIG } from '@/missions/flow/variety';
 import { LEVEL_MATERIALS, PATTERNS } from '@/world/MaterialDefs';
 import { estimateLitLuminance, LIT_LIMIT, validateLookProfile } from '@/world/LookProfile';
-import { BIOME_LOOKS, missionLook } from '@/world/looks/variants';
+import { BIOME_LOOKS, EPIC_LOOKS, missionLook } from '@/world/looks/variants';
 import { biomeOf, BIOME_IDS } from '@/world/rooms/biomes';
 import { baseRoomId, MIRROR_SUFFIX } from '@/world/rooms/mirror';
 
@@ -48,7 +48,8 @@ describe('同一張地圖', () => {
 });
 
 describe('天候與時段', () => {
-  const all = Object.values(BIOME_LOOKS).flat();
+  // 含史詩天候（M7-08）：規則相同。
+  const all = [...Object.values(BIOME_LOOKS).flat(), ...Object.values(EPIC_LOOKS).map((e) => e.look)];
 
   it('每個生態區 3–4 種，第一種是基本款；id 不重複；不覆寫材質與圖樣、不開星點（切換不重新生成貼圖、不多編著色器）', () => {
     expect(Object.keys(BIOME_LOOKS)).toEqual([...BIOME_IDS]);
@@ -68,7 +69,8 @@ describe('天候與時段', () => {
   it('都合法；受光最亮的底色 < Bloom 閾值 × 0.7；受光面不會暗到看不清楚（曝光後 ≥ 基本款的 45%）', () => {
     type Def = { kind?: string; color: number; pattern?: string };
     const grey = { color: 0xb0b0b0, metalness: 0 };
-    for (const list of Object.values(BIOME_LOOKS)) {
+    for (const [biome, looks] of Object.entries(BIOME_LOOKS)) {
+      const list = [...looks, EPIC_LOOKS[biome]!.look];
       const base = estimateLitLuminance(list[0]!, grey) * list[0]!.post.exposure;
       for (const p of list) {
         expect(validateLookProfile(p, { materials: LEVEL_MATERIALS, patterns: PATTERNS }), p.id).toEqual([]);

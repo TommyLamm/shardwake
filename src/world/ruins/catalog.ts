@@ -41,6 +41,8 @@ export interface RuinQuality {
   detail: 0 | 1 | 2;
   /** decorDensity。 */
   density: number;
+  /** 遠景專用（world/vista，直接呼叫 buildRuin，不進快取）：巨像的身體與星盤環分開建，眼縫改用發光的槽。 */
+  part?: 'body' | 'ring';
 }
 
 export interface RuinPiece {
@@ -68,7 +70,11 @@ export function buildRuin(d: PieceSource, q: RuinQuality, biome?: string): RuinP
   const seed = d.seed ?? 0;
   const m = new RuinMesh();
   m.plain = q.detail === 0;
-  const c: RuinContext = { rng: new Rng(hashSeed(`${d.kind}:${seed}`)), seed, biome: theme.id, warden: theme.warden, detail: q.detail, density: q.density, mirror: d.mirror === true };
+  if (q.part) {
+    m.eyeSlot = 'bandLive';
+    m.bare = true;
+  }
+  const c: RuinContext = { rng: new Rng(hashSeed(`${d.kind}:${seed}`)), seed, biome: theme.id, warden: theme.warden, detail: q.detail, density: q.density, mirror: d.mirror === true, ...(q.part ? { part: q.part } : {}) };
   def.build(m, ruinParams(d.kind, d.params), c);
   const flip = (b: Box): Box => ({ min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] });
   return { key: pieceKey(d, q, biome), kind: d.kind, parts: m.bake(d.mirror === true), triangles: m.triangles, solids: d.mirror ? m.solids.map(flip) : m.solids };

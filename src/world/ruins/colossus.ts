@@ -313,7 +313,7 @@ const RB_COWL: readonly Key[] = [
   { c: [0, 0.84, -0.012], a: 0.058, b: 0.054, e: 2, fold: 0.05 },
   { c: [0, 0.885, -0.026], a: 0.05, b: 0.042, e: 2, fold: 0 },
 ];
-const RB_RING = { c: [0, 1.158, 0.052] as V3, r: 0.178, w: 0.03 };
+export const RB_RING = { c: [0, 1.158, 0.052] as V3, r: 0.178, w: 0.03 };
 
 function starRing(b: Builder, gap0: number, gap1: number): void {
   const { m, S, d, c } = b;
@@ -381,6 +381,10 @@ const RINGBEARER: Pose = {
       bust(b, RB_MANTLE, { count: 9, phase: 2.1, dip: 0.075 }, RB_COWL, { at: [0, 0.835, 0.004], h: 0.128, pitch: 6, yaw: 8, hood: true }, [{ shoulder: [-0.108, 0.765, 0], elbow: [-0.218, 0.7, 0.028] }, { shoulder: [0.108, 0.765, 0], elbow: [0.225, 0.8, 0.028] }]);
       return;
     }
+    if (c.part === 'ring') {
+      starRing(b, 34, 68);
+      return;
+    }
     const ph = plinth(b, 0.185, 0.16, 0.045);
     const robe = body(m, S, RB_ROBE, ROBE, b.q(9, 36, 74), b.q(3, 7, 20), { capA: false, capB: false });
     m.solid([-0.1 * S, 0, -0.08 * S], [0.1 * S, 0.78 * S, 0.08 * S]);
@@ -393,7 +397,7 @@ const RINGBEARER: Pose = {
     arm(m, S, L, 0.092, d, c.seed + 11, false);
     arm(m, S, R, 0.092, d, c.seed + 12, b.lost);
     // 缺角在右上；斷臂時連右側那一段也沒了。
-    starRing(b, b.lost ? -58 : 34, b.lost ? 66 : 68);
+    if (c.part !== 'body') starRing(b, b.lost ? -58 : 34, b.lost ? 66 : 68);
     if (d > 0) {
       tabard(b, robe, 0.02, 0.62, 0.03, b.q(4, 7, 15));
       hoop(m, S, 'brass', robe, 0.575, 0.016, 0.004, b.q(10, 16, 40));
@@ -519,7 +523,9 @@ const SLEEPER: Pose = {
       [-0.2, 0.1, 0.16, -0.35, 0.3, 0.3], [-0.25, 0.05, 0.05, -0.55, 0.32, 0.1], [-0.13, 0.15, 0.24, -0.15, 0.22, 0.45], [-0.27, 0.03, 0.2, -0.7, 0.22, 0.45], [-0.22, 0.2, -0.06, -0.3, 0.32, -0.1],
       [-0.08, 0.1, 0.3, 0.05, 0.13, 0.5], [-0.29, 0, -0.08, -0.8, 0.2, -0.2], [-0.17, 0.16, 0.12, -0.2, 0.24, 0.2], [0.05, 0.03, 0.31, 0.2, 0.09, 0.6], [-0.23, 0.12, 0.26, -0.5, 0.16, 0.7],
     ];
-    spikes.slice(0, b.q(2, 6, 10)).forEach(([x, y, z, dx, l, dz], i) => crystal(b, [x, y, z], [dx, 1, dz], l, 0.02 + 0.012 * ((i * 7) % 3)));
+    // 遠景從低處仰望：擋在胸口與臉前面的冰晶不放。
+    const shown = c.part ? spikes.filter(([x, , z]) => z < 0.1 || x < -0.24) : spikes;
+    shown.slice(0, b.q(2, 6, 10)).forEach(([x, y, z, dx, l, dz], i) => crystal(b, [x, y, z], [dx, 1, dz], l, 0.02 + 0.012 * ((i * 7) % 3)));
     if (d === 2) for (let i = 0; i < 18; i++) crystal(b, [rng.range(-0.32, -0.04), 0.01, rng.range(-0.12, 0.34)], [rng.range(-0.8, 0.3), 1, rng.range(-0.4, 0.8)], rng.range(0.04, 0.14), rng.range(0.006, 0.014));
     if (d > 0) {
       for (let i = 0; i < b.q(0, 4, 22); i++) icicle(b, [lerp(-0.22, -0.145, rng.float()), 0.342, lerp(-0.1, 0.138, rng.float())], rng.range(0.03, 0.085), rng.range(0.003, 0.007));

@@ -8,18 +8,11 @@ import { GARDEN_BACKDROP } from '@/world/rooms/domeGarden/backdrop';
 import { GARDEN_PARAMS, GARDEN_ROOM_IDS } from '@/world/rooms/domeGarden/params';
 
 export function bindGardenPanel(panel: DebugPanel, o: { onBiomeChange: () => void; onLookChange: () => void }): void {
-  panel.bindConfig('穹頂花園/遠景（重新載入關卡後生效）', GARDEN_BACKDROP, {
+  panel.bindConfig('穹頂花園/接駁軌（重新載入關卡後生效）', GARDEN_BACKDROP, {
     enabled: { label: '啟用' },
-    domes: { label: '穹頂數量', min: 0, max: 60, step: 1 },
-    ringGap: { label: '最近距離 m', min: 10, max: 150, step: 1 },
-    ringDepth: { label: '環帶深度 m', min: 50, max: 600, step: 10 },
-    radiusMin: { label: '半徑（最小）m', min: 5, max: 60, step: 1 },
-    radiusMax: { label: '半徑（最大）m', min: 10, max: 100, step: 1 },
-    grovesChance: { label: '有樹丘的比例', min: 0, max: 1, step: 0.05 },
     rails: { label: '接駁軌數量', min: 0, max: 4, step: 1 },
     tramSpeed: { label: '接駁車速度 m/s', min: 1, max: 60, step: 1 },
     tramCars: { label: '接駁車節數', min: 1, max: 12, step: 1 },
-    signs: { label: '標示數量', min: 0, max: 5, step: 1 },
   }, { expanded: false });
   panel.bindConfig('穹頂花園/環境音', GARDEN_AMBIENCE, {
     windGain: { label: '林間風音量', min: 0, max: 1, step: 0.01 },

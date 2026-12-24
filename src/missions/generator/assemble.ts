@@ -23,6 +23,7 @@ import type { MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
 import type { MissionArena } from '@/world/levels/BossArena';
 import type { RoomLibrary } from '@/missions/generator/library';
+import { mainDecor, missionVista } from '@/world/vista/levels';
 
 export interface MissionLevelData extends LevelData {
   biome: string;
@@ -150,14 +151,12 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   garden.write(data);
   const biome = biomeOf(lib.biome);
   if (biome && o.backdrop !== false) {
-    // M7-05：遠景地標對準樣板房間（天穹廣場）；沒有這間房時對準地圖中央。
-    const hero = layout.rooms.find((r) => r.moduleId.startsWith('city-plaza'));
-    const focus: Vec3Tuple | undefined = hero && [(hero.bounds.min[0] + hero.bounds.max[0]) / 2, hero.bounds.min[1], (hero.bounds.min[2] + hero.bounds.max[2]) / 2];
-    const bd = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]], ...(focus ? { focus } : {}) });
-    data.primitives = [...primitives, ...bd.primitives];
-    data.labels = [...labels, ...bd.labels];
-    data.trainLines = [...trainLines, ...bd.trainLines];
-    if (bd.decor && bd.decor.length > 0) data.decor = [...decor, ...bd.decor];
+    const lines = biome.backdrop({ min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] });
+    data.trainLines = [...trainLines, ...lines];
+    // M7-08：遠景的規格（主角在入口 → Boss 房的方向）；標記 far 的巨像代表主角。
+    const vista = missionVista(layout, lib.biome, lines);
+    data.vista = vista;
+    data.decor = [...decor, ...mainDecor(vista)];
   }
   return data;
 }

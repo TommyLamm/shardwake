@@ -25,7 +25,7 @@ export const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 export const mad = (a: V3, b: V3, k: number): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 export const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const len = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
+export const len = (a: V3): number => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
 export const norm = (a: V3): V3 => {
   const l = len(a);
   return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0];
@@ -97,8 +97,12 @@ export class RuinMesh {
   /** 大型構件的近似方塊（環境光遮蔽用；local）。 */
   readonly solids: Box[] = [];
   triangles = 0;
+  /** 巨像眼縫的材質槽（遠景用 bandLive，史詩天候時亮起；M7-08）。 */
+  eyeSlot: RuinSlot = 'shade';
   /** 不做倒角（最低細節）。 */
   plain = false;
+  /** 不要稜邊屬性（遠景用自己的著色器；swBox、swHalf 是空陣列）。 */
+  bare = false;
   /** 加面之前先套用的變換（埋在地裡、傾斜的巨像）；完全在地下的面會略過。 */
   warp: ((p: V3) => V3) | null = null;
 
@@ -163,6 +167,7 @@ export class RuinMesh {
     B.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     if (o.uv) B.uv.push(o.uv[0][0], o.uv[0][1], o.uv[1][0], o.uv[1][1], o.uv[2][0], o.uv[2][1]);
     else B.uv.push(NaN, NaN, NaN, NaN, NaN, NaN);
+    if (this.bare) return;
     if (o.att) for (let i = 0; i < 18; i++) B.att.push(o.att[i]!);
     else {
       const pts = [a, b, c];
@@ -243,7 +248,7 @@ function swapCorners(b: Buffer, t: number): void {
   };
   swap(b.p, 3);
   swap(b.uv, 2);
-  swap(b.att, 6);
+  if (b.att.length > 0) swap(b.att, 6);
 }
 
 const head = new Int32Array(HASH);
@@ -265,7 +270,7 @@ function smoothNormals(b: Buffer, from: number, to: number, cosCrease: number): 
     const nx = uy * vz - uz * vy;
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
     face[f] = nx;
     face[f + 1] = ny;
     face[f + 2] = nz;
@@ -317,7 +322,7 @@ function smoothNormals(b: Buffer, from: number, to: number, cosCrease: number): 
       ny += face[g + 1]!;
       nz += face[g + 2]!;
     }
-    const l = Math.hypot(nx, ny, nz);
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
     // 平均後背向自己的面（尖角）時用面法線。
     if (l > 1e-12 && nx * ux + ny * uy + nz * uz > l * 0.05) n.push(nx / l, ny / l, nz / l);
     else n.push(ux, uy, uz);
@@ -380,13 +385,14 @@ function bakePart(slot: RuinSlot, b: Buffer, mirror: boolean): BakedPart {
   const keep = new Int32Array(corners);
   let count = 0;
   const { p, n, uv, att } = b;
+  const bare = att.length === 0;
   const r = (x: number, k: number): number => Math.round(x * k);
   for (let c = 0; c < corners; c++) {
     const i = c * 3;
     const j = c * 2;
     const k = c * 6;
     let h = Math.imul(r(p[i]!, 1000), 73856093) ^ Math.imul(r(p[i + 1]!, 1000), 19349663) ^ Math.imul(r(p[i + 2]!, 1000), 83492791);
-    h ^= Math.imul(r(n[i]!, 100), 2654435) ^ Math.imul(r(n[i + 1]!, 100), 40503) ^ Math.imul(r(uv[j]!, 200), 97) ^ Math.imul(r(att[k + 3]!, 100), 31);
+    h ^= Math.imul(r(n[i]!, 100), 2654435) ^ Math.imul(r(n[i + 1]!, 100), 40503) ^ Math.imul(r(uv[j]!, 200), 97) ^ (bare ? 0 : Math.imul(r(att[k + 3]!, 100), 31));
     h = (h ^ (h >>> 15)) & (size - 1);
     for (;;) {
       const v = table[h]!;
@@ -397,7 +403,7 @@ function bakePart(slot: RuinSlot, b: Buffer, mirror: boolean): BakedPart {
         break;
       }
       const d = keep[v]!;
-      if (same(p, i, d * 3, 3, 5e-4) && same(n, i, d * 3, 3, 5e-3) && same(uv, j, d * 2, 2, 1e-3) && same(att, k, d * 6, 6, 1e-3)) {
+      if (same(p, i, d * 3, 3, 5e-4) && same(n, i, d * 3, 3, 5e-3) && same(uv, j, d * 2, 2, 1e-3) && (bare || same(att, k, d * 6, 6, 1e-3))) {
         index[c] = v;
         break;
       }
@@ -409,8 +415,8 @@ function bakePart(slot: RuinSlot, b: Buffer, mirror: boolean): BakedPart {
     position: new Float32Array(count * 3),
     normal: new Float32Array(count * 3),
     uv: new Float32Array(count * 2),
-    swBox: new Float32Array(count * 3),
-    swHalf: new Float32Array(count * 3),
+    swBox: new Float32Array(bare ? 0 : count * 3),
+    swHalf: new Float32Array(bare ? 0 : count * 3),
     index,
   };
   const sx = mirror ? -1 : 1;
@@ -424,7 +430,7 @@ function bakePart(slot: RuinSlot, b: Buffer, mirror: boolean): BakedPart {
     out.normal[v * 3 + 2] = n[c * 3 + 2]!;
     out.uv[v * 2] = uv[c * 2]! * sx;
     out.uv[v * 2 + 1] = uv[c * 2 + 1]!;
-    for (let k = 0; k < 3; k++) {
+    if (!bare) for (let k = 0; k < 3; k++) {
       out.swBox[v * 3 + k] = att[c * 6 + k]!;
       out.swHalf[v * 3 + k] = att[c * 6 + 3 + k]!;
     }

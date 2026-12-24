@@ -1,19 +1,16 @@
-// 天空與霧（M1-09；M2-00 起顏色來自色調檔）：漸層天空球（晴空：天頂淡藍 → 地平線白色霧光；夜間：深藍 → 紫）、
-// 碎片帶（碎晶航跡）、氣態巨星、恆星光盤與光暈（方向與方向光一致），都畫在同一個天空球著色器內（強度 0 時跳過）；
-// 星點（只在夜間顯示）、遠景巨構剪影（晴空為淺灰、隨距離融入霧色，窗格很弱；夜間為深色剪影加發光窗格）、指數霧。
-// 地平線以下是亮霧（往深坑下看是霧海）。天空的 HDR 值乘 intensity，保持在 Bloom 閾值以下，只有恆星光盤會泛光。
-// - 天空球與星點跟著相機移動，頂點著色器輸出 z = w（畫在遠裁切面上），最後畫（renderOrder 大），被遮住的像素由深度測試略過。
-// - 巨構剪影是固定在世界中的合併網格（結構一個、窗格一個 draw call），距場地中心 380–520 m（相機遠裁切 900 m 內）；
-//   不受霧影響，改以頂點色做「越低越接近地平線霧色」的大氣透視。窗格顏色 × 強度 > 1，Bloom 會抓到。
-// - generateStars()／generateMegastructure() 是純函式（固定種子，可測試、結果可重現）。
+// 天空與霧（M1-09；M2-00 起顏色來自色調檔；M7-08 改版）：一個跟著相機的天空球 + 星點（只在夜間顯示）+ 指數霧。
+// - 天空球的著色器在 skyShader.ts：漸層、碎晶環、氣態巨星、極光、兩層雲、雲海、恆星與日冕，強度 0 時跳過。
+// - 天空球與星點輸出 z = w（畫在遠裁切面上），最後畫（renderOrder 大），被遮住的像素由深度測試略過。
+// - 遠景（神像、高樓、碎晶、裂紋）是網格，由 world/vista 負責，共用這裡的漸層 uniform 算大氣的顏色。
+// - generateStars() 是純函式（固定種子，可測試、結果可重現）。
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import { LIGHTING_CONFIG } from '@/world/Lighting';
-import { ATMOSPHERE_UNIFORM, HEIGHT_FOG_GLSL } from '@/world/Atmosphere';
+import { ATMOSPHERE_UNIFORM } from '@/world/Atmosphere';
 import { DAYLIGHT_LOOK, type LookSky } from '@/world/LookProfile';
 import { skyDirection } from '@/world/skyDirection';
+import { SKY_FRAGMENT, SKY_VERTEX } from '@/world/skyShader';
 
 const _worldUp = new THREE.Vector3(0, 1, 0);
 
@@ -39,6 +36,18 @@ export function beltNormal(azimuthDeg: number, tiltDeg: number, out: THREE.Vecto
   const t = THREE.MathUtils.degToRad(tiltDeg);
   const inPlane = across.multiplyScalar(Math.cos(t)).add(new THREE.Vector3(0, Math.sin(t), 0));
   return out.crossVectors(node, inPlane).normalize();
+}
+
+/** 碎晶環缺口的中心（環面上的單位方向）：環離巨星最近的那一點，再往旁邊挪半個巨星，缺口才不會整個躲在巨星後面。 */
+export function beltGapDir(cfg: Pick<LookSky, 'beltAzimuth' | 'beltTilt' | 'planetAzimuth' | 'planetElevation' | 'planetRadius'>, out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  const n = beltNormal(cfg.beltAzimuth, cfg.beltTilt, new THREE.Vector3());
+  skyDirection(cfg.planetAzimuth, cfg.planetElevation, out);
+  out.addScaledVector(n, -out.dot(n)).normalize();
+  // 往升高的一側挪。
+  const side = new THREE.Vector3().crossVectors(n, out);
+  if (side.y < 0) side.negate();
+  const a = THREE.MathUtils.degToRad(cfg.planetRadius * 0.9);
+  return out.multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).normalize();
 }
 
 export interface StarData {
@@ -77,323 +86,6 @@ export function generateStars(count: number, seed: number): StarData {
   return { dirs, sizes, brightness, phase };
 }
 
-export interface MegastructureConfig {
-  clusters: number;
-  radiusMin: number;
-  radiusMax: number;
-  /** 每個晶格的節點數範圍（x、y、z 各自）。 */
-  nodesMin: number;
-  nodesMax: number;
-  cellMin: number;
-  cellMax: number;
-  beamMin: number;
-  beamMax: number;
-  /** 缺損比例（破碎）。 */
-  breakChance: number;
-  /** 碎片漂移（m）與最大傾角（度）。 */
-  drift: number;
-  tiltDeg: number;
-  /** 窗格出現機率（每段梁）。 */
-  windowChance: number;
-  baseYMin: number;
-  baseYMax: number;
-}
-
-export const MEGASTRUCTURE_CONFIG: MegastructureConfig = {
-  clusters: 12,
-  radiusMin: 380,
-  radiusMax: 520,
-  nodesMin: 3,
-  nodesMax: 4,
-  cellMin: 24,
-  cellMax: 40,
-  beamMin: 2.4,
-  beamMax: 5,
-  breakChance: 0.38,
-  drift: 9,
-  tiltDeg: 18,
-  windowChance: 0.35,
-  baseYMin: -100,
-  baseYMax: 10,
-};
-
-export interface Beam {
-  /** 中心（世界座標）、尺寸、旋轉（四元數 xyzw）。 */
-  center: [number, number, number];
-  size: [number, number, number];
-  quat: [number, number, number, number];
-}
-
-export interface WindowPane {
-  center: [number, number, number];
-  /** 窗格面向（單位向量）、寬、高、色別（0 青、1 洋紅、2 橘）。 */
-  normal: [number, number, number];
-  up: [number, number, number];
-  w: number;
-  h: number;
-  tint: number;
-}
-
-export interface MegastructureData {
-  beams: Beam[];
-  windows: WindowPane[];
-  /** 結構的最低與最高點（大氣透視用）。 */
-  minY: number;
-  maxY: number;
-}
-
-const _q = new THREE.Quaternion();
-const _q2 = new THREE.Quaternion();
-const _e = new THREE.Euler();
-const _v = new THREE.Vector3();
-const _n = new THREE.Vector3();
-const _u = new THREE.Vector3();
-
-/** 產生遠景巨構：環繞場地的破碎立方晶格（節點間的梁，部分缺損、漂移、傾斜）與梁上的發光窗格。 */
-export function generateMegastructure(seed: number, cfg: MegastructureConfig = MEGASTRUCTURE_CONFIG): MegastructureData {
-  const rng = new Rng(seed);
-  const beams: Beam[] = [];
-  const windows: WindowPane[] = [];
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let c = 0; c < cfg.clusters; c++) {
-    const angle = ((c + rng.range(-0.3, 0.3)) / cfg.clusters) * Math.PI * 2;
-    const radius = rng.range(cfg.radiusMin, cfg.radiusMax);
-    const nx = rng.int(cfg.nodesMin, cfg.nodesMax);
-    const ny = rng.int(cfg.nodesMin, cfg.nodesMax + 1);
-    const nz = rng.int(cfg.nodesMin, cfg.nodesMax);
-    const cell = rng.range(cfg.cellMin, cfg.cellMax);
-    const beamT = rng.range(cfg.beamMin, cfg.beamMax);
-    // 晶格中心放在半徑上，往內縮一半深度，避免超出遠裁切面。
-    const depth = (nz - 1) * cell;
-    const r = Math.min(radius, cfg.radiusMax - depth * 0.5);
-    const base = new THREE.Vector3(Math.cos(angle) * r, rng.range(cfg.baseYMin, cfg.baseYMax), Math.sin(angle) * r);
-    _e.set(
-      THREE.MathUtils.degToRad(rng.range(-cfg.tiltDeg, cfg.tiltDeg)),
-      rng.range(0, Math.PI * 2),
-      THREE.MathUtils.degToRad(rng.range(-cfg.tiltDeg, cfg.tiltDeg)),
-    );
-    _q.setFromEuler(_e);
-    const half = new THREE.Vector3(((nx - 1) * cell) / 2, 0, ((nz - 1) * cell) / 2);
-    const node = (i: number, j: number, k: number, out: THREE.Vector3): THREE.Vector3 =>
-      out.set(i * cell - half.x, j * cell, k * cell - half.z).applyQuaternion(_q).add(base);
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    const axes: [number, number, number][] = [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-    ];
-    for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < ny; j++) {
-        for (let k = 0; k < nz; k++) {
-          // 越高越容易缺損（崩解的頂部）。
-          const breakBias = cfg.breakChance * (0.6 + (0.8 * j) / Math.max(1, ny - 1));
-          for (const [dx, dy, dz] of axes) {
-            if (i + dx >= nx || j + dy >= ny || k + dz >= nz) continue;
-            if (rng.float() < breakBias) continue;
-            node(i, j, k, a);
-            node(i + dx, j + dy, k + dz, b);
-            const len = a.distanceTo(b);
-            const drift = rng.float() < 0.25 ? cfg.drift * (j / Math.max(1, ny - 1)) : 0;
-            const center = a.add(b).multiplyScalar(0.5);
-            if (drift > 0) center.add(_v.set(rng.range(-1, 1), rng.range(-0.3, 1), rng.range(-1, 1)).multiplyScalar(drift));
-            // 梁沿 local Z；先把 Z 轉到晶格軸，再套用晶格旋轉與少量碎片旋轉。
-            _q2.setFromUnitVectors(_v.set(0, 0, 1), _n.set(dx, dy, dz));
-            const beamQ = _q.clone().multiply(_q2);
-            if (drift > 0) {
-              _e.set(rng.range(-0.3, 0.3), rng.range(-0.3, 0.3), rng.range(-0.3, 0.3));
-              beamQ.multiply(_q2.setFromEuler(_e));
-            }
-            const thick = beamT * (dy === 1 ? 1.25 : 1);
-            beams.push({
-              center: [center.x, center.y, center.z],
-              size: [thick, thick, len * (drift > 0 ? 0.7 : 1)],
-              quat: [beamQ.x, beamQ.y, beamQ.z, beamQ.w],
-            });
-            const top = center.y + len / 2;
-            minY = Math.min(minY, center.y - len / 2);
-            maxY = Math.max(maxY, top);
-            if (rng.float() < cfg.windowChance) {
-              // 窗格貼在梁朝場地中心的一面。
-              _n.set(-center.x, 0, -center.z).normalize();
-              _u.set(0, 0, 1).applyQuaternion(beamQ);
-              const lateral = _n.clone().sub(_u.clone().multiplyScalar(_n.dot(_u)));
-              if (lateral.lengthSq() < 1e-4) continue;
-              lateral.normalize();
-              const count = rng.int(1, 4);
-              for (let w = 0; w < count; w++) {
-                const t = ((w + 0.5) / count - 0.5) * len * 0.8;
-                const p = center.clone().add(_u.clone().multiplyScalar(t)).add(lateral.clone().multiplyScalar(thick / 2 + 0.05));
-                windows.push({
-                  center: [p.x, p.y, p.z],
-                  normal: [lateral.x, lateral.y, lateral.z],
-                  up: [_u.x, _u.y, _u.z],
-                  w: thick * 0.6,
-                  h: Math.min(len * 0.8 / count, thick * 2.5),
-                  tint: rng.float() < 0.6 ? 0 : rng.float() < 0.7 ? 1 : 2,
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  if (!Number.isFinite(minY)) {
-    minY = 0;
-    maxY = 1;
-  }
-  return { beams, windows, minY, maxY };
-}
-
-const SKY_VERTEX = /* glsl */ `
-varying vec3 vDir;
-void main() {
-  vDir = position;
-  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_Position = p.xyww;
-}
-`;
-
-// 天空球（M1-09 的漸層與霧光帶；M2-00 加上碎片帶、氣態巨星與恆星光盤，都畫在同一個著色器內，強度 0 時跳過）。
-/** 天空的高度霧走多遠（m）：約等於遠景巨構的距離。 */
-const SKY_HAZE_DISTANCE = 450;
-
-const SKY_FRAGMENT = /* glsl */ `
-#define SKY_HAZE_DISTANCE ${SKY_HAZE_DISTANCE.toFixed(1)}
-uniform vec3 uZenith;
-uniform vec3 uHorizon;
-uniform vec3 uGround;
-uniform vec3 uBand;
-uniform float uPower;
-uniform float uBandStrength;
-uniform float uBandSharpness;
-uniform float uIntensity;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform float uSunCos;
-uniform float uSunDisc;
-uniform float uSunGlow;
-uniform float uSunGlowPower;
-uniform vec3 uPlanetDir;
-uniform vec3 uPlanetRight;
-uniform vec3 uPlanetUp;
-uniform float uPlanetSin;
-uniform vec3 uPlanetA;
-uniform vec3 uPlanetB;
-uniform float uPlanetStrength;
-uniform float uPlanetBands;
-uniform float uPlanetHaze;
-uniform vec3 uBeltNormal;
-uniform vec3 uBeltColor;
-uniform float uBeltStrength;
-uniform float uBeltSin;
-uniform float uBeltSparkle;
-uniform float uCloudCover;
-uniform float uCloudSoft;
-uniform float uCloudScale;
-uniform vec3 uCloudColor;
-uniform vec3 uCloudShade;
-uniform float uCloudTime;
-varying vec3 vDir;
-${HEIGHT_FOG_GLSL}
-float skyHash(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.zyx + 31.32);
-  return fract((p.x + p.y) * p.z);
-}
-
-float cloudHash(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-float cloudNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(cloudHash(i), cloudHash(i + vec2(1.0, 0.0)), f.x), mix(cloudHash(i + vec2(0.0, 1.0)), cloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float cloudFbm(vec2 p) {
-  float s = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 5; i++) {
-    s += a * cloudNoise(p);
-    p = mat2(1.62, 1.18, -1.18, 1.62) * p + 7.3;
-    a *= 0.5;
-  }
-  return s / 0.96875;
-}
-
-void main() {
-  vec3 d = normalize(vDir);
-  float y = d.y;
-  vec3 col = y >= 0.0
-    ? mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), uPower))
-    : mix(uHorizon, uGround, clamp(-y * 6.0, 0.0, 1.0));
-  col += uBand * uBandStrength * exp(-abs(y) * uBandSharpness);
-  // 碎片帶：沿大圓的柔和光帶 + 細碎的閃點（碎晶），接近地平線淡出。
-  if (uBeltStrength > 0.0) {
-    float bd = dot(d, uBeltNormal) / max(uBeltSin, 1e-4);
-    float core = exp(-bd * bd);
-    float streak = 0.6 + 0.4 * sin(dot(d, vec3(37.0, 11.0, 23.0)) + bd * 3.0);
-    float cell = skyHash(floor(d * 260.0));
-    float spark = step(1.0 - uBeltSparkle * 0.3, cell) * exp(-bd * bd * 0.35);
-    float fade = smoothstep(-0.03, 0.15, y);
-    col = mix(col, uBeltColor, clamp((core * streak * 0.7 + spark) * uBeltStrength * fade, 0.0, 1.0));
-  }
-  // 氣態巨星：投影圓盤上的球面法線、條紋、受恆星照亮的一側，邊緣與整體加上大氣霧化（往天空色混）。
-  if (uPlanetStrength > 0.0) {
-    float facing = dot(d, uPlanetDir);
-    float cu = dot(d, uPlanetRight) / uPlanetSin;
-    float cv = dot(d, uPlanetUp) / uPlanetSin;
-    float r2 = cu * cu + cv * cv;
-    if (facing > 0.0 && r2 < 1.0) {
-      vec3 n = vec3(cu, cv, sqrt(1.0 - r2));
-      vec3 sp = normalize(vec3(dot(uSunDir, uPlanetRight), dot(uSunDir, uPlanetUp), -dot(uSunDir, uPlanetDir)));
-      float lit = clamp(dot(n, sp) * 0.9 + 0.2, 0.06, 1.0);
-      float lat = cv * 0.96 + cu * 0.28;
-      float bands = sin(lat * uPlanetBands * 1.5708 + 1.4 * sin(lat * 7.0 + cu * 2.3));
-      vec3 surf = mix(uPlanetA, uPlanetB, 0.5 + 0.5 * bands) * lit;
-      float limb = pow(1.0 - n.z, 2.5);
-      surf = mix(surf, col, clamp(uPlanetHaze + limb * 0.6, 0.0, 1.0));
-      float edge = 1.0 - smoothstep(0.97, 1.0, r2);
-      col = mix(col, surf, edge * uPlanetStrength);
-    }
-  }
-  // 雲（M6-03）：投影到高空平面的雜訊，朝恆星的一側較亮，背光側較暗；接近地平線時融進霧光。
-  float cloud = 0.0;
-  if (uCloudCover > 0.0 && y > 0.0) {
-    vec2 cp = d.xz / (y + 0.16) * uCloudScale + uCloudTime * vec2(1.0, 0.35);
-    float warp = cloudNoise(cp * 0.7 + 3.1);
-    float n = cloudFbm(cp + warp * 0.9);
-    float toSun = cloudFbm(cp + warp * 0.9 + uSunDir.xz * 0.22);
-    float th = 0.78 - uCloudCover * 0.56;
-    cloud = smoothstep(th, th + uCloudSoft, n);
-    float light = clamp(0.62 + (n - toSun) * 3.2 - cloud * 0.3, 0.0, 1.0);
-    light = mix(light, 1.0, pow(max(dot(d, uSunDir), 0.0), 6.0) * 0.5);
-    vec3 cc = mix(uCloudShade, uCloudColor, light);
-    float fade = smoothstep(0.0, 0.22, y);
-    cloud *= fade * 0.94;
-    col = mix(col, mix(uHorizon, cc, 0.35 + 0.65 * fade), cloud);
-  }
-  col *= uIntensity;
-  // 恆星光盤與光暈（方向與方向光一致；光盤是 HDR，會泛光）。
-  float sd = dot(d, uSunDir);
-  if (uSunDisc > 0.0 || uSunGlow > 0.0) {
-    float disc = smoothstep(uSunCos - 0.00012, uSunCos + 0.00012, sd);
-    disc *= 1.0 - cloud * 0.92;
-    col += uSunColor * (uSunDisc * disc + uSunGlow * pow(max(sd, 0.0), uSunGlowPower));
-  }
-  // 高度霧（M7-03）：地平線附近的天空沉進霧裡，和遠處的牆、巨構接得起來；恆星本身只蓋掉一半。
-  vec4 haze = swHeightFog(d * SKY_HAZE_DISTANCE, cameraPosition.y);
-  col = mix(col, haze.rgb, haze.a * (1.0 - 0.5 * smoothstep(0.98, 1.0, sd)));
-  gl_FragColor = vec4(col, 1.0);
-  #include <colorspace_fragment>
-}
-`;
-
 const STAR_VERTEX = /* glsl */ `
 attribute float aSize;
 attribute float aBright;
@@ -423,17 +115,16 @@ void main() {
 }
 `;
 
-const TINTS = [0xffc98a, 0xd8e6f0, 0xff9a4a];
-
 export interface SkyOptions {
   scene: THREE.Scene;
   camera: THREE.Camera;
   config?: SkyConfig;
   /** 方向光的方位與仰角（恆星光盤畫在同一個方向）；省略時用 LIGHTING_CONFIG。 */
   sun?: { readonly sunAzimuth: number; readonly sunElevation: number; readonly sunColor: number };
-  structure?: MegastructureConfig;
   /** 像素比（星點大小），預設 1。 */
   getPixelRatio?: () => number;
+  /** 場景緩衝的高度（像素）：環與裂紋的邊緣依一個像素的張角柔化；預設 1080。 */
+  getRenderHeight?: () => number;
 }
 
 export class Sky implements GameSystem {
@@ -444,16 +135,17 @@ export class Sky implements GameSystem {
   readonly follow = new THREE.Group();
   readonly dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   readonly stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  readonly structures: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  readonly windows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  readonly stats: { beams: number; windows: number; stars: number };
+  readonly stats: { stars: number };
   private readonly fog: THREE.FogExp2;
   private time = 0;
-  private readonly baseColors: Float32Array;
-  private readonly heights: Float32Array;
-  private hazeKey = '';
-  /** 全域發光倍率（色調檔；乘在巨構窗格上）。 */
+  /** 雲已經飄了多遠（uv）：依 cloudSpeed 累加，換色調檔時雲不會跳位置。 */
+  private readonly drift = new THREE.Vector2();
+  /** 全域發光倍率（色調檔；遠景的燈與窗也乘它）。 */
   glowScale = 1;
+  /** 雲與巨星的動態停住（減少動態）。 */
+  still = false;
+  /** 巨星抬高幾度（Vista 依關卡設定）：任務地圖的神像看起來比較高，巨星跟著抬到神像背後，從牆內也看得到。 */
+  planetLift = 0;
 
   constructor(private readonly options: SkyOptions) {
     const cfg = (this.config = options.config ?? SKY_CONFIG);
@@ -491,12 +183,25 @@ export class Sky implements GameSystem {
         uBeltStrength: { value: 0 },
         uBeltSin: { value: 0.05 },
         uBeltSparkle: { value: 0 },
+        uBeltGap: { value: new THREE.Vector3(1, 0, 0) },
+        uBeltGapHalf: { value: 0.3 },
+        uPlanetFx: { value: new THREE.Vector4() },
         uCloudCover: { value: 0 },
         uCloudSoft: { value: 0.3 },
         uCloudScale: { value: 1 },
         uCloudColor: { value: new THREE.Color() },
         uCloudShade: { value: new THREE.Color() },
-        uCloudTime: { value: 0 },
+        uCloudOffset: { value: this.drift },
+        uCirrus: { value: 0 },
+        uSea: { value: new THREE.Vector4(0, 90, 0.0042, 0) },
+        uSeaColor: { value: new THREE.Color() },
+        uSeaShade: { value: new THREE.Color() },
+        uAurora: { value: 0 },
+        uAuroraA: { value: new THREE.Color() },
+        uAuroraB: { value: new THREE.Color() },
+        uTime: { value: 0 },
+        uDetail: { value: 2 },
+        uPx: { value: 0.001 },
         swAtmo: { value: ATMOSPHERE_UNIFORM },
       },
       side: THREE.BackSide,
@@ -534,28 +239,10 @@ export class Sky implements GameSystem {
     this.stars.renderOrder = 1001;
     this.follow.add(this.dome, this.stars);
 
-    const data = generateMegastructure(cfg.seed);
-    const built = buildMegastructureGeometry(data);
-    this.baseColors = new Float32Array(built.structure.getAttribute('color').array);
-    this.heights = built.heights;
-    this.structures = new THREE.Mesh(
-      built.structure,
-      new THREE.MeshBasicMaterial({ name: 'sky:structures', vertexColors: true, fog: true }),
-    );
-    // 剪影的顏色自己做大氣透視（applyHaze），不受指數霧影響；M7-03 起疊上高度霧，底部沉進霧裡。
-    this.structures.material.defines = { ...this.structures.material.defines, SW_HEIGHT_FOG_ONLY: '' };
-    this.structures.name = 'sky:structures';
-    this.structures.matrixAutoUpdate = false;
-    this.windows = new THREE.Mesh(
-      built.windows,
-      new THREE.MeshBasicMaterial({ name: 'sky:windows', vertexColors: true, fog: false, side: THREE.DoubleSide }),
-    );
-    this.windows.name = 'sky:windows';
-    this.windows.matrixAutoUpdate = false;
-    this.stats = { beams: data.beams.length, windows: data.windows.length, stars: starData.sizes.length };
+    this.stats = { stars: starData.sizes.length };
 
     this.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
-    options.scene.add(this.follow, this.structures, this.windows);
+    options.scene.add(this.follow);
     this.apply();
   }
 
@@ -578,7 +265,9 @@ export class Sky implements GameSystem {
     u.uSunDisc!.value = cfg.sunDiscIntensity;
     u.uSunGlow!.value = cfg.sunGlow;
     u.uSunGlowPower!.value = cfg.sunGlowPower;
-    const pd = skyDirection(cfg.planetAzimuth, cfg.planetElevation, u.uPlanetDir!.value as THREE.Vector3);
+    // 日蝕時巨星要正好擋住太陽，不抬高。
+    const lift = cfg.planetCorona > 0 ? 0 : this.planetLift;
+    const pd = skyDirection(cfg.planetAzimuth, Math.min(70, cfg.planetElevation + lift), u.uPlanetDir!.value as THREE.Vector3);
     const right = (u.uPlanetRight!.value as THREE.Vector3).crossVectors(pd, _worldUp);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
     right.normalize();
@@ -599,6 +288,16 @@ export class Sky implements GameSystem {
     u.uCloudScale!.value = cfg.cloudScale;
     (u.uCloudColor!.value as THREE.Color).setHex(cfg.cloudColor);
     (u.uCloudShade!.value as THREE.Color).setHex(cfg.cloudShade);
+    (u.uPlanetFx!.value as THREE.Vector4).set(cfg.planetPhase, cfg.planetStorm, cfg.planetRim, cfg.planetCorona);
+    beltGapDir(lift ? { ...cfg, planetElevation: cfg.planetElevation + lift } : cfg, u.uBeltGap!.value as THREE.Vector3);
+    u.uBeltGapHalf!.value = THREE.MathUtils.degToRad(Math.max(0.1, cfg.beltGap));
+    u.uCirrus!.value = cfg.cirrusCover;
+    (u.uSea!.value as THREE.Vector4).x = cfg.seaCover;
+    (u.uSeaColor!.value as THREE.Color).setHex(cfg.seaColor);
+    (u.uSeaShade!.value as THREE.Color).setHex(cfg.seaShadeColor);
+    u.uAurora!.value = cfg.auroraStrength;
+    (u.uAuroraA!.value as THREE.Color).setHex(cfg.auroraColorA);
+    (u.uAuroraB!.value as THREE.Color).setHex(cfg.auroraColorB);
     const su = this.stars.material.uniforms;
     su.uSize!.value = cfg.starSize;
     su.uTwinkle!.value = cfg.starTwinkle;
@@ -611,31 +310,11 @@ export class Sky implements GameSystem {
     scene.fog = this.fog;
     if (!(scene.background instanceof THREE.Color)) scene.background = new THREE.Color();
     (scene.background as THREE.Color).setHex(cfg.horizon).multiplyScalar(cfg.intensity);
-    this.windows.material.color.setScalar(cfg.windowIntensity * this.glowScale);
-    this.applyHaze();
   }
 
-  private applyHaze(): void {
-    const cfg = this.config;
-    const key = `${cfg.structureColor}:${cfg.horizon}:${cfg.fogColor}:${cfg.structureHazeLow}:${cfg.structureHazeHigh}:${cfg.intensity}`;
-    if (key === this.hazeKey) return;
-    this.hazeKey = key;
-    const attr = this.structures.geometry.getAttribute('color') as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
-    const base = new THREE.Color(cfg.structureColor);
-    const haze = new THREE.Color(cfg.horizon).multiplyScalar(cfg.intensity).lerp(new THREE.Color(cfg.fogColor), 0.5);
-    const c = new THREE.Color();
-    for (let i = 0; i < this.heights.length; i++) {
-      const t = this.heights[i]!;
-      const k = cfg.structureHazeLow + (cfg.structureHazeHigh - cfg.structureHazeLow) * t;
-      c.copy(base).lerp(haze, k);
-      // baseColors 保留每段梁的明暗變化。
-      const shade = this.baseColors[i * 3]!;
-      arr[i * 3] = c.r * shade;
-      arr[i * 3 + 1] = c.g * shade;
-      arr[i * 3 + 2] = c.b * shade;
-    }
-    attr.needsUpdate = true;
+  /** 天空著色器的細節（0 低、1 中、2 高、3 極致）。 */
+  setDetail(level: number): void {
+    this.dome.material.uniforms.uDetail!.value = level;
   }
 
   render(_alpha: number, frame: Readonly<FrameInfo>): void {
@@ -643,98 +322,29 @@ export class Sky implements GameSystem {
     this.follow.position.copy(this.options.camera.position);
     const su = this.stars.material.uniforms;
     su.uTime!.value = this.time % 1000;
-    this.dome.material.uniforms.uCloudTime!.value = this.time * this.config.cloudSpeed;
+    const u = this.dome.material.uniforms;
+    if (!this.still) {
+      // 和地上的雲影（FarShadow）同一個風向。
+      const step = frame.realDt * this.config.cloudSpeed;
+      this.drift.set((this.drift.x + step * 0.86) % 1000, (this.drift.y + step * 0.51) % 1000);
+      u.uTime!.value = this.time % 3600;
+    }
+    const cam = this.options.camera as THREE.PerspectiveCamera;
+    u.uPx!.value = THREE.MathUtils.degToRad(cam.isPerspectiveCamera ? cam.fov : 75) / Math.max(120, this.options.getRenderHeight?.() ?? 1080);
     su.uPixelRatio!.value = this.options.getPixelRatio?.() ?? 1;
   }
 
   /** 所有材質（預熱用）。 */
   materials(): THREE.Material[] {
-    return [this.dome.material, this.stars.material, this.structures.material, this.windows.material];
+    return [this.dome.material, this.stars.material];
   }
 
   dispose(): void {
     this.follow.removeFromParent();
-    this.structures.removeFromParent();
-    this.windows.removeFromParent();
-    for (const o of [this.dome, this.stars, this.structures, this.windows]) {
+    for (const o of [this.dome, this.stars]) {
       o.geometry.dispose();
       o.material.dispose();
     }
     if (this.options.scene.fog === this.fog) this.options.scene.fog = null;
   }
-}
-
-/** 把巨構資料轉成兩個合併幾何（結構：頂點色 = 明暗，heights = 0..1 的相對高度；窗格：頂點色 = 色別）。 */
-export function buildMegastructureGeometry(data: MegastructureData): {
-  structure: THREE.BufferGeometry;
-  windows: THREE.BufferGeometry;
-  heights: Float32Array;
-} {
-  const parts: THREE.BufferGeometry[] = [];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const one = new THREE.Vector3(1, 1, 1);
-  const rng = new Rng(data.beams.length * 7919);
-  for (const b of data.beams) {
-    const g = new THREE.BoxGeometry(b.size[0], b.size[1], b.size[2]);
-    g.deleteAttribute('uv');
-    g.deleteAttribute('normal');
-    q.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]);
-    p.set(b.center[0], b.center[1], b.center[2]);
-    g.applyMatrix4(m.compose(p, q, one));
-    const shade = 0.75 + rng.float() * 0.5;
-    const count = g.getAttribute('position').count;
-    const col = new Float32Array(count * 3).fill(shade);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    parts.push(g);
-  }
-  const structure = parts.length > 0 ? mergeGeometries(parts, false)! : new THREE.BufferGeometry();
-  for (const g of parts) g.dispose();
-  const pos = structure.getAttribute('position') as THREE.BufferAttribute | undefined;
-  const heights = new Float32Array(pos ? pos.count : 0);
-  if (pos) {
-    const span = Math.max(1e-3, data.maxY - data.minY);
-    for (let i = 0; i < pos.count; i++) heights[i] = Math.min(1, Math.max(0, (pos.getY(i) - data.minY) / span));
-  }
-  if (!structure.getAttribute('color')) structure.setAttribute('color', new THREE.BufferAttribute(new Float32Array(0), 3));
-  structure.computeBoundingSphere();
-
-  const n = data.windows.length;
-  const wp = new Float32Array(n * 4 * 3);
-  const wc = new Float32Array(n * 4 * 3);
-  const wi = new Uint32Array(n * 6);
-  const right = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  const nrm = new THREE.Vector3();
-  const c = new THREE.Color();
-  data.windows.forEach((w, i) => {
-    nrm.set(w.normal[0], w.normal[1], w.normal[2]);
-    up.set(w.up[0], w.up[1], w.up[2]);
-    right.crossVectors(up, nrm).normalize();
-    c.setHex(TINTS[w.tint] ?? TINTS[0]!);
-    const corners = [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ];
-    corners.forEach(([sx, sy], k) => {
-      const vi = i * 4 + k;
-      wp[vi * 3] = w.center[0] + right.x * sx! * w.w * 0.5 + up.x * sy! * w.h * 0.5;
-      wp[vi * 3 + 1] = w.center[1] + right.y * sx! * w.w * 0.5 + up.y * sy! * w.h * 0.5;
-      wp[vi * 3 + 2] = w.center[2] + right.z * sx! * w.w * 0.5 + up.z * sy! * w.h * 0.5;
-      wc[vi * 3] = c.r;
-      wc[vi * 3 + 1] = c.g;
-      wc[vi * 3 + 2] = c.b;
-    });
-    const b = i * 4;
-    wi.set([b, b + 1, b + 2, b, b + 2, b + 3], i * 6);
-  });
-  const windows = new THREE.BufferGeometry();
-  windows.setAttribute('position', new THREE.BufferAttribute(wp, 3));
-  windows.setAttribute('color', new THREE.BufferAttribute(wc, 3));
-  windows.setIndex(new THREE.BufferAttribute(wi, 1));
-  windows.computeBoundingSphere();
-  return { structure, windows, heights };
 }

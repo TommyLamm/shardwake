@@ -18,9 +18,8 @@ const SETUP = String.raw`(() => {
   sw.hud.setHidden('look', true);
   sw.viewmodel.enabled = false;
   sw.stats?.setVisible?.(false);
-  // 天空裡的懸浮結構離樣品間太近，會穿過巨像。
-  sw.sky.structures.visible = false;
-  if (sw.sky.windows) sw.sky.windows.visible = false;
+  // 遠景（神像、群眾）離樣品間太近，會出現在構件後面。
+  if (sw.vista) sw.vista.root.visible = false;
   const tag = document.createElement('div');
   tag.style.cssText = 'position:fixed;left:6px;top:4px;z-index:9999;font:600 13px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap';
   document.body.appendChild(tag);

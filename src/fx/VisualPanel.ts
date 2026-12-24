@@ -106,10 +106,10 @@ export const SKY_PANEL: ConfigSchema<SkyConfig> = {
   starTwinkle: { label: '星點閃爍', min: 0, max: 1, step: 0.01 },
   fogColor: { label: '霧顏色', params: { view: 'color' } },
   fogDensity: { label: '霧密度', min: 0, max: 0.02, step: 0.0001, description: '指數霧（FogExp2）' },
-  structureColor: { label: '巨構顏色', params: { view: 'color' } },
-  structureHazeLow: { label: '巨構霧化・低處', min: 0, max: 1, step: 0.01 },
-  structureHazeHigh: { label: '巨構霧化・高處', min: 0, max: 1, step: 0.01 },
-  windowIntensity: { label: '窗格強度', min: 0, max: 10, step: 0.05 },
+  structureColor: { label: '遠景色調', params: { view: 'color' } },
+  structureHazeLow: { label: '遠景霧化・低處', min: 0, max: 1, step: 0.01 },
+  structureHazeHigh: { label: '遠景霧化・高處', min: 0, max: 1, step: 0.01 },
+  windowIntensity: { label: '遠景燈火強度', min: 0, max: 10, step: 0.05 },
   intensity: { label: '天空亮度倍率', min: 0, max: 2, step: 0.01, description: '天空的 HDR 值（不含恆星光盤）要低於 Bloom 閾值' },
   sunDiscSize: { label: '恆星光盤 角半徑°', min: 0.1, max: 10, step: 0.05 },
   sunDiscIntensity: { label: '恆星光盤亮度', min: 0, max: 50, step: 0.1 },
@@ -135,6 +135,23 @@ export const SKY_PANEL: ConfigSchema<SkyConfig> = {
   cloudSpeed: { label: '雲速', min: 0, max: 0.1, step: 0.001 },
   cloudColor: { label: '雲：受光', params: { view: 'color' } },
   cloudShade: { label: '雲：背光', params: { view: 'color' } },
+  planetPhase: { label: '巨星相位', min: 0, max: 2, step: 0.05, description: '越大越接近滿月；0 = 只照依太陽方向' },
+  planetStorm: { label: '巨星風暴眼', min: 0, max: 2, step: 0.05 },
+  planetRim: { label: '巨星大氣邊光', min: 0, max: 2, step: 0.05 },
+  planetCorona: { label: '日冕（日蝕）', min: 0, max: 2, step: 0.05 },
+  beltGap: { label: '碎片帶缺口半寬°', min: 0, max: 60, step: 1 },
+  beltShards: { label: '近處碎晶倍率', min: 0, max: 2, step: 0.05 },
+  cirrusCover: { label: '捲雲（高以上）', min: 0, max: 1, step: 0.01 },
+  seaCover: { label: '雲海', min: 0, max: 1, step: 0.01 },
+  seaColor: { label: '雲海：受光', params: { view: 'color' } },
+  seaShadeColor: { label: '雲海：背光', params: { view: 'color' } },
+  crackStrength: { label: '裂紋強度', min: 0, max: 1, step: 0.01 },
+  crackAzimuth: { label: '裂紋方位°', min: 0, max: 360, step: 1 },
+  crackElevation: { label: '裂紋仰角°', min: 30, max: 90, step: 1 },
+  crackRoll: { label: '裂紋轉角°', min: 0, max: 360, step: 1 },
+  auroraStrength: { label: '極光強度', min: 0, max: 2, step: 0.05 },
+  auroraColorA: { label: '極光：下緣', params: { view: 'color' } },
+  auroraColorB: { label: '極光：上緣', params: { view: 'color' } },
 };
 
 export const HOLO_PANEL: ConfigSchema<HoloConfig> = {
@@ -159,6 +176,9 @@ export const ATMOSPHERE_PANEL: ConfigSchema<AtmosphereConfig> = {
   beamStrength: { label: '光束強度', min: 0, max: 4, step: 0.05 },
   marchStrength: { label: '光線步進比例', min: 0, max: 1, step: 0.05, description: '極致；開闊的場景調低，避免像起霧' },
   cloudShadow: { label: '雲影', min: 0, max: 0.6, step: 0.01 },
+  emberAmount: { label: '餘燼', min: 0, max: 1, step: 0.05, description: '減少動態時不畫' },
+  pollenAmount: { label: '花粉', min: 0, max: 1, step: 0.05, description: '減少動態時不畫' },
+  ringShadow: { label: '星盤影子', min: 0, max: 0.6, step: 0.01, description: '日蝕；中以上' },
   fogAmount: { label: '高度霧倍率', min: 0, max: 2, step: 0.05, description: '0 = 關；全部色調檔共用' },
   fogMax: { label: '最大霧量', min: 0, max: 1, step: 0.01 },
   fogCap: { label: '敵人的霧量上限', min: 0, max: 1, step: 0.01 },
@@ -488,7 +508,7 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       m.textures = `${ts.patterns} 圖樣・${ts.textures} 張・${ts.sizes.env}/${ts.sizes.detail}/${ts.sizes.object} px・AF ${ts.anisotropy}・${ts.variant}`;
       m.memory = `${ts.mib.toFixed(1)} / ${ts.budgetMiB} MiB${ts.withinBudget ? '' : ' ⚠ 超出預算'}`;
       m.generation = `${ts.mode}${ts.workers ? ` ×${ts.workers}` : '' }・${ts.generated} 次・${ts.generateMs.toFixed(0)} ms・批次 ${ts.lastBatchMs.toFixed(0)} ms・主執行緒最長 ${ts.maxSliceMs.toFixed(1)} ms${ts.pending ? `・進行中 ${ts.pending}` : ''}`;
-      m.sky = `${sky.stats.beams} 梁・${sky.stats.windows} 窗・${sky.stats.stars} 星`;
+      m.sky = `${sky.stats.stars} 星`;
       m.buffer = postfx.frameBufferType === THREE.HalfFloatType ? 'HalfFloat' : '8 位元';
       m.resolution = d.getResolutionText();
       // 找出所有緩衝要走訪整條管線，一秒一次就夠。

@@ -287,7 +287,6 @@ describe('標記資訊完整', () => {
   it('全息招牌：中文或自創字樣（不使用現實品牌），文字不為空', () => {
     const invented = /^(LUMA·RA|QELVO|VEYRA|ORREN|SHARDWAKE|RING LINE|SKY CITY|SKYBRIDGE|FM|CARGO|ST\.|[\s·↑←→\-0-9.]+)/;
     const all = ROOMS.flatMap((m) => m.labels.map((l) => ({ id: m.id, l })));
-    all.push(...skyCityBackdrop({ min: [-20, -20], max: [20, 20] }).labels.map((l) => ({ id: 'backdrop', l })));
     for (const { id, l } of all) {
       expect(l.text.trim().length, id).toBeGreaterThan(0);
       for (const text of [l.text, l.sub ?? '']) {
@@ -342,21 +341,16 @@ describe('標記資訊完整', () => {
 });
 
 describe('生態區：遠景、列車、立面圖樣、貼圖預算', () => {
-  it('遠景：同一個種子結果相同；全部無碰撞且不進導航網格；高樓在關卡範圍外；有列車路線與招牌', () => {
+  it('列車路線：同一個種子結果相同；在關卡範圍外；關掉時沒有（遠景的其他東西在 tests/vista.test.ts）', () => {
     const area = { min: [-28, -28] as [number, number], max: [28, 28] as [number, number] };
     const a = skyCityBackdrop(area);
-    const b = skyCityBackdrop(area);
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-    expect(a.stats.towers).toBeGreaterThan(SKY_CITY_BACKDROP.towers * 0.8);
-    expect(a.trainLines).toHaveLength(SKY_CITY_BACKDROP.rails);
-    expect(a.labels.length).toBe(SKY_CITY_BACKDROP.signs);
-    for (const p of a.primitives) {
-      expect(p.flags?.noCollide && p.flags?.noNav, p.id).toBe(true);
-      const box = primitiveAabb(p);
-      const inside = box.max[0] > area.min[0] && box.min[0] < area.max[0] && box.max[2] > area.min[1] && box.min[2] < area.max[1];
-      expect(inside, p.id).toBe(false);
+    expect(JSON.stringify(a)).toBe(JSON.stringify(skyCityBackdrop(area)));
+    expect(a).toHaveLength(SKY_CITY_BACKDROP.rails);
+    for (const l of a) {
+      const inside = Math.max(l.a[0], l.b[0]) > area.min[0] && Math.min(l.a[0], l.b[0]) < area.max[0] && Math.max(l.a[2], l.b[2]) > area.min[1] && Math.min(l.a[2], l.b[2]) < area.max[1];
+      expect(inside, l.id).toBe(false);
     }
-    expect(skyCityBackdrop(area, { ...SKY_CITY_BACKDROP, enabled: false }).primitives).toHaveLength(0);
+    expect(skyCityBackdrop(area, { ...SKY_CITY_BACKDROP, enabled: false })).toHaveLength(0);
     expect(biomeOf('skyCity')?.look).toBe('skyCity');
     expect(biomeOf('nope')).toBeNull();
   });

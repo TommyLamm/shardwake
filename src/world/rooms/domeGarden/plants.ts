@@ -185,30 +185,6 @@ export function hangingVines(x: number, z: number, y0: number, y1: number, sprea
   return mergeMeshes(list);
 }
 
-/** 半球（緯線 rings × 經線 segs；inside = 內側可見，否則外側）。 */
-export function hemisphere(x: number, y: number, z: number, r: number, segs: number, rings: number, inside = false, squash = 1): PlantMesh {
-  const vertices: number[] = [];
-  const indices: number[] = [];
-  for (let j = 0; j <= rings; j++) {
-    const e = (j / rings) * (Math.PI / 2);
-    for (let i = 0; i < segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
-      vertices.push(r3(x + Math.cos(a) * Math.cos(e) * r), r3(y + Math.sin(e) * r * squash), r3(z + Math.sin(a) * Math.cos(e) * r));
-    }
-  }
-  for (let j = 0; j < rings; j++) {
-    for (let i = 0; i < segs; i++) {
-      const a = j * segs + i;
-      const b = j * segs + ((i + 1) % segs);
-      const c = a + segs;
-      const d = b + segs;
-      if (inside) indices.push(a, b, c, b, d, c);
-      else indices.push(a, c, b, b, c, d);
-    }
-  }
-  return { vertices, indices };
-}
-
 /** 筒形拱頂的一段（沿 z 從 z0 到 z1，半跨 hw、起拱高 y0、拱頂高 y1），內側可見。 */
 export function vault(hw: number, y0: number, y1: number, z0: number, z1: number, segs: number): PlantMesh {
   const vertices: number[] = [];

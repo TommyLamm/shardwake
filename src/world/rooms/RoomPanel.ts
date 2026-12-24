@@ -240,7 +240,7 @@ export class RoomPanel implements GameSystem {
       {
         room: { label: '模組', options },
         seals: { label: '封住連接點', description: '預覽時用鐵捲門封住所有連接點（M4-04 的地圖由生成器決定）' },
-        backdrop: { label: '遠景', description: '生態區的遠景高樓、懸浮軌道與巨型招牌' },
+        backdrop: { label: '遠景', description: '遠景（world/vista）與懸浮軌道' },
       },
       { expanded: true, onChange: (key) => key === 'room' && this.syncEdit() },
     );
@@ -297,30 +297,16 @@ export class RoomPanel implements GameSystem {
       minLootSpots: { label: '寶物房：寶物點', min: 0, max: 10, step: 1 },
       killDepth: { label: '墜落判定深度（m）', min: 4, max: 80, step: 1 },
     });
-    panel.bindConfig('房間模組/遠景', SKY_CITY_BACKDROP, {
+    panel.bindConfig('房間模組/列車軌道（重新載入後生效）', SKY_CITY_BACKDROP, {
       enabled: { label: '啟用' },
-      seed: { label: '種子', step: 1 },
-      towers: { label: '高樓數', min: 0, max: 200, step: 1 },
-      ringGap: { label: '最近距離（m）', min: 10, max: 200, step: 1 },
-      ringDepth: { label: '環帶深度（m）', min: 50, max: 420, step: 5 },
-      widthMin: { label: '寬・最小', min: 6, max: 60, step: 1 },
-      widthMax: { label: '寬・最大', min: 6, max: 80, step: 1 },
-      heightMin: { label: '高・最小', min: 10, max: 200, step: 1 },
-      heightMax: { label: '高・最大', min: 20, max: 300, step: 1 },
-      setbackChance: { label: '退縮機率', min: 0, max: 1, step: 0.01 },
-      crownGlowChance: { label: '頂冠發光機率', min: 0, max: 1, step: 0.01 },
-      beaconChance: { label: '警示燈機率', min: 0, max: 1, step: 0.01 },
-      skybridges: { label: '遠景天橋', min: 0, max: 20, step: 1 },
       rails: { label: '懸浮軌道', min: 0, max: 8, step: 1 },
       railYMin: { label: '軌道高・低', min: 0, max: 120, step: 1 },
       railYMax: { label: '軌道高・高', min: 0, max: 160, step: 1 },
       railDistance: { label: '軌道距離（m）', min: 20, max: 300, step: 1 },
       trainSpeed: { label: '列車速度（m/s）', min: 5, max: 90, step: 1 },
       trainCars: { label: '車廂數', min: 1, max: 12, step: 1 },
-      signs: { label: '巨型招牌', min: 0, max: 10, step: 1 },
-      signHeight: { label: '招牌字高（m）', min: 2, max: 16, step: 0.5 },
     });
-    panel.bindButtons('房間模組/遠景', [{ title: '重新載入預覽（套用遠景）', onClick: () => o.travel(ROOM_PREVIEW.room) }]);
+    panel.bindButtons('房間模組/列車軌道（重新載入後生效）', [{ title: '重新載入預覽', onClick: () => o.travel(ROOM_PREVIEW.room) }]);
     // M7-05：樣板房間的破損度與遠景神像。破損度、神像改了要重新載入；鳥群與碎石即時生效（鳥的數量除外）。
     const plaza = '房間模組/天穹廣場';
     panel.bindConfig(plaza, PLAZA_CONFIG, { damage: { label: '破損度', options: { 輕: 'light', 中: 'medium', 重: 'heavy' } } });
@@ -328,12 +314,7 @@ export class RoomPanel implements GameSystem {
       enabled: { label: '遠景神像' },
       size: { label: '神像高（m）', min: 40, max: 240, step: 5 },
       distance: { label: '離廣場中心（m）', min: 90, max: 500, step: 5 },
-      edge: { label: '至少離地圖北緣（m）', min: 40, max: 200, step: 5 },
-      offset: { label: '往東偏（m）', min: -60, max: 60, step: 1 },
       base: { label: '腳底高度（m）', min: -60, max: 80, step: 5 },
-      detail: { label: '細節級別', min: 0, max: 2, step: 1 },
-      columns: { label: '列柱（每側）', min: 0, max: 8, step: 1 },
-      clear: { label: '視線走廊半寬（m）', min: 0, max: 120, step: 2 },
     });
     panel.bindConfig(plaza, LANDMARK_LIFE, {
       birds: { label: '鳥群', min: 0, max: 40, step: 1 },

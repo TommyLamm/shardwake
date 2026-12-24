@@ -1,4 +1,4 @@
-// 天穹廣場的設定資料（M7-05 樣板房間）：破損度、各項數量與遠景巨像。調參面板「房間模組/天穹廣場」可調，改了按「重新載入」套用。
+// 天穹廣場的設定資料（M7-05 樣板房間）：破損度、各項數量與遠景主角的視角大小。調參面板「房間模組/天穹廣場」可調，改了按「重新載入」套用。
 // 破損度切換：`damage` = light／medium／heavy（預設 medium），只換 PLAZA_DAMAGE 的參數，同一批構件、同一份碰撞。
 
 export type PlazaDamage = 'light' | 'medium' | 'heavy';
@@ -32,21 +32,13 @@ export const PLAZA_CONFIG = {
 };
 
 /**
- * 臨時的遠景巨像（M7-08 會取代）：持環者站在廣場正北。
- * size：巨像高（m）；distance：離廣場中心多遠；offset：往東偏幾公尺（避開頭頂的列車軌道）；base：腳底比廣場地面高多少。
- * 廣場在地圖南邊、中間隔著別的房間時，神像要站到地圖外面，這四個數字會依距離等比例放大，看起來一樣大。
- * edge：至少離地圖北緣多遠。
- * detail：細節級別（0 = 剪影 ≤ 600 三角形）；columns：列柱大道每側幾根。
+ * 遠景主角的視角大小（M7-05 的決定，M7-08 沿用並套用到四區；使用者可調）：
+ * 離觀看點 distance 公尺時高 size 公尺、腳底比觀看點的地面高 base 公尺。實際站得更遠時三個數字等比例放大，看起來一樣大
+ * （放大上限見 VISTA_CONFIG.maxScale）；其他區依各自的比例（VISTA_MAINS）縮放。
  */
 export const PLAZA_LANDMARK = {
   enabled: true,
   size: 120,
   distance: 140,
-  edge: 60,
-  offset: 14,
   base: 40,
-  detail: 1,
-  columns: 3,
-  /** 視線走廊的半寬（m）：這裡面的遠景高樓不畫。 */
-  clear: 34,
 };

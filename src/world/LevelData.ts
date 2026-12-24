@@ -12,6 +12,8 @@
 // material 為材質 id（材質表 LEVEL_MATERIALS，見 world/MaterialDefs.ts）；材質決定表面類型與預設旗標，
 // flags 可逐一覆寫。
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
+import type { EpicWeatherId } from '@/world/looks/variants';
+import type { VistaSpec } from '@/world/vista/spec';
 
 export type Vec3Tuple = readonly [number, number, number];
 
@@ -194,7 +196,7 @@ export interface DecorItem {
    * 只給一間房一兩件的主角用——玩家與子彈會穿過這一段，所以要在頭頂以上、敵人走不到的地方。
    */
   overhang?: number;
-  /** 遠景（M7-05）：在地圖範圍外、玩家到不了。不投影、不收影子、不算環境光遮蔽，也不進遠距陰影。 */
+  /** 遠景（M7-05）：在地圖範圍外、玩家到不了；M7-08 起關卡有 vista 時由 world/vista 畫。不投影、不收影子、不算環境光遮蔽，也不進遠距陰影。 */
   far?: boolean;
   /** 屬於任務的第幾間房（拼裝時填）：同一間房合併成一批，不跨房間。 */
   room?: number;
@@ -226,6 +228,10 @@ export interface LevelData {
   lightGaps?: readonly LightGap[];
   /** 遺跡構件（M7-04，選填）：純裝飾。 */
   decor?: readonly DecorItem[];
+  /** 史詩天候（M7-08，選填）：任務種子約 10% 抽中；有值時蓋過 look 的外觀（looks/variants.ts 的 levelLook）。 */
+  epic?: EpicWeatherId;
+  /** 遠景的規格（M7-08，選填）：省略 = 依關卡範圍用預設方位（world/vista），null = 不要遠景。 */
+  vista?: VistaSpec | null;
 }
 
 export const RAMP_DEFAULT_THICKNESS = 0.5;

@@ -76,7 +76,7 @@
 | [M7-05](docs/plans/M7-05-hero-room.md) | 樣板房間「天穹廣場」★ | M7-03、M7-04 | 完成（破損度、光線與巨像尺度待使用者決定；使用者電腦的效能未驗證） |
 | [M7-06](docs/plans/M7-06-vfx-toolkit.md) | 特效工具箱：圖層、時間軸、預算管理 | M7-01、M7-03 | 完成（示範配方的觀感與使用者電腦的效能未驗證） |
 | [M7-07](docs/plans/M7-07-grenades-overdrives.md) | 五種手雷與三種超載 ★ | M7-06 | 完成（密度與亮度待使用者試玩；使用者電腦的效能未驗證） |
-| [M7-08](docs/plans/M7-08-sky-and-vistas.md) | 天空、巨星、碎晶航跡與四區遠景 | M7-05 | 未開始 |
+| [M7-08](docs/plans/M7-08-sky-and-vistas.md) | 天空、巨星、碎晶航跡與四區遠景 | M7-05 | 完成（構圖與天候待使用者看過；使用者電腦的效能未驗證） |
 | [M7-09](docs/plans/M7-09-sky-temple.md) | 晴空市區：天穹神殿（29 間） | M7-05、M7-08 | 未開始 |
 | [M7-10](docs/plans/M7-10-frozen-tomb.md) | 冷卻核心：冰封陵寢（29 間） | M7-09 | 未開始 |
 | [M7-11](docs/plans/M7-11-forge-altar.md) | 熔爐工區：鍛神祭壇（29 間） | M7-09 | 未開始 |

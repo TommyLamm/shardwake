@@ -17,6 +17,16 @@
 // - 用曝光把畫面整體拉亮（Bloom 比較的是曝光前的值），不靠加大燈光強度；需要時提高閾值，所有發光一起重新定標。
 import type { PatternId } from '@/world/MaterialDefs';
 
+/**
+ * 方位角的約定（M7-08）：色調檔裡的 sunAzimuth、planetAzimuth、beltAzimuth、crackAzimuth 都假設遠景主角在正北（0 度）。
+ * 套用時 LookController 加上目前關卡的主角方位（LevelData.vista.heading），所以太陽、巨星、碎晶環與神像永遠是同一組構圖。
+ * 太陽放在主角的側後方：|sunAzimuth| 要在 30–70 度（即 30–70 或 290–330）。
+ */
+export const HEADING_KEYS = { lighting: ['sunAzimuth'], sky: ['planetAzimuth', 'beltAzimuth', 'crackAzimuth'] } as const;
+
+/** 方位加上主角方位（0–360）。 */
+export const turnAzimuth = (deg: number, heading: number): number => (((deg + heading) % 360) + 360) % 360;
+
 /** 受光表面的亮度上限（× Bloom 閾值）。 */
 export const LIT_LIMIT = 0.7;
 /** 發光的亮度下限（× Bloom 閾值）。 */
@@ -82,6 +92,28 @@ export interface LookSky {
   cloudSpeed: number;
   cloudColor: number;
   cloudShade: number;
+  /** 巨星（M7-08）：相位（往正面補多少光，越大越接近滿月）、風暴眼、大氣邊光、日冕（日蝕才開）。 */
+  planetPhase: number;
+  planetStorm: number;
+  planetRim: number;
+  planetCorona: number;
+  /** 碎晶環靠近主角那一側的缺口（半寬，度）、近處翻滾的碎晶數量倍率（0 = 不畫）。 */
+  beltGap: number;
+  beltShards: number;
+  /** 高空捲雲（高以上才畫）與平台下方的雲海（0 = 不畫）。 */
+  cirrusCover: number;
+  seaCover: number;
+  seaColor: number;
+  seaShadeColor: number;
+  /** 天頂的裂紋：全遊戲同一個，各區只換方位、仰角與轉角（度）；強度 0 = 被雲遮住。 */
+  crackStrength: number;
+  crackAzimuth: number;
+  crackElevation: number;
+  crackRoll: number;
+  /** 極光（只在夜間天候與冷卻核心）。 */
+  auroraStrength: number;
+  auroraColorA: number;
+  auroraColorB: number;
 }
 
 /** 大氣（M7-03）：高度霧（中以上）、光束與雲影。高度是世界座標（m），距離與霧量的可讀性限制見 validateLookProfile。 */
@@ -103,6 +135,11 @@ export interface LookAtmosphere {
   marchStrength: number;
   /** 雲影：太陽光最多減弱多少（0 = 沒有）。 */
   cloudShadow: number;
+  /** 氣氛粒子（M7-08，0 = 沒有）：緩緩飄落的餘燼、隨風流動的花粉。 */
+  emberAmount: number;
+  pollenAmount: number;
+  /** 日蝕時星盤的影子掃過地面：太陽光最多再減弱多少（和雲影同一段著色器，中以上才有）。 */
+  ringShadow: number;
 }
 
 export interface LookPost {
@@ -196,7 +233,7 @@ export const DAYLIGHT_LOOK: LookProfile = {
     hemiIntensity: 1.3,
     sunColor: 0xffe8c8,
     sunIntensity: 2.5,
-    sunAzimuth: 215,
+    sunAzimuth: 305,
     sunElevation: 42,
   },
   environment: { intensity: 0.16 },
@@ -222,9 +259,9 @@ export const DAYLIGHT_LOOK: LookProfile = {
     sunDiscIntensity: 7,
     sunGlow: 0.45,
     sunGlowPower: 9,
-    planetAzimuth: 35,
-    planetElevation: 24,
-    planetRadius: 12,
+    planetAzimuth: 16,
+    planetElevation: 17,
+    planetRadius: 22,
     planetColorA: 0xe9d2ae,
     planetColorB: 0xa96a4a,
     planetStrength: 0.88,
@@ -232,8 +269,8 @@ export const DAYLIGHT_LOOK: LookProfile = {
     planetHaze: 0.26,
     beltColor: 0xfff2dc,
     beltStrength: 0.3,
-    beltTilt: 21,
-    beltAzimuth: 110,
+    beltTilt: 38,
+    beltAzimuth: 78,
     beltWidth: 2.6,
     beltSparkle: 0.35,
     cloudCover: 0.5,
@@ -242,6 +279,23 @@ export const DAYLIGHT_LOOK: LookProfile = {
     cloudSpeed: 0.006,
     cloudColor: 0xfff0d8,
     cloudShade: 0x8793a8,
+    planetPhase: 0.85,
+    planetStorm: 0.8,
+    planetRim: 0.7,
+    planetCorona: 0,
+    beltGap: 17,
+    beltShards: 1,
+    cirrusCover: 0.6,
+    seaCover: 0.94,
+    seaColor: 0xf6ead6,
+    seaShadeColor: 0x98a3b4,
+    crackStrength: 0.8,
+    crackAzimuth: 330,
+    crackElevation: 66,
+    crackRoll: 0,
+    auroraStrength: 0,
+    auroraColorA: 0x58e0b0,
+    auroraColorB: 0x8a6ae0,
   },
   atmosphere: {
     fogBase: 0,
@@ -255,6 +309,9 @@ export const DAYLIGHT_LOOK: LookProfile = {
     beamStrength: 0.45,
     marchStrength: 1,
     cloudShadow: 0.15,
+    emberAmount: 0,
+    pollenAmount: 0,
+    ringShadow: 0,
   },
   post: {
     exposure: 2,
@@ -376,6 +433,23 @@ export const NIGHT_LOOK: LookProfile = {
     cloudSpeed: 0.006,
     cloudColor: 0x4a3a6a,
     cloudShade: 0x120f24,
+    planetPhase: 0.6,
+    planetStorm: 0.6,
+    planetRim: 0.8,
+    planetCorona: 0,
+    beltGap: 17,
+    beltShards: 0,
+    cirrusCover: 0,
+    seaCover: 0.5,
+    seaColor: 0x3a2f5c,
+    seaShadeColor: 0x0d0b1c,
+    crackStrength: 0.8,
+    crackAzimuth: 330,
+    crackElevation: 66,
+    crackRoll: 0,
+    auroraStrength: 0.5,
+    auroraColorA: 0x58e0b0,
+    auroraColorB: 0x8a6ae0,
   },
   atmosphere: { ...DAYLIGHT_LOOK.atmosphere, scatterColor: 0x2a2446, scatterLevel: 0.5, sunBoost: 0.04, beamStrength: 0.6, cloudShadow: 0 },
   post: {
@@ -438,27 +512,29 @@ export const STATION_LOOK: LookProfile = {
     hemiIntensity: 1.55,
     sunColor: 0xffe8c8,
     sunIntensity: 2.15,
-    sunAzimuth: 222,
+    sunAzimuth: 302,
     sunElevation: 52,
   },
   environment: { intensity: 0.18 },
   sky: {
     ...DAYLIGHT_LOOK.sky,
+    crackRoll: 140,
+    crackAzimuth: 30,
     zenith: 0x2a5c9c,
     horizon: 0xe8d9c4,
     fogColor: 0xbcbcba,
     fogDensity: 0.0019,
     structureHazeLow: 0.55,
     structureHazeHigh: 0.2,
-    planetAzimuth: 4,
+    planetAzimuth: 14,
     planetElevation: 15,
-    planetRadius: 21,
+    planetRadius: 23,
     planetStrength: 0.92,
     planetBands: 14,
     planetHaze: 0.2,
     beltStrength: 0.4,
-    beltTilt: 17,
-    beltAzimuth: 300,
+    beltTilt: 30,
+    beltAzimuth: 82,
     beltWidth: 3.2,
     beltSparkle: 0.45,
     cloudCover: 0.46,
@@ -482,13 +558,16 @@ export const SKY_CITY_LOOK: LookProfile = {
     hemiIntensity: 1.5,
     sunColor: 0xffe2b8,
     sunIntensity: 2.6,
-    // M7-05：太陽從東南方射進天穹廣場，照亮正北的巨像；牆高 30 m，高度要到 66° 戰鬥區（中央 40 × 35 m）才有六成直接受光。
-    sunAzimuth: 152,
+    // 仰角沿用 M7-05：牆高 30 m，要到 66° 天穹廣場的戰鬥區（中央 40 × 35 m）才有六成直接受光。方位在 M7-08 移到神像的側後方。
+    sunAzimuth: 62,
     sunElevation: 66,
   },
   environment: { intensity: 0.15 },
   sky: {
     ...DAYLIGHT_LOOK.sky,
+    crackRoll: 20,
+    crackElevation: 62,
+    crackAzimuth: 330,
     zenith: 0x3568a6,
     horizon: 0xeed9b8,
     ground: 0xcdbca0,
@@ -499,16 +578,16 @@ export const SKY_CITY_LOOK: LookProfile = {
     structureColor: 0x8c8d90,
     structureHazeLow: 0.72,
     structureHazeHigh: 0.34,
-    // 巨星在巨像背後偏東（三個方位角是一組，見 skyCity/landmark.ts）。
-    planetAzimuth: 14,
-    planetElevation: 34,
-    planetRadius: 17,
+    // 巨星在巨像背後、和太陽不同側；下緣沉在地平線下。
+    planetAzimuth: 346,
+    planetElevation: 19,
+    planetRadius: 24,
     planetStrength: 1,
     planetBands: 12,
     planetHaze: 0.16,
     beltStrength: 0.34,
-    beltTilt: 34,
-    beltAzimuth: 140,
+    beltTilt: 40,
+    beltAzimuth: 78,
     beltWidth: 2.8,
     cloudCover: 0.42,
     cloudScale: 1.3,
@@ -579,6 +658,19 @@ export const LOOK_RANGES = {
     cloudSoftness: [0.02, 1],
     cloudScale: [0.1, 6],
     cloudSpeed: [0, 0.1],
+    planetPhase: [0, 2],
+    planetStorm: [0, 1],
+    planetRim: [0, 2],
+    planetCorona: [0, 1],
+    beltGap: [0, 60],
+    beltShards: [0, 1],
+    cirrusCover: [0, 1],
+    seaCover: [0, 1],
+    crackStrength: [0, 1],
+    crackAzimuth: [0, 360],
+    crackElevation: [30, 90],
+    crackRoll: [0, 360],
+    auroraStrength: [0, 1],
   },
   atmosphere: {
     fogBase: [-60, 60],
@@ -590,6 +682,9 @@ export const LOOK_RANGES = {
     beamStrength: [0, 4],
     marchStrength: [0, 1],
     cloudShadow: [0, 0.6],
+    emberAmount: [0, 1],
+    pollenAmount: [0, 1],
+    ringShadow: [0, 0.6],
   },
   post: {
     exposure: [0.1, 4],

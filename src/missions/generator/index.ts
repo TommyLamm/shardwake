@@ -11,7 +11,7 @@ import { MISSION_GEN_CONFIG, cloneGenConfig, type MissionGenConfig } from '@/mis
 import { fillContent, type MissionContent } from '@/missions/generator/content';
 import { biomeLibrary, type RoomLibrary } from '@/missions/generator/library';
 import { DEFAULT_BIOME, isBiome } from '@/world/rooms/biomes';
-import { missionLook } from '@/world/looks/variants';
+import { missionEpic, missionLook } from '@/world/looks/variants';
 import { applyEnemyVariants } from '@/encounters/variants';
 import { styleArena, styleHidden } from '@/missions/generator/biomeStyle';
 import { layoutMission, MissionGenError, type MissionLayout } from '@/missions/generator/layout';
@@ -106,6 +106,9 @@ export function generateMission(seed: number, params: MissionParams = {}): Missi
   const data = assembleMission(layout, content, lib, { id: `${MISSION_LEVEL_PREFIX}${seedKey(s)}`, name: `碎片區 ${seedText}`, kit, backdrop: params.backdrop, arena });
   const look = missionLook(lib.biome, s);
   if (look) data.look = look;
+  // M7-08：史詩天候另外抽、另外存，data.look 維持原本抽到的天候。
+  const epic = missionEpic(lib.biome, s);
+  if (epic) data.epic = epic;
   const t5 = now();
   return {
     seed: s,

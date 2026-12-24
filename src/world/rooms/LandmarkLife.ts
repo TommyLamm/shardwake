@@ -1,5 +1,5 @@
 // 遠景神像的動態（M7-05）：環繞神像的機械鳥群（一個 InstancedMesh，≤ 40 隻）與每 60–120 秒一次的碎石掉落。
-// - 只看關卡資料裡 far 的 colossus：沒有神像的關卡什麼都不做，所以任何生態區放了遠景神像就會有（M7-08 換掉神像時不用改這裡）。
+// - 只看關卡資料裡 far 的 colossus：沒有神像的關卡什麼都不做，所以任何生態區放了遠景神像就會有（M7-08 起由 vista/levels.ts 的 mainDecor 放，方位隨任務改變）。
 // - 純裝飾：沒有碰撞、不用玩法的亂數；減少動態與低畫質時鳥群收起、碎石不畫，只剩遠遠的聲音。
 // - 每畫面不配置記憶體；沒有東西在動時不送出 draw call。
 import * as THREE from 'three';
@@ -73,6 +73,8 @@ export class LandmarkLife implements GameSystem {
   private rocks: THREE.InstancedMesh | null = null;
   private readonly center = new THREE.Vector3();
   private size = 0;
+  /** 神像的正面與左手邊（水平單位向量）。 */
+  private readonly front = new THREE.Vector2(0, 1);
   private time = 0;
   private fallIn = 0;
   private fallAge = -1;
@@ -104,6 +106,8 @@ export class LandmarkLife implements GameSystem {
     const c = LANDMARK_LIFE;
     this.size = Number(god.params?.size ?? 100) * (god.scale ?? 1);
     this.center.set(...god.pos);
+    const yaw = THREE.MathUtils.degToRad(god.rot?.[1] ?? 0);
+    this.front.set(Math.sin(yaw), Math.cos(yaw));
     const n = Math.min(MAX_BIRDS, Math.max(0, Math.round(c.birds)));
     // 固定的種子：同一尊神像的鳥群每次都一樣（截圖可重現）。
     const rng = new Rng(0xb12d);
@@ -160,12 +164,18 @@ export class LandmarkLife implements GameSystem {
     // 從肩膀到手臂的高度剝落，落點在神像正面。
     const side = this.rng.sign();
     for (let i = 0; i < MAX_ROCKS; i++) {
+      const [fx, fz] = [this.front.x, this.front.y];
+      const across = side * this.size * this.rng.range(0.1, 0.2);
+      const y = this.center.y + this.size * this.rng.range(0.7, 0.78);
+      const ahead = this.size * this.rng.range(0.08, 0.14);
+      const va = side * this.rng.range(0.5, 3);
+      const vf = this.rng.range(0.5, 2.5);
       this.rock.set([
-        this.center.x + side * this.size * this.rng.range(0.1, 0.2),
-        this.center.y + this.size * this.rng.range(0.7, 0.78),
-        this.center.z + this.size * this.rng.range(0.08, 0.14),
-        side * this.rng.range(0.5, 3),
-        this.rng.range(0.5, 2.5),
+        this.center.x + across * fz + ahead * fx,
+        y,
+        this.center.z - across * fx + ahead * fz,
+        va * fz + vf * fx,
+        -va * fx + vf * fz,
         i < n ? c.rockSize * this.rng.range(0.35, 1) : 0,
         i * this.rng.range(0.05, 0.22),
         this.rng.range(0.6, 2.4),
@@ -173,7 +183,7 @@ export class LandmarkLife implements GameSystem {
     }
     this.fallAge = 0;
     this.stats.falls++;
-    this.o.audio?.play('amb.city.fall', { position: this.p.set(this.center.x, 30, this.center.z + this.size * 0.4) });
+    this.o.audio?.play('amb.city.fall', { position: this.p.set(this.center.x + this.front.x * this.size * 0.4, 30, this.center.z + this.front.y * this.size * 0.4) });
   }
 
   update(dt: number): void {

@@ -15,12 +15,12 @@ import { largestArea, levelShare, probeHeight, probeWeight } from '@/world/EnvPr
 import { cloudPixels, fitSunCamera } from '@/world/FarShadow';
 import { validateLevelData, type LevelData, type LightGap } from '@/world/LevelData';
 import { LOOK_PROFILES } from '@/world/LookProfile';
-import { BIOME_LOOKS } from '@/world/looks/variants';
+import { BIOME_LOOKS, EPIC_LOOKS } from '@/world/looks/variants';
 import { PATTERNS } from '@/world/MaterialDefs';
 import { generatePacked } from '@/world/Textures';
 import { patchLights } from '@/world/SurfaceShader';
 
-const LOOKS = [...new Map([...Object.values(LOOK_PROFILES), ...Object.values(BIOME_LOOKS).flat()].map((p) => [p.id, p])).values()];
+const LOOKS = [...new Map([...Object.values(LOOK_PROFILES), ...Object.values(BIOME_LOOKS).flat(), ...Object.values(EPIC_LOOKS).map((e) => e.look)].map((p) => [p.id, p])).values()];
 
 describe('管線', () => {
   it('順序：主場景 → 世界效果 → 槍模 → 亮度探針 → 合成 → SMAA；低、中沒有世界效果', () => {

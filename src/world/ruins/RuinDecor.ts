@@ -113,7 +113,7 @@ export class RuinDecor {
   private readonly geometries: THREE.BufferGeometry[] = [];
 
   constructor(
-    private readonly data: Pick<LevelData, 'id' | 'biome' | 'decor'>,
+    private readonly data: Pick<LevelData, 'id' | 'biome' | 'decor' | 'vista'>,
     private readonly visuals: LevelVisuals,
   ) {
     this.root.name = `level:${data.id}:decor`;
@@ -129,6 +129,8 @@ export class RuinDecor {
     const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
     for (const d of this.data.decor ?? []) {
       if (!decorKept(d, RUIN_QUALITY.density)) continue;
+      // 遠景的主角由 world/vista 畫（M7-08）；這裡只留標記。
+      if (d.far && this.data.vista) continue;
       // 任務裡一間房一批（視錐剔除剛好以房間為單位）；其他以原點為中心的區塊——單獨一間房不會被切成四塊。
       const key = d.far ? 'far' : d.room !== undefined ? `room${d.room}` : `${Math.round(d.pos[0] / chunk)},${Math.round(d.pos[2] / chunk)}`;
       (chunks.get(key) ?? chunks.set(key, []).get(key)!).push(d);

@@ -88,6 +88,8 @@ export function stageLevelData(variant: StageVariant): LevelData & HazardData {
     zones: [],
     labels: [],
     look: 'skyCity',
+    // 固定的背景與光線：不要遠景。
+    vista: null,
   };
   if (kind === 'boss') {
     data.biome = arg!;

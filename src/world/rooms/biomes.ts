@@ -1,6 +1,5 @@
 // 生態區（M4-03）：LevelData.biome → 色調檔、遠景、列車、環境音。第一個是「晴空市區」；M5-04 的新生態區在這裡登記。
 // 數值（遠景、列車、環境音的音量與間隔）都在設定物件裡，調參面板「房間模組/遠景」「房間模組/環境音」可調。
-import type { DecorItem, LevelLabel, LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
 import type { TrainLine } from '@/world/rooms/RoomFormat';
 import { COOLANT_AMBIENCE, COOLANT_TRAINS } from '@/world/rooms/coolantCore/ambience';
 import { COOLANT_BACKDROP, coolantBackdrop } from '@/world/rooms/coolantCore/backdrop';
@@ -9,6 +8,7 @@ import { FORGE_BACKDROP, forgeBackdrop } from '@/world/rooms/forgeWorks/backdrop
 import { GARDEN_AMBIENCE, GARDEN_TRAINS } from '@/world/rooms/domeGarden/ambience';
 import { GARDEN_BACKDROP, gardenBackdrop } from '@/world/rooms/domeGarden/backdrop';
 import { SKY_CITY_BACKDROP, skyCityBackdrop } from '@/world/rooms/skyCity/backdrop';
+import type { VistaArea } from '@/world/vista/spec';
 
 export interface BiomeAmbienceConfig {
   /** 循環的風聲（音量 0–1）。 */
@@ -60,8 +60,8 @@ export interface BiomeDef {
   sounds: BiomeSounds;
   /** 列車的車身與車窗材質 id。 */
   trainMaterials: { body: string; band: string };
-  /** 遠景（範圍 = 關卡的水平範圍）。 */
-  backdrop(area: { min: [number, number]; max: [number, number]; /** 主角房間的中心（地面）：遠景地標對準它。 */ focus?: Vec3Tuple }): { primitives: LevelPrimitive[]; labels: LevelLabel[]; trainLines: TrainLine[]; decor?: DecorItem[] };
+  /** 遠景的列車路線（範圍 = 關卡的水平範圍）；其餘遠景由 world/vista 依生態區產生。 */
+  backdrop(area: VistaArea): TrainLine[];
 }
 
 export const SKY_CITY_AMBIENCE: BiomeAmbienceConfig = {

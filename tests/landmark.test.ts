@@ -1,31 +1,30 @@
-// M7-05 遠景神像：位置換算（landmark.ts）與鳥群、碎石（LandmarkLife.ts）。
+// M7-05 遠景神像：位置換算（world/vista，M7-08 起）與鳥群、碎石（LandmarkLife.ts）。
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import type { LevelData } from '@/world/LevelData';
 import { LANDMARK_LIFE, LandmarkLife } from '@/world/rooms/LandmarkLife';
-import { landmarkDecor, landmarkPlace } from '@/world/rooms/skyCity/landmark';
+import { mainDecor, roomVista } from '@/world/vista/levels';
+import { VISTA_CONFIG, vistaMain } from '@/world/vista/spec';
 import { PLAZA_LANDMARK } from '@/world/rooms/skyCity/plazaConfig';
 import { ruinPiece } from '@/world/ruins/catalog';
 
-const room = { min: [-28, -28] as [number, number], max: [28, 28] as [number, number] };
+const spec = roomVista({ id: 'city-plaza', size: [56, 24, 56], biome: 'skyCity' }, []);
 
-describe('遠景神像的位置', () => {
-  it('單獨預覽廣場：在正北偏東，離中心 distance', () => {
-    expect(landmarkPlace(room)).toMatchObject({ x: PLAZA_LANDMARK.offset, y: PLAZA_LANDMARK.base, z: -PLAZA_LANDMARK.distance, scale: 1 });
+describe('遠景神像的位置（廣場）', () => {
+  it('對準巨門：正北偏東，視角大小與高度照 PLAZA_LANDMARK', () => {
+    const m = vistaMain(spec)!;
+    expect(m.heading).toBe(0);
+    expect(m.pos[2]).toBeCloseTo(-m.distance, 6);
+    expect(m.pos[0] / m.distance).toBeCloseTo(VISTA_CONFIG.gateShift / PLAZA_LANDMARK.distance, 6);
+    expect(m.height / (m.distance + VISTA_CONFIG.viewBack)).toBeCloseTo(PLAZA_LANDMARK.size / (PLAZA_LANDMARK.distance + VISTA_CONFIG.viewBack), 6);
+    expect(m.pos[1] / m.scale).toBeCloseTo(PLAZA_LANDMARK.base, 6);
   });
 
-  it('廣場在地圖深處：站到地圖外面，等比例放大，看起來一樣大、一樣高', () => {
-    const p = landmarkPlace({ min: [-200, -300], max: [200, 100], focus: [40, 12, 60] })!;
-    expect(p.z).toBeLessThanOrEqual(-300 - PLAZA_LANDMARK.edge + 1e-9);
-    const away = 60 - p.z;
-    expect((p.y - 12) / away).toBeCloseTo(PLAZA_LANDMARK.base / PLAZA_LANDMARK.distance, 9);
-    expect((PLAZA_LANDMARK.size * p.scale) / away).toBeCloseTo(PLAZA_LANDMARK.size / PLAZA_LANDMARK.distance, 9);
-  });
-
-  it('全部標記 far；三角形在遠景可接受的範圍', () => {
-    const list = landmarkDecor(room);
+  it('只有一尊、標記 far；三角形在遠景可接受的範圍', () => {
+    const list = mainDecor(spec);
+    expect(list).toHaveLength(1);
     expect(list.every((d) => d.far)).toBe(true);
     expect(list.reduce((n, d) => n + ruinPiece(d, { detail: 1, density: 1 }, 'skyCity').triangles, 0)).toBeLessThan(9000);
   });
@@ -47,7 +46,7 @@ describe('鳥群與碎石', () => {
     life.attach();
     return { scene, life, plays, state };
   };
-  const data = { id: 't', decor: landmarkDecor(room) };
+  const data = { id: 't', decor: mainDecor(spec) };
 
   it('沒有神像的關卡什麼都不加；有的話一個實例化網格、40 隻以內', () => {
     expect(make({ id: 'x', decor: [] }).scene.children).toHaveLength(0);

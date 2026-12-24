@@ -87,6 +87,10 @@ export function fitSunCamera(cam: THREE.OrthographicCamera, bounds: readonly THR
   return (extent + pad * 2) / size;
 }
 
+/** 日蝕的星盤影子：掃過的速度（m/s）與環的半徑（m）。 */
+const RING_SPEED = 2.6;
+const RING_RADIUS = 26;
+
 export class FarShadow {
   readonly config: RenderFxConfig;
   /** 目前畫質的邊長（0 = 關閉）。 */
@@ -97,10 +101,13 @@ export class FarShadow {
   /** 一格代表幾公尺。 */
   texel = 0;
   lastCaptureMs = 0;
+  /** 遠景主角的影子有沒有落進地圖。 */
+  backdropCast = false;
   readonly camera = new THREE.OrthographicCamera();
   private readonly scene = new THREE.Scene();
   private readonly material: THREE.MeshBasicMaterial;
   private readonly cloud: THREE.DataTexture;
+  private ringT = 0;
   private cloudX = 0;
   private cloudZ = 0;
 
@@ -144,8 +151,11 @@ export class FarShadow {
     this.target = rt;
   }
 
-  /** 拍一張（root 之下會投射陰影的網格）；dir：光的行進方向。回傳花費的毫秒數（CPU；GPU 只有幾個 draw call）。 */
-  capture(root: THREE.Object3D | null, dir: Readonly<THREE.Vector3>): number {
+  /**
+   * 拍一張（root 之下會投射陰影的網格）；dir：光的行進方向。回傳花費的毫秒數（CPU；GPU 只有幾個 draw call）。
+   * backdrop：遠景的主角（M7-08）。不影響範圍與解析度；影子落在關卡範圍內時才畫進去，並把近平面往太陽拉到包得住它。
+   */
+  capture(root: THREE.Object3D | null, dir: Readonly<THREE.Vector3>, backdrop: THREE.Mesh | null = null): number {
     this.ready = false;
     const rt = this.target;
     if (!rt || !root) return 0;
@@ -174,6 +184,7 @@ export class FarShadow {
     });
     if (bounds.length > 0) {
       this.texel = fitSunCamera(this.camera, bounds, dir, rt.width);
+      this.backdropCast = backdrop !== null && this.includeBackdrop(backdrop);
       const r = this.renderer;
       const prev = r.getRenderTarget();
       const shadows = r.shadowMap.autoUpdate;
@@ -194,8 +205,24 @@ export class FarShadow {
     return this.lastCaptureMs;
   }
 
-  /** 每畫面更新共用的 uniform：開關、混合距離與雲影（strength：色調檔的 cloudShadow；sunDir：從場景指向太陽）。 */
-  update(dt: number, shadowExtent: number, strength: number, sunDir: Readonly<THREE.Vector3>): void {
+  /** 遠景主角的影子落得到這張貼圖的範圍嗎？落得到就加進場景。 */
+  private includeBackdrop(mesh: THREE.Mesh): boolean {
+    const cam = this.camera;
+    mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
+    _box.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+    if (_box.max.x < cam.left || _box.min.x > cam.right || _box.max.y < cam.bottom || _box.min.y > cam.top || _box.min.z < -cam.far) return false;
+    cam.near = Math.min(cam.near, -_box.max.z - 1);
+    cam.updateProjectionMatrix();
+    const proxy = new THREE.Mesh(mesh.geometry, this.material);
+    proxy.matrixAutoUpdate = false;
+    proxy.matrixWorld.copy(mesh.matrixWorld);
+    proxy.frustumCulled = false;
+    this.scene.add(proxy);
+    return true;
+  }
+
+  /** 每畫面更新共用的 uniform：開關、混合距離與雲影（strength：色調檔的 cloudShadow；sunDir：從場景指向太陽；ring：日蝕的星盤影子）。 */
+  update(dt: number, shadowExtent: number, strength: number, sunDir: Readonly<THREE.Vector3>, ring = 0): void {
     const c = this.config;
     const on = this.size > 0;
     const w = c.cloudSpeed * Math.max(0, dt);
@@ -209,6 +236,9 @@ export class FarShadow {
     );
     SURFACE_SHARED.swFarTexel.value.set(1 / Math.max(1, this.size), this.texel * c.farOffset);
     SURFACE_SHARED.swCloud.value.set(1 / Math.max(1, c.cloudMeters), this.cloudX, this.cloudZ, 0);
+    // 星盤影子跟著雲的方向走，每秒 RING_SPEED 公尺。
+    this.ringT = (this.ringT + (RING_SPEED * Math.max(0, dt)) / 170) % 1000;
+    SURFACE_SHARED.swRing.value.set((this.ringT * 0.86) % 1, (this.ringT * 0.51) % 1, RING_RADIUS, on ? Math.min(0.6, Math.max(0, ring)) : 0);
     const y = Math.max(0.15, sunDir.y);
     SURFACE_SHARED.swCloudDir.value.set(sunDir.x / y, sunDir.z / y);
   }

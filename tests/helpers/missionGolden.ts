@@ -9,8 +9,8 @@ type Json = Record<string, unknown>;
 const TYPES = new Set(['box', 'ramp', 'cylinder', 'trimesh']);
 const r = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null));
 
-/** 純外觀的欄位：看板、光束開口（M7-03）、遺跡構件（M7-04）。 */
-const VISUAL_ONLY = new Set(['labels', 'lightGaps', 'decor']);
+/** 純外觀的欄位：看板、光束開口（M7-03）、遺跡構件（M7-04）、遠景與史詩天候（M7-08）。 */
+const VISUAL_ONLY = new Set(['labels', 'lightGaps', 'decor', 'vista', 'epic']);
 
 /** 遞迴取出玩法部分。 */
 export function gameplayOnly(v: unknown): unknown {

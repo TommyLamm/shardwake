@@ -357,7 +357,7 @@ export function head(m: RuinMesh, S: number, p: HeadPose, detail: Detail): (x: n
       }
     }, { solid: false });
   };
-  slit(0.49, 0.555, 0.235, 0.006, 'shade');
+  slit(0.49, 0.555, 0.235, 0.006, m.eyeSlot);
   if (detail > 0) {
     for (const [y, r] of detail === 2 ? [[0.57, 0.017], [0.477, 0.012]] : [[0.57, 0.018]]) {
       const pts: V3[] = [];
