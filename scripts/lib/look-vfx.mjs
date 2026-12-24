@@ -1,6 +1,7 @@
 // 特效展示台的對照表（M7-01，npm run look -- --vfx）：開 dist/#vfx，同一個分頁逐一播放每個特效並拼成對照表。
 // 每個特效三個檔案：<id>.jpg（欄 = 四個時間點、列 = 白石牆／暗鋼牆／天空）、<id>.gray.jpg（灰階）、<id>.cvd.jpg（白石牆背景的三種色盲模擬）。
 // 另外寫 index.json；全部拍完時檢查：每個特效都等得到開始條件與關鍵時刻、沒有主控台錯誤、存檔沒有任何變更（localStorage 前後相同）。
+// --layers（M7-06）：只拍圖層總覽（每種圖層的每種樣式各一格）→ layers.jpg。
 // 用 --look 換色調檔時，檔名加上 .<色調檔>。畫面與拼圖都在頁面內完成（src/tools/vfxStage.ts 的 capture）。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -10,7 +11,7 @@ import { GPU_FLAGS, launchBrowser, serveDir } from './browser.mjs';
 const VIEW = { width: 800, height: 450 };
 const STORAGE = `JSON.stringify(Object.entries(localStorage).sort())`;
 
-export async function shootVfx({ dist, browserName, only, look, outDir, list = false, log = console.log }) {
+export async function shootVfx({ dist, browserName, only, look, outDir, list = false, layers = false, log = console.log }) {
   const t0 = Date.now();
   const server = await serveDir(dist);
   const browser = await launchBrowser({ browser: browserName, ...VIEW, flags: GPU_FLAGS });
@@ -23,6 +24,14 @@ export async function shootVfx({ dist, browserName, only, look, outDir, list = f
     await page.waitFor(`['ready','error'].includes(document.documentElement.dataset.swBoot) && (document.documentElement.dataset.swBoot === 'error' || !!window.__shardwakeVfx)`, { timeout: 90000 });
     if ((await page.evaluate(`document.documentElement.dataset.swBoot`)) !== 'ready') throw new Error(`啟動失敗：${page.errors.join('；')}`);
     const ids = await page.evaluate(`__shardwakeVfx.beginCapture()`);
+    if (layers) {
+      mkdirSync(outDir, { recursive: true });
+      const url = await page.evaluate(`__shardwakeVfx.captureLayers()`);
+      writeFileSync(resolve(outDir, 'layers.jpg'), Buffer.from(url.split(',')[1], 'base64'));
+      const bad = page.console.filter((c) => c.type === 'error').map((c) => c.text);
+      if (bad.length > 0) process.exitCode = 1;
+      return void log(`圖層總覽 → ${resolve(outDir, 'layers.jpg')}；主控台錯誤 ${bad.length}${bad.length ? `：${bad[0]}` : ''}`);
+    }
     const wanted = only.split(',').filter(Boolean);
     const run = wanted.length > 0 ? ids.filter((id) => wanted.some((w) => id.includes(w))) : ids;
     if (list) return void log(ids.join('\n'));

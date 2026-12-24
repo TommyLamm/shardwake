@@ -53,6 +53,12 @@ import { SpeedLines } from '@/fx/SpeedLines';
 import { bindVisualPanel } from '@/fx/VisualPanel';
 import { bindDistortionSources } from '@/fx/distortionSources';
 import { RenderFx } from '@/fx/RenderFx';
+import { VFX_RECIPES } from '@/fx/recipes';
+import { defaultJobs } from '@/world/Textures';
+import { legacyLayers } from '@/fx/vfx/layers/legacy';
+import { bindVfxPanel } from '@/fx/vfx/VfxPanel';
+import { VfxPass } from '@/fx/vfx/VfxPass';
+import { VfxSystem } from '@/fx/vfx/VfxSystem';
 import { registerWarmup, runWarmup, type WarmupReport } from '@/fx/Warmup';
 import { WeaponFx } from '@/fx/WeaponFx';
 import { PHYSICS_CONFIG } from '@/physics/config';
@@ -654,6 +660,25 @@ async function boot(ui: BootUi): Promise<void> {
   const statusFx = new StatusFx({ scene, bus, status: statusEffects, getQuality: () => settings.get('quality') });
   registerWarmup(statusFx.root);
   game.addSystem(statusFx);
+  // 特效工具箱（M7-06）：依配方播放的特效；自己的場景（沒有燈光），在主場景之後、槍模之前畫。
+  const vfxSystem = new VfxSystem({
+    ...{ renderer, camera, textures: defaultJobs(), lights: renderFx.lights, distortion: renderFx.world.distortionField, sparks: weaponFx },
+    sun: { light: lighting.sun, hemi: lighting.hemi, direction: () => lighting.direction },
+    openness: (p) => library.openness(p),
+    getBloomThreshold: () => postfx.config.bloomThreshold,
+    getWorldScale: () => support?.overdrive.timeScale ?? 1,
+  });
+  vfxSystem.register(VFX_RECIPES);
+  const applyVfxContext = (): void => {
+    const q = coverMode ? resolveQualityPreset('high') : qualityPreset();
+    vfxSystem.setContext({ quality: coverMode ? 'high' : settings.get('quality'), particleScale: q.particleScale, reduceFlash: settings.get('reduceFlashes'), reduceMotion: settings.get('reduceMotion') });
+  };
+  applyVfxContext();
+  postfx.setVfx(new VfxPass(vfxSystem), vfxSystem);
+  registerWarmup(vfxSystem.scene);
+  game.addSystem(vfxSystem);
+  game.addSystem(bindVfxPanel(panel, vfxSystem, legacyLayers(weaponFx)));
+  bus.on('level:unloaded', () => vfxSystem.clear());
   // ── HUD（M1-14）──────────────────────────────────────
   // 全畫面層與 7 個錨點區域；依 iframe 短邊縮放（尺寸改變、切換顯示模式時重新計算）。準星與命中標記掛在 hud.root。
   const hud = new Hud({ container: app, config: HUD_CONFIG });
@@ -1212,6 +1237,8 @@ async function boot(ui: BootUi): Promise<void> {
   // 扭曲（M7-03）：持續中的來源，以及不受扭曲影響的敵方預警。
   bindDistortionSources(renderFx.world.distortionField, { camera, grenades: support.grenades, overdrive: support.overdrive, molten: () => forgeHazards.moltenZones });
   renderFx.world.protect(enemyVisuals.telegraphs.mesh);
+  // 敵方預警和特效畫在同一個場景：一定蓋在自己的煙與光上面（M7-06）。
+  vfxSystem.adopt(enemyVisuals.telegraphs.mesh);
   game.addSystem({
     name: 'materials',
     order: SystemOrder.fx,
@@ -1482,7 +1509,9 @@ async function boot(ui: BootUi): Promise<void> {
     library.applyQuality(q);
     // M7-04：遺跡構件的密度與細節改變時重建（預熱前）。
     if (setRuinQuality(q)) currentDataLevel()?.decor?.rebuild();
+    applyVfxContext();
     void warmup('切換畫質');
+    void vfxSystem.textures.request(settings.get('quality'));
   };
   // 減少動態：關閉扭曲；減少閃光：關閉鏡頭光暈（M7-03）。
   const applyComfort = (): void => {
@@ -1490,6 +1519,7 @@ async function boot(ui: BootUi): Promise<void> {
     renderFx.reduceFlashes = settings.get('reduceFlashes');
     // 破旗與垂藤停住（M7-05）。
     SURFACE_SHARED.swWind.value.x = settings.get('reduceMotion') ? 0 : 1;
+    applyVfxContext();
   };
   applyComfort();
   settings.onChange((s, changed) => {
@@ -2484,6 +2514,7 @@ async function boot(ui: BootUi): Promise<void> {
       if (oldEnv !== renderFx.probes.texture) oldEnv?.dispose();
       viewmodel.scene.environment = scene.environment;
       renderFx.contextRestored(scene.environment);
+      vfxSystem.contextRestored();
       contextLost = false;
       postfx.gpuTimer.restore();
       if (errorScreen.kind === 'contextLost') errorScreen.hide();
@@ -2504,7 +2535,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, getWarmupReport: () => warmupReport, warmup },
         ...{ weapons, ballistics, weaponPanel, combat: { registerHitbox, makeHitbox } },
         ...{ loot: { panel: lootPanel, generate, toWeaponDef, ...loot }, ammoPools, actionBit: ACTION_BIT },
-        ...{ viewmodel, weaponFx, crosshair, scopeOverlay },
+        ...{ viewmodel, weaponFx, vfx: vfxSystem, crosshair, scopeOverlay },
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         support,
         accessibility,
@@ -2636,6 +2667,8 @@ async function boot(ui: BootUi): Promise<void> {
     });
   });
 
+  // 特效的序列圖在開機之後才生成（背景，排在關卡貼圖後面），不影響開機時間。
+  void vfxSystem.textures.request(coverMode ? 'high' : settings.get('quality'));
   bootScreen.done();
   document.documentElement.dataset.swBoot = 'ready';
   if (!vfx) platform.start();
@@ -2657,7 +2690,7 @@ async function boot(ui: BootUi): Promise<void> {
     await vfx.startVfxStage(
       {
         ...{ container: app, game, bus, renderer, scene, camera, physics, postfx, player, input, actionBit: ACTION_BIT, health, hud, viewmodel, levels, look, library, sky, warmup },
-        ...{ weapons, ballistics, weaponFx, statusFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
+        ...{ weapons, ballistics, weaponFx, statusFx, vfx: vfxSystem, settings, renderFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
         hazards: { vents: hazardHandles.vents, forge: forgeHazards, movers: gardenHazards.movers },
         loot,
       },

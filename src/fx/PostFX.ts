@@ -34,7 +34,7 @@ import { LuminanceProbePass } from '@/fx/LuminanceProbe';
 import { GradeEffect } from '@/fx/GradeEffect';
 import { GpuTimer } from '@/fx/GpuTimer';
 import { LensFlareEffect } from '@/fx/LensFlareEffect';
-import { describeWorldEffects, type WorldEffects } from '@/fx/WorldEffects';
+import { describeWorldEffects, type WorldEffects, type WorldVfx } from '@/fx/WorldEffects';
 import { offscreenUsage, type OffscreenUsage } from '@/fx/renderTargets';
 import { DAYLIGHT_LOOK } from '@/world/LookProfile';
 
@@ -214,6 +214,8 @@ export class PostFX implements GameSystem {
   flare: LensFlareEffect | null = null;
   /** 世界效果（M7-03）；沒有註冊時為 null。 */
   world: WorldEffects | null = null;
+  private vfx: WorldVfx | null = null;
+  private vfxPass: Pass | null = null;
   private profileTimer: GpuTimer | null = null;
   private readonly profileNames: string[] = [];
   /** 每個 pass 的 GPU 時間（ms，平滑後；setProfiling(true) 時才更新）。 */
@@ -312,6 +314,18 @@ export class PostFX implements GameSystem {
     this.world = fx;
     this.composer.addPass(fx, this.composer.passes.indexOf(this.renderPass) + 1);
     this.applyWorldQuality();
+  }
+
+  /**
+   * 特效工具箱（M7-06）：高、極致在世界效果裡畫（vfx 交給 world.vfx），低、中用這個 pass。
+   * 緊接在主場景之後；enabled 每畫面由 draw() 決定，沒有特效時不執行。
+   */
+  setVfx(pass: Pass, vfx: WorldVfx): void {
+    if (this.vfx) throw new Error('特效已經註冊過');
+    this.vfx = vfx;
+    this.vfxPass = pass;
+    if (this.world) this.world.vfx = vfx;
+    this.composer.addPass(pass, this.composer.passes.indexOf(this.renderPass) + 1);
   }
 
   /** 世界效果需要主場景的深度：開啟時把緩衝的深度換成可以讀取的貼圖，關閉時換回來。 */
@@ -466,6 +480,7 @@ export class PostFX implements GameSystem {
 
   /** 推進色差包絡（模擬 dt）並畫一個畫面。 */
   draw(dt: number): void {
+    if (this.vfxPass) this.vfxPass.enabled = !this.world?.active && this.vfx!.active;
     this.aberration.advance(dt);
     const a = this.aberrationEnabled ? this.aberration.value * this.config.aberrationMax : 0;
     this.caOffset.set(a, a);

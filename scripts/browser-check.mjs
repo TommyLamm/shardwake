@@ -3591,6 +3591,79 @@ try {
       return `換特效、時間點、背景、色調檔、灰階與色盲模擬、Boss 場地都可用；離開後照常開機，儲存內容不變`;
     });
 
+    // M7-06：特效工具箱——播放不增加著色器程式、換關卡全部回收、展示台的操作列。
+    await scenario('vfxkit', async () => {
+      const page = await browser.newPage(`${server.url}#debug&nolock`);
+      await page.waitFor(`['ready','error'].includes(${bootState})`, { timeout: 90000 });
+      await page.waitFor(`__shardwake.vfx.textures.ready`, { timeout: 90000 });
+      const r = await page.evaluate(`(async () => {
+        const sw = __shardwake;
+        const { vfx } = sw;
+        sw.panel.close();
+        sw.game.start();
+        const frames = (n) => new Promise((done) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : done()); f(); });
+        const playAll = () => vfx.list().map((r, i) => vfx.play(r.id, { pos: { x: sw.player.position.x + i * 9 - 9, y: sw.player.position.y, z: sw.player.position.z - 9 }, radius: 4 }));
+        const used = () => Object.values(vfx.usage()).reduce((a, b) => a + b, 0);
+        const programs = () => sw.renderer.info.programs.length;
+        await frames(20);
+        const before = programs();
+        const handles = playAll();
+        await frames(90);
+        const playing = { programs: programs(), used: used(), calls: sw.renderer.info.render.calls };
+        for (const h of handles) h.stop();
+        const laps = [];
+        for (let n = 0; n < 20; n++) {
+          const hs = playAll();
+          await frames(45);
+          const live = used();
+          await sw.hub.travel(n % 2 ? 'hub' : 'training');
+          laps.push({ live, left: used(), alive: hs.filter((h) => h.alive).length, programs: programs(), textures: sw.renderer.info.memory.textures });
+        }
+        return { before, playing, laps, active: vfx.active };
+      })()`);
+      const errs = realErrors(page);
+      await page.close();
+      if (r.playing.programs !== r.before || r.playing.used < 50) throw new Error(`播放時的著色器程式 ${r.before} → ${r.playing.programs}、實例 ${r.playing.used}`);
+      if (r.laps.some((l) => l.live < 50 || l.left !== 0 || l.alive !== 0)) throw new Error(`換關後沒有全部釋放：${JSON.stringify(r.laps)}`);
+      // 第二圈起與最後一圈相同（同一個關卡互相比較）。
+      if (r.laps[19].programs !== r.laps[3].programs || r.laps[19].textures > r.laps[3].textures) throw new Error(`換關 20 次：著色器 ${r.laps[3].programs} → ${r.laps[19].programs}、貼圖 ${r.laps[3].textures} → ${r.laps[19].textures}`);
+      if (errs.length) throw new Error(`主控台錯誤：${errs.join('；')}`);
+
+      // 展示台：時間軸、放慢、圖層開關、壓力測試。
+      const stage = await browser.newPage(`${server.url}#debug&vfx=demo.shatter`);
+      await stage.waitFor(`!!window.__shardwakeVfx && ${bootState} === 'ready' && __shardwakeVfx.state().effect.id === 'demo.shatter' && __shardwake.vfx.textures.ready`, { timeout: 90000 });
+      const s = await stage.evaluate(`(async () => {
+        const st = __shardwakeVfx;
+        const { vfx, game } = __shardwake;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        st.seek(0.9);
+        const at = [st.elapsed, vfx.usage().shard, game.loop.timeScale];
+        st.seek(0.3);
+        const back = [st.elapsed, vfx.usage().shard];
+        const box = [...document.querySelectorAll('label')].find((l) => l.textContent.includes('碎片')).querySelector('input');
+        box.click();
+        st.seek(0.9);
+        const hidden = !vfx.pools.shard.back.mesh.visible;
+        box.click();
+        st.restart();
+        st.toggleSlow();
+        const slow = game.loop.timeScale;
+        st.toggleSlow();
+        st.setStress(20);
+        await wait(2500);
+        const stress = { active: st.stressing.active, cost: vfx.director.cost, cpu: vfx.stats.cpuMs };
+        const text = document.body.innerText.includes('壓力測試 ');
+        st.setStress(0);
+        return { at, back, hidden, slow, stress, text };
+      })()`);
+      if (shotsDir) saveShot('M7-06-stage-ui.png', await stage.screenshot());
+      const errs2 = realErrors(stage);
+      await stage.close();
+      if (Math.abs(s.at[0] - 0.9) > 0.03 || s.at[1] < 20 || s.at[2] !== 0 || Math.abs(s.back[0] - 0.3) > 0.03 || s.back[1] !== 0 || !s.hidden || s.slow !== 0.1 || s.stress.active < 15 || !s.text) throw new Error(JSON.stringify(s));
+      if (errs2.length) throw new Error(`主控台錯誤：${errs2.join('；')}`);
+      return `播放中著色器 ${r.before}（不變）、實例 ${r.playing.used}；換關 20 次每次釋放到 0；時間軸、圖層開關、慢動作可用；壓力測試 ${s.stress.active} 個、CPU ${s.stress.cpu.toFixed(2)} ms`;
+    });
+
     // M7-02：極致畫質與解析度。
     await scenario('ultra', async () => {
       const page = await browser.newPage(`${server.url}#debug&nolock`);

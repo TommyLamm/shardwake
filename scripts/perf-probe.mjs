@@ -21,6 +21,7 @@
 //        [--mission … --objective uplink|boss --difficulty 9 --delve 50]（M5-03：同上，但量深潛第 N 層（血量、傷害倍率與修飾詞照深潛規則））
 //        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
+//        [--vfx 20]（M7-06：玩家前方維持 N 個隨機的工具箱配方同時播放；結果多列預算、CPU 與各級數量）
 //        [--quality ultra]（M7-02：第 1、3 段使用的畫質，預設 high）[--qualities ultra,high]（第 2 段輪流量的畫質，預設 high,medium,low）
 //        [--dpr 1.5]（M7-02：模擬 devicePixelRatio；--width／--height 仍是 CSS 像素）
 //        [--unlocked]（M7-02：解除幀率限制。預設跟隨螢幕更新（vsync），長任務以這個模式為準；解除限制時 GPU 佇列塞滿，
@@ -112,6 +113,7 @@ const SCENARIO = String.raw`(() => {
   const m = (window.__perf = { cpu: [], interval: [], calls: 0, triangles: 0, lastNow: 0, recording: false, steps: 0, fx: 0, spikes: [], long: [], startNow: 0 });
   const orig = sw.game.frame.bind(sw.game);
   sw.game.frame = (now) => {
+    window.__perfVfxTick?.();
     const t0 = performance.now();
     orig(now);
     const t1 = performance.now();
@@ -311,6 +313,40 @@ try {
       return sp.weaponCount;
     })()`);
     console.log(`地面武器：${report.drops} 把`);
+  }
+  const vfxCount = Number(opt('vfx', 0));
+  if (vfxCount > 0) {
+    // 序列圖在背景生成，等好了再量。
+    await page.waitFor(`window.__shardwake.vfx.textures.ready`, { timeout: 120000 });
+    await page.evaluate(`(() => {
+      const { vfx, camera, physics, player } = window.__shardwake;
+      const ids = vfx.list().map((r) => r.id);
+      const live = [];
+      const rec = (window.__perfVfx = { maxLive: 0, maxCost: 0, level: 0, cpu: [], played: 0 });
+      let seed = 7;
+      const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+      window.__perfVfxTick = () => {
+        const now = vfx.time;
+        for (let i = live.length - 1; i >= 0; i--) {
+          if (now >= live[i].stopAt) live[i].h.stop();
+          if (!live[i].h.alive) live.splice(i, 1);
+        }
+        while (live.length < ${vfxCount}) {
+          const a = Math.atan2(-camera.matrixWorld.elements[8], -camera.matrixWorld.elements[10]) + (rand() - 0.5) * 1.6;
+          const d = 5 + rand() * 18;
+          const pos = { x: player.position.x + Math.sin(a) * d, y: player.position.y + 1, z: player.position.z + Math.cos(a) * d };
+          pos.y = physics.raycast(pos, { x: 0, y: -1, z: 0 }, 20)?.point.y ?? player.position.y;
+          const h = vfx.play(ids[Math.floor(rand() * ids.length)], { pos, radius: 3 + rand() * 3 });
+          rec.played++;
+          if (!h.alive) break;
+          live.push({ h, stopAt: now + 1.5 + rand() * 2.5 });
+        }
+        rec.maxLive = Math.max(rec.maxLive, vfx.stats.live);
+        rec.maxCost = Math.max(rec.maxCost, vfx.director.cost);
+        rec.level = Math.max(rec.level, vfx.director.level);
+        if (rec.cpu.length < 5000) rec.cpu.push(vfx.stats.cpuMs);
+      };
+    })()`);
   }
   const enemyCount = Number(opt('enemies', 0));
   if (enemyCount > 0) {
@@ -573,6 +609,11 @@ try {
     const st = stats(r.times);
     report.sync[q] = { ...st, fpsAtMean: +(1000 / st.mean).toFixed(0), calls: r.calls, triangles: r.tris, programs: r.programs, geometries: r.geometries, textures: r.textures, enemies: r.enemies };
     console.log(`同步 ${q}：`, JSON.stringify(report.sync[q]));
+    if (vfxCount > 0) {
+      const v = await page.evaluate(`(() => { const r = window.__perfVfx; window.__perfVfx = null; const out = { ...r, cpu: [...r.cpu] }; r.cpu.length = 0; r.maxLive = r.maxCost = r.level = r.played = 0; window.__perfVfx = r; return out; })()`);
+      report.sync[q].vfx = { live: v.maxLive, played: v.played, cost: +v.maxCost.toFixed(2), level: v.level, cpu: stats(v.cpu) };
+      console.log(`特效 ${q}：`, JSON.stringify(report.sync[q].vfx));
+    }
   }
   // 4. 成本拆解（--matrix）：高畫質下個別關閉陰影／Bloom、降低渲染比例。
   if (flag('matrix') && !skipSync) {

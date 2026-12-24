@@ -9,6 +9,9 @@ import { BIOME_BOSSES } from '@/boss/bosses';
 import { ELEMENTS, type DefenseLayer, type ElementId } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
 import type { FxBinding } from '@/fx/language/bindings';
+import { DEMO_RECIPES } from '@/fx/recipes/demo';
+import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
+import type { VfxHandle } from '@/fx/vfx/VfxSystem';
 import { generateModule } from '@/gear/ModuleGenerator';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
@@ -589,9 +592,45 @@ function loot(): StageEffect[] {
   ];
 }
 
+// ── 示範配方（M7-06）─────────────────────────────────────
+
+/** 判定半徑（m）：外框必須對得上。 */
+export const DEMO_RADIUS: Readonly<Record<string, number>> = { 'demo.shatter': 6, 'demo.mist': 6, 'demo.glyphRing': 4 };
+
+/** 由配方播放的特效：預兆 → 爆發 → 殘留 → 結束。持續型的在爆發後 hold 秒停止。 */
+export function recipeEffect(r: Readonly<VfxRecipe>, radius: number, group: StageEffect['group'], hold = 2.6): StageEffect {
+  const warn = r.warn ?? 0;
+  const held = r.duration === 'hold';
+  let handle: VfxHandle | null = null;
+  let time = 0;
+  return {
+    id: r.id,
+    name: r.name,
+    group,
+    variant: 'base',
+    camera: cam(radius * 2.5, radius * 0.95, 0.5),
+    setup(p) {
+      time = 0;
+      placePlayer(p, 0, 16);
+      for (const [x, z] of [[-0.55, -0.45], [0.62, -0.3]] as const) dummy(p, 'sentinel', x * radius, z * radius);
+    },
+    begin: once((p) => void (handle = p.vfx.play(r.id, { pos: { x: 0, y: 0, z: 0 }, radius, seed: 7 }))),
+    each(_p, t) {
+      time = t;
+      if (!held || !handle) return;
+      handle.setProgress((t - warn) / hold);
+      if (t >= warn + hold) handle.stop();
+    },
+    mark: () => time >= warn,
+    shots: [s('預兆', 'start', Math.max(0.05, warn * 0.76)), s('爆發', 'mark', 0.08), s('殘留', 'mark', held ? hold * 0.7 : 0.85), s('結束', 'mark', held ? hold + 0.16 : 2.2)],
+  };
+}
+
+const demos = (): StageEffect[] => DEMO_RECIPES.map((r) => recipeEffect(r, DEMO_RADIUS[r.id]!, 'demo'));
+
 /** 完整的節目表。依場地排序，同一個場地只載入一次。 */
 export function stageEffects(): StageEffect[] {
-  const list = [...grenades(), ...overdrives(), ...elements(), ...layers(), ...weak(), ...enemyAttacks(ALL_ENEMY_DEFS), ...elites(), ...encounterWarnings(), ...weapons(), ...objectives(), ...loot(), ...hazards(), ...bossAttacks()];
+  const list = [...grenades(), ...overdrives(), ...elements(), ...layers(), ...weak(), ...enemyAttacks(ALL_ENEMY_DEFS), ...elites(), ...encounterWarnings(), ...weapons(), ...objectives(), ...loot(), ...demos(), ...hazards(), ...bossAttacks()];
   const order = [...new Set(list.map((e) => e.variant))].sort((a, b) => rank(a) - rank(b));
   return list.sort((a, b) => order.indexOf(a.variant) - order.indexOf(b.variant));
 }

@@ -133,7 +133,7 @@ npm run perf          # 效能探針：戰鬥＋高速移動腳本的 frame time
 npm run cover         # 擷取訓練場取景的封面，會覆寫 public/cover.png；目前的正式封面是 Boss 戰那張（scripts/make-cover-drafts.mjs 產生），不要直接執行，請加輸出路徑：npm run cover -- <檔案>
 npm run look          # 畫面巡檢：代表性視角截圖、draw call／著色器程式數與亮度定標實測（需先 build）
 npm run look -- --group m7 --shots artifacts/m7-now --compare artifacts/m7-base  # 32 個固定視角（正常、灰階、無 HUD）並和基準比較（M7-01）
-npm run look -- --vfx --only grenade --shots artifacts/vfx  # 特效對照表；省略 --only = 全部，--list 列出名稱（M7-01）
+npm run look -- --vfx --only grenade --shots artifacts/vfx  # 特效對照表；省略 --only = 全部，--list 列出名稱（M7-01）；--layers = 工具箱的圖層總覽（M7-06）
 npm run textures      # 貼圖探針：載入時間與長任務、各畫質的貼圖數／估計記憶體／生成時間、Worker 與主執行緒結果是否相同（需先 build）
 npm run gallery       # 槍模展示截圖：開 #gallery 存 docs/screenshots/M2-01-*.png，並檢查換稀有度色不增加著色器程式（需先 build）
 npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 src/debug/demo-clip.json

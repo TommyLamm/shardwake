@@ -304,7 +304,9 @@ void main() {
   // 遮蔽：遠處淡出；發光的像素（特效、燈）不變髒；物件減半，敵人輪廓不變暗。
   float fade = 1.0 - smoothstep( uAo.y, uAo.z, z );
   float lum = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float ao = 1.0 - uAo.x * ( 1.0 - h.r ) * fade * ( 1.0 - smoothstep( uAo.w * 0.7, uAo.w, lum ) ) * ( object ? 0.5 : 1.0 );
+  // 特效畫過的像素 alpha > 1（VfxSystem 的混合方式）：煙後面的地面有遮蔽，煙沒有。
+  float over = clamp( c.a - 1.0, 0.0, 1.0 );
+  float ao = 1.0 - uAo.x * ( 1.0 - h.r ) * fade * ( 1.0 - smoothstep( uAo.w * 0.7, uAo.w, lum ) ) * ( object ? 0.5 : 1.0 ) * ( 1.0 - over );
   c.rgb *= ao;
   #endif
   #ifdef USE_REFLECTION

@@ -5,8 +5,9 @@
 // - 主執行緒備援：同一個 generator（patterns.ts 的 generatePackedSteps）每次最多跑 sliceMs 毫秒就讓出主執行緒，
 //   不產生超過 50 ms 的長任務；結果與 Worker 逐位元相同（同一份純函式）。
 // - 統計：生成次數、累計與最長生成時間、主執行緒上最長的連續區段（maxSliceMs）。
+import { sheetSteps, type SheetJob } from '@/fx/vfx/sheets';
 import { generatePackedSteps, hashBytes, type PackedPixels, type PatternSpec } from '@/world/patterns';
-import type { TextureJobReply, TextureJobRequest } from '@/world/textureJob';
+import type { SheetJobReply, SheetJobRequest, TextureJobReply, TextureJobRequest } from '@/world/textureJob';
 
 export type GenerationMode = 'worker' | 'main';
 
@@ -72,6 +73,14 @@ interface Pending {
   reject: (err: Error) => void;
 }
 
+/** 排隊中的序列圖（M7-06）：沒有圖樣要做時才輪到它，不和關卡的貼圖搶 Worker。 */
+interface PendingSheet {
+  req: SheetJobRequest;
+  slot: WorkerSlot | null;
+  resolve: (frames: Uint8Array) => void;
+  reject: (err: Error) => void;
+}
+
 interface WorkerSlot {
   worker: Worker;
   busy: boolean;
@@ -89,6 +98,7 @@ export class TextureJobs {
   private workers: WorkerSlot[] | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
+  private readonly sheets = new Map<number, PendingSheet>();
   private mainQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -112,6 +122,27 @@ export class TextureJobs {
       }
     }
     return this.onMain(req);
+  }
+
+  /** 生成特效序列圖的一段（M7-06）；回傳直向相接的 RGBA。 */
+  generateSheet(sheet: Readonly<SheetJob>): Promise<Uint8Array> {
+    const req: SheetJobRequest = { id: this.nextId++, sheet: { ...sheet } };
+    this.stats.jobs++;
+    if (this.mode === 'worker' && this.config.useWorker && this.ensureWorkers())
+      return new Promise((resolve, reject) => {
+        this.sheets.set(req.id, { req, slot: null, resolve, reject });
+        this.dispatch();
+      });
+    return this.sheetOnMain(req);
+  }
+
+  private async sheetOnMain(req: SheetJobRequest): Promise<Uint8Array> {
+    const it = sheetSteps(req.sheet);
+    for (;;) {
+      const r = it.next();
+      if (r.done) return r.value;
+      await yieldToEventLoop();
+    }
   }
 
   /** 主執行緒分批生成（測試與 Worker 備援；排隊依序執行）。 */
@@ -144,6 +175,8 @@ export class TextureJobs {
     this.workers = null;
     for (const p of this.pending.values()) p.reject(new Error('貼圖生成已取消'));
     this.pending.clear();
+    for (const p of this.sheets.values()) p.reject(new Error('貼圖生成已取消'));
+    this.sheets.clear();
   }
 
   /** 第一次呼叫時建立整個池；一個都建立不了時退回主執行緒。 */
@@ -154,7 +187,7 @@ export class TextureJobs {
     for (let i = 0; i < n; i++) {
       const w = this.makeWorker();
       if (!w) break;
-      w.onmessage = (e: MessageEvent<TextureJobReply>) => this.onReply(e.data);
+      w.onmessage = (e: MessageEvent<TextureJobReply | SheetJobReply>) => this.onReply(e.data);
       w.onerror = (e: ErrorEvent) => {
         e.preventDefault?.();
         this.fallback(new Error(e.message || 'Worker 錯誤'));
@@ -176,7 +209,20 @@ export class TextureJobs {
       if (slot.busy) continue;
       let next: Pending | null = null;
       for (const p of this.pending.values()) if (!p.slot && (!next || costOf(p.req) > costOf(next.req))) next = p;
-      if (!next) return;
+      if (!next) {
+        // 沒有圖樣在排隊才做序列圖，而且最多佔一半的 Worker：關卡突然要貼圖時，其他的都還空著。
+        let sheet: PendingSheet | null = null;
+        let running = 0;
+        for (const p of this.sheets.values()) {
+          if (p.slot) running++;
+          else sheet ??= p;
+        }
+        if (!sheet || running >= Math.max(1, this.workerCount >> 1)) return;
+        sheet.slot = slot;
+        slot.busy = true;
+        slot.worker.postMessage(sheet.req);
+        return;
+      }
       next.slot = slot;
       slot.busy = true;
       try {
@@ -188,7 +234,17 @@ export class TextureJobs {
     }
   }
 
-  private onReply(r: TextureJobReply): void {
+  private onReply(r: TextureJobReply | SheetJobReply): void {
+    const s = this.sheets.get(r.id);
+    if (s) {
+      this.sheets.delete(r.id);
+      if (s.slot) s.slot.busy = false;
+      this.dispatch();
+      if (r.ok && 'frames' in r) s.resolve(r.frames);
+      else s.reject(new Error(r.ok ? '格式不符' : r.error));
+      return;
+    }
+    if (r.ok && 'frames' in r) return;
     const p = this.pending.get(r.id);
     if (!p) return;
     this.pending.delete(r.id);
@@ -216,6 +272,9 @@ export class TextureJobs {
     const list = [...this.pending.values()];
     this.pending.clear();
     for (const p of list) this.onMain(p.req).then(p.resolve, p.reject);
+    const sheets = [...this.sheets.values()];
+    this.sheets.clear();
+    for (const p of sheets) this.sheetOnMain(p.req).then(p.resolve, p.reject);
   }
 
   private onMain(req: TextureJobRequest): Promise<GenerationResult> {

@@ -1,6 +1,6 @@
 // 畫質預設（M1-09）：低／中／高各自的渲染比例、陰影、Bloom、SMAA；M4-01 加上程序貼圖解析度、anisotropy、細節層與貼圖記憶體預算。
 // M7-02：第四級「極致」（中高階獨立顯示卡、4K），以及 M7-03～M7-06 要用的欄位。欄位的名稱、範圍與預設值在這裡一次定案；
-// 還沒有程式讀取的欄位列在 PENDING_QUALITY_FIELDS（等同關閉），完成效果的計畫把自己的欄位從清單移除。
+// 還沒有程式讀取的欄位列在 PENDING_QUALITY_FIELDS（等同關閉）；M7-06 接上最後一個（particleScale）之後是空的，之後新增欄位時再用。
 // 玩家只選等級（設定 quality，存在 shardwake:settings:v1）；各等級的內容是設定資料，可在調參面板「視覺/畫質預設」調整
 // （開發調校用，不存檔）。resolveQualityPreset() 把表中的值夾在合法範圍內，給渲染端直接使用。
 
@@ -176,9 +176,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
 };
 
 /** 已經有值、但效果還沒做的欄位 → 負責的計畫（調參面板標示用；做完效果就移除）。 */
-export const PENDING_QUALITY_FIELDS: Readonly<Partial<Record<keyof QualityPreset, string>>> = {
-  particleScale: 'M7-06',
-};
+export const PENDING_QUALITY_FIELDS: Readonly<Partial<Record<keyof QualityPreset, string>>> = {};
 
 export const PIXEL_RATIO_RANGE = { min: 1, max: 4 } as const;
 export const FX_LIGHT_RANGE = { min: 2, max: 8 } as const;

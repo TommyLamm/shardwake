@@ -4,7 +4,8 @@
 // 存檔與雲端進度停用，設定只留在記憶體（main.ts 的 #vfx 分支），離開時清掉網址並重新載入，不留下任何變更。
 //
 // 按鍵：←／→ 換特效、空白鍵 重播、1–4 停在四個時間點、B 換背景（白石牆、暗鋼牆、天空）、L 換四區的色調檔、
-//       G 灰階、C 三種色盲模擬、Esc 離開。網址 #vfx=grenade.frag 直接開某一個特效。
+//       G 灰階、C 三種色盲模擬、S 放慢 10 倍、T 壓力測試（20 個隨機配方）、Esc 離開。網址 #vfx=grenade.frag 直接開某一個特效。
+// 工具箱（M7-06）：面板上可以挑配方、開關每種圖層、拖曳時間軸，並切換減少閃光、減少動態與畫質（只在記憶體）。
 //
 // 自動拍照（scripts/lib/look-vfx.mjs，npm run look -- --vfx）：window.__shardwakeVfx.capture(id) 回傳對照表（四個時間點 × 三種背景）
 // 與灰階、色盲版本。畫面由固定步長推進、亂數重設，同一份建置每次得到相同的畫面。
@@ -13,13 +14,17 @@ import type { EnemyManager } from '@/ai/EnemyManager';
 import type { AiConfig } from '@/ai/AiConfig';
 import type { BossHandles } from '@/boss/setup';
 import type { StatusEffects } from '@/combat/StatusEffects';
+import type { SettingsStore } from '@/core/Settings';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game } from '@/core/Game';
 import type { EncounterHandles } from '@/encounters/setup';
 import { fxBindings, type FxBinding } from '@/fx/language/bindings';
 import { FRAMES, PRIORITIES, RESPONSES, ROLES } from '@/fx/language/VisualLanguage';
+import type { RenderFx } from '@/fx/RenderFx';
 import type { StatusFx } from '@/fx/StatusFx';
+import { LAYER_KINDS, LAYER_NAMES, type LayerKind } from '@/fx/vfx/VfxRecipe';
+import type { VfxSystem } from '@/fx/vfx/VfxSystem';
 import type { WeaponFx } from '@/fx/WeaponFx';
 import type { InputFrame } from '@/input/InputFrame';
 import type { InteractionSystem } from '@/interaction/InteractionSystem';
@@ -31,6 +36,7 @@ import { MissionVisuals } from '@/missions/flow/MissionVisuals';
 import type { SupportHandles } from '@/overdrive/setup';
 import type { Physics } from '@/physics/Physics';
 import { BACKDROPS, stageEffects, type StageEffect } from '@/tools/vfxEffects';
+import { LAYER_SAMPLES, VfxStress } from '@/tools/vfxLayerSamples';
 import { STAGE_ARENA, VfxStageLevel, type StageVariant } from '@/tools/vfxLevel';
 import { CVD_MATRICES, type CvdKind } from '@/ui/a11y/colorBlind';
 import type { WeaponManager } from '@/weapons/WeaponManager';
@@ -65,6 +71,9 @@ export interface VfxHost {
   readonly ballistics: { clear(): void };
   readonly weaponFx: WeaponFx;
   readonly statusFx: StatusFx;
+  readonly vfx: VfxSystem;
+  readonly settings: SettingsStore;
+  readonly renderFx: RenderFx;
   readonly statusEffects: StatusEffects;
   readonly support: SupportHandles;
   readonly enemies: EnemyManager;
@@ -158,6 +167,8 @@ export class VfxStage {
   private readonly target = new THREE.Vector3();
   private busy: Promise<void> = Promise.resolve();
   private ui: StageUi | null = null;
+  private slow = false;
+  private stress: VfxStress | null = null;
 
   constructor(host: VfxHost) {
     this.port = { ...host, mission: new MissionProps(host) };
@@ -208,10 +219,12 @@ export class VfxStage {
   restart(): void {
     const p = this.port;
     this.clear();
+    this.stress = null;
     seedRandom();
     // 天空與材質動畫的時鐘是私有的；展示台要可重現，直接重設。
     for (const clock of [p.sky, p.library]) (clock as unknown as { time: number }).time = 40;
-    p.game.loop.timeScale = 1;
+    Object.assign(p.renderFx.farShadow as unknown as { cloudX: number; cloudZ: number }, { cloudX: 0, cloudZ: 0 });
+    p.game.loop.timeScale = this.speed;
     p.game.loop.resetAccumulator();
     p.viewmodel.enabled = this.current.firstPerson === true;
     if (this.current.firstPerson) {
@@ -246,6 +259,7 @@ export class VfxStage {
     p.ballistics.clear();
     p.weaponFx.clear();
     p.statusFx.clear();
+    p.vfx.clear();
     p.loot.spawner.clearAll();
     p.mission.clear();
     p.ai.AI_CONFIG.enabled = true;
@@ -253,9 +267,14 @@ export class VfxStage {
     p.health.config.invulnerable = true;
   }
 
+  private get speed(): number {
+    return this.slow ? 0.1 : 1;
+  }
+
   private step(dt: number): void {
     const e = this.current;
     const p = this.port;
+    if (this.stress) return this.stress.step(dt);
     if (this.phase === 'idle') return;
     this.time += dt;
     if (this.phase === 'pre') {
@@ -285,6 +304,7 @@ export class VfxStage {
   /** 同步推進到第 i 個時間點後凍結（不看真實時間；中間的畫面不送 GPU）。 */
   advanceTo(i: number): void {
     const { game, postfx } = this.port;
+    game.loop.timeScale = 1;
     for (let n = 0; n < 60 * (BEGIN_LIMIT + MARK_LIMIT + 10) && !this.reached(i); n++) {
       postfx.holdFrames = true;
       game.tick(STEP);
@@ -292,6 +312,47 @@ export class VfxStage {
     postfx.holdFrames = false;
     game.loop.timeScale = 0;
     game.tick(0);
+  }
+
+  /** 時間軸：從頭推進到開始後 t 秒並凍結；往前拖時只補差額。 */
+  seek(t: number): void {
+    if (this.stress) return;
+    const { game, postfx } = this.port;
+    if (this.phase !== 'run' || t < this.time) this.restart();
+    game.loop.timeScale = 1;
+    for (let n = 0; n < 60 * (BEGIN_LIMIT + 20) && !(this.phase === 'run' && this.time >= t); n++) {
+      postfx.holdFrames = true;
+      game.tick(STEP);
+    }
+    postfx.holdFrames = false;
+    game.loop.timeScale = 0;
+    game.tick(0);
+  }
+
+  /** 開始後幾秒（時間軸顯示用）。 */
+  get elapsed(): number {
+    return this.phase === 'run' ? this.time : 0;
+  }
+
+  get slowed(): boolean {
+    return this.slow;
+  }
+
+  toggleSlow(): void {
+    this.slow = !this.slow;
+    this.port.game.loop.timeScale = this.speed;
+  }
+
+  /** 壓力測試：維持 count 個隨機配方；0 = 停止。 */
+  setStress(count: number): void {
+    this.restart();
+    this.clear();
+    if (count > 0) this.stress = new VfxStress(this.port.vfx, count);
+    else this.restart();
+  }
+
+  get stressing(): VfxStress | null {
+    return this.stress;
   }
 
   stopAt(i: number): void {
@@ -328,6 +389,15 @@ export class VfxStage {
     camera.updateMatrixWorld();
   }
 
+  /** 序列圖在背景生成；拍照前等它好（動畫迴圈停著，所以自己推進畫面讓它上傳）。 */
+  async whenSheetsReady(): Promise<void> {
+    const { vfx, game } = this.port;
+    while (!vfx.textures.ready) {
+      game.tick(0);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  }
+
   // ── 自動拍照 ──
 
   /** 停掉瀏覽器的動畫迴圈，之後的畫面由 capture 推進。 */
@@ -343,6 +413,7 @@ export class VfxStage {
    * normal、gray（灰階）、cvd（白石牆背景在紅、綠、藍三種色盲模擬下，每種一列）。
    */
   async capture(id: string, o: { look?: string; tile?: number } = {}): Promise<{ id: string; name: string; group: string; normal: string; gray: string; cvd: string; missed: boolean; programs: number }> {
+    await this.whenSheetsReady();
     await this.play(id, 0);
     if (o.look && o.look !== this.look) {
       this.setLook(o.look);
@@ -406,6 +477,45 @@ export class VfxStage {
     (['protan', 'deutan', 'tritan'] as const).forEach((k, i) => g.putImageData(filterImage(band, CVD_MATRICES[k]), side, head + i * h));
     const cvd = label(`${title}　色盲模擬`, ['紅色弱', '綠色弱', '藍色弱']);
     return { id: e.id, name: e.name, group: e.group, normal, gray, cvd, missed: this.missed.has(e.id), programs: this.port.renderer.info.programs?.length ?? 0 };
+  }
+
+  /** 圖層總覽：每種圖層的每種樣式各一格（白石地面）。 */
+  async captureLayers(o: { cols?: number; tile?: number } = {}): Promise<string> {
+    await this.whenSheetsReady();
+    await this.useVariant('base');
+    const { vfx, game, renderer } = this.port;
+    const cols = o.cols ?? 7;
+    const w = o.tile ?? 300;
+    const h = Math.round(w * 0.72);
+    const head = 24;
+    const sheet = document.createElement('canvas');
+    sheet.width = cols * w;
+    sheet.height = Math.ceil(LAYER_SAMPLES.length / cols) * (h + head);
+    const g = sheet.getContext('2d')!;
+    g.fillStyle = '#15181d';
+    g.fillRect(0, 0, sheet.width, sheet.height);
+    g.imageSmoothingQuality = 'high';
+    vfx.register(LAYER_SAMPLES.map((s) => s.recipe));
+    this.backdrop = 0;
+    LAYER_SAMPLES.forEach((s, i) => {
+      this.current = { ...this.effects[0]!, firstPerson: false, camera: { target: [0, 1.1, 0], distance: 8.6, height: 3.6 }, setup: () => undefined };
+      this.restart();
+      this.phase = 'idle';
+      vfx.play(s.recipe.id, { pos: { x: 0, y: 0, z: 0 }, seed: 11 }).setProgress(0.6);
+      for (let n = Math.round(s.t / STEP); n > 0; n--) game.tick(STEP);
+      game.loop.timeScale = 0;
+      game.tick(0);
+      const src = renderer.domElement;
+      const sw = Math.min(src.width, (src.height * w) / h);
+      const x = (i % cols) * w;
+      const y = Math.floor(i / cols) * (h + head);
+      g.drawImage(src, (src.width - sw) / 2, 0, sw, src.height, x + 1, y + head, w - 2, h);
+      g.fillStyle = '#f2ead8';
+      g.font = '14px "Microsoft JhengHei", sans-serif';
+      g.fillText(s.name, x + 6, y + 17);
+    });
+    this.clear();
+    return sheet.toDataURL('image/jpeg', 0.88);
   }
 
   // ── 介面 ──
@@ -489,12 +599,13 @@ class StageUi {
   private readonly keys = document.createElement('div');
   private gray = false;
   private cvd = 0;
+  private readonly tools: StageTools;
 
   constructor(private readonly stage: VfxStage, private readonly host: VfxHost) {
     this.root.style.cssText = 'position:fixed;left:16px;top:16px;z-index:60;max-width:520px;padding:10px 14px;background:rgba(18,20,24,.82);color:#f2ead8;font:14px/1.6 "Microsoft JhengHei",sans-serif;pointer-events:auto';
     this.title.style.cssText = 'display:block;font-size:17px';
     this.keys.style.cssText = 'opacity:.75;font-size:12.5px';
-    this.keys.textContent = '←／→ 換特效　空白鍵 重播　1–4 停在時間點　B 背景　L 色調檔　G 灰階　C 色盲模擬　Esc 離開';
+    this.keys.textContent = '←／→ 換特效　空白鍵 重播　1–4 停在時間點　B 背景　L 色調檔　G 灰階　C 色盲模擬　S 放慢 10 倍　T 壓力測試　Esc 離開';
     const exit = document.createElement('button');
     exit.type = 'button';
     exit.textContent = '離開展示台';
@@ -503,7 +614,8 @@ class StageUi {
     const defs = document.createElement('div');
     defs.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
     defs.innerHTML = `<svg>${svgFilter('gray', GRAY)}${(['protan', 'deutan', 'tritan'] as const).map((k) => svgFilter(k, CVD_MATRICES[k])).join('')}</svg>`;
-    this.root.append(this.title, this.info, this.keys, exit, defs);
+    this.tools = new StageTools(stage, host);
+    this.root.append(this.title, this.info, this.keys, this.tools.root, exit, defs);
     host.container.append(this.root);
     // capture 階段處理，遊戲的按鍵綁定不會同時反應。
     window.addEventListener('keydown', this.onKey, true);
@@ -517,6 +629,7 @@ class StageUi {
     this.info.textContent = `${effect.id}　${b ? describe(b) : '稀有度（自成系統）'}　背景：${backdrop}　色調檔：${look}　${filter}　時間點：${effect.shots.map((s, i) => `${i + 1} ${s.label}`).join('、')}`;
     const id = this.gray ? 'gray' : (FILTERS[this.cvd] as 'off' | CvdKind);
     this.host.renderer.domElement.style.filter = id === 'off' ? '' : `url(#vfx-${id})`;
+    this.tools.refresh();
   }
 
   private readonly onKey = (ev: KeyboardEvent): void => {
@@ -528,6 +641,8 @@ class StageUi {
     else if (digit) this.stage.stopAt(Number(digit[1]) - 1);
     else if (ev.code === 'KeyB') this.stage.cycleBackdrop();
     else if (ev.code === 'KeyL') this.stage.cycleLook();
+    else if (ev.code === 'KeyS') this.stage.toggleSlow();
+    else if (ev.code === 'KeyT') this.stage.setStress(this.stage.stressing ? 0 : 20);
     else if (ev.code === 'KeyG') this.gray = !this.gray;
     else if (ev.code === 'KeyC') {
       this.gray = false;
@@ -541,8 +656,89 @@ class StageUi {
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKey, true);
+    this.tools.dispose();
     this.host.renderer.domElement.style.filter = '';
     this.root.remove();
+  }
+}
+
+/** 工具箱的操作列（M7-06）：配方、圖層開關、時間軸、無障礙設定，以及預算與幀時間。 */
+class StageTools {
+  readonly root = document.createElement('div');
+  private readonly recipes = document.createElement('select');
+  private readonly scrub = document.createElement('input');
+  private readonly at = document.createElement('span');
+  private readonly stats = document.createElement('div');
+  private readonly timer: number;
+  private frames = 0;
+  private last = performance.now();
+  private dragging = false;
+  private raf = 0;
+
+  constructor(private readonly stage: VfxStage, private readonly host: VfxHost) {
+    const { vfx, settings } = host;
+    this.root.style.cssText = 'margin-top:6px;font-size:13px';
+    const row = (...nodes: (Node | string)[]): void => {
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center';
+      d.append(...nodes);
+      this.root.append(d);
+    };
+    const check = (label: string, on: boolean, change: (v: boolean) => void): HTMLLabelElement => {
+      const l = document.createElement('label');
+      const i = document.createElement('input');
+      i.type = 'checkbox';
+      i.checked = on;
+      i.addEventListener('change', () => (change(i.checked), i.blur()));
+      l.append(i, ` ${label}`);
+      return l;
+    };
+    for (const r of vfx.list()) this.recipes.add(new Option(r.name, r.id));
+    this.recipes.addEventListener('change', () => {
+      void stage.play(this.recipes.value);
+      this.recipes.blur();
+    });
+    const quality = document.createElement('select');
+    for (const [v, n] of [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '極致']] as const) quality.add(new Option(n, v));
+    quality.value = settings.get('quality');
+    quality.addEventListener('change', () => (settings.set('quality', quality.value as 'high'), quality.blur()));
+    row('配方', this.recipes, '畫質', quality, check('減少閃光', settings.get('reduceFlashes'), (v) => settings.set('reduceFlashes', v)), check('減少動態', settings.get('reduceMotion'), (v) => settings.set('reduceMotion', v)));
+    row(...LAYER_KINDS.map((k: LayerKind) => check(LAYER_NAMES[k], true, (v) => vfx.setLayerVisible(k, v))));
+    Object.assign(this.scrub, { type: 'range', min: '0', max: '6', step: '0.01', value: '0' });
+    this.scrub.style.width = '320px';
+    // 拖曳時一個畫面最多重算一次。
+    this.scrub.addEventListener('input', () => {
+      this.dragging = true;
+      cancelAnimationFrame(this.raf);
+      this.raf = requestAnimationFrame(() => stage.seek(Number(this.scrub.value)));
+    });
+    this.scrub.addEventListener('change', () => ((this.dragging = false), this.scrub.blur()));
+    row('時間軸', this.scrub, this.at);
+    this.root.append(this.stats);
+    host.game.addSystem({ name: 'vfxStageStats', order: SystemOrder.debug + 1, render: () => void this.frames++ });
+    this.timer = window.setInterval(() => this.refresh(), 250);
+  }
+
+  refresh(): void {
+    const { stage, host } = this;
+    const { vfx } = host;
+    const now = performance.now();
+    const ms = this.frames > 0 ? (now - this.last) / this.frames : 0;
+    if (now - this.last > 200) {
+      this.frames = 0;
+      this.last = now;
+    }
+    if (!this.dragging) this.scrub.value = String(stage.elapsed);
+    this.at.textContent = `${stage.elapsed.toFixed(2)} s${stage.slowed ? '（1/10 速）' : ''}`;
+    if (document.activeElement !== this.recipes) this.recipes.value = stage.state().effect.id;
+    const d = vfx.director;
+    const live = d.stats.live;
+    this.stats.textContent = `${stage.stressing ? `壓力測試 ${stage.stressing.active} 個　` : ''}填色量 ${d.cost.toFixed(2)}／${d.budget}　刪減 ${d.level}　特效 ${live.P0 + live.P1 + live.P2 + live.P3}　畫面 ${ms.toFixed(1)} ms${vfx.textures.ready ? '' : '　煙火序列圖生成中…'}`;
+  }
+
+  dispose(): void {
+    clearInterval(this.timer);
+    cancelAnimationFrame(this.raf);
   }
 }
 

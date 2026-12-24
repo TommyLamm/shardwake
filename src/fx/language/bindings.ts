@@ -16,6 +16,7 @@ import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
 import { SPAWN_RULES } from '@/encounters/encounters';
 import { TERMINAL_COLORS } from '@/encounters/Terminals';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
+import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
@@ -25,7 +26,7 @@ import { MISSION_COLORS } from '@/missions/flow/MissionVisuals';
 import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import { LEVEL_MATERIALS } from '@/world/MaterialDefs';
 
-export type BindingGroup = 'grenade' | 'overdrive' | 'element' | 'layer' | 'enemyAttack' | 'bossAttack' | 'hazard' | 'weak' | 'elite' | 'encounter' | 'weapon' | 'objective';
+export type BindingGroup = 'grenade' | 'overdrive' | 'element' | 'layer' | 'enemyAttack' | 'bossAttack' | 'hazard' | 'weak' | 'elite' | 'encounter' | 'weapon' | 'objective' | 'demo';
 
 export interface FxBinding {
   /** 固定的 id（展示台、對照表、之後的配方都用它）：'grenade.frag'、'enemy.hound.pounce'、'boss.frost-vein.icefall'。 */
@@ -224,6 +225,8 @@ export function fxBindings(): FxBinding[] {
     obj('core', '晶核', MISSION_COLORS.magenta, 'interact'),
     obj('extract', '撤離點與完成', MISSION_COLORS.green, 'aegis'),
   );
+  // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
+  for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;
 }
 

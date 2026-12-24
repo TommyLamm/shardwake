@@ -14,7 +14,7 @@
 //   只比較、不重拍：再加 --no-shoot。視角表在 lib/look-views-m7.mjs。
 // M7-01 特效展示台：npm run look -- --vfx [--only 名稱,名稱] [--look forgeWorks] [--shots artifacts/vfx]
 //   每個特效一張對照表（四個時間點 × 三種背景），另有灰階與色盲版本；--only 比對 id 的一部分（例如 grenade、boss.frostVein），
-//   --look 換色調檔（daylight、skyCity、coolantCore、forgeWorks、domeGarden），--list 只列出名稱。見 lib/look-vfx.mjs。
+//   --look 換色調檔（daylight、skyCity、coolantCore、forgeWorks、domeGarden），--list 只列出名稱，--layers 只拍圖層總覽。見 lib/look-vfx.mjs。
 // M7-04 遺跡構件：npm run look -- --group ruins [--views arch,colossus-1] [--shots artifacts/ruins] [--docs] [--calibrate] [--list]：樣品間逐件四個角度的總表，見 lib/look-ruins.mjs。
 // 不下載任何瀏覽器；只結束自己啟動的瀏覽器與伺服器。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -59,7 +59,7 @@ if (!existsSync(resolve(dist, 'index.html'))) {
 }
 
 if (flag('vfx')) {
-  await shootVfx({ dist, browserName, only: opt('only', ''), look: opt('look', null), outDir: resolve(root, opt('shots', 'artifacts/vfx')), list: flag('list') });
+  await shootVfx({ dist, browserName, only: opt('only', ''), look: opt('look', null), outDir: resolve(root, opt('shots', 'artifacts/vfx')), list: flag('list'), layers: flag('layers') });
   process.exit(process.exitCode ?? 0);
 }
 

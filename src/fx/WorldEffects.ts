@@ -45,6 +45,12 @@ export interface WorldEffectsOptions {
   config?: RenderFxConfig;
 }
 
+/** 在世界效果裡畫的特效（M7-06）：有半解析度深度之後、反射與扭曲之前。 */
+export interface WorldVfx {
+  readonly active: boolean;
+  draw(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, linear: THREE.Texture | null): void;
+}
+
 /** 一個步驟的計時（調參面板開啟時由 PostFX 提供）。 */
 export type StepTimer = (name: string, run: () => void) => void;
 const NO_TIMER: StepTimer = (_n, run) => run();
@@ -72,6 +78,8 @@ export class WorldEffects extends Pass {
   /** 世界的深度貼圖（由 composer 的輸入緩衝持有）。 */
   depth: THREE.DepthTexture | null = null;
   timer: StepTimer = NO_TIMER;
+  /** 特效工具箱（M7-06）；沒有註冊時為 null。 */
+  vfx: WorldVfx | null = null;
   /** 這一畫面實際執行的步驟數（除錯）。 */
   steps = 0;
   private quality: EffectQuality = { contactAo: 'off', volumetric: 'off', distortion: 0, reflection: 0 };
@@ -280,6 +288,10 @@ export class WorldEffects extends Pass {
       this.mLinear.uniforms.tDepth!.value = depth;
       this.full(renderer, this.mLinear, this.linear);
     });
+
+    // 特效畫進主場景的緩衝（硬體深度測試用全解析度深度，軟粒子與投影讀上面的半解析度深度），所以會被反射、扭曲與光束蓋到。
+    const { vfx } = this;
+    if (vfx?.active) T('特效', () => vfx.draw(renderer, inputBuffer, this.linear?.texture ?? null));
 
     const beamsOn = c.beams && (q.volumetric === 'beams' || q.volumetric === 'raymarch');
     if (this.needsHalf) {
