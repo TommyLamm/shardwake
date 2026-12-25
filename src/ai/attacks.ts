@@ -14,6 +14,7 @@
 // - dive（俯衝）：出手時鎖定瞄準點，host.beginMotion 直線衝過去（碰撞與傷害由 Enemy 處理）。
 // - ward／deploy（支援能力）：交戰中即可（不需要看得到玩家），host.canUse 判斷有沒有對象，出手時 host.performAbility。
 // - 傷害 × host.damageScale、散布 × host.spreadScale（難度）；收招時間與移動倍率可由 AttackDef 覆寫。
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { isAbility, type AttackDef, type EnemyDef, type TelegraphKind } from '@/ai/EnemyDef';
 import type { Ordnance } from '@/ai/Ordnance';
 import type { HostileBolts } from '@/combat/HostileBolts';
@@ -428,7 +429,7 @@ export class AttackRunner {
       damage: a.damage * (host.damageScale ?? 1),
       radius: a.radius,
       edgeMult: a.edgeMult,
-      color: a.telegraph?.color ?? this.def.visual.weakColor,
+      color: a.telegraph?.color ?? this.def.visual.boltColor ?? roleHex('threat'),
       size: Math.max(0.12, a.projectileRadius),
       trail: a.trail,
     });

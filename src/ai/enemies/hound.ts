@@ -4,7 +4,8 @@
 // 克制：看到落點圈就 Dash、滑鏟離開或跳起（落地範圍可跳過 0.9 m）；落地收招時繞到後面或跳起往下打散熱口；
 // 衝刺與滑鏟可以甩開它。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_GRAPHITE, TRIM_GREY, WEAK_ORANGE, boxHit, brainDef, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { boxHit, brainDef, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { houndVisual } from '@/ai/warden/models/hound';
 
 export const HOUND_GLOW = 0xff3b5c;
 
@@ -58,36 +59,7 @@ export const HOUND: EnemyDef = {
     boxHit('legs', 'body', [0.3, 0.3, 0.6], [0, 0.3, 0], 0.7),
     boxHit('vents', 'crit', [0.2, 0.08, 0.3], [0, 1.1, 0.22], 1.5),
   ],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_GREY,
-    glowColor: HOUND_GLOW,
-    weakColor: WEAK_ORANGE,
-    parts: [
-      part('box', [0.55, 0.42, 1.25], [0, 0.8, 0.05], 'body', 'bob'),
-      part('box', [0.6, 0.5, 0.45], [0, 0.84, -0.45], 'trim', 'bob'),
-      // 背部散熱口（弱點）與兩側的散熱鰭。
-      part('box', [0.34, 0.08, 0.52], [0, 1.06, 0.22], 'weak', 'bob'),
-      part('box', [0.44, 0.1, 0.06], [0, 1.07, -0.06], 'trim', 'bob'),
-      part('box', [0.44, 0.1, 0.06], [0, 1.07, 0.5], 'trim', 'bob'),
-      part('box', [0.05, 0.05, 0.5], [0, 1.08, 0.78], 'trim', 'bob', [-30, 0, 0]),
-      part('sphere', [0.09, 0.09, 0.09], [0, 1.2, 1.0], 'glow', 'bob'),
-      // 頭：吻部、下顎、眼睛。
-      part('box', [0.36, 0.3, 0.5], [0, 0.94, -0.88], 'body', 'head'),
-      part('box', [0.3, 0.1, 0.42], [0, 0.76, -0.92], 'trim', 'head'),
-      part('box', [0.3, 0.05, 0.03], [0, 0.99, -1.14], 'glow', 'head'),
-      ...[0.13, -0.13].map((x) => part('box', [0.06, 0.12, 0.04], [x, 1.12, -0.74], 'trim', 'head', [-20, 0, 0])),
-      // 四條腿（對角同相）與腳掌。
-      part('box', [0.14, 0.72, 0.16], [-0.24, 0.36, -0.5], 'trim', 'legFL'),
-      part('box', [0.18, 0.08, 0.24], [-0.24, 0.04, -0.54], 'trim', 'legFL'),
-      part('box', [0.14, 0.72, 0.16], [0.24, 0.36, -0.5], 'trim', 'legFR'),
-      part('box', [0.18, 0.08, 0.24], [0.24, 0.04, -0.54], 'trim', 'legFR'),
-      part('box', [0.14, 0.72, 0.16], [-0.24, 0.36, 0.5], 'trim', 'legBL'),
-      part('box', [0.18, 0.08, 0.24], [-0.24, 0.04, 0.46], 'trim', 'legBL'),
-      part('box', [0.14, 0.72, 0.16], [0.24, 0.36, 0.5], 'trim', 'legBR'),
-      part('box', [0.18, 0.08, 0.24], [0.24, 0.04, 0.46], 'trim', 'legBR'),
-    ],
-  },
+  visual: { ...houndVisual(), boltColor: HOUND_GLOW },
   loot: 'enemy',
   lootChance: 0.8,
 };

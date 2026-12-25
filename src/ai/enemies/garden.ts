@@ -5,6 +5,8 @@
 import type { AttackDef, EnemyDef } from '@/ai/EnemyDef';
 import { HOUND } from '@/ai/enemies/hound';
 import { STINGER } from '@/ai/enemies/stinger';
+import { houndVisual } from '@/ai/warden/models/hound';
+import { stingerVisual } from '@/ai/warden/models/stinger';
 
 export const GARDEN_GLOW = 0xb884ff;
 export const GARDEN_TRIM = 0x7a8468;
@@ -26,7 +28,7 @@ export const POLLEN_STINGER: EnemyDef = {
     tune(STINGER, 'strafe', { name: '花粉彈', damage: 5, burst: 3, burstInterval: 0.16, projectileSpeed: 22, projectileRadius: 0.18, projectileLifetime: 2.4, cooldown: 1.8 }),
     tune(STINGER, 'dive', { name: '採蜜俯衝', diveSpeed: 21, telegraph: { ...STINGER.attacks.find((a) => a.id === 'dive')!.telegraph!, duration: 0.65, color: GARDEN_GLOW } }),
   ],
-  visual: { ...STINGER.visual, trimColor: GARDEN_TRIM, glowColor: GARDEN_GLOW },
+  visual: { ...stingerVisual(true), boltColor: GARDEN_GLOW },
 };
 
 export const THORN_HOUND: EnemyDef = {
@@ -39,7 +41,7 @@ export const THORN_HOUND: EnemyDef = {
     tune(HOUND, 'pounce', { name: '荊棘撲擊', damage: 24, radius: 2.5, cooldown: 3.6, recover: 1.2, telegraph: { ...HOUND.attacks.find((a) => a.id === 'pounce')!.telegraph!, duration: 0.75, color: GARDEN_GLOW } }),
     tune(HOUND, 'bite', {}),
   ],
-  visual: { ...HOUND.visual, trimColor: GARDEN_TRIM, glowColor: GARDEN_GLOW },
+  visual: { ...houndVisual('thorn'), boltColor: GARDEN_GLOW },
 };
 
 export const GARDEN_VARIANTS: readonly EnemyDef[] = [POLLEN_STINGER, THORN_HOUND];

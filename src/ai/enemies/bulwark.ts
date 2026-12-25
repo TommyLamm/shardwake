@@ -5,7 +5,8 @@
 // 克制：用 Dash、抓鉤、跑牆繞到側面與背後（它轉不過來）；火箭看落點圈持續移動；震地時跳起（可跳過 1.0 m）或 Dash 出圈，
 // 震地的預警與收招期間正面也打得進去。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_GRAPHITE, TRIM_STEEL, WEAK_ORANGE, ballHit, boxHit, brainDef, mirror, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { ballHit, boxHit, brainDef, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { bulwarkVisual } from '@/ai/warden/models/bulwark';
 
 export const BULWARK_GLOW = 0xffc21a;
 export const BULWARK_SHIELD = 0x3fd8ff;
@@ -90,36 +91,7 @@ export const BULWARK: EnemyDef = {
     boxHit('head', 'body', [0.3, 0.18, 0.28], [0, 2.5, -0.2]),
     ballHit('core', 'crit', 0.28, [0, 1.9, 0.64], 2),
   ],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_STEEL,
-    glowColor: BULWARK_GLOW,
-    weakColor: WEAK_ORANGE,
-    shieldColor: BULWARK_SHIELD,
-    parts: [
-      // 履帶與前方的驅動輪（同一軸，wheel 動畫）。
-      ...mirror('box', [0.42, 0.55, 1.7], [0.62, 0.3, 0], 'trim'),
-      ...mirror('cylinder', [0.46, 0.14, 0.46], [0.86, 0.32, -0.6], 'trim', 'wheel', 'wheel', [0, 0, 90]),
-      ...mirror('box', [0.06, 0.4, 0.08], [0.94, 0.32, -0.6], 'body', 'wheel', 'wheel'),
-      ...mirror('box', [0.06, 0.08, 0.4], [0.94, 0.32, -0.6], 'body', 'wheel', 'wheel'),
-      part('box', [1.3, 1.0, 1.3], [0, 1.1, 0.05], 'body', 'bob'),
-      part('box', [1.6, 0.85, 1.0], [0, 1.95, 0], 'body', 'bob'),
-      part('box', [1.2, 0.12, 0.9], [0, 2.42, 0.02], 'trim', 'bob'),
-      // 火箭莢艙（左）與肩砲（右）。
-      ...mirror('box', [0.5, 0.55, 0.75], [0.98, 2.38, 0.05], 'trim', 'bob'),
-      part('box', [0.36, 0.36, 0.03], [-0.98, 2.4, -0.34], 'glow', 'bob'),
-      part('cylinder', [0.12, 0.5, 0.12], [0.98, 2.4, -0.5], 'body', 'bob', [90, 0, 0]),
-      // 能量盾的支柱與盾面（半透明，震地時放下）。
-      ...mirror('box', [0.16, 1.0, 0.16], [0.78, 1.42, -0.62], 'trim', 'bob'),
-      part('box', [2.0, 1.7, 0.06], [0, 1.45, -0.98], 'shield', 'bob'),
-      // 背部核心（弱點）與保護籠。
-      part('sphere', [0.5, 0.5, 0.5], [0, 1.9, 0.56], 'weak', 'bob'),
-      ...mirror('box', [0.06, 0.62, 0.06], [0.22, 1.9, 0.64], 'trim', 'bob'),
-      // 頭與眼縫。
-      part('box', [0.6, 0.36, 0.55], [0, 2.5, -0.2], 'trim', 'head'),
-      part('box', [0.45, 0.07, 0.03], [0, 2.52, -0.49], 'glow', 'head'),
-    ],
-  },
+  visual: { ...bulwarkVisual(), boltColor: BULWARK_GLOW, shieldColor: BULWARK_SHIELD },
   loot: 'enemy',
   lootChance: 1,
 };

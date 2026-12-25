@@ -199,36 +199,106 @@ export interface HitboxDef {
   offset: Vec3T;
 }
 
-export type PartShape = 'box' | 'sphere' | 'cylinder' | 'cone' | 'torus';
-/** body／trim 受光（深色機體、中灰飾條）；glow 發光（眼睛、槍口）；weak 弱點發光；shield 半透明能量盾（M3-02，堡壘正面）。 */
-export type PartMaterial = 'body' | 'trim' | 'glow' | 'weak' | 'shield';
 /**
- * 程序動畫群組（同一群組的部件合併成一個網格、共用一個變換；樞紐點取群組第一個部件）：
- *   legL／legR 雙足的左右腿（反相擺動）；legFL／legFR／legBL／legBR 四足（M3-02：對角同相的小跑步態）；
- *   bob 上身起伏；head 頭（起伏）；spin 旋轉環；wheel 履帶輪（依移動距離轉動，M3-02）；
- *   flapL／flapR 翅膀（高頻拍動，M3-02）。
+ * 部件形狀。前五種是 M3-01 的基本體；後五種是 M7-14 的守陵者部件：
+ *   lathe  車削輪廓（罐、柱、冠、尖刺）；loft 截面放樣（軀幹、肢體、槍管）；plate 帶厚度與倒角、可彎曲的多邊形甲片；
+ *   cloth  會擺動的薄片（低、中畫質不畫）；glyph 貼在表面的晶紋。
  */
-export type PartAnim = 'none' | 'legL' | 'legR' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'bob' | 'spin' | 'head' | 'wheel' | 'flapL' | 'flapR';
+export type PartShape = 'box' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'lathe' | 'plate' | 'loft' | 'cloth' | 'glyph';
+/**
+ * 部件材質：
+ *   body 深色機體、trim 金屬飾條、plate 外甲（受擊時會掉）、mask 面具（死亡時裂成兩半，精英有金色裂紋）、cloth 布、crystal 冰晶與葉片（邊緣亮）；
+ *   eye 眼縫（敵方訊號紅，發現玩家時由中央往外張開）、seam 全身的紅色縫隙（蓄力時往 focus 集中）、ember 爐火（變體）；
+ *   weak 弱點（琥珀色，1 Hz 呼吸）；shield 半透明能量盾（M3-02，堡壘正面）；glow = eye 的舊名（測試敵人）。
+ * 眼縫、縫隙與弱點的顏色一律由 fx/language/VisualLanguage 決定，跟著色盲模式換；敵人資料不能另外指定。
+ */
+export type PartMaterial = 'body' | 'trim' | 'plate' | 'mask' | 'cloth' | 'crystal' | 'eye' | 'seam' | 'ember' | 'glow' | 'weak' | 'shield';
+/**
+ * 程序動畫群組（= 一根骨頭；樞紐點取 EnemyVisualDef.pivots，沒寫時取群組第一個部件）：
+ *   legL／legR 雙足的左右腿（反相擺動）；legFL／legFR／legBL／legBR 四足（M3-02：對角同相的小跑步態）；
+ *   bob 上身起伏；head 頭（起伏、低頭）；spin 旋轉環；wheel 履帶輪（依移動距離轉動，M3-02）；flapL／flapR 翅膀（高頻拍動，M3-02）；
+ *   crown 冠與背鰭（發現玩家時展開）；armL／armR 手臂（蓄力時抬起）；maskL／maskR 面具的左右半（平常跟著頭，死亡時裂開）；tail 尾。
+ */
+export type PartAnim = 'none' | 'legL' | 'legR' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'bob' | 'spin' | 'head' | 'wheel' | 'flapL' | 'flapR' | 'crown' | 'armL' | 'armR' | 'maskL' | 'maskR' | 'tail';
+
+/** 放樣的一個截面：中心 x、y、z，半寬、半高，形狀指數（2 = 橢圓，4 以上接近倒角方形；省略 = 2.6）。 */
+export type LoftSection = readonly [x: number, y: number, z: number, w: number, h: number, pow?: number];
 
 export interface VisualPart {
   shape: PartShape;
-  /** box：寬高深；sphere：[直徑, 直徑, 直徑]；cylinder／cone：[直徑, 高, 直徑]；torus：[外徑, 管徑, 外徑]（環面在 XZ 平面）。 */
+  /**
+   * box：寬高深；sphere：[直徑, 直徑, 直徑]；cylinder／cone：[直徑, 高, 直徑]；torus：[外徑, 管徑, 外徑]（環面在 XZ 平面）；
+   * lathe／loft／plate：整體縮放；cloth：[上緣寬, 長, 下緣寬]；glyph：[邊長, 筆畫寬, 厚度]。
+   */
   size: Vec3T;
   offset: Vec3T;
   /** 旋轉（度，Euler XYZ）。 */
   rot?: Vec3T;
   material: PartMaterial;
   anim?: PartAnim;
+  /** lathe：由下往上的 [半徑, 高]；軸是本地 Y。 */
+  profile?: readonly (readonly [number, number])[];
+  /** loft：截面。 */
+  sections?: readonly LoftSection[];
+  /** plate：外框（本地 XY 平面，正面朝 −Z；逆時針或順時針都可以）、厚度、倒角、繞 Y 軸彎曲的半徑（0 = 平的，正 = 包住後方）。 */
+  outline?: readonly (readonly [number, number])[];
+  thickness?: number;
+  bevel?: number;
+  bend?: number;
+  /** 圓周的段數（近級；省略依形狀）。 */
+  sides?: number;
+  /** 不平滑（一面一面的石頭、晶體）。 */
+  flat?: boolean;
+  /** 左右對調。 */
+  flip?: boolean;
+  /** 出現在哪幾級細節（0 極致、1 近、2 中、3 遠；省略 = 全部）。 */
+  lod?: readonly [number, number];
+  /** 細飾件（翼、尾針、冠、鰭、簷）：可以超出受擊範圍 0.15 m 以上，但至少有一個方向要細。 */
+  fine?: boolean;
+  /** 顏色（省略依材質取 body／trim／plate／cloth 色）與明度倍率。 */
+  color?: number;
+  shade?: number;
+  roughness?: number;
+  metalness?: number;
+  /** 精英冠冕：只有詞綴數量剛好是這個數字（1–3）時才出現（M7-14）。 */
+  crown?: 1 | 2 | 3;
+  /** glyph：字形編號（0–23，world/glyphs.ts）。 */
+  glyph?: number;
+}
+
+/** 精英詞綴外觀的掛點（M7-20 使用；敵人本地座標，m）。 */
+export interface AffixSlots {
+  /** 頭後、左肩、右肩、腳下。 */
+  crown: Vec3T;
+  shoulderL: Vec3T;
+  shoulderR: Vec3T;
+  feet: Vec3T;
 }
 
 export interface EnemyVisualDef {
-  /** 機體（深色受光）、飾條（中灰受光）、發光（眼睛）、弱點發光的顏色。 */
+  /** 機體（深色受光）、飾條（金屬）、外甲（石白或黃銅，約占表面三成）、布的顏色。 */
   bodyColor: number;
   trimColor: number;
-  glowColor: number;
-  weakColor: number;
-  /** 正面能量盾的顏色（shield 材質；省略 = glowColor）。 */
+  plateColor?: number;
+  clothColor?: number;
+  /** 外甲的 [粗糙度, 金屬度]（省略 = 石頭；黃銅約 [0.45, 0.7]）。 */
+  plateFinish?: readonly [number, number];
+  /** 正面能量盾的顏色（shield 材質；省略 = 盾的角色色）。 */
   shieldColor?: number;
+  /** 沒有預警的投射物、護盾光束的顏色（省略 = 敵方訊號色；M7-19 會統一）。 */
+  boltColor?: number;
+  /** 蓄力時紅色縫隙集中的地方（武器、撲擊的嘴；省略 = 正前方）。 */
+  focus?: Vec3T;
+  /** 骨頭的樞紐點（省略取群組第一個部件）。 */
+  pivots?: Partial<Record<PartAnim, Vec3T>>;
+  /** 冠掛在哪裡（省略 = head）。 */
+  crownOn?: 'head' | 'bob';
+  /** 巡邏時冠收起的角度（度，預設 26）與大小（預設 0.82）。 */
+  crownFold?: number;
+  crownRest?: number;
+  /** 蓄力時手臂抬起的角度（度，預設 0：拿槍的手不動，槍口才會對準）。 */
+  armRaise?: number;
+  slots?: AffixSlots;
   parts: VisualPart[];
 }
 

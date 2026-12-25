@@ -20,6 +20,7 @@ import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
+import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
@@ -96,7 +97,7 @@ function enemyBindings(defs: readonly EnemyDef[]): FxBinding[] {
       id: `enemy.${d.id}.${a.id}`,
       group: 'enemyAttack',
       name: `${d.name}・${a.name}`,
-      current: a.telegraph?.color ?? d.visual.glowColor,
+      current: a.telegraph?.color ?? d.visual.boltColor ?? roleHex('threat'),
       owner: 'enemy',
       role,
       priority: 'P0',
@@ -184,9 +185,8 @@ export function fxBindings(): FxBinding[] {
   for (const l of Object.values(LAYERS)) out.push({ id: `layer.${l.id}`, group: 'layer', name: l.name, current: hex(l.color), owner: 'player', role: l.id === 'hull' ? 'kinetic' : l.id, priority: 'P2', response: null, plan: 'M7-17' });
   out.push(...enemyBindings(ALL_ENEMY_DEFS), ...bossBindings(Object.values(BIOME_BOSSES)));
 
-  const weakColor = ALL_ENEMY_DEFS[0]!.visual.weakColor;
   out.push(
-    { id: 'weak.enemy', group: 'weak', name: '敵人弱點', current: weakColor, owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-14' },
+    { id: 'weak.enemy', group: 'weak', name: '敵人弱點', current: roleHex('weak'), owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-14' },
     { id: 'weak.bossCore', group: 'weak', name: 'Boss 晶核', current: BOSS_VISUAL_STYLE.coreColor, owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-15' },
     { id: 'weak.ward', group: 'weak', name: '織網者給的護盾', current: ENEMY_VISUAL_STYLE.bubbleColor, owner: 'neutral', role: 'shield', priority: 'P1', response: null, plan: 'M7-17' },
   );
@@ -243,6 +243,8 @@ export function fxBindings(): FxBinding[] {
   for (const r of GARDEN_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-12' });
   // 識別教學的危險圈（M7-13）：只展示、不傷人；M7-19 做好正式的危險圈後換掉。
   for (const r of LESSON_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: 'leave', plan: 'M7-13' });
+  // 守陵者的登場（M7-14）：地面的紅色裂紋與傳送環；預警圈與光柱（encounter.warp／pod）仍由 M7-19 轉換。
+  for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

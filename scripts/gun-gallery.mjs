@@ -9,6 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { GPU_FLAGS, launchBrowser, serveDir } from './lib/browser.mjs';
 import { quantizePng } from './lib/png.mjs';
 
+// 敵人（M7-14）：npm run gallery -- --enemies […]，見 enemy-gallery.mjs。
+if (process.argv.includes('--enemies')) {
+  await import('./enemy-gallery.mjs');
+  process.exit(process.exitCode ?? 0);
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = (name, def) => {

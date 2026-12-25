@@ -2,8 +2,8 @@
 //
 // 顏色語言（M2-00 亮度定標與可讀性規則）：
 //   機體 石墨／深灰（受光亮度遠低於 Bloom 閾值的 70%），飾條 中灰；在白牆與天空前剪影清楚。
-//   眼睛與發光部件：每種敵人一個飽和色相（玩家遠遠就能分辨種類）；發光強度由 EnemyVisuals 依 calibratedGlow 定標（≥ 閾值 2 倍）。
-//   弱點：一律是熱橘色（WEAK_ORANGE），「橘色發光 = 打這裡」；蟎雷的核心是黃色（整隻一擊即毀）。
+//   眼縫與縫隙一律是敵方訊號色、弱點一律是琥珀色菱形（M7-14，fx/language/VisualLanguage；跟著色盲模式換），種類靠輪廓與眼縫的形狀分辨；
+//   發光強度由 warden/WardenShader 依 calibratedGlow 定標（≥ 閾值 2 倍）。
 //   預警：飽和色加深色核心或描邊（TelegraphVisuals），與該敵人的眼睛同色系，地面範圍有清楚的外圈。
 import type { BrainDef, HitboxDef, MovementDef, PartAnim, PartMaterial, PartShape, PerceptionDef, Vec3T, VisualPart } from '@/ai/EnemyDef';
 
@@ -11,7 +11,6 @@ export const BODY_GRAPHITE = 0x23272e;
 export const BODY_DARK = 0x2a2f38;
 export const TRIM_GREY = 0x56606e;
 export const TRIM_STEEL = 0x4b5462;
-export const WEAK_ORANGE = 0xff8a1a;
 
 export function perceptionDef(p: Partial<PerceptionDef> = {}): PerceptionDef {
   return {

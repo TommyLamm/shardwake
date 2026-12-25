@@ -30,6 +30,7 @@ import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
 import { HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
 import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { QueryMask } from '@/physics/groups';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 
@@ -271,7 +272,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     for (const a of def.attacks) {
       const key = `${def.id}:${a.id}`;
       if (this.boltStyle.has(key)) continue;
-      this.boltStyle.set(key, { color: a.telegraph?.color ?? def.visual.glowColor, radius: Math.max(0.12, a.projectileRadius * 1.6), trail: a.trail });
+      this.boltStyle.set(key, { color: a.telegraph?.color ?? def.visual.boltColor ?? roleHex('threat'), radius: Math.max(0.12, a.projectileRadius * 1.6), trail: a.trail });
     }
     for (const a of def.attacks) if (a.deployDef) this.registerBoltStyle(a.deployDef);
   }
@@ -358,6 +359,11 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     ev.layer = layer;
     e.getCenter(ev.point);
     this.options.bus?.emit('target:layerBroken', ev);
+  }
+
+  /** 受擊的外觀（掉甲片；M7-14）。 */
+  onHurt(e: Enemy, info: Readonly<DamageInfo>, hullDamage: number): void {
+    this.options.visuals?.hurt(e, info.point, hullDamage);
   }
 
   onKilled(e: Enemy, info: Readonly<DamageInfo>): void {
@@ -781,7 +787,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
       const casting = r.phase === 'windup' && r.current?.kind === 'ward';
       if (!casting && !(e.wardFlash > 0)) continue;
       const a = casting ? r.current! : null;
-      const color = a?.telegraph?.color ?? e.def.visual.glowColor;
+      const color = a?.telegraph?.color ?? e.def.visual.boltColor ?? roleHex('threat');
       const m = e.getCenter(this.tA);
       for (const o of e.wardList) {
         if (!o.alive) continue;

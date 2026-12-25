@@ -137,6 +137,7 @@ npm run look -- --group city29 --clean --shots artifacts/rooms  # 晴空市區 2
 npm run look -- --vfx --only grenade --shots artifacts/vfx  # 特效對照表；省略 --only = 全部，--list 列出名稱（M7-01）；--layers = 工具箱的圖層總覽（M7-06）；--clear = 手雷與超載的準星遮擋量（M7-07）
 npm run textures      # 貼圖探針：載入時間與長任務、各畫質的貼圖數／估計記憶體／生成時間、Worker 與主執行緒結果是否相同（需先 build）
 npm run gallery       # 槍模展示截圖：開 #gallery 存 docs/screenshots/M2-01-*.png，並檢查換稀有度色不增加著色器程式（需先 build）
+npm run gallery -- --enemies   # 敵人造型截圖：總表、剪影、每種一張（--only 只跑幾種；--quiz 產生剪影測驗）
 npm run demo:record   # 移動參數改了導致 #demo 失準時，重新錄製 src/debug/demo-clip.json
 node scripts/playthrough.mjs --runs "domeGarden:A001:1:exterminate"  # 自動試玩：機器人從錨點站打到結算（需先 build）
 node scripts/soak.mjs --minutes 60                                   # 長時間記憶體測試（需先 build）

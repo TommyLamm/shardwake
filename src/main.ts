@@ -56,6 +56,7 @@ import { RenderFx } from '@/fx/RenderFx';
 import { SLOW_LOOK } from '@/fx/slowLook';
 import { TrainingLessons } from '@/tools/TrainingLessons';
 import { VFX_RECIPES } from '@/fx/recipes';
+import { DESCEND_HEIGHT } from '@/fx/recipes/wardens';
 import { defaultJobs } from '@/world/Textures';
 import { legacyLayers } from '@/fx/vfx/layers/legacy';
 import { bindVfxPanel } from '@/fx/vfx/VfxPanel';
@@ -138,15 +139,18 @@ import { setupEncounters } from '@/encounters/setup';
 import { setupBoss } from '@/boss/setup';
 import { BOSS_ARENA } from '@/world/levels/BossArena';
 import { ENCOUNTERS, encounterById } from '@/encounters/encounters';
+import { applyWardenShader, setWardenTone } from '@/ai/warden/WardenShader';
 import {
   AI_CONFIG,
   AiDebug,
   bindAiPanel,
+  ENEMY_DETAIL,
   EnemyManager,
   EnemyVisuals,
   FlyGraph,
   NavWorld,
   ALL_ENEMY_DEFS,
+  enemyDefById,
   BULWARK_SHIELD,
   ENEMY_ROSTER,
   ENEMY_SQUADS,
@@ -800,9 +804,11 @@ async function boot(ui: BootUi): Promise<void> {
   const nav = new NavWorld();
   const flyGraph = new FlyGraph();
   const enemyVisuals = new EnemyVisuals(library, undefined, 48, AI_CONFIG.boltCapacity);
+  enemyVisuals.setDetail(ENEMY_DETAIL[coverMode ? 'high' : settings.get('quality')]);
   for (const def of [...ALL_ENEMY_DEFS, ...TEST_ENEMIES]) enemyVisuals.register(def);
   // M4-01：敵人機體的表面（小鋼板、刮痕；物件座標投影，instanceColor 照常上色）。
   library.decorate(enemyVisuals.lit, 'enemyHull');
+  applyWardenShader(enemyVisuals.lit);
   scene.add(enemyVisuals.root);
   const enemies = new EnemyManager({
     physics,
@@ -824,6 +830,18 @@ async function boot(ui: BootUi): Promise<void> {
     clearStatus: (t) => statusEffects.clearTarget(t),
     getCameraPosition: () => camera.position,
   });
+  // M7-14：守陵者登場的特效（石像由 EnemyVisuals.rise 畫）；離開關卡時清掉倒塌中的殘骸與碎片。
+  const riseAt = { x: 0, y: 0, z: 0 };
+  bus.on('encounter:spawnWarn', (e) => {
+    const def = enemyDefById(e.defId);
+    if (!def) return;
+    const flying = def.locomotion === 'flying';
+    riseAt.x = e.position.x;
+    riseAt.y = e.position.y + (flying ? DESCEND_HEIGHT : 0);
+    riseAt.z = e.position.z;
+    vfxSystem.play(flying ? 'warden.descend' : 'warden.rise', { pos: riseAt, scale: Math.max(0.9, def.movement.radius * 1.9), warn: e.duration });
+  });
+  bus.on('level:unloaded', () => enemyVisuals.clearDebris());
   enemiesRef = enemies;
   game.addSystem(enemies);
   const rebuildNav = (): void => {
@@ -1585,6 +1603,7 @@ async function boot(ui: BootUi): Promise<void> {
     // M7-04：遺跡構件的密度與細節改變時重建（預熱前）。
     if (setRuinQuality(q)) currentDataLevel()?.decor?.rebuild();
     vista.applyQuality(settings.get('quality'));
+    enemyVisuals.setDetail(ENEMY_DETAIL[settings.get('quality')]);
     applyVfxContext();
     void warmup('切換畫質');
     void vfxSystem.textures.request(settings.get('quality'));
@@ -1627,7 +1646,10 @@ async function boot(ui: BootUi): Promise<void> {
     environment: ENVIRONMENT_CONFIG,
     atmosphere,
     vista: () => vista.objects(),
-    onApplied: () => renderFx.invalidate(),
+    onApplied: () => {
+      renderFx.invalidate();
+      setWardenTone(look.profileId);
+    },
     speedLines,
     rope: grappleRope,
     targets: targets.visuals,
@@ -2860,7 +2882,16 @@ const fail = (err: unknown): void => {
   bootUi.bootScreen.done();
   bootUi.errorScreen.show(classifyError(err));
 };
-if (hasHashFlag(location.hash, 'gallery')) {
+if (hasHashFlag(location.hash, 'gallery') && hasHashFlag(location.hash, 'enemies')) {
+  // #gallery&enemies：守陵者展示（M7-14 開發工具）。
+  import('@/tools/enemyGallery')
+    .then(({ startEnemyGallery }) => {
+      bootUi.bootScreen.done();
+      startEnemyGallery(appRoot);
+      document.documentElement.dataset.swBoot = 'ready';
+    })
+    .catch(fail);
+} else if (hasHashFlag(location.hash, 'gallery')) {
   // #gallery：槍模展示（M2-01 開發工具；動態載入，不啟動遊戲）。
   import('@/tools/gallery')
     .then(({ startGallery }) => {

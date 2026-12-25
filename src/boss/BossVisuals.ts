@@ -14,9 +14,10 @@ import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { BOSS_SKINS, iceSpikes } from '@/boss/skins';
 import { CastVisuals, castIngots } from '@/boss/CastVisuals';
 import { SproutVisuals, sproutGrowth } from '@/boss/SproutVisuals';
-import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL, WEAK_ORANGE } from '@/ai/enemies/common';
+import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL } from '@/ai/enemies/common';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import { FX_LOOK_UNIFORMS, GLSL_FX_RIM, flicker } from '@/fx/instanced';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
 import type { Vec3Like } from '@/physics/Physics';
 import { calibratedGlow } from '@/world/LookProfile';
@@ -813,7 +814,7 @@ export class BossVisuals {
     this.matGlow.color.copy(this.color).multiplyScalar(gi * gs);
     this.matArmorGlow.color.setHex(st.armorColor).multiplyScalar(calibratedGlow(st.armorColor, st.glowIntensity) * gs);
     const weakOn = b.weakExposed && b.state === 'fight';
-    this.matWeak.color.setHex(WEAK_ORANGE).multiplyScalar(calibratedGlow(WEAK_ORANGE, st.glowIntensity) * (weakOn ? 1.25 + 0.25 * Math.sin(time * 8) : 0.6) * gs);
+    this.matWeak.color.setHex(roleHex('weak')).multiplyScalar(calibratedGlow(roleHex('weak'), st.glowIntensity) * (weakOn ? 1.25 + 0.25 * Math.sin(time * 8) : 0.6) * gs);
     const fl = Math.max(0, b.flash) * st.flashIntensity;
     this.matBody.emissive.setRGB(fl * 0.35, fl * 0.18, fl * 0.12);
     this.matTrim.emissive.setRGB(fl * 0.25, fl * 0.12, fl * 0.08);
@@ -1155,7 +1156,7 @@ export class BossVisuals {
       this.r.x = px;
       this.r.y = py + BOSS_SHAPE.rimY + 0.6;
       this.r.z = pz;
-      tg.charge(this.r, prog, WEAK_ORANGE, time, 3);
+      tg.charge(this.r, prog, roleHex('weak'), time, 3);
     }
   }
 

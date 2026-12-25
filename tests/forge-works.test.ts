@@ -7,7 +7,7 @@ import { enemyDefById } from '@/ai/enemies/roster';
 import { FORGE_VARIANTS } from '@/ai/enemies/slag';
 import { STINGER } from '@/ai/enemies/stinger';
 import { NavWorld } from '@/ai/nav/NavMesh';
-import { WEAK_ORANGE } from '@/ai/enemies/common';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { bossAttack, BOSS_MIN_WARN, validateBossDef, type BossDef, type HammerfallAttack, type HeatBurstAttack, type PourLanesAttack, type VolleyAttack } from '@/boss/BossDef';
 import { BossSystem, type BossPlayerPort } from '@/boss/BossSystem';
 import { BossVisuals } from '@/boss/BossVisuals';
@@ -470,8 +470,8 @@ describe('色調檔與貼圖', () => {
 
   it('熔融的橘光比弱點的暖橘色更紅（色相差 ≥ 12°）；敵人變體與 Boss 的發光也是', () => {
     const mats = LEVEL_MATERIALS as unknown as Record<string, { color: number; emissive?: number }>;
-    const molten = [mats.glowMolten!.color, mats.forgeMolten!.emissive!, ...FORGE_VARIANTS.map((d) => d.visual.glowColor), ...CAST_COLOSSUS.attacks.filter((a) => a.kind === 'pourLanes' || a.kind === 'heatBurst').map((a) => a.color)];
-    for (const c of molten) expect(hue(WEAK_ORANGE) - hue(c), c.toString(16)).toBeGreaterThanOrEqual(12);
+    const molten = [mats.glowMolten!.color, mats.forgeMolten!.emissive!, ...FORGE_VARIANTS.map((d) => d.visual.boltColor!), ...CAST_COLOSSUS.attacks.filter((a) => a.kind === 'pourLanes' || a.kind === 'heatBurst').map((a) => a.color)];
+    for (const c of molten) expect(hue(roleHex('weak')) - hue(c), c.toString(16)).toBeGreaterThanOrEqual(12);
   });
 
   it('整張地圖（含遠景）用到的圖樣在高畫質預算內；玻璃與熔融粗糙度 ≥ 0.4', () => {

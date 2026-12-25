@@ -347,6 +347,8 @@ export class EncounterSystem implements GameSystem {
     const r = this.rules;
     for (const p of this.pending) {
       const prog = 1 - Math.max(0, p.t) / Math.max(0.05, p.duration);
+      // M7-14：從石板升起（飛行：從傳送環落下）的石像，預警結束時剛好站好。
+      this.options.manager.visuals?.rise(p.def, p.pos, prog, Math.min(3, p.spawn.plan.elite?.length ?? 0));
       const color = p.method === 'pod' ? r.podColor : r.warpColor;
       const g = this.ground;
       g.x = p.pos.x;

@@ -82,7 +82,7 @@
 | [M7-11](docs/plans/M7-11-forge-altar.md) | 熔爐工區：鍛神祭壇（29 間） | M7-09 | 完成（剪影有三間用舊算法未達 90%；總表待使用者看過，真人遊玩與使用者電腦的效能未驗證） |
 | [M7-12](docs/plans/M7-12-sacred-grove.md) | 穹頂花園：聖林（29 間） | M7-09 | 完成（蕨谷低畫質比 m7-base 慢 22%、中畫質慢 11–12%，未達 10% 的目標；總表待使用者看過，真人遊玩與使用者電腦的效能未驗證） |
 | [M7-13](docs/plans/M7-13-hub-and-training.md) | 錨點站與訓練場 | M7-09 | 完成（互動點盲測 5／5；錨點站中畫質比 m7-base 慢 14%，未達 10% 的目標；氣氛、三種時段與真人遊玩未驗證） |
-| [M7-14](docs/plans/M7-14-warden-machines.md) | 監序機群：守陵者造型 | M7-06 | 未開始 |
+| [M7-14](docs/plans/M7-14-warden-machines.md) | 監序機群：守陵者造型 | M7-06 | 完成（剪影測驗 32／32；剪影亮度差 16 處中有 3 處用舊算法未達 90%；造型待使用者看過，真人遊玩未驗證） |
 | [M7-15](docs/plans/M7-15-boss-framework-gatekeeper.md) | Boss 外觀架構、競技場與守門者 ★ | M7-08、M7-14 | 未開始 |
 | [M7-16](docs/plans/M7-16-three-bosses.md) | 霜脈、鑄核巨像、萌芽主機 | M7-15 | 未開始 |
 | [M7-17](docs/plans/M7-17-elements-and-kills.md) | 元素、防禦層與擊殺 | M7-07 | 未開始 |

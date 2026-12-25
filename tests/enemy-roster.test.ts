@@ -26,9 +26,11 @@ import { createDamageInfo, hitboxOf, type DamageInfo } from '@/combat/Damage';
 import { PlayerHealth, defaultPlayerHealthConfig } from '@/combat/PlayerHealth';
 import type { TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import { EventBus } from '@/core/EventBus';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import type { GameEvents } from '@/core/events';
 import { Rng } from '@/core/Rng';
 import { QueryMask } from '@/physics/groups';
+import { lookOf } from '@/ai/warden/WardenMesh';
 import { Physics, type Vec3Like } from '@/physics/Physics';
 import { LevelManager } from '@/world/Level';
 import { AI_TEST_AREA, TrainingGround, createTrainingGroundData } from '@/world/levels/TrainingGround';
@@ -63,20 +65,28 @@ describe('敵人陣容資料', () => {
     for (const profile of [DAYLIGHT_LOOK, NIGHT_LOOK]) {
       const limit = profile.post.bloomThreshold * 0.7;
       for (const def of ALL_ENEMY_DEFS) {
-        for (const color of [def.visual.bodyColor, def.visual.trimColor]) {
-          const lit = estimateLitLuminance(profile, { color, metalness: ENEMY_VISUAL_STYLE.metalness, envIntensity: 1 });
-          expect(lit, `${profile.id} ${def.id} #${color.toString(16)}`).toBeLessThan(limit);
+        // M7-14：一種敵人有好幾種受光材質，逐個部件用自己的顏色與金屬度算。
+        for (const p of def.visual.parts) {
+          if (!['body', 'trim', 'plate', 'mask', 'cloth', 'crystal'].includes(p.material)) continue;
+          const look = lookOf(def.visual, p.material);
+          const color = p.color ?? look.color;
+          const lit = estimateLitLuminance(profile, { color, metalness: p.metalness ?? look.metal, envIntensity: 1 }) * (p.shade ?? 1);
+          expect(lit, `${profile.id} ${def.id} ${p.material} #${color.toString(16)}`).toBeLessThan(limit);
         }
       }
     }
     for (const def of ALL_ENEMY_DEFS) {
-      const glow = glowLuminance(def.visual.glowColor, calibratedGlow(def.visual.glowColor, ENEMY_VISUAL_STYLE.glowIntensity));
-      const weak = glowLuminance(def.visual.weakColor, calibratedGlow(def.visual.weakColor, ENEMY_VISUAL_STYLE.weakIntensity));
-      expect(glow, def.id).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
-      expect(weak, def.id).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
-      const c = new THREE.Color(def.visual.weakColor);
-      expect(c.r, `${def.id} 弱點暖色`).toBeGreaterThan(c.b + 0.5);
+      // M7-14：眼縫與弱點的顏色一律來自視覺語言，敵人資料不能另外指定；每種敵人都有眼縫與弱點部件。
+      expect('glowColor' in def.visual || 'weakColor' in def.visual, def.id).toBe(false);
+      expect(def.visual.parts.some((p) => p.material === 'eye'), `${def.id} 眼縫`).toBe(true);
+      expect(def.visual.parts.some((p) => p.material === 'weak'), `${def.id} 弱點`).toBe(true);
     }
+    const eye = roleHex('threat');
+    const weakHex = roleHex('weak');
+    expect(glowLuminance(eye, calibratedGlow(eye, ENEMY_VISUAL_STYLE.glowIntensity))).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
+    expect(glowLuminance(weakHex, calibratedGlow(weakHex, ENEMY_VISUAL_STYLE.weakIntensity))).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
+    const c = new THREE.Color(weakHex);
+    expect(c.r, '弱點暖色').toBeGreaterThan(c.b + 0.5);
   });
 
   it('預警：所有強力攻擊都有足夠的預警；範圍攻擊都是地面預警；狙擊有鎖定；手雷火箭的飛行 + 引信夠閃', () => {

@@ -5,6 +5,8 @@
 import type { AttackDef, EnemyDef } from '@/ai/EnemyDef';
 import { BULWARK } from '@/ai/enemies/bulwark';
 import { HOUND } from '@/ai/enemies/hound';
+import { bulwarkVisual } from '@/ai/warden/models/bulwark';
+import { houndVisual } from '@/ai/warden/models/hound';
 
 export const SLAG_GLOW = 0xff4a1c;
 export const SLAG_TRIM = 0x8e857c;
@@ -26,7 +28,7 @@ export const SLAG_HOUND: EnemyDef = {
   defense: { ...HOUND.defense, armor: 85, hull: 115 },
   movement: { ...HOUND.movement, speed: 5, combatSpeed: 7.4 },
   attacks: [tune(HOUND, 'pounce', { name: '熔爪跳撲', damage: 28, rangeMax: 13, radius: 2.4, leapTime: 0.5, leapHeight: 1.7, cooldown: 3.6, recover: 1.1 }, 0.8), tune(HOUND, 'bite', { name: '灼咬' })],
-  visual: { ...HOUND.visual, trimColor: SLAG_TRIM, glowColor: SLAG_GLOW },
+  visual: { ...houndVisual('slag'), boltColor: SLAG_GLOW },
 };
 
 export const SLAG_BULWARK: EnemyDef = {
@@ -40,7 +42,7 @@ export const SLAG_BULWARK: EnemyDef = {
     tune(BULWARK, 'cannon', { projectileSpeed: 23, burst: 2, burstInterval: 0.35, damage: 12 }),
     tune(BULWARK, 'quake', { name: '熔地震擊', radius: 7.2, damage: 40, cooldown: 6, recover: 1.3 }, 1.25),
   ],
-  visual: { ...BULWARK.visual, trimColor: SLAG_TRIM, glowColor: SLAG_GLOW, shieldColor: 0xffb27a },
+  visual: { ...bulwarkVisual(true), boltColor: SLAG_GLOW, shieldColor: 0xffb27a },
 };
 
 /** 熔爐工區變體（不在 ENEMY_ROSTER；外觀登記、預熱與 enemyDefById 都找得到）。 */

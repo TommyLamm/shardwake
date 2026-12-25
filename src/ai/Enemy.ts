@@ -80,6 +80,8 @@ export interface EnemyWorld {
   readonly enemies: readonly Enemy[];
   /** 目前的敵人數（部署上限）。 */
   readonly count: number;
+  /** 機體受傷但沒有擊毀（外觀用：掉甲片；M7-14）。 */
+  onHurt?(e: Enemy, info: Readonly<DamageInfo>, hullDamage: number): void;
   /** 正面能量盾擋下傷害。 */
   onBlocked(e: Enemy, info: Readonly<DamageInfo>): void;
   /** 俯衝的這一步位移（from → to，碰撞半徑 r）碰到玩家。 */
@@ -400,7 +402,10 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     if (killed) {
       this.hull = 0;
       this.die(info);
-    } else if (this.elite) this.elite.afterDamage(dealt);
+    } else {
+      if (this.elite) this.elite.afterDamage(dealt);
+      if (hullDealt > 0 && info.kind !== 'status') this.world.onHurt?.(this, info, hullDealt);
+    }
     return { dealt, killed, amount: r.amount, layer: r.layer };
   }
 

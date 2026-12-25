@@ -5,7 +5,8 @@
 // 弱點：護盾發生器（機身下方的橘色球，×1.75）。
 // 克制：先殺它（護盾與砲台跟著沒了）；它高掛在後方，用抓鉤、二段跳與噴射接近，從下方打發生器。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_GRAPHITE, TRIM_GREY, TRIM_STEEL, WEAK_ORANGE, ballHit, boxHit, brainDef, mirror, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { ballHit, boxHit, brainDef, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { turretVisual, weaverVisual } from '@/ai/warden/models/weaver';
 
 export const WEAVER_GLOW = 0x2dffb0;
 
@@ -46,20 +47,7 @@ export const WEAVER_TURRET: EnemyDef = {
     boxHit('base', 'body', [0.3, 0.33, 0.3], [0, 0.33, 0], 0.8),
     ballHit('core', 'crit', 0.1, [0, 0.8, 0.24], 1.5),
   ],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_STEEL,
-    glowColor: WEAVER_GLOW,
-    weakColor: WEAK_ORANGE,
-    parts: [
-      part('box', [0.7, 0.12, 0.7], [0, 0.06, 0], 'trim'),
-      part('cylinder', [0.16, 0.55, 0.16], [0, 0.4, 0], 'trim'),
-      part('box', [0.42, 0.26, 0.42], [0, 0.8, 0], 'body', 'head'),
-      ...mirror('box', [0.06, 0.06, 0.45], [0.1, 0.8, -0.4], 'trim', 'head'),
-      part('box', [0.24, 0.05, 0.03], [0, 0.87, -0.22], 'glow', 'head'),
-      part('sphere', [0.16, 0.16, 0.16], [0, 0.8, 0.22], 'weak', 'head'),
-    ],
-  },
+  visual: { ...turretVisual(), boltColor: WEAVER_GLOW },
   loot: null,
 };
 
@@ -139,28 +127,7 @@ export const WEAVER: EnemyDef = {
     }),
   ],
   hitboxes: [ballHit('core', 'body', 0.42, [0, 0, 0]), ballHit('generator', 'crit', 0.2, [0, -0.5, 0], 1.75)],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_GREY,
-    glowColor: WEAVER_GLOW,
-    weakColor: WEAK_ORANGE,
-    parts: [
-      part('sphere', [0.62, 0.62, 0.62], [0, 0, 0], 'body', 'bob'),
-      part('box', [0.75, 0.16, 0.5], [0, 0.32, 0], 'trim', 'bob'),
-      part('box', [0.6, 0.12, 0.42], [0, -0.3, 0], 'trim', 'bob'),
-      part('box', [0.26, 0.06, 0.03], [0, 0.08, -0.31], 'glow', 'bob'),
-      ...mirror('box', [0.03, 0.38, 0.03], [0.16, 0.56, 0.05], 'trim', 'bob'),
-      // 下方的護盾發生器（弱點）與外環。
-      part('sphere', [0.3, 0.3, 0.3], [0, -0.5, 0], 'weak', 'bob'),
-      part('torus', [0.44, 0.05, 0.44], [0, -0.5, 0], 'trim', 'bob'),
-      // 旋轉的外環與四個發射節點。
-      part('torus', [1.5, 0.07, 1.5], [0, 0, 0], 'trim', 'spin'),
-      part('sphere', [0.14, 0.14, 0.14], [0.72, 0, 0], 'glow', 'spin'),
-      part('sphere', [0.14, 0.14, 0.14], [-0.72, 0, 0], 'glow', 'spin'),
-      part('sphere', [0.14, 0.14, 0.14], [0, 0, 0.72], 'glow', 'spin'),
-      part('sphere', [0.14, 0.14, 0.14], [0, 0, -0.72], 'glow', 'spin'),
-    ],
-  },
+  visual: { ...weaverVisual(), boltColor: WEAVER_GLOW },
   loot: 'enemy',
   lootChance: 1,
 };

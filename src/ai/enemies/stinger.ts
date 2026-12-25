@@ -2,7 +2,8 @@
 // 弱點：血量低、護盾少；前方的感測眼是弱點。
 // 克制：俯衝是直線、出手前蓄力（黃光 + 上行音）→ 往側面移動或 Dash 就閃過；繞飛時速度快但很脆，連發或散彈一下就掉。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_GRAPHITE, TRIM_STEEL, WEAK_ORANGE, ballHit, brainDef, mirror, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { ballHit, brainDef, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { stingerVisual } from '@/ai/warden/models/stinger';
 
 export const STINGER_GLOW = 0xffd21a;
 
@@ -55,25 +56,7 @@ export const STINGER: EnemyDef = {
     }),
   ],
   hitboxes: [ballHit('body', 'body', 0.42, [0, 0, 0]), ballHit('sensor', 'crit', 0.13, [0, 0.05, -0.62])],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_STEEL,
-    glowColor: STINGER_GLOW,
-    weakColor: WEAK_ORANGE,
-    parts: [
-      part('sphere', [0.5, 0.42, 0.9], [0, 0, 0.08], 'body', 'bob'),
-      part('sphere', [0.42, 0.38, 0.42], [0, 0.02, -0.4], 'body', 'bob'),
-      part('sphere', [0.2, 0.14, 0.1], [0, 0.06, -0.62], 'weak', 'bob'),
-      part('cone', [0.16, 0.55, 0.16], [0, -0.02, 0.62], 'trim', 'bob', [90, 0, 0]),
-      part('sphere', [0.09, 0.09, 0.09], [0, -0.02, 0.9], 'glow', 'bob'),
-      part('box', [0.54, 0.08, 0.1], [0, 0.02, 0.18], 'trim', 'bob'),
-      part('box', [0.5, 0.08, 0.1], [0, 0.01, 0.36], 'trim', 'bob'),
-      ...mirror('box', [0.08, 0.08, 0.32], [0.18, -0.16, -0.42], 'trim', 'bob'),
-      part('box', [0.3, 0.04, 0.05], [0, -0.17, -0.2], 'glow', 'bob'),
-      ...mirror('box', [0.72, 0.02, 0.28], [0.5, 0.2, -0.12], 'trim', 'flapL', 'flapR'),
-      ...mirror('box', [0.56, 0.02, 0.2], [0.42, 0.17, 0.12], 'trim', 'flapL', 'flapR'),
-    ],
-  },
+  visual: { ...stingerVisual(), boltColor: STINGER_GLOW },
   loot: 'enemy',
   lootChance: 0.35,
 };

@@ -3,10 +3,10 @@
 // 弱點：一擊即毀（機體 1）；頂部的黃色核心算爆頭（爆頭回饋）。
 // 克制：遠距離掃掉；被追上時跳起或二段跳（範圍可跳過 1.1 m）、Dash 或滑鏟出圈；衝刺與滑鏟拉開距離。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_GRAPHITE, TRIM_STEEL, ballHit, brainDef, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { ballHit, brainDef, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { miteVisual } from '@/ai/warden/models/mite';
 
 export const MITE_GLOW = 0xff4a1a;
-export const MITE_CORE = 0xffd21a;
 
 export const MITE: EnemyDef = {
   id: 'mite',
@@ -36,22 +36,7 @@ export const MITE: EnemyDef = {
     }),
   ],
   hitboxes: [ballHit('body', 'body', 0.34, [0, 0.4, 0]), ballHit('core', 'crit', 0.15, [0, 0.6, 0])],
-  visual: {
-    bodyColor: BODY_GRAPHITE,
-    trimColor: TRIM_STEEL,
-    glowColor: MITE_GLOW,
-    weakColor: MITE_CORE,
-    parts: [
-      part('sphere', [0.55, 0.32, 0.6], [0, 0.4, 0], 'body', 'bob'),
-      part('sphere', [0.26, 0.18, 0.26], [0, 0.56, 0], 'weak', 'bob'),
-      part('box', [0.3, 0.05, 0.04], [0, 0.42, -0.3], 'glow', 'bob'),
-      part('cylinder', [0.62, 0.08, 0.62], [0, 0.3, 0], 'trim', 'bob'),
-      part('box', [0.07, 0.34, 0.07], [-0.27, 0.17, -0.18], 'trim', 'legFL'),
-      part('box', [0.07, 0.34, 0.07], [0.27, 0.17, -0.18], 'trim', 'legFR'),
-      part('box', [0.07, 0.34, 0.07], [-0.27, 0.17, 0.18], 'trim', 'legBL'),
-      part('box', [0.07, 0.34, 0.07], [0.27, 0.17, 0.18], 'trim', 'legBR'),
-    ],
-  },
+  visual: { ...miteVisual(), boltColor: MITE_GLOW },
   loot: 'enemy',
   lootChance: 0.2,
 };

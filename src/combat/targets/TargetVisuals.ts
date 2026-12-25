@@ -56,7 +56,8 @@ export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
   bodyColor: 0x8a6238,
   bodyRoughness: 0.8,
   bodyMetalness: 0.08,
-  droneColor: 0x4a4034,
+  // M7-14：訓練無人機也是木頭釘的（和監序的黑石機械一眼分得出來）。
+  droneColor: 0x7d5a35,
   critGlow: 0xffc24a,
   critGlowIntensity: 2.6,
   trimGlow: 0xffe9c4,
@@ -146,12 +147,18 @@ function place(g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0,
 const WOOD: readonly [number, number, number] = [1, 1, 1];
 const IRON: readonly [number, number, number] = [0.5, 0.56, 0.64];
 const STRAW: readonly [number, number, number] = [1.35, 1.36, 1.3];
+const RAG: readonly [number, number, number] = [1.7, 2.0, 2.3];
 function paint(g: THREE.BufferGeometry, c: readonly [number, number, number]): THREE.BufferGeometry {
   const n = g.getAttribute('position').count;
   const a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) a.set(c, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
+}
+
+/** 沒有索引的幾何補上索引（才能和其他幾何合併）。 */
+function asIndexed(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  return g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i));
 }
 
 function merge(parts: THREE.BufferGeometry[], name: string): THREE.BufferGeometry {
@@ -207,22 +214,29 @@ export function buildDummyGlowGeometry(sled: boolean): [THREE.BufferGeometry, TH
 /** 無人機本體（中心為原點，正面 +Z）。 */
 export function buildDroneBodyGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const shell = new THREE.SphereGeometry(0.42, 20, 14);
+  // 木桶身：一片一片的木板（不平滑），兩道鐵箍。
+  const shell = new THREE.SphereGeometry(0.42, 12, 8).toNonIndexed();
   shell.scale(1, 0.62, 1);
-  parts.push(shell);
-  parts.push(place(new THREE.CylinderGeometry(0.16, 0.24, 0.1, 16), 0, 0.27, 0));
-  parts.push(place(new THREE.BoxGeometry(1.32, 0.05, 0.08), 0, 0.05, 0, 0, Math.PI / 4));
-  parts.push(place(new THREE.BoxGeometry(1.32, 0.05, 0.08), 0, 0.05, 0, 0, -Math.PI / 4));
+  shell.computeVertexNormals();
+  parts.push(paint(asIndexed(shell), WOOD));
+  for (const y of [-0.09, 0.09]) parts.push(paint(place(new THREE.TorusGeometry(0.405, 0.016, 5, 20), 0, y, 0, Math.PI / 2), IRON));
+  parts.push(paint(place(new THREE.CylinderGeometry(0.12, 0.2, 0.1, 8), 0, 0.27, 0), IRON));
+  // 四片木板釘成的翼，末端綁布條。
+  for (const [i, a] of [Math.PI / 4, -Math.PI / 4].entries()) {
+    parts.push(paint(place(new THREE.BoxGeometry(1.42, 0.035, 0.2), 0, 0.05 + i * 0.03, 0, 0, a), WOOD));
+    parts.push(paint(place(new THREE.BoxGeometry(1.3, 0.03, 0.05), 0, 0.09 + i * 0.03, 0, 0, a), IRON));
+  }
   for (const [x, z] of [
     [1, 1],
     [1, -1],
     [-1, 1],
     [-1, -1],
   ] as const) {
-    parts.push(place(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 16), x * 0.46, 0.08, z * 0.46));
+    parts.push(paint(place(new THREE.CylinderGeometry(0.07, 0.07, 0.07, 8), x * 0.46, 0.1, z * 0.46), IRON));
+    parts.push(paint(place(new THREE.BoxGeometry(0.1, 0.34, 0.012), x * 0.49, -0.12, z * 0.49, 0, (x * z * Math.PI) / 4, x * 0.12), RAG));
   }
   // 核心外框（前方的環形支架）。
-  parts.push(place(new THREE.CylinderGeometry(0.25, 0.27, 0.08, 20), 0, 0, 0.3, Math.PI / 2));
+  parts.push(paint(place(new THREE.CylinderGeometry(0.25, 0.27, 0.08, 16), 0, 0, 0.3, Math.PI / 2), IRON));
   return merge(parts, 'target:drone-body');
 }
 
@@ -280,7 +294,6 @@ export class TargetVisuals {
       emissiveIntensity: 0,
     });
     this.droneBaseMaterial = this.baseMaterial.clone();
-    this.droneBaseMaterial.vertexColors = false;
     this.droneBaseMaterial.name = 'target:drone';
     this.droneBaseMaterial.color.setHex(style.droneColor);
     const [dummyCrit, dummyTrim] = buildDummyGlowGeometry(false);

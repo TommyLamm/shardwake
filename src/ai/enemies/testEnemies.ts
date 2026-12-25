@@ -60,8 +60,7 @@ export const TEST_TROOPER: EnemyDef = {
   visual: {
     bodyColor: 0x2a2f38,
     trimColor: 0x596272,
-    glowColor: 0x39e6ff,
-    weakColor: 0xff8a2a,
+    boltColor: 0x39e6ff,
     parts: [
       { shape: 'box', size: [0.18, 0.8, 0.22], offset: [-0.17, 0.4, 0], material: 'trim', anim: 'legL' },
       { shape: 'box', size: [0.18, 0.8, 0.22], offset: [0.17, 0.4, 0], material: 'trim', anim: 'legR' },
@@ -134,8 +133,7 @@ export const TEST_SKIMMER: EnemyDef = {
   visual: {
     bodyColor: 0x262b35,
     trimColor: 0x5a6270,
-    glowColor: 0xff4fd8,
-    weakColor: 0xff8a2a,
+    boltColor: 0xff4fd8,
     parts: [
       { shape: 'sphere', size: [0.92, 0.82, 0.92], offset: [0, 0, 0], material: 'body', anim: 'bob' },
       { shape: 'cylinder', size: [1.55, 0.07, 1.55], offset: [0, 0, 0.05], material: 'trim', anim: 'spin' },
@@ -222,8 +220,7 @@ export const TEST_BRUTE: EnemyDef = {
   visual: {
     bodyColor: 0x272b33,
     trimColor: 0x535b68,
-    glowColor: 0xffc63a,
-    weakColor: 0xff8a2a,
+    boltColor: 0xffc63a,
     parts: [
       { shape: 'box', size: [0.36, 1.08, 0.42], offset: [-0.36, 0.54, 0], material: 'trim', anim: 'legL' },
       { shape: 'box', size: [0.36, 1.08, 0.42], offset: [0.36, 0.54, 0], material: 'trim', anim: 'legR' },

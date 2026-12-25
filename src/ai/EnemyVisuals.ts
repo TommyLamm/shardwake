@@ -1,30 +1,37 @@
-// 敵人外觀（M3-01；M3-02 擴充）：程序生成。每種敵人（EnemyDef.visual.parts）依「動畫群組 × 材質」合併成幾個 InstancedMesh，
-// 同種敵人共用（每個群組一個 draw call，與數量無關；沒有實例時整個網格不畫）。受光部位共用一個 MeshStandardMaterial
-// （instanceColor 上色、命中閃光、狀態染色），發光部位用 MaterialLibrary 的發光材質（亮度依 M2-00 定標：顏色 × 強度 ≥ GLOW_TARGET），
-// 發光部位也有 instanceColor（亮度倍率：預警時眼睛變亮、蟎雷引爆前閃爍、受擊閃一下）。
-// 敵方投射物用 PlasmaBolts、預警用 TelegraphVisuals（各一個 draw call）。
+// 敵人外觀（M3-01；M3-02 擴充；M7-14 改成守陵者）：程序生成。
+//
+// 每種敵人三級細節（warden/WardenMesh.ts），一級一個 InstancedMesh、全部共用一個受光材質（warden/WardenShader.ts）：
+// 骨頭與狀態寫在一張浮點貼圖，每隻敵人一列，頂點著色器自己取。所以一種敵人最多 3 個 draw call（加盾 4 個），
+// 眼縫、縫隙、弱點是同一個材質裡的發光，不再是分開的網格。
 //
 // 程序動畫：腿（legL／legR 雙足；legFL／legFR／legBL／legBR 四足對角步態）依移動距離擺動、上半身（bob）起伏、旋轉環（spin）、
-// 履帶輪（wheel）、翅膀拍動（flapL／flapR）；飛行敵人浮動並依速度前傾；預警跳撲與重擊時身體下蹲；受擊時抖動。
-// 超過 AI_CONFIG.animLodDistance 的敵人只畫靜態姿勢（簡化遠處動畫）。
-// M3-02：正面能量盾（shield 材質，半透明；盾放下時隱藏、擋下傷害時閃亮）、織網者護盾泡泡（fresnel，一個 draw call）、
-// 死亡碎片（shatter：機體與發光碎塊受重力彈跳後縮小消失，兩個 draw call）；死亡時本體閃白後立即碎裂。
+// 履帶輪（wheel）、翅膀拍動（flapL／flapR）、冠與背鰭（crown，發現玩家時展開）、手臂（armL／armR，蓄力時抬起）；
+// 飛行敵人浮動並依速度前傾；預警跳撲與重擊時身體下蹲；受擊時抖動。超過 AI_CONFIG.animLodDistance 的敵人只畫靜態姿勢。
+// 細節切換用 0.2 s 的抖動淡入。布在頂點著色器依速度擺動，低、中畫質不畫（drawRange 截掉）。
+//
+// 狀態外觀（都不影響判定與時間）：發現玩家時眼縫張開、蓄力時縫隙往武器集中、受擊時掉外甲片（每隻最多 3 片）、低血量時眼縫閃爍與布燒焦、
+// 死亡時面具裂成兩半、機體散成骨頭各自落地，2.5 s 內抖動消失。外觀用自己的亂數，不碰遊戲的亂數。
+// M3-02：正面能量盾（shield 材質，半透明；盾放下時收進門縫、擋下傷害時閃亮）、織網者護盾泡泡（fresnel，一個 draw call）。
 // 著色器預熱：warmupPose() 在載入時每個網格放一個實例（main 在 runWarmup 前呼叫，之後 endWarmup()），
 // 第一次生成敵人時不會再編譯著色器（含陰影深度）。
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { EnemyDef, PartAnim, PartMaterial, VisualPart } from '@/ai/EnemyDef';
+import type { AffixSlots, EnemyDef, Vec3T } from '@/ai/EnemyDef';
 import type { Enemy } from '@/ai/Enemy';
 import { FlyingLocomotion } from '@/ai/locomotion';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
 import { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { ConfigSchema } from '@/debug/DebugPanel';
-import { calibratedGlow } from '@/world/LookProfile';
 import type { Vec3Like } from '@/physics/Physics';
+import { roleHex } from '@/fx/language/VisualLanguage';
+import { DESCEND_HEIGHT } from '@/fx/recipes/wardens';
+import { Rng } from '@/core/Rng';
+import { BONE_COUNT, WARDEN_BONES, WARDEN_MAT, buildWarden, pivotOf, wardenBufferGeometry, type WardenGeometry, type WardenLevel } from '@/ai/warden/WardenMesh';
+import { WardenRows, updateWardenUniforms, wardenDepthMaterial } from '@/ai/warden/WardenShader';
 
+/** 材質庫提供的全域發光倍率（亮度校正時設為 0）。 */
 export interface GlowProvider {
-  glowMaterial(color: number, intensity: number): THREE.MeshBasicMaterial;
+  readonly glowScale?: number;
 }
 
 export interface EnemyVisualStyle {
@@ -59,8 +66,25 @@ export interface EnemyVisualStyle {
   bubbleColor: number;
   bubbleOpacity: number;
   bubbleScale: number;
-  /** 死亡：本體閃白後多久碎裂（s）、碎片數（基礎 + 每公尺身高）、碎片壽命（s）、爆開速度（m/s）、重力、彈性。 */
-  shatterDelay: number;
+  /** 發現玩家時眼縫張開的時間（s）、冠與背鰭展開的時間（s）。 */
+  eyeOpenTime: number;
+  crownTime: number;
+  /** 巡邏時低頭（度）、手臂垂下（度）。 */
+  headBowDeg: number;
+  armDroopDeg: number;
+  /** 受擊掉甲片：每掉一片需要的機體傷害（× 最大機體）、每隻最多幾片、外甲震動幅度（m）。 */
+  shedDamage: number;
+  shedMax: number;
+  plateShake: number;
+  /** 低於多少機體比例算低血量。 */
+  lowHealth: number;
+  /** 細節切換的淡入時間（s）。 */
+  lodFade: number;
+  /** 死亡：散開速度（m/s）、開始消失與完全消失的時間（s）。 */
+  collapseSpeed: number;
+  corpseFadeAt: number;
+  corpseLife: number;
+  /** 碎石：數量（基礎 + 每公尺身高）、發光碎塊數、壽命（s）、爆開速度（m/s）、重力、彈性。 */
   debrisBase: number;
   debrisPerMeter: number;
   debrisGlow: number;
@@ -71,8 +95,8 @@ export interface EnemyVisualStyle {
 }
 
 export const ENEMY_VISUAL_STYLE: EnemyVisualStyle = {
-  roughness: 0.5,
-  metalness: 0.55,
+  roughness: 1,
+  metalness: 1,
   glowIntensity: 2.4,
   weakIntensity: 2.6,
   flashColor: 0xfff0a0,
@@ -90,15 +114,26 @@ export const ENEMY_VISUAL_STYLE: EnemyVisualStyle = {
   hitShake: 0.05,
   shieldOpacity: 0.5,
   shieldFlash: 2.5,
-  bubbleColor: 0x2dffb0,
+  bubbleColor: roleHex('shield'),
   bubbleOpacity: 0.55,
   bubbleScale: 1,
-  shatterDelay: 0.08,
-  debrisBase: 6,
-  debrisPerMeter: 5,
-  debrisGlow: 3,
-  debrisLife: 1.6,
-  debrisSpeed: 5.5,
+  eyeOpenTime: 0.2,
+  crownTime: 0.35,
+  headBowDeg: 12,
+  armDroopDeg: 9,
+  shedDamage: 0.16,
+  shedMax: 3,
+  plateShake: 0.018,
+  lowHealth: 0.3,
+  lodFade: 0.2,
+  collapseSpeed: 1.6,
+  corpseFadeAt: 1.6,
+  corpseLife: 2.4,
+  debrisBase: 5,
+  debrisPerMeter: 4,
+  debrisGlow: 2,
+  debrisLife: 1.8,
+  debrisSpeed: 4.2,
   debrisGravity: 16,
   debrisBounce: 0.35,
 };
@@ -115,7 +150,15 @@ export const ENEMY_VISUAL_PANEL: ConfigSchema<EnemyVisualStyle> = {
   shieldFlash: { label: '能量盾擋下閃亮', min: 0, max: 6, step: 0.1 },
   bubbleOpacity: { label: '護盾泡泡不透明度', min: 0, max: 1, step: 0.01 },
   bubbleScale: { label: '護盾泡泡大小', min: 0.5, max: 2, step: 0.05 },
-  shatterDelay: { label: '碎裂延遲 s', min: 0, max: 0.5, step: 0.01 },
+  headBowDeg: { label: '巡邏低頭°', min: 0, max: 40, step: 1 },
+  armDroopDeg: { label: '巡邏垂手°', min: 0, max: 60, step: 1 },
+  shedDamage: { label: '掉甲片的傷害（× 機體）', min: 0.02, max: 1, step: 0.01 },
+  shedMax: { label: '最多掉幾片', min: 0, max: 8, step: 1 },
+  plateShake: { label: '外甲震動 m', min: 0, max: 0.1, step: 0.001 },
+  lowHealth: { label: '低血量比例', min: 0, max: 1, step: 0.05 },
+  collapseSpeed: { label: '倒塌散開 m/s', min: 0, max: 8, step: 0.1 },
+  corpseFadeAt: { label: '殘骸開始消失 s', min: 0.2, max: 5, step: 0.1 },
+  corpseLife: { label: '殘骸壽命 s', min: 0.5, max: 6, step: 0.1 },
   debrisBase: { label: '碎片基礎數', min: 0, max: 30, step: 1 },
   debrisPerMeter: { label: '碎片／公尺身高', min: 0, max: 20, step: 0.5 },
   debrisGlow: { label: '發光碎片數', min: 0, max: 10, step: 1 },
@@ -125,20 +168,95 @@ export const ENEMY_VISUAL_PANEL: ConfigSchema<EnemyVisualStyle> = {
   debrisBounce: { label: '碎片彈性', min: 0, max: 0.9, step: 0.01 },
 };
 
-interface PartGroup {
-  readonly anim: PartAnim;
-  readonly material: PartMaterial;
+/** 各畫質的細節與布（main 在切換畫質時呼叫 setDetail）。 */
+export interface EnemyDetail {
+  /** 近級用哪一級（0 極致、1 近、2 中）。 */
+  readonly near: WardenLevel;
+  /** 換成中級、遠級的距離（m）。 */
+  readonly mid: number;
+  readonly far: number;
+  readonly cloth: boolean;
+  /** 發光倍率：低畫質沒有 Bloom，太亮的紅與琥珀會被色調映射洗成白色，所以壓低到看得出顏色。 */
+  readonly glow: number;
+}
+export const ENEMY_DETAIL: Readonly<Record<'low' | 'medium' | 'high' | 'ultra', EnemyDetail>> = {
+  low: { near: 2, mid: 6, far: 13, cloth: false, glow: 0.2 },
+  medium: { near: 1, mid: 9, far: 22, cloth: false, glow: 1 },
+  high: { near: 1, mid: 14, far: 30, cloth: true, glow: 1 },
+  ultra: { near: 0, mid: 14, far: 30, cloth: true, glow: 1 },
+};
+
+/** 一級細節的網格。 */
+interface LevelMesh {
   readonly mesh: THREE.InstancedMesh;
-  readonly pivot: THREE.Vector3;
-  readonly baseColor: THREE.Color;
-  /** 履帶輪半徑（wheel）。 */
-  readonly wheelRadius: number;
+  /** 狀態貼圖的列、淡入比例。 */
+  readonly rows: THREE.InstancedBufferAttribute;
+  count: number;
 }
 
-interface KindMeshes {
+interface Kind {
   readonly def: EnemyDef;
-  readonly groups: PartGroup[];
+  /** 近、中、遠。 */
+  readonly levels: LevelMesh[];
+  readonly near: WardenGeometry;
+  /** 骨頭的樞紐點（xyz × 17）與有沒有部件。 */
+  readonly pivots: Float32Array;
+  readonly used: boolean[];
+  readonly wheelRadius: number;
+  readonly crownOnHead: boolean;
+  readonly shield: THREE.InstancedMesh | null;
+  readonly shieldAt: THREE.Vector3;
+  shields: number;
   count: number;
+  /** 極致的近級（第一次切到極致時才做）。 */
+  ultra: THREE.BufferGeometry | null;
+  readonly high: THREE.BufferGeometry;
+}
+
+/** 每隻敵人的外觀狀態（固定的池，敵人消失後回收）。 */
+interface Slot {
+  row: number;
+  seen: number;
+  eye: number;
+  crown: number;
+  level: number;
+  prev: number;
+  fade: number;
+  shed: number;
+  shedCount: number;
+  hurt: number;
+  shield: number;
+  /** 剛從石像變成敵人：還沒轉到的角度與還沒褪掉的石化（很快歸零）。 */
+  turn: number;
+  stone: number;
+  still: boolean;
+}
+
+/** 倒塌中的殘骸：接手死亡那一刻的列，每根骨頭各自落地。 */
+interface Corpse {
+  row: number;
+  kind: Kind;
+  age: number;
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  floor: number;
+  level: number;
+  readonly root: THREE.Quaternion;
+  /** 每根骨頭：位置 3、速度 3、四元數 4、角速度 3。 */
+  readonly bones: Float32Array;
+}
+
+/** 生成中（還不能打）的石像。 */
+interface Rising {
+  def: EnemyDef;
+  x: number;
+  y: number;
+  z: number;
+  progress: number;
+  tier: number;
+  yaw: number;
 }
 
 /** 死亡碎片。 */
@@ -159,22 +277,32 @@ interface Chunk {
   age: number;
   life: number;
   floor: number;
-  glow: boolean;
-  readonly color: THREE.Color;
+  /** 薄片（外甲）或石塊。 */
+  shard: boolean;
+  /** 底色（開根號後 0–255）、粗糙度、材質。 */
+  r: number;
+  g: number;
+  b: number;
+  rough: number;
+  mat: number;
 }
 
 const _m = new THREE.Matrix4();
-const _a = new THREE.Matrix4();
-const _b = new THREE.Matrix4();
-const _c = new THREE.Color();
+const _q2 = new THREE.Quaternion();
+const _tint = new THREE.Color();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3();
-const _white = new THREE.Color(1, 1, 1);
+const DEG = Math.PI / 180;
 
+/** 骨頭編號。 */
+const B = Object.fromEntries(WARDEN_BONES.map((n, i) => [n, i])) as Record<(typeof WARDEN_BONES)[number], number>;
 /** 正腿相位（legL、legFL、legBR）與反相（legR、legFR、legBL）。 */
-const LEG_SIGN: Partial<Record<PartAnim, number>> = { legL: 1, legFL: 1, legBR: 1, legR: -1, legFR: -1, legBL: -1 };
+const LEG_SIGN: readonly number[] = WARDEN_BONES.map((n) => (n === 'legFL' || n === 'legBR' ? 1 : n === 'legFR' || n === 'legBL' ? -1 : 0));
+/** 目前這隻的骨頭姿勢：四元數 4 + 位移 3（相對敵人原點）。 */
+const pose = new Float64Array(BONE_COUNT * 7);
+const NO_PARENT = -1;
 
 const bubbleVertex = /* glsl */ `
 varying vec3 vNormalV;
@@ -247,31 +375,46 @@ export class EnemyVisuals {
   readonly bolts: PlasmaBolts;
   readonly telegraphs: TelegraphVisuals;
   readonly lit: THREE.MeshStandardMaterial;
-  /** 護盾泡泡、死亡碎片（M3-02）。 */
+  private readonly depth: THREE.MeshDepthMaterial;
+  /** 護盾泡泡、碎石與外甲碎片。 */
   readonly bubbles: THREE.InstancedMesh;
   readonly bubbleMaterial: THREE.ShaderMaterial;
-  readonly debrisLit: THREE.InstancedMesh;
-  readonly debrisGlow: THREE.InstancedMesh;
-  private readonly kinds = new Map<string, KindMeshes>();
+  readonly debrisRock: THREE.InstancedMesh;
+  readonly debrisShard: THREE.InstancedMesh;
+  readonly rows: WardenRows;
+  private readonly kinds = new Map<string, Kind>();
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly shieldMaterials = new Map<number, THREE.ShaderMaterial>();
   private readonly chunks: Chunk[] = [];
   private chunkCount = 0;
+  private readonly slots = new Map<Enemy, Slot>();
+  private readonly spareSlots: Slot[] = [];
+  private readonly corpses: Corpse[] = [];
+  private corpseCount = 0;
+  private rising: Rising[] = [];
+  private risingCount = 0;
+  private frame = 0;
+  private detail: EnemyDetail = ENEMY_DETAIL.high;
+  /** 外觀專用的亂數（不影響遊戲）。 */
+  private readonly rng = new Rng('warden-visuals');
   private lastTime = NaN;
   private warmup = false;
   /** 累計（監看、測試）。 */
-  readonly stats = { shattered: 0, debris: 0 };
+  readonly stats = { shattered: 0, debris: 0, shed: 0 };
 
   constructor(
     private readonly glow: GlowProvider,
     readonly style: EnemyVisualStyle = ENEMY_VISUAL_STYLE,
     readonly capacityPerKind = 48,
     boltCapacity = 128,
-    readonly debrisCapacity = 360,
+    readonly debrisCapacity = 240,
     readonly bubbleCapacity = 48,
+    readonly corpseCapacity = 24,
   ) {
     this.root.name = 'enemies';
+    this.rows = new WardenRows();
     this.lit = new THREE.MeshStandardMaterial({ name: 'enemy:lit', color: 0xffffff, roughness: style.roughness, metalness: style.metalness });
+    this.depth = wardenDepthMaterial();
     this.bolts = new PlasmaBolts(boltCapacity);
     this.bolts.mesh.name = 'enemy:bolts';
     this.root.add(this.bolts.mesh);
@@ -297,25 +440,38 @@ export class EnemyVisuals {
     this.bubbles.renderOrder = 5;
     this.bubbles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.root.add(this.bubbles);
-    // 死亡碎片：受光（機體色）與發光（眼睛、弱點色）。
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    this.geometries.push(box);
-    this.debrisLit = new THREE.InstancedMesh(box, this.lit, debrisCapacity);
-    this.debrisGlow = new THREE.InstancedMesh(box, this.glow.glowMaterial(0xffffff, 1), Math.max(8, Math.floor(debrisCapacity / 4)));
-    for (const m of [this.debrisLit, this.debrisGlow]) {
-      m.name = m === this.debrisLit ? 'enemy:debris' : 'enemy:debris-glow';
-      m.count = 0;
-      m.visible = false;
-      m.frustumCulled = false;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      for (let i = 0; i < m.instanceMatrix.count; i++) m.setColorAt(i, _white);
-      m.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-      this.root.add(m);
-    }
-    this.debrisLit.castShadow = true;
+    // 碎石與外甲碎片：和敵人同一個材質（第 0 列 = 不動），底色與材質每個實例各自一份。
+    this.debrisRock = this.debrisMesh('enemy:debris', rockGeometry(), debrisCapacity);
+    this.debrisShard = this.debrisMesh('enemy:shards', shardGeometry(), Math.max(8, debrisCapacity >> 1));
     for (let i = 0; i < debrisCapacity; i++) {
-      this.chunks.push({ px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0, wx: 0, wy: 0, wz: 0, size: 0.1, age: 0, life: 1, floor: 0, glow: false, color: new THREE.Color() });
+      this.chunks.push({ px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0, wx: 0, wy: 0, wz: 0, size: 0.1, age: 0, life: 1, floor: 0, shard: false, r: 0, g: 0, b: 0, rough: 200, mat: 0 });
     }
+    for (let i = 0; i < corpseCapacity; i++) {
+      this.corpses.push({ row: 0, kind: null as unknown as Kind, age: 0, x: 0, y: 0, z: 0, scale: 1, floor: 0, level: 0, root: new THREE.Quaternion(), bones: new Float32Array(BONE_COUNT * 13) });
+    }
+  }
+
+  private debrisMesh(name: string, geo: THREE.BufferGeometry, capacity: number): THREE.InstancedMesh {
+    const tint = new THREE.InstancedBufferAttribute(new Uint8Array(capacity * 4), 4, true);
+    const part = new THREE.InstancedBufferAttribute(new Uint8Array(capacity * 4), 4, false);
+    const rows = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
+    for (let i = 0; i < capacity; i++) rows.setXY(i, 0, 1);
+    for (const a of [tint, part]) a.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aTint', tint);
+    geo.setAttribute('aPart', part);
+    geo.setAttribute('aRow', rows);
+    this.geometries.push(geo);
+    const m = new THREE.InstancedMesh(geo, this.lit, capacity);
+    m.name = name;
+    m.count = 0;
+    m.visible = false;
+    m.frustumCulled = false;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.customDepthMaterial = this.depth;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.root.add(m);
+    return m;
   }
 
   /** 已登記的種類。 */
@@ -323,53 +479,105 @@ export class EnemyVisuals {
     return this.kinds.has(defId);
   }
 
-  /** 登記一種敵人（建立合併幾何與 InstancedMesh；部署的敵人一併登記）。 */
+  /** 精英詞綴外觀的掛點（M7-20；敵人本地座標，m）。沒有指定時依受擊高度推算。 */
+  affixSlots(def: EnemyDef): AffixSlots {
+    if (def.visual.slots) return def.visual.slots;
+    const m = def.movement;
+    const [lo, hi] = def.locomotion === 'flying' ? [-m.radius, m.radius] : [0, m.height];
+    const at = (x: number, k: number, z: number): Vec3T => [x * m.radius, lo + (hi - lo) * k, z * m.radius];
+    return { crown: at(0, 1.05, 0.4), shoulderL: at(-0.9, 0.78, 0), shoulderR: at(0.9, 0.78, 0), feet: at(0, 0, 0) };
+  }
+
+  /** 登記一種敵人（建立三級細節；部署的敵人一併登記）。 */
   register(def: EnemyDef): void {
     if (this.kinds.has(def.id)) return;
-    const buckets = new Map<string, { anim: PartAnim; material: PartMaterial; parts: VisualPart[] }>();
-    for (const p of def.visual.parts) {
-      const anim = p.anim ?? 'none';
-      const key = `${anim}|${p.material}`;
-      let b = buckets.get(key);
-      if (!b) buckets.set(key, (b = { anim, material: p.material, parts: [] }));
-      b.parts.push(p);
-    }
-    const groups: PartGroup[] = [];
-    for (const b of buckets.values()) {
-      const animParts = def.visual.parts.filter((p) => (p.anim ?? 'none') === b.anim);
-      const pivot = pivotOf(b.anim, animParts);
-      const geos = b.parts.map((p) => partGeometry(p, pivot));
-      const geo = mergeGeometries(geos, false);
-      for (const g of geos) g.dispose();
-      if (!geo) continue;
+    const v = def.visual;
+    const levels: LevelMesh[] = [];
+    let near: WardenGeometry | null = null;
+    let high: THREE.BufferGeometry | null = null;
+    for (const level of [1, 2, 3] as const) {
+      const data = buildWarden(v, level);
+      const geo = wardenBufferGeometry(data);
+      near ??= data;
+      high ??= geo;
       this.geometries.push(geo);
-      const lit = b.material === 'body' || b.material === 'trim';
-      const material = lit
-        ? this.lit
-        : b.material === 'shield'
-          ? this.shieldMaterial(def.visual.shieldColor ?? def.visual.glowColor)
-          : b.material === 'weak'
-            ? this.glow.glowMaterial(def.visual.weakColor, calibratedGlow(def.visual.weakColor, this.style.weakIntensity))
-            : this.glow.glowMaterial(def.visual.glowColor, calibratedGlow(def.visual.glowColor, this.style.glowIntensity));
-      const mesh = new THREE.InstancedMesh(geo, material, this.capacityPerKind);
-      mesh.name = `enemy:${def.id}:${b.anim}:${b.material}`;
+      const rows = new THREE.InstancedBufferAttribute(new Float32Array(this.capacityPerKind * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aRow', rows);
+      geo.userData.solid = data.solidIndices;
+      const mesh = new THREE.InstancedMesh(geo, this.lit, this.capacityPerKind);
+      mesh.name = `enemy:${def.id}:${level}`;
       mesh.count = 0;
       mesh.visible = false;
       mesh.frustumCulled = false;
-      mesh.castShadow = lit;
-      mesh.receiveShadow = lit;
-      if (b.material === 'shield') mesh.renderOrder = 4;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.customDepthMaterial = this.depth;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      const baseColor = lit ? new THREE.Color(b.material === 'trim' ? def.visual.trimColor : def.visual.bodyColor) : new THREE.Color(1, 1, 1);
-      // 先建立 instanceColor（編譯時就帶 USE_INSTANCING_COLOR，之後不會換著色器）。
-      for (let i = 0; i < this.capacityPerKind; i++) mesh.setColorAt(i, baseColor);
-      mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       this.root.add(mesh);
-      const first = animParts[0];
-      groups.push({ anim: b.anim, material: b.material, mesh, pivot, baseColor, wheelRadius: first ? Math.max(0.05, Math.max(first.size[0], first.size[2]) / 2) : 0.3 });
+      levels.push({ mesh, rows, count: 0 });
     }
-    this.kinds.set(def.id, { def, groups, count: 0 });
+    const pivots = new Float32Array(BONE_COUNT * 3);
+    for (let b = 0; b < BONE_COUNT; b++) pivots.set(pivotOf(v, b), b * 3);
+    const wheel = v.parts.find((p) => p.anim === 'wheel');
+    // 正面能量盾。
+    let shield: THREE.InstancedMesh | null = null;
+    const pane = v.parts.find((p) => p.material === 'shield');
+    if (pane) {
+      const geo = new THREE.BoxGeometry(...pane.size);
+      this.geometries.push(geo);
+      shield = new THREE.InstancedMesh(geo, this.shieldMaterial(v.shieldColor ?? roleHex('shield')), this.capacityPerKind);
+      shield.name = `enemy:${def.id}:shield`;
+      shield.count = 0;
+      shield.visible = false;
+      shield.frustumCulled = false;
+      shield.renderOrder = 4;
+      shield.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < this.capacityPerKind; i++) shield.setColorAt(i, _tint.setRGB(1, 1, 1));
+      shield.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(shield);
+    }
+    const kind: Kind = {
+      def,
+      levels,
+      near: near!,
+      pivots,
+      used: near!.bones.map((b) => b.radius > 0),
+      wheelRadius: wheel ? Math.max(0.05, Math.max(wheel.size[0], wheel.size[2]) / 2) : 0.3,
+      crownOnHead: v.crownOn !== 'bob',
+      shield,
+      shieldAt: pane ? new THREE.Vector3(...pane.offset) : new THREE.Vector3(),
+      shields: 0,
+      count: 0,
+      ultra: null,
+      high: high!,
+    };
+    this.kinds.set(def.id, kind);
+    this.applyDetail(kind);
     for (const a of def.attacks) if (a.deployDef) this.register(a.deployDef);
+  }
+
+  /** 畫質：近級用哪一級、切換距離、要不要布。 */
+  setDetail(d: EnemyDetail): void {
+    if (this.detail === d) return;
+    this.detail = d;
+    for (const k of this.kinds.values()) this.applyDetail(k);
+  }
+
+  private applyDetail(k: Kind): void {
+    const near = k.levels[0]!;
+    let geo = k.high;
+    if (this.detail.near === 0) {
+      if (!k.ultra) {
+        const data = buildWarden(k.def.visual, 0);
+        k.ultra = wardenBufferGeometry(data);
+        k.ultra.userData.solid = data.solidIndices;
+        k.ultra.setAttribute('aRow', near.rows);
+        this.geometries.push(k.ultra);
+      }
+      geo = k.ultra;
+    }
+    near.mesh.geometry = geo;
+    for (const l of k.levels) l.mesh.geometry.setDrawRange(0, this.detail.cloth ? Infinity : (l.mesh.geometry.userData.solid as number));
   }
 
   private shieldMaterial(color: number): THREE.ShaderMaterial {
@@ -393,106 +601,446 @@ export class EnemyVisuals {
   /** 預熱：每個網格放一個實例在 at 附近（載入時；之後 endWarmup）。 */
   warmupPose(at: Readonly<Vec3Like>): void {
     this.warmup = true;
+    updateWardenUniforms(0, (this.glow.glowScale ?? 1) * this.detail.glow, this.style.glowIntensity, this.style.weakIntensity, this.detail.near !== 2);
+    this.rows.upload();
     let k = 0;
-    for (const kind of this.kinds.values()) {
-      const x = at.x + (k++ - 1) * 2.5;
-      for (const g of kind.groups) {
-        _m.makeTranslation(x + g.pivot.x, at.y + g.pivot.y + (kind.def.locomotion === 'flying' ? 2 : 0), at.z + g.pivot.z);
-        g.mesh.setMatrixAt(0, _m);
-        g.mesh.count = 1;
-        g.mesh.visible = true;
-        g.mesh.instanceMatrix.needsUpdate = true;
-      }
-    }
-    for (const m of [this.bubbles, this.debrisLit, this.debrisGlow]) {
-      _m.makeTranslation(at.x, at.y + 1, at.z);
+    const show = (m: THREE.InstancedMesh): void => {
       m.setMatrixAt(0, _m);
       m.count = 1;
       m.visible = true;
       m.instanceMatrix.needsUpdate = true;
+    };
+    for (const kind of this.kinds.values()) {
+      _m.makeTranslation(at.x + (k++ - 1) * 2.5, at.y + (kind.def.locomotion === 'flying' ? 2 : 0), at.z);
+      for (const l of kind.levels) {
+        l.rows.setXY(0, 0, 1);
+        l.rows.needsUpdate = true;
+        show(l.mesh);
+      }
+      if (kind.shield) show(kind.shield);
     }
+    _m.makeTranslation(at.x, at.y + 1, at.z);
+    for (const m of [this.bubbles, this.debrisRock, this.debrisShard]) show(m);
   }
 
   endWarmup(): void {
     this.warmup = false;
-    for (const kind of this.kinds.values()) {
-      for (const g of kind.groups) {
-        g.mesh.count = 0;
-        g.mesh.visible = false;
-      }
-    }
-    for (const m of [this.bubbles, this.debrisLit, this.debrisGlow]) {
+    const hide = (m: THREE.InstancedMesh): void => {
       m.count = 0;
       m.visible = false;
+    };
+    for (const kind of this.kinds.values()) {
+      for (const l of kind.levels) hide(l.mesh);
+      if (kind.shield) hide(kind.shield);
     }
+    for (const m of [this.bubbles, this.debrisRock, this.debrisShard]) hide(m);
   }
 
-  /** 死亡碎裂：在敵人身體的範圍內生成碎片（往外、往上爆開）。 */
-  shatter(e: Enemy): void {
+  // ── 每隻敵人的狀態 ───────────────────────────────────
+
+  private slotOf(e: Enemy): Slot | null {
+    let s = this.slots.get(e);
+    if (s) return s;
+    if (this.rows.available === 0) return null;
+    s = this.spareSlots.pop() ?? { row: 0, seen: 0, eye: 0, crown: 0, level: -1, prev: -1, fade: 1, shed: 0, shedCount: 0, hurt: 0, shield: 0, turn: 0, stone: 0, still: false };
+    s.row = this.rows.alloc();
+    this.rows.neutral(s.row);
+    s.eye = 0;
+    s.crown = 0;
+    s.level = -1;
+    s.prev = -1;
+    s.fade = 1;
+    s.shed = 0;
+    s.shedCount = 0;
+    s.hurt = 0;
+    s.shield = 0;
+    s.turn = 0;
+    s.stone = 0;
+    s.still = false;
+    // 站在剛才那座石像的位置：從石像的方向接著轉過去，石化慢慢褪掉。
+    const p = e.loco.position;
+    for (let i = 0; i < this.risenCount; i++) {
+      const g = this.risen[i]!;
+      if (g.def !== e.def || (g.x - p.x) ** 2 + (g.z - p.z) ** 2 > 1) continue;
+      s.turn = lerpAngle(0, g.yaw - e.yaw, 1);
+      s.stone = 0.4;
+      break;
+    }
+    s.seen = this.frame;
+    this.slots.set(e, s);
+    return s;
+  }
+
+  private dropSlot(e: Enemy, s: Slot, keepRow: boolean): void {
+    if (!keepRow) this.rows.release(s.row);
+    this.slots.delete(e);
+    this.spareSlots.push(s);
+  }
+
+  /** 受擊：機體累積受傷到一定程度就掉一片離命中點最近的外甲（純視覺）。 */
+  hurt(e: Enemy, point: Readonly<Vec3Like>, hullDamage: number): void {
+    const s = this.slots.get(e);
+    const kind = this.kinds.get(e.def.id);
+    if (!s || !kind || !(hullDamage > 0)) return;
+    s.hurt += hullDamage;
     const st = this.style;
+    if (s.shedCount >= st.shedMax || s.hurt < st.shedDamage * e.def.defense.hull) return;
+    s.hurt = 0;
+    const p = e.loco.position;
+    const c = Math.cos(e.yaw);
+    const n = Math.sin(e.yaw);
+    const k = 1 / Math.max(0.1, e.sizeScale);
+    const dx = (point.x - p.x) * k;
+    const dy = (point.y - p.y) * k;
+    const dz = (point.z - p.z) * k;
+    // 世界 → 本地（只有水平轉向）。
+    const lx = dx * c - dz * n;
+    const lz = dx * n + dz * c;
+    let best = -1;
+    let bestD = Infinity;
+    const plates = kind.near.plates;
+    for (let i = 0; i < plates.length; i++) {
+      const q = plates[i]!;
+      if (s.shed & (1 << (q.key - 1))) continue;
+      const d = (q.center[0] - lx) ** 2 + (q.center[1] - dy) ** 2 + (q.center[2] - lz) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best < 0) return;
+    s.shedCount++;
+    this.stats.shed++;
+    this.dropPlate(kind, best, e.sizeScale, p.x, p.y, p.z, c, n, this.floorOf(e));
+    s.shed |= 1 << (plates[best]!.key - 1);
+  }
+
+  private floorOf(e: Enemy): number {
+    return e.loco instanceof FlyingLocomotion ? e.loco.floorY : e.loco.position.y;
+  }
+
+  /** 一片外甲從身上飛出來。 */
+  private dropPlate(kind: Kind, i: number, scale: number, x: number, y: number, z: number, c: number, n: number, floor: number): void {
+    const q = kind.near.plates[i]!;
+    const h = this.allocChunk();
+    const r = this.rng;
+    const [lx, lz] = [q.center[0] * scale, q.center[2] * scale];
+    const ox = lx * c + lz * n;
+    const oz = -lx * n + lz * c;
+    const l = Math.hypot(ox, oz) || 1;
+    h.px = x + ox;
+    h.py = y + q.center[1] * scale;
+    h.pz = z + oz;
+    const v = r.range(1.6, 3.2);
+    h.vx = (ox / l) * v + r.range(-0.6, 0.6);
+    h.vz = (oz / l) * v + r.range(-0.6, 0.6);
+    h.vy = r.range(1.2, 3);
+    this.spin(h, 9);
+    h.size = Math.min(0.5, 0.1 + q.size * 0.55) * scale;
+    h.life = r.range(1.6, 2.4);
+    h.floor = floor;
+    h.shard = true;
+    h.mat = WARDEN_MAT.plate;
+    h.rough = 175;
+    this.colorOf(h, q.color);
+  }
+
+  private spin(h: Chunk, k: number): void {
+    const r = this.rng;
+    h.ax = r.range(0, 6);
+    h.ay = r.range(0, 6);
+    h.az = r.range(0, 6);
+    h.wx = r.range(-k, k);
+    h.wy = r.range(-k, k);
+    h.wz = r.range(-k, k);
+    h.age = 0;
+  }
+
+  private colorOf(h: Chunk, hex: number): void {
+    _tint.setHex(hex);
+    h.r = Math.sqrt(Math.min(1, _tint.r)) * 255;
+    h.g = Math.sqrt(Math.min(1, _tint.g)) * 255;
+    h.b = Math.sqrt(Math.min(1, _tint.b)) * 255;
+  }
+
+  /** 死亡：骨頭各自落地（面具裂成兩半往兩邊倒），剩下的外甲脫落，加上碎石。 */
+  shatter(e: Enemy): void {
+    const kind = this.kinds.get(e.def.id);
+    if (!kind) return;
+    const st = this.style;
+    const r = this.rng;
     const def = e.def;
     const m = def.movement;
     const p = e.loco.position;
     const flying = e.loco instanceof FlyingLocomotion;
-    const floor = flying ? (e.loco as FlyingLocomotion).floorY : p.y;
-    const baseY = flying ? p.y - m.radius : p.y;
-    const h = flying ? Math.max(0.4, m.radius * 2) : m.height;
-    const n = Math.max(0, Math.round(st.debrisBase + st.debrisPerMeter * h));
-    const glowN = Math.max(0, Math.round(st.debrisGlow));
-    const rng = e.rng;
-    for (let i = 0; i < n + glowN; i++) {
-      const c = this.allocChunk();
-      if (!c) break;
-      const glow = i >= n;
-      const ang = rng.range(0, Math.PI * 2);
-      const rr = m.radius * Math.sqrt(rng.float());
-      c.px = p.x + Math.cos(ang) * rr;
-      c.pz = p.z + Math.sin(ang) * rr;
-      c.py = baseY + rng.range(0.15, 0.95) * h;
-      const sp = st.debrisSpeed * rng.range(0.5, 1.2);
-      c.vx = Math.cos(ang) * sp + e.loco.velocity.x * 0.5;
-      c.vz = Math.sin(ang) * sp + e.loco.velocity.z * 0.5;
-      c.vy = rng.range(0.4, 1.1) * sp;
-      c.ax = rng.range(0, 6);
-      c.ay = rng.range(0, 6);
-      c.az = rng.range(0, 6);
-      c.wx = rng.range(-14, 14);
-      c.wy = rng.range(-14, 14);
-      c.wz = rng.range(-14, 14);
-      c.size = Math.max(0.05, h * rng.range(0.06, 0.16) * (glow ? 0.7 : 1));
-      c.age = 0;
-      c.life = st.debrisLife * rng.range(0.75, 1.25);
-      c.floor = floor;
-      c.glow = glow;
-      if (glow) {
-        const col = i % 2 === 0 ? def.visual.glowColor : def.visual.weakColor;
-        c.color.setHex(col).multiplyScalar(calibratedGlow(col, st.glowIntensity));
-      } else c.color.setHex(rng.float() < 0.65 ? def.visual.bodyColor : def.visual.trimColor);
-    }
+    const floor = this.floorOf(e);
+    const scale = e.sizeScale;
+    const c = Math.cos(e.yaw);
+    const n = Math.sin(e.yaw);
     this.stats.shattered++;
-  }
-
-  private allocChunk(): Chunk | null {
-    if (this.chunkCount >= this.chunks.length) {
-      // 滿了：回收最舊的（陣列前段）。
-      const old = this.chunks.shift()!;
-      this.chunks.push(old);
-      this.chunkCount = this.chunks.length;
-      this.stats.debris++;
-      return old;
+    const s = this.slotOf(e);
+    if (s) {
+      // 殘骸滿了：最舊的提早收掉。
+      if (this.corpseCount >= this.corpses.length) this.endCorpse(0);
+      const k = this.corpses[this.corpseCount++]!;
+      k.kind = kind;
+      k.row = s.row;
+      k.age = 0;
+      k.x = p.x;
+      k.y = p.y;
+      k.z = p.z;
+      k.scale = scale;
+      k.floor = (floor - p.y) / Math.max(0.1, scale);
+      k.level = Math.max(0, s.level);
+      k.root.setFromEuler(_e.set(0, e.yaw, 0, 'YXZ'));
+      const plates = kind.near.plates;
+      let shed = 0;
+      for (let i = 0; i < plates.length; i++) {
+        const bit = 1 << (plates[i]!.key - 1);
+        if (s.shed & bit) continue;
+        // 一半脫落成碎片，其他跟著機體倒下。
+        if (shed < 7 && r.float() < 0.55) {
+          this.dropPlate(kind, i, scale, p.x, p.y, p.z, c, n, floor);
+          s.shed |= bit;
+          shed++;
+        }
+      }
+      this.rows.wear(k.row, s.shed, 1, Math.min(3, e.elite?.affixes.length ?? 0), 0);
+      this.rows.state(k.row, 0, 0, 0, 0);
+      this.rows.cloth(k.row, 0, 0, 0, 0.5);
+      this.startCorpse(k, e.loco.velocity, c, n);
+      this.dropSlot(e, s, true);
     }
+    const h = flying ? Math.max(0.4, m.radius * 2) : m.height;
+    const baseY = flying ? p.y - m.radius : p.y;
+    const rocks = Math.max(0, Math.round(st.debrisBase + st.debrisPerMeter * h));
+    const glows = Math.max(0, Math.round(st.debrisGlow));
+    for (let i = 0; i < rocks + glows; i++) {
+      const q = this.allocChunk();
+      const glow = i >= rocks;
+      const ang = r.range(0, Math.PI * 2);
+      const rr = m.radius * Math.sqrt(r.float());
+      q.px = p.x + Math.cos(ang) * rr;
+      q.pz = p.z + Math.sin(ang) * rr;
+      q.py = baseY + r.range(0.15, 0.95) * h;
+      const sp = st.debrisSpeed * r.range(0.4, 1.1);
+      q.vx = Math.cos(ang) * sp + e.loco.velocity.x * 0.5;
+      q.vz = Math.sin(ang) * sp + e.loco.velocity.z * 0.5;
+      q.vy = r.range(0.4, 1.1) * sp;
+      this.spin(q, 12);
+      q.size = Math.max(0.05, h * r.range(0.05, 0.12) * (glow ? 0.5 : 1));
+      q.life = st.debrisLife * r.range(0.75, 1.25);
+      q.floor = floor;
+      q.shard = false;
+      q.mat = glow ? (i % 2 ? WARDEN_MAT.weak : WARDEN_MAT.eye) : r.float() < 0.5 ? WARDEN_MAT.plate : WARDEN_MAT.lit;
+      q.rough = 200;
+      this.colorOf(q, q.mat === WARDEN_MAT.plate ? (def.visual.plateColor ?? def.visual.trimColor) : def.visual.bodyColor);
+    }
+  }
+
+  private startCorpse(k: Corpse, vel: Readonly<Vec3Like>, c: number, n: number): void {
+    const r = this.rng;
+    const st = this.style;
+    const d = this.rows.data;
+    const b = k.bones;
+    // 世界速度 → 本地。
+    const vx = (vel.x * c - vel.z * n) * 0.5;
+    const vz = (vel.x * n + vel.z * c) * 0.5;
+    for (let i = 0; i < BONE_COUNT; i++) {
+      if (!k.kind.used[i]) continue;
+      const o = (k.row * 40 + i * 2) * 4;
+      const g = k.kind.near.bones[i]!.center;
+      _q.set(d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!);
+      _v.set(g[0], g[1], g[2]).applyQuaternion(_q);
+      const j = i * 13;
+      b[j] = _v.x + d[o + 4]!;
+      b[j + 1] = _v.y + d[o + 5]!;
+      b[j + 2] = _v.z + d[o + 6]!;
+      const l = Math.hypot(b[j]!, b[j + 2]!) || 1;
+      const big = i <= B.bob;
+      const mask = i === B.maskL || i === B.maskR;
+      const sp = st.collapseSpeed * (big ? 0.15 : mask ? 1.3 : r.range(0.6, 1.3));
+      const side = i === B.maskL ? -1 : i === B.maskR ? 1 : 0;
+      b[j + 3] = vx + (b[j]! / l) * sp + side * 1.1;
+      b[j + 4] = big ? 0.3 : mask ? 2.2 : r.range(0.4, 1.6);
+      b[j + 5] = vz + (b[j + 2]! / l) * sp - (mask ? 1.4 : 0);
+      b[j + 6] = _q.x;
+      b[j + 7] = _q.y;
+      b[j + 8] = _q.z;
+      b[j + 9] = _q.w;
+      const w = big ? 1.5 : mask ? 5 : 3.2;
+      b[j + 10] = r.range(-w, w);
+      b[j + 11] = r.range(-w, w) * 0.4;
+      b[j + 12] = mask ? side * 4 : r.range(-w, w);
+    }
+  }
+
+  private endCorpse(i: number): void {
+    const k = this.corpses[i]!;
+    this.rows.release(k.row);
+    const last = --this.corpseCount;
+    this.corpses[i] = this.corpses[last]!;
+    this.corpses[last] = k;
+  }
+
+  /** 倒塌：每根骨頭一塊剛體（重力、落地反彈、摩擦），最後抖動消失。 */
+  private stepCorpses(dt: number): void {
+    const st = this.style;
+    for (let i = this.corpseCount - 1; i >= 0; i--) {
+      const k = this.corpses[i]!;
+      k.age += dt;
+      if (k.age >= st.corpseLife) {
+        this.endCorpse(i);
+        continue;
+      }
+      const b = k.bones;
+      for (let a = 0; a < BONE_COUNT; a++) {
+        if (!k.kind.used[a]) continue;
+        const j = a * 13;
+        const g = k.kind.near.bones[a]!;
+        b[j + 4] = b[j + 4]! - 13 * dt;
+        b[j] = b[j]! + b[j + 3]! * dt;
+        b[j + 1] = b[j + 1]! + b[j + 4]! * dt;
+        b[j + 2] = b[j + 2]! + b[j + 5]! * dt;
+        const rest = k.floor + g.radius * 0.55;
+        if (b[j + 1]! < rest) {
+          b[j + 1] = rest;
+          if (b[j + 4]! < 0) b[j + 4] = b[j + 4]! < -1.2 ? -b[j + 4]! * 0.22 : 0;
+          const f = Math.exp(-dt * 9);
+          b[j + 3] = b[j + 3]! * f;
+          b[j + 5] = b[j + 5]! * f;
+          b[j + 10] = b[j + 10]! * f;
+          b[j + 11] = b[j + 11]! * f;
+          b[j + 12] = b[j + 12]! * f;
+        }
+        const wx = b[j + 10]!;
+        const wy = b[j + 11]!;
+        const wz = b[j + 12]!;
+        const w = Math.hypot(wx, wy, wz);
+        _q.set(b[j + 6]!, b[j + 7]!, b[j + 8]!, b[j + 9]!);
+        if (w > 1e-3) {
+          _v.set(wx / w, wy / w, wz / w);
+          _q.premultiply(_q2.setFromAxisAngle(_v, w * dt)).normalize();
+          b[j + 6] = _q.x;
+          b[j + 7] = _q.y;
+          b[j + 8] = _q.z;
+          b[j + 9] = _q.w;
+        }
+        _v.set(g.center[0], g.center[1], g.center[2]).applyQuaternion(_q);
+        this.rows.bone(k.row, a, _q.x, _q.y, _q.z, _q.w, b[j]! - _v.x, b[j + 1]! - _v.y, b[j + 2]! - _v.z, 1);
+      }
+      // 死亡的一瞬間閃白，很快退掉。
+      _tint.setHex(st.flashColor);
+      this.rows.tint(k.row, _tint.r, _tint.g, _tint.b, Math.max(0, 0.8 - k.age * 8));
+      const fade = 1 - Math.max(0, (k.age - st.corpseFadeAt) / Math.max(0.05, st.corpseLife - st.corpseFadeAt));
+      _m.compose(_v.set(k.x, k.y, k.z), k.root, _s.set(k.scale, k.scale, k.scale));
+      this.put(k.kind, k.level, k.row, Math.min(0.998, fade));
+    }
+  }
+
+  private allocChunk(): Chunk {
     this.stats.debris++;
-    return this.chunks[this.chunkCount++]!;
+    if (this.chunkCount < this.chunks.length) return this.chunks[this.chunkCount++]!;
+    // 滿了：重複使用最接近消失的。
+    let old = this.chunks[0]!;
+    for (const c of this.chunks) if (c.life - c.age < old.life - old.age) old = c;
+    return old;
   }
 
-  /** 存活中的碎片數。 */
+  /** 存活中的碎片數（碎石、外甲碎片與倒塌中的殘骸）。 */
   get debrisCount(): number {
-    return this.chunkCount;
+    return this.chunkCount + this.corpseCount;
   }
 
-  /** 立刻清掉所有碎片（特效展示台重播時）。 */
+  /** 立刻清掉所有碎片與殘骸（特效展示台重播時、離開關卡時）。 */
   clearDebris(): void {
     this.chunkCount = 0;
+    while (this.corpseCount > 0) this.endCorpse(this.corpseCount - 1);
+  }
+
+  /** 生成中的石像（EncounterSystem 的預警每個畫面呼叫）：progress 0–1；只有外觀，生成前打不到。 */
+  rise(def: EnemyDef, pos: Readonly<Vec3Like>, progress: number, tier: number): void {
+    let r = this.rising[this.risingCount];
+    if (!r) this.rising.push((r = { def, x: 0, y: 0, z: 0, progress: 0, tier: 0, yaw: 0 }));
+    this.risingCount++;
+    r.def = def;
+    r.x = pos.x;
+    r.y = pos.y;
+    r.z = pos.z;
+    r.progress = progress;
+    r.tier = tier;
+  }
+
+  // ── 畫面 ─────────────────────────────────────────────
+
+  /** 目前的矩陣 _m 放進一級細節。 */
+  private put(kind: Kind, level: number, row: number, fade: number): void {
+    const l = kind.levels[level]!;
+    if (l.count >= this.capacityPerKind) return;
+    const i = l.count++;
+    _m.toArray(l.mesh.instanceMatrix.array, i * 16);
+    const a = l.rows.array as Float32Array;
+    a[i * 2] = row;
+    a[i * 2 + 1] = fade;
+  }
+
+  /** 依距離選細節，切換時兩級同時畫、以互補的抖動交接。 */
+  private place(kind: Kind, s: Slot, dist: number, dt: number): void {
+    const d = this.detail;
+    let level = s.level;
+    // 遲滯：離開目前這一級要多走 1 m。
+    const mid = d.mid + (level === 0 ? 1 : 0);
+    const far = d.far + (level >= 0 && level <= 1 ? 1.5 : 0);
+    const want = dist < mid ? 0 : dist < far ? 1 : 2;
+    if (level < 0) {
+      s.level = level = want;
+      s.fade = 1;
+    } else if (want !== level && s.fade >= 1) {
+      s.prev = level;
+      s.level = level = want;
+      s.fade = 0;
+    }
+    if (s.fade < 1) {
+      s.fade = Math.min(1, s.fade + dt / Math.max(0.01, this.style.lodFade));
+      if (s.fade < 1) {
+        this.put(kind, s.prev, s.row, -Math.max(0.001, s.fade));
+        this.put(kind, level, s.row, s.fade);
+        return;
+      }
+    }
+    this.put(kind, level, s.row, 1);
+  }
+
+  /** 寫一根骨頭：父骨頭 ∘（繞樞紐點旋轉 + 位移）。 */
+  private bone(kind: Kind, row: number, b: number, parent: number, rx: number, ry: number, rz: number, dx: number, dy: number, dz: number, scale = 1): void {
+    if (!kind.used[b] && b !== B.bob && b !== B.head) return;
+    const px = kind.pivots[b * 3]!;
+    const py = kind.pivots[b * 3 + 1]!;
+    const pz = kind.pivots[b * 3 + 2]!;
+    if (rx === 0 && ry === 0 && rz === 0) _q.identity();
+    else _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
+    _v.set(-px * scale, -py * scale, -pz * scale).applyQuaternion(_q);
+    let x = _v.x + px + dx;
+    let y = _v.y + py + dy;
+    let z = _v.z + pz + dz;
+    if (parent !== NO_PARENT) {
+      const o = parent * 7;
+      _q2.set(pose[o]!, pose[o + 1]!, pose[o + 2]!, pose[o + 3]!);
+      _v.set(x, y, z).applyQuaternion(_q2);
+      x = _v.x + pose[o + 4]!;
+      y = _v.y + pose[o + 5]!;
+      z = _v.z + pose[o + 6]!;
+      _q.premultiply(_q2);
+    }
+    const o = b * 7;
+    pose[o] = _q.x;
+    pose[o + 1] = _q.y;
+    pose[o + 2] = _q.z;
+    pose[o + 3] = _q.w;
+    pose[o + 4] = x;
+    pose[o + 5] = y;
+    pose[o + 6] = z;
+    if (kind.used[b]) this.rows.bone(row, b, _q.x, _q.y, _q.z, _q.w, x, y, z, scale);
   }
 
   /** 畫面更新：依敵人的插值位置與動畫寫入實例。 */
@@ -500,130 +1048,94 @@ export class EnemyVisuals {
     if (this.warmup) return;
     const dt = Number.isFinite(this.lastTime) ? Math.min(0.1, Math.max(0, time - this.lastTime)) : 0;
     this.lastTime = time;
-    for (const kind of this.kinds.values()) kind.count = 0;
+    this.frame++;
     const st = this.style;
+    updateWardenUniforms(time, (this.glow.glowScale ?? 1) * this.detail.glow, st.glowIntensity, st.weakIntensity, this.detail.near !== 2);
+    for (const kind of this.kinds.values()) {
+      kind.count = 0;
+      kind.shields = 0;
+      for (const l of kind.levels) l.count = 0;
+    }
     let bubbles = 0;
     for (const e of enemies) {
-      if (e.life === 'dead') continue;
-      // 死亡：閃白 shatterDelay 秒後碎裂（本體不再畫）。
-      if (e.life === 'dying' && e.deadTime > st.shatterDelay) continue;
+      if (e.life !== 'alive') continue;
       const kind = this.kinds.get(e.def.id);
       if (!kind || kind.count >= this.capacityPerKind) continue;
-      const i = kind.count++;
+      const s = this.slotOf(e);
+      if (!s) continue;
+      s.seen = this.frame;
+      kind.count++;
       const lp = e.loco.previous;
       const p = e.loco.position;
       let x = lp.x + (p.x - lp.x) * alpha;
       let y = lp.y + (p.y - lp.y) * alpha;
       let z = lp.z + (p.z - lp.z) * alpha;
-      const yaw = lerpAngle(e.prevYaw, e.yaw, alpha);
-      const far = Math.hypot(camera.x - x, camera.z - z) > animLodDistance;
+      if (s.turn !== 0) s.turn = Math.abs(s.turn) < 0.01 ? 0 : s.turn * Math.exp(-dt * 12);
+      const yaw = lerpAngle(e.prevYaw, e.yaw, alpha) + s.turn;
+      const dist = Math.hypot(camera.x - x, camera.y - y, camera.z - z);
       const flying = e.loco instanceof FlyingLocomotion;
-      const speed = e.loco.horizontalSpeed;
-      const moving = Math.min(1, speed / Math.max(0.5, e.def.movement.speed));
-      const strideLen = st.strideLength * (e.def.movement.height / 1.85);
-      const phase = (e.stride / Math.max(0.1, strideLen)) * Math.PI * 2 + e.animPhase;
-      let bob = 0;
-      let pitch = 0;
-      const r = e.attacks;
-      const windup = r.phase === 'windup' ? r.windupProgress : 0;
-      const crouchKind = r.phase === 'windup' && (r.current?.kind === 'leap' || r.current?.kind === 'slam');
-      if (!far) {
-        if (flying) {
-          bob = (e.loco as FlyingLocomotion).dashing ? 0 : Math.sin(time * Math.PI * 2 * 0.7 + e.animPhase) * 0.18;
-          pitch = -moving * st.flyLeanDeg * (Math.PI / 180);
-        } else bob = Math.abs(Math.sin(phase)) * st.bobHeight * moving;
-        if (crouchKind) bob -= windup * st.windupCrouch * e.def.movement.height;
+      const pitch = this.animate(e, kind, s, time, dt, dist > animLodDistance, flying);
+      if (e.flash > 0 && dist <= animLodDistance) {
         // 受擊抖動。
-        if (e.flash > 0 && e.life === 'alive') {
-          const k = st.hitShake * e.flash;
-          x += Math.sin(time * 83 + e.animPhase) * k;
-          z += Math.cos(time * 71 + e.animPhase * 2) * k;
-          y += Math.sin(time * 97) * k * 0.5;
-        }
+        const k = st.hitShake * e.flash;
+        x += Math.sin(time * 83 + e.animPhase) * k;
+        z += Math.cos(time * 71 + e.animPhase * 2) * k;
+        y += Math.sin(time * 97) * k * 0.5;
       }
       // 本體矩陣：T(pos) · Ry(yaw) · Rx(pitch) · S(scale)；精英與分裂子體的體型倍率（M3-03，Enemy.sizeScale）。
-      _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ'));
       const ks = e.sizeScale;
-      _a.compose(_v.set(x, y, z), _q, _s.set(ks, ks, ks));
-      // 顏色：閃光、凍結染色。
-      const flash = e.life === 'dying' ? 1 : e.flash;
-      const frozen = e.frozen;
-      // 發光亮度：預警時變亮；自爆（蟎雷）的預警閃爍越來越快；受擊時閃一下。
-      let glowK = 1 + windup * st.windupGlow + flash * 0.6;
-      if (r.phase === 'windup' && r.current?.selfDestruct) {
-        const hz = 4 + 14 * windup;
-        // 減少閃光：不閃，改成越接近引爆越亮。
-        glowK = FX_LOOK_UNIFORMS.uFlicker.value < 1 || Math.sin(time * Math.PI * 2 * hz) > 0 ? 1.8 + windup : 0.35;
-      }
-      const shieldUp = e.shieldUp;
-      const shieldK = 1 + e.shieldFlash * st.shieldFlash;
-      for (const g of kind.groups) {
-        let rx = 0;
-        let ry = 0;
-        let rz = 0;
-        let dy = 0;
-        const legSign = LEG_SIGN[g.anim];
-        if (!far && e.life === 'alive') {
-          if (legSign !== undefined) rx = legSign * Math.sin(phase) * st.legSwingDeg * (Math.PI / 180) * moving;
-          else {
-            switch (g.anim) {
-              case 'bob':
-              case 'head':
-                dy = bob;
-                break;
-              case 'spin':
-                ry = time * st.spinSpeed;
-                dy = bob;
-                break;
-              case 'wheel':
-                rx = -e.stride / g.wheelRadius;
-                break;
-              case 'flapL':
-              case 'flapR':
-                rz = (g.anim === 'flapL' ? 1 : -1) * Math.sin(time * Math.PI * 2 * st.flapHz + e.animPhase) * st.flapDeg * (Math.PI / 180);
-                dy = bob;
-                break;
-            }
-          }
-        } else if (g.anim === 'bob' || g.anim === 'head' || g.anim === 'spin' || g.anim === 'flapL' || g.anim === 'flapR') dy = bob;
-        // 群組矩陣：本體 · T(pivot + dy) · R(rx, ry, rz)
-        _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
-        const gs = g.material === 'shield' && !shieldUp ? 0.0001 : 1;
-        _b.compose(_v.set(g.pivot.x, g.pivot.y + dy, g.pivot.z), _q, _s.set(gs, gs, gs));
-        _m.multiplyMatrices(_a, _b);
-        g.mesh.setMatrixAt(i, _m);
-        if (g.material === 'body' || g.material === 'trim') {
-          _c.copy(g.baseColor);
-          if (frozen) _c.lerp(_tint.setHex(st.frozenTint), st.tintStrength);
-          if (flash > 0) _c.lerp(_tint.setHex(st.flashColor), Math.min(1, flash));
-        } else if (g.material === 'shield') _c.setScalar(shieldK);
-        else _c.setScalar(glowK);
-        g.mesh.setColorAt(i, _c);
+      _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ'));
+      _m.compose(_v.set(x, y, z), _q, _s.set(ks, ks, ks));
+      this.place(kind, s, dist, dt);
+      // 正面能量盾：放下時收進門縫，舉起時往兩側展開。
+      if (kind.shield) {
+        s.shield = approach(s.shield, e.shieldUp ? 1 : 0, dt / 0.22);
+        if (s.shield > 0.01) {
+          const i = kind.shields++;
+          _v.copy(kind.shieldAt).applyMatrix4(_m);
+          _s.set(ks * s.shield, ks, ks);
+          _m.compose(_v, _q, _s);
+          kind.shield.setMatrixAt(i, _m);
+          kind.shield.setColorAt(i, _tint.setScalar(1 + e.shieldFlash * st.shieldFlash));
+        }
       }
       // 護盾泡泡（被織網者保護中）。
-      if (e.warded && e.life === 'alive' && bubbles < this.bubbleCapacity) {
+      if (e.warded && bubbles < this.bubbleCapacity) {
         const m = e.def.movement;
         const rad = Math.max(m.radius * 1.5, (flying ? m.radius * 2 : m.height) * 0.62) * st.bubbleScale;
-        const cy = flying ? y : y + m.centerY;
-        _m.makeScale(rad, rad, rad).setPosition(x, cy, z);
+        _m.makeScale(rad, rad, rad).setPosition(x, flying ? y : y + m.centerY, z);
         this.bubbles.setMatrixAt(bubbles++, _m);
       }
     }
+    // 離開的敵人（清除、離開關卡）歸還。
+    if (this.slots.size > 0) for (const [e, s] of this.slots) if (s.seen !== this.frame) this.dropSlot(e, s, false);
+    this.stepCorpses(dt);
+    const ghosts = this.renderRising(camera);
+    this.renderDebris(dt);
+    let any = this.corpseCount + ghosts > 0;
     for (const kind of this.kinds.values()) {
-      for (const g of kind.groups) {
-        g.mesh.count = kind.count;
-        g.mesh.visible = kind.count > 0;
-        if (kind.count > 0) {
-          g.mesh.instanceMatrix.clearUpdateRanges();
-          g.mesh.instanceMatrix.addUpdateRange(0, kind.count * 16);
-          g.mesh.instanceMatrix.needsUpdate = true;
-          const ic = g.mesh.instanceColor!;
-          ic.clearUpdateRanges();
-          ic.addUpdateRange(0, kind.count * 3);
-          ic.needsUpdate = true;
+      any ||= kind.count > 0;
+      for (const l of kind.levels) {
+        l.mesh.count = l.count;
+        l.mesh.visible = l.count > 0;
+        if (l.count > 0) {
+          flush(l.mesh.instanceMatrix, l.count);
+          flush(l.rows, l.count);
+        }
+      }
+      if (kind.shield) {
+        kind.shield.count = kind.shields;
+        kind.shield.visible = kind.shields > 0;
+        if (kind.shields > 0) {
+          flush(kind.shield.instanceMatrix, kind.shields);
+          flush(kind.shield.instanceColor!, kind.shields);
         }
       }
     }
+    if (any) this.rows.upload();
+    // 生成預警借用的列用完就還。
+    for (const r of this.risingRows) this.rows.release(r);
+    this.risingRows.length = 0;
     this.bubbles.count = bubbles;
     this.bubbles.visible = bubbles > 0;
     this.bubbleMaterial.uniforms.uTime!.value = time;
@@ -633,16 +1145,142 @@ export class EnemyVisuals {
       m.uniforms.uOpacity!.value = st.shieldOpacity;
       m.uniforms.uTime!.value = time;
     }
-    this.renderDebris(dt);
+  }
+
+  /** 一隻敵人的骨頭與狀態；回傳前傾角度（飛行）。 */
+  private animate(e: Enemy, kind: Kind, s: Slot, time: number, dt: number, far: boolean, flying: boolean): number {
+    const st = this.style;
+    const row = s.row;
+    const def = e.def;
+    const r = e.attacks;
+    const windup = r.phase === 'windup' ? r.windupProgress : 0;
+    const alert = e.perception.detected || windup > 0;
+    const calm = 1 - s.crown;
+    s.eye = approach(s.eye, alert ? 1 : 0, dt / (alert ? st.eyeOpenTime : 0.6));
+    s.crown = approach(s.crown, alert ? 1 : 0, dt / (alert ? st.crownTime : 0.9));
+    // ── 骨頭（遠處只寫一次靜態姿勢）
+    let pitch = 0;
+    if (!far || !s.still) {
+      const speed = e.loco.horizontalSpeed;
+      const moving = far ? 0 : Math.min(1, speed / Math.max(0.5, def.movement.speed));
+      const strideLen = st.strideLength * (def.movement.height / 1.85);
+      const phase = (e.stride / Math.max(0.1, strideLen)) * Math.PI * 2 + e.animPhase;
+      let bob = 0;
+      let lean = 0;
+      if (!far) {
+        if (flying) {
+          bob = (e.loco as FlyingLocomotion).dashing ? 0 : Math.sin(time * Math.PI * 2 * 0.7 + e.animPhase) * 0.18;
+          pitch = -moving * st.flyLeanDeg * DEG;
+        } else {
+          bob = Math.abs(Math.sin(phase)) * st.bobHeight * moving;
+          // 站著時緩慢的呼吸。
+          lean = Math.sin(time * 1.3 + e.animPhase) * 0.012 * (1 - moving);
+        }
+        const kind2 = r.phase === 'windup' ? r.current?.kind : undefined;
+        if (kind2 === 'leap' || kind2 === 'slam') {
+          bob -= windup * st.windupCrouch * def.movement.height;
+          lean -= windup * 0.1;
+        }
+      }
+      const open = s.crown * s.crown * (3 - 2 * s.crown);
+      const bow = -calm * st.headBowDeg * DEG;
+      const rest = def.visual.crownRest ?? 0.82;
+      const swing = Math.sin(phase) * st.legSwingDeg * DEG * moving;
+      this.bone(kind, row, B.none, NO_PARENT, 0, 0, 0, 0, 0, 0);
+      for (let b = B.legFL; b <= B.legBR; b++) this.bone(kind, row, b, NO_PARENT, LEG_SIGN[b]! * swing, 0, 0, 0, 0, 0);
+      this.bone(kind, row, B.wheel, NO_PARENT, -e.stride / kind.wheelRadius, 0, 0, 0, 0, 0);
+      this.bone(kind, row, B.bob, NO_PARENT, lean, 0, 0, 0, bob, 0);
+      this.bone(kind, row, B.head, B.bob, bow, 0, 0, 0, 0, 0);
+      this.bone(kind, row, B.maskL, B.head, 0, 0, 0, 0, 0, 0);
+      this.bone(kind, row, B.maskR, B.head, 0, 0, 0, 0, 0, 0);
+      this.bone(kind, row, B.crown, kind.crownOnHead ? B.head : B.bob, (1 - open) * -(def.visual.crownFold ?? 26) * DEG, 0, 0, 0, 0, 0, rest + (1 - rest) * open);
+      const flap = far ? 0 : Math.sin(time * Math.PI * 2 * st.flapHz + e.animPhase) * st.flapDeg * DEG;
+      this.bone(kind, row, B.flapL, B.bob, 0, 0, flap, 0, 0, 0);
+      this.bone(kind, row, B.flapR, B.bob, 0, 0, -flap, 0, 0, 0);
+      this.bone(kind, row, B.spin, B.bob, 0, far ? 0 : time * st.spinSpeed, 0, 0, 0, 0);
+      const arm = (windup * (def.visual.armRaise ?? 0) - calm * st.armDroopDeg) * DEG;
+      const sway = flying && !far ? Math.sin(time * 1.7 + e.animPhase) * 0.06 : 0;
+      const spread = def.visual.armRaise ? windup * 0.5 : 0;
+      this.bone(kind, row, B.armL, B.bob, arm + sway, 0, -spread, 0, 0, 0);
+      this.bone(kind, row, B.armR, B.bob, arm - sway, 0, spread, 0, 0, 0);
+      this.bone(kind, row, B.tail, B.bob, far ? 0 : Math.sin(time * 2.1 + e.animPhase) * 0.08 + windup * 0.3, 0, 0, 0, 0, 0);
+      s.still = far;
+    }
+    // ── 狀態
+    const flash = e.flash;
+    // 發光亮度：預警時變亮；自爆（蟎雷）的預警閃爍越來越快；受擊時閃一下。
+    let glowK = 1 + windup * st.windupGlow + flash * 0.6;
+    if (r.phase === 'windup' && r.current?.selfDestruct) {
+      const hz = 4 + 14 * windup;
+      // 減少閃光：不閃，改成越接近引爆越亮。
+      glowK = FX_LOOK_UNIFORMS.uFlicker.value < 1 || Math.sin(time * Math.PI * 2 * hz) > 0 ? 1.8 + windup : 0.35;
+    }
+    this.rows.state(row, glowK, s.eye, windup, flash * st.plateShake);
+    if (e.frozen) {
+      _tint.setHex(st.frozenTint);
+      this.rows.tint(row, _tint.r, _tint.g, _tint.b, st.tintStrength);
+    } else {
+      _tint.setHex(st.flashColor);
+      this.rows.tint(row, _tint.r, _tint.g, _tint.b, Math.min(1, flash) * 0.8);
+    }
+    const hp = e.hull / Math.max(1, e.maxHull);
+    this.rows.wear(row, s.shed, hp < st.lowHealth ? Math.min(1, 0.45 + (1 - hp / st.lowHealth) * 0.55) : 0, Math.min(3, e.elite?.affixes.length ?? 0), s.stone);
+    if (s.stone > 0) s.stone = Math.max(0, s.stone - dt * 1.6);
+    // 布往移動的反方向飄（本地座標）。
+    const vel = e.loco.velocity;
+    const c = Math.cos(e.yaw);
+    const n = Math.sin(e.yaw);
+    this.rows.cloth(row, vel.x * c - vel.z * n, flying ? vel.y : 0, vel.x * n + vel.z * c, e.frozen ? 1 : 0);
+    return pitch;
+  }
+
+  private readonly risingRows: number[] = [];
+  /** 上一個畫面的石像（和 rising 交換使用）。 */
+  private risen: Rising[] = [];
+  private risenCount = 0;
+
+  /** 生成中：地面敵人從石板升起，飛行敵人從傳送環落下；還是石頭的顏色，眼縫沒亮。 */
+  private renderRising(camera: Readonly<Vec3Like>): number {
+    const n = this.risingCount;
+    const now = this.rising;
+    this.rising = this.risen;
+    this.risen = now;
+    this.risingCount = 0;
+    this.risenCount = n;
+    let drawn = 0;
+    for (let i = 0; i < n; i++) {
+      const r = now[i]!;
+      // 面向玩家站起來。
+      r.yaw = Math.atan2(r.x - camera.x, r.z - camera.z);
+      const kind = this.kinds.get(r.def.id);
+      // 前 35% 只有地面的字形，之後才升起。
+      const t = Math.min(1, Math.max(0, (r.progress - 0.35) / 0.65));
+      if (!kind || t <= 0 || this.rows.available === 0) continue;
+      const k = 1 - (1 - t) ** 3;
+      const row = this.rows.alloc();
+      this.risingRows.push(row);
+      this.rows.neutral(row);
+      this.rows.state(row, 0, 0, 0, 0);
+      this.rows.wear(row, 0, 0, r.tier, 1 - Math.max(0, (t - 0.8) / 0.2) * 0.6);
+      const flying = r.def.locomotion === 'flying';
+      const h = r.def.movement.height;
+      const y = flying ? r.y + (1 - k) * DESCEND_HEIGHT : r.y - (1 - k) * (h + 0.1);
+      _q.setFromEuler(_e.set(0, r.yaw, 0, 'YXZ'));
+      _m.compose(_v.set(r.x, y, r.z), _q, _s.set(1, 1, 1));
+      const d = Math.hypot(camera.x - r.x, camera.y - r.y, camera.z - r.z);
+      this.put(kind, d < this.detail.mid ? 0 : d < this.detail.far ? 1 : 2, row, flying ? Math.min(0.998, t * 2) : 1);
+      drawn++;
+    }
+    return drawn;
   }
 
   /** 碎片：重力、地面彈跳、旋轉；最後 30% 的壽命縮小。 */
   private renderDebris(dt: number): void {
     const st = this.style;
-    let nl = 0;
-    let ng = 0;
-    const capGlow = this.debrisGlow.instanceMatrix.count;
+    let nr = 0;
+    let ns = 0;
     let w = 0;
+    const capS = this.debrisShard.instanceMatrix.count;
     for (let i = 0; i < this.chunkCount; i++) {
       const c = this.chunks[i]!;
       c.age += dt;
@@ -660,47 +1298,53 @@ export class EnemyVisuals {
       c.ax += c.wx * dt;
       c.ay += c.wy * dt;
       c.az += c.wz * dt;
-      const half = c.size / 2;
+      const half = c.size * (c.shard ? 0.12 : 0.4);
       if (c.py - half < c.floor) {
         c.py = c.floor + half;
         if (c.vy < 0) c.vy = -c.vy * st.debrisBounce;
         c.vx *= 0.6;
         c.vz *= 0.6;
-        c.wx *= 0.6;
-        c.wy *= 0.6;
-        c.wz *= 0.6;
+        c.wx *= 0.5;
+        c.wy *= 0.5;
+        c.wz *= 0.5;
+        // 薄片落地後躺平。
+        if (c.shard) {
+          c.ax += (Math.round(c.ax / Math.PI) * Math.PI - c.ax) * 0.4;
+          c.az += (Math.round(c.az / Math.PI) * Math.PI - c.az) * 0.4;
+        }
       }
       const t = c.age / c.life;
       const s = c.size * (t > 0.7 ? Math.max(0.01, 1 - (t - 0.7) / 0.3) : 1);
-      _q.setFromEuler(_e.set(c.ax, c.ay, c.az));
+      const mesh = c.shard ? this.debrisShard : this.debrisRock;
+      if (c.shard && ns >= capS) continue;
+      const j = c.shard ? ns++ : nr++;
+      _q.setFromEuler(_e.set(c.ax, c.ay, c.az, 'XYZ'));
       _m.compose(_v.set(c.px, c.py, c.pz), _q, _s.set(s, s, s));
-      if (c.glow) {
-        if (ng < capGlow) {
-          this.debrisGlow.setMatrixAt(ng, _m);
-          this.debrisGlow.setColorAt(ng, c.color);
-          ng++;
-        }
-      } else {
-        this.debrisLit.setMatrixAt(nl, _m);
-        this.debrisLit.setColorAt(nl, c.color);
-        nl++;
-      }
+      _m.toArray(mesh.instanceMatrix.array, j * 16);
+      const tint = mesh.geometry.getAttribute('aTint').array as Uint8Array;
+      tint[j * 4] = c.r;
+      tint[j * 4 + 1] = c.g;
+      tint[j * 4 + 2] = c.b;
+      tint[j * 4 + 3] = c.rough;
+      const part = mesh.geometry.getAttribute('aPart').array as Uint8Array;
+      part[j * 4 + 1] = c.mat;
+      part[j * 4 + 3] = 1;
     }
     this.chunkCount = w;
-    for (const [m, n] of [
-      [this.debrisLit, nl],
-      [this.debrisGlow, ng],
-    ] as const) {
+    for (let k = 0; k < 2; k++) {
+      const m = k === 0 ? this.debrisRock : this.debrisShard;
+      const n = k === 0 ? nr : ns;
       m.count = n;
       m.visible = n > 0;
       if (n > 0) {
-        m.instanceMatrix.needsUpdate = true;
-        m.instanceColor!.needsUpdate = true;
+        flush(m.instanceMatrix, n);
+        flush(m.geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute, n);
+        flush(m.geometry.getAttribute('aPart') as THREE.InstancedBufferAttribute, n);
       }
     }
   }
 
-  /** 目前畫出的實例數（監看）。 */
+  /** 目前畫出的敵人數（監看；不含殘骸與生成中的）。 */
   get drawn(): number {
     let n = 0;
     for (const k of this.kinds.values()) n += k.count;
@@ -710,18 +1354,21 @@ export class EnemyVisuals {
   /** 網格數（draw call 上限估計）。 */
   get meshCount(): number {
     let n = 0;
-    for (const k of this.kinds.values()) n += k.groups.length;
+    for (const k of this.kinds.values()) n += k.levels.length + (k.shield ? 1 : 0);
     return n;
   }
 
   /** 每種敵人的網格數（文件、測試）。 */
   meshCountOf(defId: string): number {
-    return this.kinds.get(defId)?.groups.length ?? 0;
+    const k = this.kinds.get(defId);
+    return k ? k.levels.length + (k.shield ? 1 : 0) : 0;
   }
 
   dispose(): void {
     for (const g of this.geometries) g.dispose();
     this.lit.dispose();
+    this.depth.dispose();
+    this.rows.dispose();
     this.bubbleMaterial.dispose();
     for (const m of this.shieldMaterials.values()) m.dispose();
     this.bolts.dispose();
@@ -730,7 +1377,15 @@ export class EnemyVisuals {
   }
 }
 
-const _tint = new THREE.Color();
+function flush(a: THREE.BufferAttribute, count: number): void {
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, count * a.itemSize);
+  a.needsUpdate = true;
+}
+
+function approach(v: number, to: number, step: number): number {
+  return v < to ? Math.min(to, v + step) : Math.max(to, v - step);
+}
 
 function lerpAngle(a: number, b: number, t: number): number {
   let d = (b - a) % (Math.PI * 2);
@@ -739,62 +1394,34 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
-/**
- * 動畫群組的樞紐點（取群組第一個部件）：腿在臀部（頂端）、翅膀在靠近身體的一側、頭／旋轉環／履帶輪在部件中心、其他在原點。
- */
-function pivotOf(anim: PartAnim, parts: readonly VisualPart[]): THREE.Vector3 {
-  const p = parts[0];
-  if (!p) return new THREE.Vector3();
-  switch (anim) {
-    case 'legL':
-    case 'legR':
-    case 'legFL':
-    case 'legFR':
-    case 'legBL':
-    case 'legBR':
-      return new THREE.Vector3(p.offset[0], p.offset[1] + p.size[1] / 2, p.offset[2]);
-    case 'flapL':
-      return new THREE.Vector3(p.offset[0] + p.size[0] / 2, p.offset[1], p.offset[2]);
-    case 'flapR':
-      return new THREE.Vector3(p.offset[0] - p.size[0] / 2, p.offset[1], p.offset[2]);
-    case 'head':
-    case 'spin':
-    case 'wheel':
-      return new THREE.Vector3(p.offset[0], p.offset[1], p.offset[2]);
-    default:
-      return new THREE.Vector3();
+/** 碎石：壓扁、削角的多面體（邊長約 1）。 */
+function rockGeometry(): THREE.BufferGeometry {
+  const g = new THREE.DodecahedronGeometry(0.5, 0);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const k = 1 + 0.22 * Math.sin(x * 9 + y * 5) * Math.cos(z * 7 - x * 3);
+    p.setXYZ(i, x * k * 1.15, y * k * 0.78, z * k);
   }
+  g.computeVertexNormals();
+  return finishDebris(g);
 }
 
-function partGeometry(p: VisualPart, pivot: THREE.Vector3): THREE.BufferGeometry {
-  let g: THREE.BufferGeometry;
-  const [sx, sy, sz] = p.size;
-  switch (p.shape) {
-    case 'sphere':
-      g = new THREE.SphereGeometry(0.5, 14, 10);
-      g.scale(sx, sy, sz);
-      break;
-    case 'cylinder':
-      g = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
-      g.scale(sx, sy, sz);
-      break;
-    case 'cone':
-      g = new THREE.ConeGeometry(0.5, 1, 12);
-      g.scale(sx, sy, sz);
-      break;
-    case 'torus': {
-      // 外徑 sx、管徑 sy；環面在 XZ 平面。
-      const tube = Math.max(0.005, sy / 2);
-      const radius = Math.max(tube, sx / 2 - tube);
-      g = new THREE.TorusGeometry(radius, tube, 8, 24);
-      g.rotateX(Math.PI / 2);
-      g.scale(1, 1, sz / Math.max(1e-3, sx));
-      break;
-    }
-    default:
-      g = new THREE.BoxGeometry(sx, sy, sz);
-  }
-  if (p.rot) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(p.rot.map((d) => (d * Math.PI) / 180) as [number, number, number]))));
-  g.translate(p.offset[0] - pivot.x, p.offset[1] - pivot.y, p.offset[2] - pivot.z);
+/** 外甲碎片：不規則的薄片（XZ 平面，直徑約 1）。 */
+function shardGeometry(): THREE.BufferGeometry {
+  const ring: [number, number][] = [[-0.46, -0.2], [-0.12, -0.46], [0.34, -0.36], [0.5, 0.06], [0.2, 0.44], [-0.3, 0.36]];
+  const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, -0.04, 0);
+  return finishDebris(g.index ? g.toNonIndexed() : g);
+}
+
+function finishDebris(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.deleteAttribute('uv');
+  const n = g.getAttribute('position').count;
+  const mask = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) mask.set([20, 255, 30, 128], i * 4);
+  g.setAttribute('aMask', new THREE.BufferAttribute(mask, 4, true));
   return g;
 }

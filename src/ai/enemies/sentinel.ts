@@ -4,7 +4,8 @@
 // 克制：手雷飛行 + 引信約 1.4 s，看到落點圈就滑鏟或 Dash 離開；三連發有預判但彈速中等，橫向跑動或跑牆就能閃掉大半；
 // 躲在掩體後時用跑牆、抓鉤繞到側面打頭。
 import { attack, type EnemyDef } from '@/ai/EnemyDef';
-import { BODY_DARK, TRIM_GREY, WEAK_ORANGE, ballHit, brainDef, capsuleHit, mirror, movementDef, part, perceptionDef } from '@/ai/enemies/common';
+import { ballHit, brainDef, capsuleHit, movementDef, perceptionDef } from '@/ai/enemies/common';
+import { sentinelVisual } from '@/ai/warden/models/sentinel';
 
 export const SENTINEL_GLOW = 0x22e4ff;
 export const GRENADE_COLOR = 0xff8a1a;
@@ -74,30 +75,7 @@ export const SENTINEL: EnemyDef = {
     capsuleHit('legs', 'body', 0.22, 0.22, [0, 0.48, 0], 0.8),
     ballHit('sensor', 'crit', 0.17, [0, 1.73, -0.03]),
   ],
-  visual: {
-    bodyColor: BODY_DARK,
-    trimColor: TRIM_GREY,
-    glowColor: SENTINEL_GLOW,
-    weakColor: WEAK_ORANGE,
-    parts: [
-      ...mirror('box', [0.17, 0.82, 0.22], [0.17, 0.41, 0], 'trim', 'legL', 'legR'),
-      ...mirror('box', [0.2, 0.08, 0.34], [0.17, 0.04, -0.05], 'trim', 'legL', 'legR'),
-      part('box', [0.46, 0.2, 0.3], [0, 0.9, 0], 'trim', 'bob'),
-      part('box', [0.62, 0.6, 0.44], [0, 1.27, 0], 'body', 'bob'),
-      part('box', [0.5, 0.34, 0.06], [0, 1.3, -0.24], 'trim', 'bob'),
-      part('box', [0.3, 0.04, 0.02], [0, 1.37, -0.28], 'glow', 'bob'),
-      part('box', [0.44, 0.46, 0.22], [0, 1.3, 0.3], 'trim', 'bob'),
-      ...mirror('box', [0.22, 0.18, 0.36], [0.42, 1.5, 0], 'trim', 'bob'),
-      // 右手步槍、左手榴彈發射器。
-      part('box', [0.12, 0.12, 0.7], [0.38, 1.3, -0.32], 'trim', 'bob'),
-      part('cylinder', [0.06, 0.3, 0.06], [0.38, 1.3, -0.8], 'body', 'bob', [90, 0, 0]),
-      part('cylinder', [0.16, 0.36, 0.16], [-0.4, 1.22, -0.25], 'trim', 'bob', [90, 0, 0]),
-      part('box', [0.1, 0.1, 0.02], [-0.4, 1.22, -0.44], 'glow', 'bob'),
-      part('box', [0.3, 0.26, 0.32], [0, 1.72, 0], 'body', 'head'),
-      part('box', [0.24, 0.07, 0.03], [0, 1.74, -0.17], 'weak', 'head'),
-      part('box', [0.03, 0.24, 0.03], [0.1, 1.92, 0.08], 'trim', 'head'),
-    ],
-  },
+  visual: { ...sentinelVisual(), boltColor: SENTINEL_GLOW },
   loot: 'enemy',
   lootChance: 0.9,
 };

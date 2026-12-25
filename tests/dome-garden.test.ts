@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_ENEMY_DEFS, enemyDefById } from '@/ai/enemies/roster';
-import { BODY_GRAPHITE, WEAK_ORANGE } from '@/ai/enemies/common';
+import { BODY_GRAPHITE } from '@/ai/enemies/common';
 import { ENEMY_VARIANTS } from '@/ai/enemies/frost';
 import { GARDEN_VARIANTS, POLLEN_STINGER, THORN_HOUND } from '@/ai/enemies/garden';
 import { HOUND } from '@/ai/enemies/hound';
@@ -531,8 +531,9 @@ describe('色調檔、植物與貼圖', () => {
       expect((p.post.bloomThreshold * GLOW_MIN) / lit, id).toBeGreaterThan(3);
     }
     for (const d of GARDEN_VARIANTS) {
-      expect(d.visual.weakColor).toBe(WEAK_ORANGE);
-      const c = new THREE.Color(d.visual.glowColor);
+      // M7-14：弱點與眼縫的顏色由視覺語言決定，變體不能另外指定；投射物的顏色仍不是綠色。
+      expect('weakColor' in d.visual || 'glowColor' in d.visual).toBe(false);
+      const c = new THREE.Color(d.visual.boltColor);
       expect(c.g).toBeLessThan(Math.min(c.r, c.b));
     }
   });
