@@ -6,10 +6,10 @@
 //   龍骨球                               → 顎下的垂飾；四片蓋瓣 → 冠頂；晶核 → 多面寶石；兩個發射器 → 赤道環上的兩顆行星
 // 三道黃銅刻度環（赤道環載著行星，另外兩道斜著轉）是細飾件，不擋子彈，讓輪廓不像一顆球。
 // 本地座標：原點 = Boss 的位置，y 向上；角度跟著自轉（Boss.spin）。臉在自己的框架裡朝 −Z，再轉到對角。
-import * as THREE from 'three';
 import type { EnemyVisualDef, PartAnim, PartMaterial, Vec3T, VisualPart } from '@/ai/EnemyDef';
 import { BRASS, GRAPHITE, IRON, STONE, block, diamond, glyph, lathe, loft, plate, ring, type PartExtra } from '@/ai/warden/parts';
 import { BOSS_SHAPE } from '@/boss/Boss';
+import { FLAT, RAD, arc, coreGem, emitter, four, layFlat, mirror, sides, turned } from '@/boss/visuals/coreParts';
 
 /** 骨頭的用途（借用守陵者的骨頭名稱）。 */
 export const GATE_BONES = {
@@ -29,33 +29,7 @@ export const GATE_BONES = {
 export const GATE_RINGS = { equator: BOSS_SHAPE.emitterOut, a: 3.6, b: 4 } as const;
 
 const S = BOSS_SHAPE;
-/** 八角鼓的平面到軸心的距離（= 受擊環的外面）。 */
-const FLAT = S.ringRadius + S.ringHalf[0];
-const RAD = Math.PI / 180;
 const DARK_STONE = 0x6f6a5f;
-const _m = new THREE.Matrix4();
-const _r = new THREE.Matrix4();
-const _e = new THREE.Euler();
-const _v = new THREE.Vector3();
-
-/** 把一個部件繞 y 軸轉 deg（左右鏡像的部件先轉換成沒有鏡像的外框）。 */
-function turned(p: VisualPart, deg: number): VisualPart {
-  const rot = p.rot ?? [0, 0, 0];
-  _r.makeRotationY(deg * RAD);
-  _m.makeRotationFromEuler(_e.set(rot[0] * RAD, rot[1] * RAD, rot[2] * RAD)).premultiply(_r);
-  _e.setFromRotationMatrix(_m);
-  _v.set(...p.offset).applyMatrix4(_r);
-  return { ...p, rot: [_e.x / RAD, _e.y / RAD, _e.z / RAD], offset: [_v.x, _v.y, _v.z] };
-}
-/** 同一組部件放到四個方向（first = 第一個方向的角度）。 */
-const four = (first: number, parts: readonly VisualPart[]): VisualPart[] => [0, 90, 180, 270].flatMap((d) => parts.map((p) => turned(p, first + d)));
-const mirror = (o: readonly (readonly [number, number])[]): [number, number][] => o.map(([x, y]) => [-x, y]);
-/** 左右兩片（外框鏡像，不用 flip，才能再旋轉）。 */
-function sides(outline: readonly (readonly [number, number])[], at: Vec3T, m: PartMaterial, anim: PartAnim, x: PartExtra = {}): VisualPart[] {
-  const r = x.rot ?? [0, 0, 0];
-  return [plate(outline, at, m, anim, x), plate(mirror(outline), [-at[0], at[1], at[2]], m, anim, { ...x, rot: [r[0], -r[1], -r[2]] })];
-}
-
 const T: PartAnim = GATE_BONES.tower;
 const brass: PartExtra = { color: BRASS, roughness: 0.44, metalness: 0.75 };
 
@@ -116,16 +90,8 @@ function petal(i: number): VisualPart[] {
   // 本地：+X = 往外，板面朝上。先在 XY 平面畫扇形（x = 往外、y = 切線），再轉平。
   const R = S.hingeRadius + 0.06;
   const half = 43.5;
-  const arc = (r: number, a0: number, a1: number, n: number): [number, number][] => Array.from({ length: n + 1 }, (_, k) => {
-    const a = (a0 + ((a1 - a0) * k) / n) * RAD;
-    return [Math.cos(a) * r, Math.sin(a) * r];
-  });
   const y = S.petalY + (i % 2) * 0.03;
-  const lay = (p: VisualPart): VisualPart => {
-    // 板子朝 −Z → 朝上（+Y）：繞 X 轉 90°；再把徑向轉到 phi（three 的 y 轉角 = −phi）。
-    const flatRot: VisualPart = { ...p, rot: [90, 0, 0], offset: [p.offset[0], p.offset[2], p.offset[1]] };
-    return turned(flatRot, -phi);
-  };
+  const lay = (p: VisualPart): VisualPart => layFlat(p, phi);
   return [
     lay(plate([[0.1, 0], ...arc(R, -half, half, 8)], [0, 0, y], 'mask', anim, { thickness: 0.2, bevel: 0.05 })),
     lay(plate([...arc(R - 0.12, -half + 4, half - 4, 8), ...arc(R - 0.24, half - 4, -half + 4, 8)], [0, 0, y + 0.1], 'trim', anim, { thickness: 0.05, ...brass })),
@@ -133,29 +99,6 @@ function petal(i: number): VisualPart[] {
     ...[-30, -15, 0, 15, 30].map((a) => turned(block([a === 0 ? 0.42 : 0.24, 0.05, 0.05], [1.42, y + 0.1, 0], 'trim', anim, { lod: [0, 1], ...brass }), -phi - a)),
     // 背面（打開時看得到）：眼縫一樣的一道紅光。
     turned(block([1.1, 0.04, 0.09], [1.1, y - 0.11, 0], 'seam', anim), -phi),
-  ];
-}
-
-/** 行星（發射器）：深色球、黃銅環，一圈琥珀菱形（弱點）。 */
-function planet(i: number): VisualPart[] {
-  const s = i === 0 ? 1 : -1;
-  const body = GATE_BONES.emitters[i]!;
-  const gem = GATE_BONES.gems[i]!;
-  const x = s * S.emitterOut;
-  const y = S.emitterY;
-  const R = S.emitterRadius;
-  return [
-    { shape: 'sphere', size: [R * 1.86, R * 1.86, R * 1.86], offset: [x, y, 0], material: 'body', anim: body, color: IRON, sides: 14 },
-    ring(R * 2.02, 0.09, [x, y + 0.24, 0], 'trim', body, { sides: 16, ...brass }),
-    ring(R * 2.02, 0.09, [x, y - 0.24, 0], 'trim', body, { sides: 16, ...brass }),
-    ...Array.from({ length: 6 }, (_, k) => {
-      const a = (k / 6) * Math.PI * 2;
-      const g = diamond([0.36, 0.42, 0.16], [0, 0, -R * 0.94], 'weak', gem);
-      const t = turned(g, (a / Math.PI) * 180);
-      return { ...t, offset: [t.offset[0] + x, y, t.offset[2]] as Vec3T };
-    }),
-    diamond([0.34, 0.22, 0.34], [x, y - R * 0.92, 0], 'weak', gem),
-    diamond([0.34, 0.22, 0.34], [x, y + R * 0.92, 0], 'weak', gem),
   ];
 }
 
@@ -170,8 +113,6 @@ function dial(r: number, anim: PartAnim, ticks: number, tube: number, long: numb
 }
 
 function parts(): VisualPart[] {
-  const gem = S.coreRadius * 1.045;
-  const lat = (deg: number): [number, number] => [Math.max(0.0005, Math.cos(deg * RAD) * gem), Math.sin(deg * RAD) * gem];
   return [
     // ── 外甲的鍵依這裡的順序：先掉低處的石牌，最後才是上面那一排（每損失 25% 掉四塊，共 12 塊）。
     ...four(0, [slab(-0.13, 1.6, 0.6)]),
@@ -195,10 +136,10 @@ function parts(): VisualPart[] {
     // 冠上的四根晷針：在蓋瓣之間、面具之間，細長。
     ...four(0, [plate([[-0.16, 0], [-0.05, 0.62], [0, 0.95], [0.05, 0.62], [0.16, 0]], [0, 1.4, -2.26], 'trim', T, { thickness: 0.07, fine: true, rot: [-14, 0, 0], ...brass })]),
     ...[0, 1, 2, 3].flatMap(petal),
-    ...planet(0),
-    ...planet(1),
+    ...emitter(0, GATE_BONES.emitters[0], GATE_BONES.gems[0], brass),
+    ...emitter(1, GATE_BONES.emitters[1], GATE_BONES.gems[1], brass),
     // ── 晶核：多面寶石（metalness > 0.5 = 著色器畫切面）。
-    lathe([lat(-90), lat(-52), lat(-17), lat(17), lat(52), lat(90)], [0, S.coreY, 0], 'weak', GATE_BONES.core, { sides: 10, flat: true, metalness: 1 }),
+    coreGem(GATE_BONES.core),
     // ── 刻度環（原點在塔中央，姿勢由骨頭決定）。
     ...dial(GATE_RINGS.equator, GATE_BONES.equator, 48, 0.1, 0.24),
     ...dial(GATE_RINGS.a, GATE_BONES.gimbalA, 36, 0.12, 0.3),

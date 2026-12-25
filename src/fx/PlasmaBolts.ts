@@ -7,11 +7,12 @@ import type { Vec3Like } from '@/physics/Physics';
 const vertexShader = /* glsl */ `
 attribute vec3 aHead;
 attribute vec3 aTail;
-attribute vec4 aParams; // 發光半徑、-、-、-
+attribute vec4 aParams; // 發光半徑、樣式（0 電漿球、1 黑芯的尖刺）、-、-
 attribute vec3 aColor;
 varying vec2 vSeg; // 沿線（m，0 = 尾端）、橫向（m）
 varying float vLen;
 varying float vR;
+flat varying float vStyle;
 varying vec3 vColor;
 ${GLSL_BILLBOARD_SIDE}
 void main() {
@@ -26,6 +27,7 @@ void main() {
   vSeg = vec2(s, position.y * r);
   vLen = len;
   vR = r;
+  vStyle = aParams.y;
   vColor = aColor;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
@@ -35,10 +37,26 @@ const fragmentShader = /* glsl */ `
 varying vec2 vSeg;
 varying float vLen;
 varying float vR;
+flat varying float vStyle;
 varying vec3 vColor;
 ${GLSL_FX_RIM}
 void main() {
   float r = max(vR, 1e-4);
+  if (vStyle > 0.5) {
+    // 尖刺（Boss 的散射）：黑芯、亮的外緣，頭端比球心往前半徑，尾端收細。碰撞仍是球：最寬處在球心。
+    float s = vSeg.x - vLen;
+    float front = clamp(1.0 - s / r, 0.0, 1.0);
+    float back = clamp(1.0 + s / max(vLen * 0.62, r * 2.0), 0.0, 1.0);
+    float hw = r * 0.62 * (s > 0.0 ? front : back);
+    float x = abs(vSeg.y);
+    float aa = fwidth(vSeg.y) + 1e-4;
+    float body = 1.0 - smoothstep(hw - aa, hw + aa, x);
+    float black = 1.0 - smoothstep(hw * 0.42 - aa, hw * 0.42 + aa, x);
+    float glow_ = exp(-pow(x / max(hw * 1.5, r * 0.18), 2.0)) * (s > 0.0 ? front : back) * 0.5;
+    float line = max(body * (1.0 - black), glow_);
+    gl_FragColor = fxRim(vColor * line * 1.3, min(1.0, line), max(body, min(1.0, glow_ * 1.4)));
+    return;
+  }
   vec2 h = vec2(vSeg.x - vLen, vSeg.y) / r;
   float dh = dot(h, h);
   float core = exp(-dh * 9.0) * 2.5;
@@ -97,7 +115,7 @@ export class PlasmaBolts {
 
   /**
    * 加入一顆投射物（插值係數 alpha）；回傳是否寫入（滿了忽略）。
-   * shift × shiftWeight 是畫面上的位移（投射物從眼睛射出，剛發射時把外觀往槍口偏，飛遠後歸零）。
+   * dart = 黑芯的尖刺（Boss 的散射）；shift × shiftWeight 是畫面上的位移（投射物從眼睛射出，剛發射時把外觀往槍口偏，飛遠後歸零）。
    */
   add(
     src: BoltSource,
@@ -108,6 +126,7 @@ export class PlasmaBolts {
     intensity: number,
     shift: Readonly<Vec3Like> | null = null,
     shiftWeight = 0,
+    dart = false,
   ): boolean {
     if (this.count >= this.capacity) return false;
     const i = this.count++;
@@ -133,6 +152,7 @@ export class PlasmaBolts {
     tail[i * 3 + 1] = hy - (v.y / sp) * len;
     tail[i * 3 + 2] = hz - (v.z / sp) * len;
     par[i * 4] = radius;
+    par[i * 4 + 1] = dart ? 1 : 0;
     _c.set(color);
     writeColor(col, i * 3, _c, intensity);
     this.attrs.touch(i);

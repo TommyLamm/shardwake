@@ -11,7 +11,7 @@ export const PIT_MIST = { top: 2.4, step: 1.5, layers: 3, near: 62 };
 /** 顏色（線性前的 sRGB）與亮度；沒有登記的用第一個。 */
 const COLORS: Readonly<Record<string, readonly [number, number]>> = {
   gatekeeper: [0x9d8f94, 0.24],
-  frostVein: [0xa8c8d8, 0.4],
+  frostVein: [0xa8c8d8, 0.3],
   castColossus: [0xff5a1a, 0.24],
   sproutMind: [0x9fb8a8, 0.24],
 };
@@ -35,6 +35,8 @@ export class PitMist {
     const [hex, k] = COLORS[this.sys.def.id] ?? COLORS.gatekeeper!;
     const c = new THREE.Color(hex);
     (u.uItem!.value as THREE.Vector4[])[0]!.set(c.r * k, c.g * k, c.b * k, 0.62);
+    // 冷卻核心的坑底是黑色的水面（最底一層）。
+    (u.uItem!.value as THREE.Vector4[])[1]!.x = this.sys.def.id === 'frostVein' ? 1 : 0;
   }
 
   render(eye: Readonly<Vec3Like> | undefined, warming: boolean): void {

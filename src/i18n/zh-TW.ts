@@ -651,6 +651,7 @@ export const ZH_TW = {
   'encounter.terminal.stop': '停止遭遇戰',
   'encounter.terminal.difficulty': '切換難度（{difficulty}）',
   'boss.tagline.gatekeeper': '持環者的模仿品',
+  'boss.tagline.frostVein': '沉眠者的模仿品',
   'boss.hud.title': '{name} {latin}・{difficulty}',
   'boss.hud.phase': '第 {phase}／{phases} 階段・{name}',
   'boss.hud.intro': '接近中…',

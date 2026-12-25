@@ -1,4 +1,4 @@
-// 守門者的外觀（M7-15）：核心機體（四面石塔，gatekeeperModel.ts）、光構環（LightConstruct）、神軀（titanGate.ts）三層。
+// 守門者的外觀（M7-15）：核心機體（四面石塔，gatekeeperModel.ts）、光構環（LightConstruct）、神軀（titanGate.ts）三層；共用的部分在 StageBody.ts。
 //
 // 時間表（秒；玩法時間由 gatekeeper.ts 決定，這裡只跟著 Boss.stateTime）：
 //   登場 4.0    0–1.0 光線壓暗、星盤的影子掃過地面、神軀眼縫亮起；1.0–2.6 三道光環一個套一個落下、石塔成形；2.6–3.4 冠頂合攏、衝擊環、雙手按上牆頂；3.4–4.0 光線恢復
@@ -7,31 +7,26 @@
 // 只讀玩法狀態；亂數用自己的雜湊。每畫面不配置記憶體。
 import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
-import { WardenRows, wardenDepthMaterial } from '@/ai/warden/WardenShader';
-import { buildWarden, wardenBufferGeometry, type WardenLevel } from '@/ai/warden/WardenMesh';
-import type { QualityLevel } from '@/core/quality';
-import { BOSS_SHAPE, petalTransform, type BossState } from '@/boss/Boss';
+import { buildWarden, wardenBufferGeometry } from '@/ai/warden/WardenMesh';
 import type { BossAttackKind } from '@/boss/BossDef';
 import type { BossSystem } from '@/boss/BossSystem';
-import { DEFAULT_BOSS_SETTINGS, type BossBody, type BossVisualSettings, type BossVisualsOptions, type GlowScaleSource } from '@/boss/visuals/BossBody';
-import { BossRig, type AttackStage, type BossRigEvents } from '@/boss/visuals/BossRig';
-import { BEAM_STYLE, LightConstruct, setLightTime, type RingLook } from '@/boss/visuals/LightConstruct';
-import { WardenPuppet, type WardenShare } from '@/boss/visuals/WardenPuppet';
+import type { BossVisualSettings, BossVisualsOptions, GlowScaleSource } from '@/boss/visuals/BossBody';
+import type { AttackStage } from '@/boss/visuals/BossRig';
+import { BEAM_STYLE, FLOOR_STYLE, LightConstruct, type RingLook } from '@/boss/visuals/LightConstruct';
+import { RAD, StageBody, X_AXIS, Y_AXIS, Z_AXIS, clamp01, smooth } from '@/boss/visuals/StageBody';
 import { GATE_BONES, GATE_CORE, GATE_MISSILE, GATE_PLATES } from '@/boss/visuals/gatekeeper/gatekeeperModel';
 import { GATE_TITAN } from '@/boss/visuals/gatekeeper/titanGate';
-import { BOSS_VISUAL_STYLE, type BossVisualStyle } from '@/boss/visuals/style';
-import { TITAN_LOOK, TitanFigure, type TitanPose } from '@/boss/visuals/titan/TitanFigure';
+import type { TitanFigure, TitanPose } from '@/boss/visuals/titan/TitanFigure';
+import { BOSS_SHAPE } from '@/boss/Boss';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
-import { TIMING, createTimeState, roleHex, threatEnvelope } from '@/fx/language/VisualLanguage';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import type { Vec3Like } from '@/physics/Physics';
 import { calibratedGlow } from '@/world/LookProfile';
 
-const RAD = Math.PI / 180;
 const MISSILE_CAP = 40;
-/** 塔身的細節級（0 最細）：低畫質用中距離的那一級。 */
-const TOWER_LEVEL: Readonly<Record<QualityLevel, WardenLevel>> = { ultra: 0, high: 1, medium: 2, low: 2 };
 /** 玩法的固定步（每秒幾步）。 */
 const STEP_HZ = 120;
+const NEG_Z = new THREE.Vector3(0, 0, -1);
 
 /** 光構環：直徑 9、12、15 m。 */
 export const GATE_LIGHT_RINGS: readonly RingLook[] = [
@@ -48,8 +43,8 @@ const RING_DRIFT = [0.13, -0.09, 0.06] as const;
 
 /** 可調的演出數值。 */
 export const GATE_STAGE = {
-  /** 光環平常、攻擊時的不透明度與亮度（Bloom 閾值的倍數）。 */
-  ringAlpha: 0.62,
+  /** 光環平常、攻擊時的不透明度與亮度（Bloom 閾值的倍數）。平常只看得出形狀，出招才亮（M7-16 由 0.62 調淡）。 */
+  ringAlpha: 0.26,
   ringAlphaAttack: 0.8,
   ringGlow: 0.09,
   ringGlowAttack: 0.2,
@@ -59,21 +54,12 @@ export const GATE_STAGE = {
   spinEnrage: 3,
   /** 狂暴時地面外圈標線的不透明度。 */
   rageRing: 0.4,
-  /** 連結神軀與核心的光鏈。 */
-  chainAlpha: 0.55,
-  /** 晶核打開時，從高台指向晶核的導引線。 */
-  guideAlpha: 0.55,
-  /** 登場時環境光壓低的比例。 */
-  introDim: 0.4,
-  /** 神軀現身的距離（鏡頭到競技場中心；m）與淡入秒數。 */
-  titanNear: 46,
-  titanFar: 54,
-  titanFade: 1.4,
+  /** 連結神軀與核心的光鏈（M7-16 由 0.55 調淡）。 */
+  chainAlpha: 0.16,
 };
 
 /** 神軀平常的姿勢與各種動作（相對於雙手扶牆的靜止姿勢；度、公尺）。 */
 const ASLEEP: TitanPose = { headPitch: 16, chestY: -2.5, chestPitch: 5 };
-const AWAKE: TitanPose = { headPitch: 0 };
 const KNEEL: TitanPose = { chestY: -5, chestZ: 2, chestRoll: 3, headPitch: 6 };
 const BROKEN: TitanPose = { chestY: -4, chestRoll: -5, chestYaw: 5, headRoll: -6, headPitch: 5 };
 const RAGE: TitanPose = { chestZ: 4, headPitch: 8, chestPitch: 5 };
@@ -93,78 +79,31 @@ const STRIKE: Partial<Record<BossAttackKind, TitanPose>> = {
   volley: { headPitch: 5, chestZ: 2 },
   summon: { handRX: 1, handRY: -0.8, handRRoll: -5, headYaw: 8 },
 };
+const BREATH: TitanPose = { chestY: 0.5, headPitch: 0.8, chestPitch: 0.4 };
 
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
-const smooth = (a: number, b: number, x: number): number => {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
-const X_AXIS = new THREE.Vector3(1, 0, 0);
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const NEG_Z = new THREE.Vector3(0, 0, -1);
-
-function localShare(): WardenShare {
-  return { rows: new WardenRows(4), lit: new THREE.MeshStandardMaterial(), depth: wardenDepthMaterial() };
-}
-
-export class GatekeeperBody implements BossBody, BossRigEvents {
-  readonly root = new THREE.Group();
-  readonly rig: BossRig;
-  readonly titan: TitanFigure;
-  readonly light = new LightConstruct(GATE_LIGHT_RINGS);
-  tower: WardenPuppet;
-  private towerQuality: QualityLevel = 'high';
+export class GatekeeperBody extends StageBody {
   readonly missiles: THREE.InstancedMesh;
-  readonly style: BossVisualStyle;
-  dim = 0;
-  /** 四座高台的導引線起點（競技場座標：中心 0,0；跟著 90° 旋轉不變）。 */
-  private readonly perches = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  protected readonly shedId = 'boss.gate.shed';
   private readonly plumes = new PlasmaBolts(MISSILE_CAP);
-  private readonly share: WardenShare;
-  private readonly ownShare: boolean;
-  private warming = false;
-  /** 特效的時間（死亡時停 0.4 秒）與環的累積轉角、轉速。 */
-  private clock = 0;
+  /** 環的累積轉角、轉速、朝向、位置、不透明度。 */
   private readonly angle = [0, 0, 0];
   private readonly speed = [0, 0, 0];
   private readonly ringQ = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
   private readonly ringAt = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private readonly ringA = [0, 0, 0];
   private snapRings = true;
-  /** 第幾階段的環還在（2 = 三道）。 */
+  /** 外環碎裂的程度（1 = 沒有了）。 */
   private broken = 0;
-  private shed = 0;
-  private titanShow = 0;
-  private wasPlaying = false;
-  private petrify = 0;
-  private fired = 0;
-  private readonly state = createTimeState();
-  private readonly m = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly q2 = new THREE.Quaternion();
-  private readonly v = new THREE.Vector3();
-  private readonly v2 = new THREE.Vector3();
-  private readonly s = new THREE.Vector3(1, 1, 1);
-  private readonly coreAt = new THREE.Vector3();
-  private readonly petalP0: THREE.Vector3[] = [];
-  private readonly petalQ0: THREE.Quaternion[] = [];
+  private rageRing = 0;
   private readonly handL = new THREE.Vector3();
   private readonly handR = new THREE.Vector3();
-  private readonly p = { x: 0, y: 0, z: 0 };
-  private readonly cTint = new THREE.Color();
 
-  constructor(
-    private readonly sys: BossSystem,
-    private readonly glow: GlowScaleSource,
-    private readonly o: BossVisualsOptions = {},
-  ) {
-    this.style = o.style ?? BOSS_VISUAL_STYLE;
-    this.root.name = 'boss:gatekeeper';
-    this.rig = new BossRig(sys, this);
-    this.ownShare = !o.share;
-    this.share = o.share ?? localShare();
-    const q = this.settings.quality;
-    this.tower = this.buildTower();
+  constructor(sys: BossSystem, glow: GlowScaleSource, o: BossVisualsOptions = {}) {
+    super(sys, glow, o, {
+      name: 'gatekeeper', core: GATE_CORE, plates: GATE_PLATES, bones: GATE_BONES, titan: GATE_TITAN,
+      light: new LightConstruct(GATE_LIGHT_RINGS), fill: 'arc', floorStyle: FLOOR_STYLE.arc,
+      dead: DEAD, breath: BREATH, raise: RAISE, strike: STRIKE,
+    });
     // 飛彈：六顆脫離的小行星，和敵人同一個材質（第 0 列 = 不動）。
     const geo = wardenBufferGeometry(buildWarden(GATE_MISSILE, 1));
     const rows = new Float32Array(MISSILE_CAP * 2);
@@ -177,127 +116,32 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
     this.missiles.frustumCulled = false;
     this.missiles.customDepthMaterial = this.share.depth as THREE.MeshDepthMaterial;
     this.missiles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.titan = new TitanFigure(GATE_TITAN, o.vista?.material.uniforms ?? null);
-    this.titan.build(q === 'ultra' ? 2 : 1);
-    this.titan.root.visible = false;
-    for (let i = 0; i < 4; i++) {
-      const [p, r] = [new THREE.Vector3(), new THREE.Quaternion()];
-      petalTransform(i, 0, p, r);
-      this.petalP0.push(p);
-      this.petalQ0.push(r);
-    }
-    this.root.add(this.tower.mesh, this.missiles, this.plumes.mesh, this.light.root, this.titan.root);
-    this.syncArena();
-    this.poseTitan(0, true);
+    this.root.add(this.missiles, this.plumes.mesh);
   }
 
-  /** 塔身的細節跟著畫質；戰鬥中換畫質只換這一個網格（其餘狀態留著）。 */
-  private buildTower(): WardenPuppet {
-    const q = this.settings.quality;
-    this.towerQuality = q;
-    return new WardenPuppet('boss:tower', GATE_CORE, this.share, TOWER_LEVEL[q]);
-  }
-
-  private get settings(): BossVisualSettings {
-    return this.o.settings?.() ?? DEFAULT_BOSS_SETTINGS;
-  }
-
-  litMaterials(): THREE.MeshStandardMaterial[] {
-    return [];
-  }
-
-  syncArena(): void {
-    const g = this.sys.arenaGeometry;
-    const [cx, cz] = g.center;
-    const yaw = Math.atan2(g.spawn.pos[0] - cx, g.spawn.pos[2] - cz);
-    this.titan.root.position.set(cx, g.floorY, cz);
-    this.titan.root.rotation.set(0, Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2), 0);
-    this.titan.root.updateMatrixWorld(true);
-    for (let i = 0; i < 4; i++) this.perches[i]!.set(cx + (i & 1 ? 19 : -19), g.floorY + 13.6, cz + (i & 2 ? 19 : -19));
+  override syncArena(): void {
+    super.syncArena();
     this.snapRings = true;
   }
 
-  // ── 事件 ───────────────────────────────────────────────
-
-  onState(state: BossState, prev: BossState): void {
-    if (state === 'intro' || state === 'idle') this.reset();
-    if (state === 'dead' && prev !== 'dying') this.reset();
-    this.fired = 0;
+  protected override reset(): void {
+    super.reset();
+    this.broken = 0;
+    this.snapRings = true;
   }
 
-  onWound(step: number): void {
-    // 掉一批外甲：每批四片（gatekeeperModel 的前 12 片）。
-    this.shed = 2 ** (step * 4) - 1;
-    this.burst('boss.gate.shed', this.rig.pos);
-  }
-
-  onAttack(kind: BossAttackKind, stage: AttackStage): void {
+  override onAttack(kind: BossAttackKind, stage: AttackStage): void {
     if (kind === 'laserWalls' && stage === 'active') this.burst('boss.gate.wall', this.sys.lasers.origin);
     if (kind === 'summon') for (const p of this.sys.summon?.points ?? []) this.burst('boss.gate.summon', p, 1, this.sys.summon!.attack.warn);
   }
 
-  private reset(): void {
-    this.shed = 0;
-    this.broken = 0;
-    this.petrify = 0;
-    this.fired = 0;
-    this.titan.mend();
-    this.snapRings = true;
-  }
-
-  private burst(id: string, at: Readonly<Vec3Like>, scale = 1, warn?: number): void {
-    if (this.warming) return;
-    this.o.play?.(id, at, warn === undefined ? { scale } : { scale, warn });
-  }
-
-  /** 演出時間點：t 第一次超過 at 時執行一次（bit = 編號）。 */
-  private cue(bit: number, t: number, at: number): boolean {
-    if (this.warming || t < at || this.fired & (1 << bit)) return false;
-    this.fired |= 1 << bit;
-    return true;
-  }
-
-  // ── 每畫面 ─────────────────────────────────────────────
-
-  render(alpha: number, time: number, dt: number): void {
-    const rig = this.rig;
-    const sys = this.sys;
-    rig.update(alpha);
-    const set = this.settings;
-    const still = set.quality === 'low';
-    if (set.quality !== this.towerQuality) {
-      this.tower.dispose();
-      this.tower.mesh.removeFromParent();
-      this.tower = this.buildTower();
-      this.root.add(this.tower.mesh);
-    }
-    const gs = this.glow.glowScale;
-    const t = rig.stateTime;
-    const dying = rig.state === 'dying';
-    // 死亡 0.9–1.3 秒：特效的時間停住。
-    if (!(dying && t > 0.9 && t < 1.3)) this.clock += dt;
-    setLightTime(this.clock);
-    this.cues(t);
-    const visible = this.warming || rig.inPlay;
-    this.light.begin(this.coreWorld());
-    this.towerFrame(visible, set, dying ? t : 0);
-    this.ringFrame(visible, dt, set);
-    this.attackFrame(alpha, set);
-    this.missileFrame(alpha, gs);
-    this.titanFrame(dt, still);
-    if (visible) this.links(t);
-    this.light.end();
-    this.dim = rig.state === 'intro' ? GATE_STAGE.introDim * smooth(0, 0.8, t) * (1 - smooth(3.2, 4, t)) : 0;
-    this.wasPlaying = rig.inPlay;
-  }
-
-  private coreWorld(): THREE.Vector3 {
+  protected override dialSpeed(gone: boolean): number {
     const r = this.rig;
-    return this.coreAt.set(r.pos.x, r.pos.y + BOSS_SHAPE.coreY + BOSS_SHAPE.coreRise * r.open, r.pos.z);
+    return gone ? 0.05 : r.attack && r.attackStage === 'warn' ? 0.35 : r.inPlay ? 0.1 : 0.03;
   }
 
   /** 固定時間點的特效。 */
-  private cues(t: number): void {
+  protected cues(t: number): void {
     const r = this.rig;
     const g = this.sys.arenaGeometry;
     const floor = this.p;
@@ -341,75 +185,38 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
     }
   }
 
-  private towerFrame(visible: boolean, set: BossVisualSettings, dyingT: number): void {
+  protected towerFrame(set: BossVisualSettings, dyingT: number): void {
     const r = this.rig;
     const tw = this.tower;
-    if (!tw.show(visible)) return;
     const b = this.sys.boss;
     const t = r.stateTime;
     const intro = r.state === 'intro';
     // 登場 1.0–2.4 秒慢慢成形；死亡 1.3–2.1 秒縮成一點。
-    const scale = dyingT > 0 ? Math.max(0.001, 1 - smooth(1.3, 2.1, dyingT) ** 2) : 1;
     tw.fade(intro && !this.warming ? smooth(1, 2.4, t) : dyingT > 2.1 ? 0 : 1);
-    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, r.spin);
-    if (dyingT > 0) {
-      const k = Math.min(0.35, dyingT * 0.1);
-      this.q.multiply(this.q2.setFromAxisAngle(X_AXIS, k + (set.reduceMotion ? 0 : Math.sin(this.clock * 21) * 0.03 * (1 - smooth(0.8, 0.95, dyingT)))));
-    }
-    tw.place(this.m.compose(r.pos, this.q, this.s.setScalar(scale)));
+    this.placeCore(dyingT, dyingT > 0 ? Math.max(0.001, 1 - smooth(1.3, 2.1, dyingT) ** 2) : 1, set.reduceMotion ? 0 : Math.sin(this.clock * 21) * 0.03 * (1 - smooth(0.8, 0.95, dyingT)));
     // 冠頂：登場時先張開，2.6–3.4 秒合攏。
     const open = intro ? 1 - smooth(2.6, 3.3, t) : r.open;
-    for (let i = 0; i < 4; i++) {
-      petalTransform(i, open, this.v, this.q);
-      this.q2.copy(this.petalQ0[i]!).invert();
-      this.q.multiply(this.q2);
-      this.v2.copy(this.petalP0[i]!).applyQuaternion(this.q);
-      tw.bone(GATE_BONES.petals[i]!, this.q, this.v.x - this.v2.x, this.v.y - this.v2.y, this.v.z - this.v2.z);
-    }
-    // 發射器：沿著赤道環的半徑伸縮；階段不用它時收進塔裡、熄滅。
-    const S = BOSS_SHAPE;
-    const e = r.emitters;
-    const er = S.emitterIn + (S.emitterOut - S.emitterIn) * e;
-    const es = 0.35 + 0.65 * e;
-    const weakOn = b.weakExposed && b.state === 'fight';
-    this.q.identity();
-    for (let i = 0; i < 2; i++) {
-      const s = i === 0 ? 1 : -1;
-      const x = s * (er - S.emitterOut * es);
-      const y = S.emitterY * (1 - es);
-      tw.bone(GATE_BONES.emitters[i]!, this.q, x, y, 0, es);
-      tw.bone(GATE_BONES.gems[i]!, this.q, x, y, 0, e > 0.5 || this.warming ? es : 0);
-    }
-    // 晶核。
-    tw.bone(GATE_BONES.core, this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -r.spin * 2.2), 0, S.coreRise * open, 0);
+    this.petalFrame(open);
+    const er = this.emitterFrame();
+    this.coreFrame(open);
     // 刻度環：赤道環跟著發射器；兩道斜環慢慢翻轉，晶核打開時放平讓開。
-    const eq = er / S.emitterOut;
-    tw.bone(GATE_BONES.equator, this.q.identity(), 0, S.emitterY, 0, eq);
+    tw.bone(GATE_BONES.equator, this.q.identity(), 0, BOSS_SHAPE.emitterY, 0, er / BOSS_SHAPE.emitterOut);
     const flat = 1 - smooth(0, 0.6, r.open);
     const calm = set.reduceMotion ? 0.4 : 1;
-    this.q.setFromAxisAngle(Z_AXIS, 66 * RAD * flat).premultiply(this.q2.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, this.clock * 0.35 * calm));
+    this.q.setFromAxisAngle(Z_AXIS, 66 * RAD * flat).premultiply(this.q2.setFromAxisAngle(Y_AXIS, this.clock * 0.35 * calm));
     tw.bone(GATE_BONES.gimbalA, this.q, 0, 0.1, 0);
-    this.q.setFromAxisAngle(X_AXIS, -52 * RAD * flat).premultiply(this.q2.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -this.clock * 0.5 * calm));
+    this.q.setFromAxisAngle(X_AXIS, -52 * RAD * flat).premultiply(this.q2.setFromAxisAngle(Y_AXIS, -this.clock * 0.5 * calm));
     tw.bone(GATE_BONES.gimbalB, this.q, 0, 0.1, 0);
     // 狀態：眼縫、蓄力、命中閃光、外甲。
-    const rows = tw.rows;
-    const flash = clamp01(b.flash);
     const warn = r.attackStage === 'warn' ? r.attackProgress : 0;
     const wake = intro ? smooth(2.2, 3.2, t) : 1;
     const volley = r.attack === 'volley' || this.sys.projectile?.attack.kind === 'volley';
-    const glow = dyingT > 0 ? Math.max(0, 1 - smooth(0.2, 0.9, dyingT)) : 1 + (r.enraged ? 0.35 : 0) + (weakOn ? 0.15 : 0);
-    rows.state(tw.row, glow * wake + (this.warming ? 1 : 0), dyingT > 0 ? 0 : clamp01(0.55 * wake + (volley ? 0.45 : 0) + 0.3 * warn), warn, flash * 0.02);
-    rows.wear(tw.row, r.state === 'intro' ? 0 : this.shed & ((1 << GATE_PLATES) - 1), 0, r.wounds >= 2 ? 1 : 0, 0);
-    if (b.immuneFlash > 0.02) rows.tint(tw.row, 0.55, 0.55, 0.52, Math.min(0.5, b.immuneFlash * 0.5));
-    else {
-      this.cTint.setHex(b.defense.shield > 0 ? roleHex('shield') : 0xd8cbb0);
-      rows.tint(tw.row, this.cTint.r, this.cTint.g, this.cTint.b, flash * Math.min(0.6, this.style.flashIntensity * 0.6));
-    }
-    tw.commit();
+    const glow = dyingT > 0 ? Math.max(0, 1 - smooth(0.2, 0.9, dyingT)) : 1 + (r.enraged ? 0.35 : 0) + (b.weakExposed && b.state === 'fight' ? 0.15 : 0);
+    this.stateFrame(glow * wake, dyingT > 0 ? 0 : clamp01(0.55 * wake + (volley ? 0.45 : 0) + 0.3 * warn));
   }
 
   /** 光構環：平常斜斜地繞著核心，攻擊前依種類換姿勢並加速。 */
-  private ringFrame(visible: boolean, dt: number, set: BossVisualSettings): void {
+  protected constructFrame(visible: boolean, dt: number, set: BossVisualSettings): void {
     const r = this.rig;
     const G = GATE_STAGE;
     const sys = this.sys;
@@ -426,7 +233,7 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
       // 平常：各自的傾角，慢慢擺動。
       const calm = set.reduceMotion ? 0.3 : 1;
       this.q.setFromAxisAngle(X_AXIS, (-90 + RING_TILT[i]! + Math.sin(this.clock * 0.4 + i * 2) * 5 * calm) * RAD);
-      this.q.premultiply(this.q2.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, this.clock * RING_DRIFT[i]! * calm + i));
+      this.q.premultiply(this.q2.setFromAxisAngle(Y_AXIS, this.clock * RING_DRIFT[i]! * calm + i));
       let a: number = G.ringAlpha;
       let glow: number = G.ringGlow;
       let spin = G.ringSpin[i]!;
@@ -508,9 +315,7 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
     const k = smooth(0, 1.5, t);
     // 狂暴：地面星圖的外圈標線變紅、慢慢倒轉；地面攻擊期間讓開，不和預警混在一起。
     const ground = r.attack === 'laserWalls' || r.attack === 'arcZones' || sys.arcs.stage !== 'idle' || sys.lasers.stage !== 'idle';
-    const rage = r.enraged && r.state === 'fight' ? 1 : 0;
-    this.rage += (rage - this.rage) * Math.min(1, dt * 2);
-    this.rageRing += ((rage && !ground ? GATE_STAGE.rageRing : 0) - this.rageRing) * Math.min(1, dt * 5);
+    this.rageRing += ((r.enraged && r.state === 'fight' && !ground ? GATE_STAGE.rageRing : 0) - this.rageRing) * Math.min(1, dt * 5);
     if (intro || this.warming) this.light.ring(SHADOW, this.warming ? 0.1 : 0.75 * smooth(0, 0.35, t) * (1 - smooth(1, 1.9, t)), t * 0.5, 0);
     else this.light.ring(SHADOW, this.rageRing, -this.clock * 0.12, 0.35);
     if (sh.visible) {
@@ -521,19 +326,8 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
     this.snapRings = false;
   }
 
-  private attackFrame(alpha: number, set: BossVisualSettings): void {
+  protected projectileFrame(alpha: number): void {
     const sys = this.sys;
-    const f = sys.lasers;
-    const E = this.state;
-    threatEnvelope(f.stage === 'warn' ? f.time : f.warnTime + f.time, f.warnTime, f.duration, set.reduceFlash, E);
-    this.light.wall(f, alpha, Math.min(2.2, E.brightness) * E.frame);
-    const a = sys.arcs;
-    threatEnvelope(a.stage === 'warn' ? a.time : a.warnTime + a.time, a.warnTime, a.activeTime, set.reduceFlash, E);
-    this.light.arcs(a, Math.min(2, E.brightness), true);
-    if (this.warming) {
-      const L = this.light;
-      for (const m of [L.walls, L.floor, L.spikes]) m.visible = true;
-    }
     // 飛彈的落點：沿目前的方向飛到玩家腳下的高度（或最接近玩家的地方）。
     const floor = Math.max(sys.arenaGeometry.floorY, sys.aim.y - 1.1);
     for (const m of sys.missiles.missiles) {
@@ -561,6 +355,7 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
       this.light.spot(x, floor + 0.05, z, m.radius, clamp01(1 - at / 1.2), clamp01(m.age * 3) * clamp01((1.7 - at) * 2.5) * 0.9);
     }
     if (this.warming) this.light.spot(this.rig.pos.x, this.rig.pos.y - 3, this.rig.pos.z, 2.4, 0.5, 0.5);
+    this.missileFrame(alpha, this.glow.glowScale);
   }
 
   private missileFrame(alpha: number, gs: number): void {
@@ -588,10 +383,9 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
 
   // ── 神軀 ───────────────────────────────────────────────
 
-  private poseTitan(t: number, snap: boolean): void {
+  protected stagePose(T: TitanFigure, t: number): void {
     const r = this.rig;
-    const T = this.titan;
-    T.setGoal(r.state === 'idle' ? ASLEEP : AWAKE);
+    if (r.state === 'idle') T.setGoal(ASLEEP);
     if (r.state === 'intro') {
       T.setGoal(ASLEEP, 1 - smooth(0.2, 1.4, t));
       // 雙手抬起、2.9 秒按上牆頂。
@@ -603,82 +397,18 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
     if (r.phase === 2) T.addGoal(BROKEN, 1);
     if (r.state === 'transition' && r.phase === 1) T.addGoal(BROKEN, smooth(0.9, 1.6, t));
     if (r.enraged && r.state === 'fight') T.addGoal(RAGE, 1);
-    if (r.state === 'dying' || r.state === 'dead') T.setGoal(DEAD);
-    else if (r.state === 'fight') {
-      if (r.attack) {
-        const pose = r.attackStage === 'warn' ? RAISE[r.attack] : STRIKE[r.attack];
-        if (pose) T.addGoal(pose, r.attackStage === 'warn' ? smooth(0, 0.7, r.attackProgress) * (1 - smooth(0.92, 1, r.attackProgress) * 0.5) : 1);
-      }
-      // 呼吸。
-      T.addGoal(BREATH, Math.sin(this.clock * 0.55));
-    }
-    if (snap) T.snap();
   }
 
-  private titanFrame(dt: number, still: boolean): void {
-    const r = this.rig;
-    const T = this.titan;
-    const G = GATE_STAGE;
-    // 走到競技場門口才現身（平常只看得到遠景的主角），兩尊不會同時出現。
-    const eye = this.o.viewer?.();
-    const g = this.sys.arenaGeometry;
-    const d = eye ? Math.hypot(eye.x - g.center[0], eye.z - g.center[1]) : 0;
-    const want = this.warming || r.inPlay || (eye ? d < (this.titanShow > 0 ? G.titanFar : G.titanNear) : false);
-    this.titanShow = this.warming || r.inPlay ? 1 : clamp01(this.titanShow + (want ? dt : -dt) / G.titanFade);
-    const on = this.titanShow > 0;
-    if (on !== T.root.visible) this.o.vista?.setMainVisible(!on);
-    T.root.visible = on;
-    if (!on) return;
-    if (this.o.vista) this.o.vista.rage = this.rage;
-    const t = r.stateTime;
-    const gone = r.state === 'dying' || r.state === 'dead';
-    this.petrify = gone ? (r.state === 'dead' ? 1 : Math.max(this.petrify, smooth(1.6, 3.4, t))) : 0;
-    const L = TITAN_LOOK;
-    const b = this.o.bloomThreshold?.() ?? 1;
-    const attack = r.attack !== null ? 1 : 0;
-    const awake = r.state === 'idle' ? 0 : r.state === 'intro' ? smooth(0.3, 1, t) : gone ? 1 - smooth(0.4, 1.6, t) : 1;
-    const eyeK = awake * (r.enraged ? 1.4 : 1) * (r.attack === 'volley' ? 1.3 : 1);
-    this.live = this.live + (attack - this.live) * Math.min(1, dt * 4);
-    const fade = 1 - this.titanShow;
-    T.setLook(r.wounds + (gone ? 1 : 0), this.petrify, Math.min(1, L.mute + L.muteAttack * this.live + fade), L.asleep + (1 - L.asleep) * Math.max(awake, 0.35), L.eye * b * eyeK * (1 - fade), L.crack * b * (1 - this.petrify) * (1 - fade), L.dial * b * (0.35 + 0.65 * awake) * (1 - fade));
-    // 低畫質：只有靜態剪影（姿勢只在換階段時改變，不每畫面算）。
-    if (still) {
-      const key = r.phase * 8 + (r.state === 'dead' ? 1 : r.state === 'idle' ? 2 : 0) + (T.lostArm ? 4 : 0);
-      if (key === this.stillKey && T.lostTime > 6 === this.stillDone) return;
-      this.stillKey = key;
-      if (T.lostArm) T.lostTime = 7;
-      this.stillDone = T.lostTime > 6;
-      this.poseTitan(9, true);
-      return;
-    }
-    if (!gone || t < 3.5) T.dialAngle += dt * (gone ? 0.05 * (1 - this.petrify) : r.attack && r.attackStage === 'warn' ? 0.35 : r.inPlay ? 0.1 : 0.03);
-    // 化成石頭之後不再動。
-    if (this.petrify >= 1 && r.state === 'dead' && t >= 0) {
-      if (!this.frozen) {
-        this.poseTitan(t, true);
-        this.frozen = true;
-      }
-      return;
-    }
-    this.frozen = false;
-    this.poseTitan(t, false);
-    const striking = r.attack !== null && r.attackStage === 'active';
-    T.update(dt, r.state === 'intro' && t > 2.6 ? 12 : gone ? 1.6 : striking ? 9 : 2.4);
+  protected summonFrom(_at: Readonly<Vec3Like>, out: THREE.Vector3): boolean {
+    out.copy(this.titan.lostArm ? this.handL : this.handR);
+    return true;
   }
-  private live = 0;
-  /** 狂暴的漸變：天空裂紋、地面標線。 */
-  private rage = 0;
-  private rageRing = 0;
-  private frozen = false;
-  private stillKey = -1;
-  private stillDone = false;
 
-  /** 神軀與核心的連結：兩手與胸口的光鏈；晶核打開時的導引線；召喚時神軀的手 → 生成點。 */
-  private links(t: number): void {
+  /** 神軀與核心的連結：兩手與胸口的光鏈。 */
+  protected links(t: number): void {
     const r = this.rig;
     const L = this.light;
     const T = this.titan;
-    if (!T.root.visible) return;
     const k = this.warming ? 1 : r.state === 'intro' ? smooth(2, 3, t) : r.state === 'dying' ? 1 - smooth(0.5, 0.9, t) : 1;
     const glow = 0.34 + (r.enraged ? 0.25 : 0);
     T.point('handL', [37, 21, -18], this.handL);
@@ -689,87 +419,24 @@ export class GatekeeperBody implements BossBody, BossRigEvents {
       if (!T.lostArm) L.beam(BEAM_STYLE.chain, this.handR, r.pos, 0.62, a, glow, 2.1);
       L.beam(BEAM_STYLE.chain, T.point('chest', [0, 27.5, -46], this.v), r.pos, 0.8, a, glow, 4.2);
     }
-    const open = this.warming ? 1 : r.core === 'opening' ? 0.6 : smooth(0.1, 0.6, r.open);
-    if (open > 0.05 && (r.state === 'fight' || this.warming)) for (const p of this.perches) L.beam(BEAM_STYLE.guide, p, this.coreAt, 0.2, GATE_STAGE.guideAlpha * open, 1);
-    const sm = this.sys.summon;
-    if (sm) {
-      const p = clamp01(sm.time / Math.max(0.05, sm.attack.warn));
-      for (const at of sm.points) L.beam(BEAM_STYLE.ray, T.lostArm ? this.handL : this.handR, at, 0.12, 0.7, 0.6, 0, smooth(0.1, 0.7, p));
+  }
+
+  /** 飛彈：六顆小行星在環上亮起。 */
+  protected override missileCharge(tg: TelegraphVisuals, prog: number, time: number): void {
+    for (let i = 0; i < 6; i++) {
+      const a = this.angle[0]! + (i / 6) * Math.PI * 2;
+      this.v2.set(Math.cos(a) * 4.3, Math.sin(a) * 4.3, 0).applyQuaternion(this.ringQ[0]!).add(this.ringAt[0]!);
+      this.p.x = this.v2.x;
+      this.p.y = this.v2.y;
+      this.p.z = this.v2.z;
+      tg.charge(this.p, prog, roleHex('threat'), time, 0.8);
     }
   }
 
-  backdrop(from: Readonly<Vec3Like>, dir: Readonly<Vec3Like>, max: number, normal: Vec3Like): number | null {
-    return this.titanShow >= 1 ? this.titan.raycast(from, dir, max, normal) : null;
-  }
-
-  /** 和敵人的預警同一個 draw call：齊射的眼縫蓄力、召喚點、晶核打開。 */
-  telegraph(tg: TelegraphVisuals, time: number, _alpha: number): void {
-    const r = this.rig;
-    if (!r.inPlay) return;
-    const threat = roleHex('threat');
-    const pr = this.sys.projectile;
-    if (pr && !pr.firing) {
-      const prog = clamp01(pr.time / Math.max(0.05, pr.attack.warn));
-      const aim = this.sys.aim;
-      this.v.set(aim.x - r.pos.x, aim.y - r.pos.y, aim.z - r.pos.z).normalize();
-      if (pr.attack.kind === 'volley') {
-        this.p.x = r.pos.x + this.v.x * 3;
-        this.p.y = r.pos.y + 0.4 + this.v.y * 3;
-        this.p.z = r.pos.z + this.v.z * 3;
-        tg.charge(this.p, prog, threat, time, 1.7);
-        tg.laser(this.p, aim, prog, prog > 1 - TIMING.criticalFraction, threat, time, 0.9);
-      } else {
-        // 飛彈：六顆小行星在環上亮起。
-        for (let i = 0; i < 6; i++) {
-          const a = this.angle[0]! + (i / 6) * Math.PI * 2;
-          this.v2.set(Math.cos(a) * 4.3, Math.sin(a) * 4.3, 0).applyQuaternion(this.ringQ[0]!).add(this.ringAt[0]!);
-          this.p.x = this.v2.x;
-          this.p.y = this.v2.y;
-          this.p.z = this.v2.z;
-          tg.charge(this.p, prog, threat, time, 0.8);
-        }
-      }
-    }
-    const sm = this.sys.summon;
-    if (sm) for (const p of sm.points) tg.charge(p, clamp01(sm.time / Math.max(0.05, sm.attack.warn)), threat, time, 1.8);
-    if (r.core === 'opening') {
-      const c = this.sys.boss.phase.coreCycle;
-      this.p.x = r.pos.x;
-      this.p.y = r.pos.y + BOSS_SHAPE.rimY + 0.8;
-      this.p.z = r.pos.z;
-      tg.charge(this.p, c ? clamp01(this.sys.boss.coreTime / Math.max(0.05, c.opening)) : 1, roleHex('weak'), time, 2.2);
-    }
-  }
-
-  // ── 預熱 ───────────────────────────────────────────────
-
-  warmup(_at: Readonly<Vec3Like>): void {
-    this.warming = true;
-  }
-
-  endWarmup(): void {
-    this.warming = false;
-    this.titanShow = 0;
-    this.reset();
-  }
-
-  dispose(): void {
-    if (this.titan.root.visible) this.o.vista?.setMainVisible(true);
-    if (this.o.vista) this.o.vista.rage = 0;
-    this.tower.dispose();
+  protected override disposeOwn(): void {
     this.missiles.geometry.dispose();
     this.missiles.dispose();
     this.plumes.mesh.geometry.dispose();
     this.plumes.material.dispose();
-    this.light.dispose();
-    this.titan.dispose();
-    if (this.ownShare) {
-      this.share.lit.dispose();
-      this.share.depth.dispose();
-      this.share.rows.dispose();
-    }
-    this.root.removeFromParent();
   }
 }
-
-const BREATH: TitanPose = { chestY: 0.5, headPitch: 0.8, chestPitch: 0.4 };

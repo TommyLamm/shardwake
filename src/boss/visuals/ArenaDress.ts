@@ -1,6 +1,7 @@
 // Boss 競技場的外觀（M7-15）：四區共用同一份幾何（src/world/levels/BossArena.ts），這裡只加沒有碰撞的構件。
 //   晴空市區  守門者的觀星台：星圖地面、星座浮雕、連續拱與轉角鐘樓；入口對面的牆頂放低，讓牆外的神軀整個露出來
-//   其他三區  同一套配置，換成各區自己的立面、門框與牆頂構件（M7-16 再為每個 Boss 做專屬版本：在 DRESSES 換掉欄位或整份）
+//   冷卻核心  霜脈的陵寢：跑牆柱是直立的石棺、高台由深坑凍上來的冰柱托住、星圖封在冰下、坑底是黑色的水面（PitMist）（M7-16）
+//   其他兩區  同一套配置，換成各區自己的立面、門框與牆頂構件（M7-16 第 2、3 段再做專屬版本）
 // 座標是訓練場的座標（BOSS_ARENA）；任務地圖由 dressArena() 依大門的方向轉換。放置規則和房間相同（tests/boss-arena-dress.test.ts）。
 import { ARENA_MOUTH, BOSS_ARENA, type MissionArena } from '@/world/levels/BossArena';
 import type { DecorItem, Vec3Tuple } from '@/world/LevelData';
@@ -21,8 +22,12 @@ export interface ArenaStyle {
   crown: { side: Crown; wing: Crown; entry: Crown; far: Crown };
   /** 轉角的塔（入口側較高）。 */
   tower: string;
-  /** 地面畫星座。 */
+  /** 地面畫星座；封在冰下。 */
   stars: boolean;
+  ice?: boolean;
+  /** 跑牆柱的外衣（arenaPylon 的 style）與托住高台的東西；省略 = 航跡碑、石臂。 */
+  pylon?: 'casket';
+  support?: 'arenaIce';
 }
 
 const LOW: Crown = ['crown', { type: 'merlon', ruin: 0.55 }, 1.5];
@@ -33,7 +38,7 @@ export const ARENA_DRESSES: Readonly<Record<string, ArenaStyle>> = {
     crown: { side: ['arcade', { ruin: 0.35, bays: 4 }, 9], wing: ['crown', { type: 'wall', ruin: 0.6 }, 5], entry: ['arcade', { ruin: 0.5, bays: 3 }, 8], far: LOW },
   },
   coolantCore: {
-    bay: 'tombBay', depth: 0.1, styles: ['relief', 'coffin', 'names', 'relief', 'pipes', 'coffin'], portal: 'portal', tower: 'tombCap', stars: false,
+    bay: 'tombBay', depth: 0.1, styles: ['relief', 'coffin', 'names', 'relief', 'pipes', 'coffin'], portal: 'portal', tower: 'tombCap', stars: false, ice: true, pylon: 'casket', support: 'arenaIce',
     crown: { side: ['tombCrown', { type: 'pipes', ruin: 0.3 }, 8], wing: ['tombCrown', { type: 'stelae', ruin: 0.5 }, 4], entry: ['tombCrown', { type: 'ridge', ruin: 0.3 }, 6], far: LOW },
   },
   forgeWorks: {
@@ -74,14 +79,14 @@ export function arenaDecor(biome: string, o: { theme?: string; room?: number } =
   const H = A.wallHeight;
 
   // ── 地面、跑牆柱、高台 ──
-  add('arenaFloor', [cx, 0.002, cz], { stars: S.stars });
+  add('arenaFloor', [cx, 0.002, cz], { stars: S.stars, ...(S.ice ? { ice: true } : {}) });
   const [pw, ph, pd] = A.pylonSize;
-  A.pylons.forEach(([x, z]) => add('arenaPylon', [x, 0, z], { width: pw, height: ph, depth: pd }, (x - cx) * (z - cz) > 0 ? 45 : -45));
+  A.pylons.forEach(([x, z]) => add('arenaPylon', [x, 0, z], { width: pw, height: ph, depth: pd, ...(S.pylon ? { style: S.pylon } : {}) }, (x - cx) * (z - cz) > 0 ? 45 : -45));
   const under = A.platformTop - A.platformSize[1];
   A.platforms.forEach(([x, z]) => {
     const [kx, kz] = [x < cx ? x0 : x1, z < cz ? z0 : z1];
     const reach = Math.hypot(x - kx, z - kz) - 3.3;
-    add('arenaArm', [kx, under, kz], { reach, left: (x - cx) * (z - cz) > 0 }, (Math.atan2(x - kx, z - kz) * 180) / Math.PI, { overhang: 3 });
+    add(S.support ?? 'arenaArm', [kx, under, kz], S.support ? { reach } : { reach, left: (x - cx) * (z - cz) > 0 }, (Math.atan2(x - kx, z - kz) * 180) / Math.PI, { overhang: 3 });
   });
 
   // ── 外牆：束柱從深坑裡一路到牆頂 ──

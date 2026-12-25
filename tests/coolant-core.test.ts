@@ -694,28 +694,28 @@ describe('Boss 霜脈：完整流程', () => {
     expect(w.sys.rings.rings[0]!.radius - r0).toBeCloseTo(ring.speed * 0.25, 0);
   });
 
-  it('外觀：換 Boss 時換色並顯示冰刺，霜環期間有光環，換回來時還原（無頭渲染一畫面不丟錯）', () => {
+  it('外觀：換 Boss 時換成冰封的石鼓與冰針，霜環期間畫出霜環，換回來時還原（無頭渲染一畫面不丟錯）', () => {
     const w = testWorld();
     const v = new BossVisuals(w.sys, { glowScale: 1 });
     // M7-15：每個 Boss 只建自己的外觀；沒有建立的部分就是不顯示。
     const shown = (n: string): boolean => v.root.getObjectByName(n)?.visible ?? false;
     v.render(1, 0, DT);
     const base = v.current;
-    expect(shown('boss:spikes')).toBe(false);
+    expect(shown('boss:light:needles-0')).toBe(false);
     w.sys.setDef(FROST_VEIN);
     w.sys.start();
     run(w.sys, FROST_VEIN.intro.duration + 0.1);
     w.sys.startAttack(ring);
     run(w.sys, ring.warn + 0.2);
     v.render(1, 1, DT);
-    expect(shown('boss:spikes')).toBe(true);
-    expect(shown('boss:ring-0')).toBe(true);
+    expect(shown('boss:light:needles-0')).toBe(true);
+    expect(shown('boss:light:waves')).toBe(true);
     expect(v.current).not.toBeInstanceOf(base.constructor);
     w.sys.setDef(GATEKEEPER);
     v.render(1, 2, DT);
     expect(v.current).toBeInstanceOf(base.constructor);
-    expect(shown('boss:spikes')).toBe(false);
-    expect(shown('boss:ring-0')).toBe(false);
+    expect(shown('boss:light:needles-0')).toBe(false);
+    expect(shown('boss:light:waves')).toBe(false);
     v.dispose();
   });
 });

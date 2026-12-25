@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bossForBiome } from '@/boss/bosses';
-import { FROST_VEIN } from '@/boss/frostVein';
 import { CAST_COLOSSUS } from '@/boss/castColossus';
 import { BossSystem } from '@/boss/BossSystem';
 import { BossVisuals } from '@/boss/BossVisuals';
@@ -218,8 +217,8 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
   };
 
   it('換階段與死亡時機體不再閃爍；關閉設定後還原', () => {
-    // 舊外觀的 Boss（M7-16 重做）；守門者在 tests/boss-visuals.test.ts。
-    const r = bossRig(FROST_VEIN);
+    // 舊外觀的 Boss（M7-16 重做）；守門者與霜脈在 tests/boss-visuals.test.ts、tests/boss-frost-visuals.test.ts。
+    const r = bossRig(CAST_COLOSSUS);
     const vis = new BossVisuals(r.boss, { glowScale: 1 });
     const glow = (vis as unknown as { body: { matGlow: THREE.MeshBasicMaterial } }).body.matGlow;
     r.boss.start();

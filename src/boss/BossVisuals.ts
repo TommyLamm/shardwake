@@ -1,15 +1,19 @@
 // Boss 外觀的入口（M3-04 建立，M7-15 拆成 visuals/）：依目前的 Boss 選擇 BossBody，並管理所有 Boss 共用的入口閘門。
 //   visuals/BossBody.ts     每個 Boss 外觀的介面
+//   visuals/StageBody.ts    四個 Boss 共用的底（骨頭、神軀、預警語言）
 //   visuals/gatekeeper/     守門者（M7-15）
-//   visuals/legacy/         M3–M5 的舊外觀（還沒重做的三個 Boss；M7-16 刪除）
+//   visuals/frost/          霜脈（M7-16）
+//   visuals/legacy/         M3–M5 的舊外觀（還沒重做的兩個 Boss；M7-16 第 3 段刪除）
 // 只建立目前這個 Boss 的外觀；換 Boss（載入關卡）時重建；換畫質時等戰鬥結束再重建；沒有 Boss 的關卡（錨點站）全部釋放。
 import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { BossSystem } from '@/boss/BossSystem';
+import { FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { ArenaBarrier } from '@/boss/visuals/Barrier';
 import { PitMist } from '@/boss/visuals/PitMist';
 import { DEFAULT_BOSS_SETTINGS, type BossBody, type BossBodyFactory, type BossVisualsOptions, type GlowScaleSource } from '@/boss/visuals/BossBody';
+import { FrostBody } from '@/boss/visuals/frost/FrostBody';
 import { GatekeeperBody } from '@/boss/visuals/gatekeeper/GatekeeperBody';
 import { setLightTime, tintLight } from '@/boss/visuals/LightConstruct';
 import { LegacyBody } from '@/boss/visuals/legacy/LegacyBody';
@@ -22,6 +26,7 @@ export type { BossVisualsOptions, GlowScaleSource } from '@/boss/visuals/BossBod
 /** 每個 Boss 的外觀；沒有登記的用舊外觀（M7-16 補齊）。 */
 export const BOSS_BODIES: Readonly<Record<string, BossBodyFactory>> = {
   [GATEKEEPER.id]: (sys, glow, o) => new GatekeeperBody(sys, glow, o),
+  [FROST_VEIN_ID]: (sys, glow, o) => new FrostBody(sys, glow, o),
 };
 const LEGACY: BossBodyFactory = (sys, glow, o) => new LegacyBody(sys, glow, o);
 /** 沒有 Boss 的關卡：什麼都不畫，上一個 Boss 的網格與著色器程式都釋放。 */
@@ -122,7 +127,7 @@ export class BossVisuals {
   render(alpha: number, time: number, dt: number): void {
     this.sync();
     if (this.sys.arenaVersion !== this.arenaVersion) this.syncArena();
-    tintLight(this.glow.glowScale);
+    tintLight(this.glow.glowScale, this.body.fill);
     setLightTime(time);
     this.body.render(alpha, time, dt);
     this.barrier.render(time, dt, this.warming);

@@ -10,6 +10,7 @@ import { BossVisuals, BOSS_VISUAL_PANEL, type BossVisualsOptions, type GlowScale
 import { rollBossLoot } from '@/boss/balance';
 import { HIGH_GROUND_TIP, HighGroundTip } from '@/boss/highGroundTip';
 import { BossRecords } from '@/boss/records';
+import { FROST_VEIN, FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { bindFrostVeinPanel } from '@/boss/frostPanel';
 import { bindCastColossusPanel } from '@/boss/castPanel';
@@ -165,6 +166,8 @@ export function setupBoss(o: BossSetupOptions) {
   });
 
   // ── 外觀 ──
+  // 散射的彈體（M7-16）：外觀重做過的 Boss 用黑芯紅緣的尖刺，最寬處 = 判定的直徑。
+  for (const d of [GATEKEEPER, FROST_VEIN]) for (const a of d.attacks) if (a.kind === 'volley') o.manager.registerDart(`${d.id}:${a.id}`, a.radius);
   const visuals = new BossVisuals(system, o.glow, {
     ...(o.vista ? { vista: o.vista } : {}),
     ...(o.bloomThreshold ? { bloomThreshold: o.bloomThreshold } : {}),
@@ -227,7 +230,7 @@ export function setupBoss(o: BossSetupOptions) {
     if (!view.active) return view;
     view.name = system.def.name;
     view.latin = system.def.latin;
-    view.tagline = system.def.id === GATEKEEPER.id ? t('boss.tagline.gatekeeper') : '';
+    view.tagline = system.def.id === GATEKEEPER.id ? t('boss.tagline.gatekeeper') : system.def.id === FROST_VEIN_ID ? t('boss.tagline.frostVein') : '';
     view.stageTime = b.stateTime;
     view.phases = system.def.phases.length;
     view.difficulty = tierName(system.difficulty);

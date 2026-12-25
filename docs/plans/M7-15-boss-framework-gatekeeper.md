@@ -203,6 +203,8 @@ src/boss/visuals/
 | 神軀擋下打空的子彈（計畫建議作法，尚未經使用者確認） | 調參面板「Boss/外觀 → 神軀擋下打空的子彈」，或 `BOSS_VISUAL_STYLE.titanBlocks = false` |
 | 光環的不透明度、轉速、壓暗比例、神軀出現的距離 | `GATE_STAGE`（`GatekeeperBody.ts`） |
 | 準星指向晶核時光環讓開的範圍與上限 | `CORE_GUARD`（`LightConstruct.ts`，上限 0.12，兩道重疊也不到 20%） |
+| 平常的光環與光鏈調淡（M7-16 第 1 段，盲測回饋「沒在攻擊也像危險範圍」）：`ringAlpha` 0.62 → 0.26、`chainAlpha` 0.55 → 0.16；出招的 `ringAlphaAttack`（0.8）與 `ringGlowAttack` 不變 | `GATE_STAGE`（`GatekeeperBody.ts`）改回 0.62、0.55 |
+| 散射的預警由一條瞄準線改成五條扇形射線，彈體改成黑芯紅緣的尖刺；召喚的預警由光點改成直立的門（M7-16 第 1 段，四個 Boss 共用） | 扇形與門在 `StageBody.ts`；彈體在 `setup.ts` 的 `registerDart` 迴圈拿掉守門者 |
 | 神軀的對比、亮度、裂縫 | `TITAN_LOOK`（`TitanFigure.ts`） |
 | 各區競技場的立面與牆頂 | `ARENA_DRESSES`（`ArenaDress.ts`） |
 
@@ -251,7 +253,7 @@ GTX 1650、1080p、第三階段狂暴，同步量測，改動前（f8f2102）與
 
 作答者覺得不好分辨的地方（沒有因此改動，留給使用者與 M7-19 判斷）：
 
-- 光環與光鏈一直是訊號紅，和攻擊同色，沒有攻擊時也一樣，第一眼會當成危險範圍。要拉開差距，把 `GATE_STAGE` 的 `ringAlpha`（0.62）與 `chainAlpha`（0.55）調低，`ringAlphaAttack`（0.8）不動。
+- 光環與光鏈一直是訊號紅，和攻擊同色，沒有攻擊時也一樣，第一眼會當成危險範圍。要拉開差距，把 `GATE_STAGE` 的 `ringAlpha`（0.62）與 `chainAlpha`（0.55）調低，`ringAlphaAttack`（0.8）不動。（M7-16 第 1 段已調低，見「預設值」。）
 - 召喚和飛彈的預警都是紅色光點，只看前兩張分不出來。
 - 截圖裡偶爾出現的灰白弧線是「受傷方向」提示（截圖時玩家設成不會受傷，所以是灰色），不是新的特效。
 

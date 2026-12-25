@@ -5,9 +5,10 @@ import { defineRuin, type RuinContext, type RuinDef } from '@/world/ruins/kit';
 import { head } from '@/world/ruins/figure';
 import {
   IDENTITY, RAD, TAU, block, boxOf, clamp, frame, lathe, lerp, loft, plainBox, rock, sheet, toFrame, tube,
-  type Frame, type RuinMesh, type RuinSlot, type V3,
+  type Frame, type RuinMesh, type RuinSlot, type V2, type V3,
 } from '@/world/ruins/mesh';
 import { bandPanel, bandStrip, catenary, rod } from '@/world/ruins/profiles';
+import { closedEye } from '@/world/ruins/tomb';
 
 const cap = (n: number) => (): number => n;
 /** f 的 z 軸當成車削的軸。 */
@@ -711,16 +712,24 @@ function buildRelicRing(m: RuinMesh, _p: { size: number }, c: RuinContext): void
   boxOf(m, 'stone', [-0.16, -0.05, -0.12], [0.14, 0.07, 0.11], { bevel: 0.03, frame: frame([0.66, 0.06, 0.28], 30, 0, 8) });
 }
 
-/** 冰封心臟：封在冰簇裡、還在發光的心。 */
+/** 霜脈掉下來的一塊：閉著眼的半張面具，凍在冰晶冠的碎片中間（和 boss/visuals/frost/frostModel.ts 的臉同一張）。 */
 function buildRelicHeart(m: RuinMesh, _p: { size: number }, c: RuinContext): void {
-  const n = c.detail === 2 ? 22 : 12;
-  const heart = (k: number, z: number): V3[] => Array.from({ length: n }, (_, i): V3 => {
-    const t = -(i / n) * TAU;
-    return [0.034 * k * 16 * Math.sin(t) ** 3, 1.1 + 0.034 * k * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)), z];
-  });
-  loft(m, 'molten', [heart(0.32, -0.26), heart(0.78, -0.19), heart(1, 0), heart(0.78, 0.19), heart(0.32, 0.26)], { crease: 50 });
-  // 冰：從底座往上長、把心捧住的尖晶。
-  const spikes: readonly (readonly [number, number, number, number])[] = [[-0.52, 0.02, 1.25, 12], [0.54, -0.04, 1.4, -13], [-0.3, -0.24, 1.75, 5], [0.28, -0.26, 1.95, -4], [-0.72, 0.1, 0.7, 24], [0.74, 0.08, 0.82, -22], [-0.24, 0.27, 0.56, 7], [0.22, 0.28, 0.62, -8], [0, -0.3, 2.05, 0]];
+  const [cx, cy] = [-0.04, 1.02];
+  // 面具：額、眼、鼻的一塊，右側與下緣是斷口。
+  const edge: readonly V2[] = [[0.5, -0.5], [0.62, -0.12], [0.5, 0.16], [0.6, 0.46], [0.3, 0.6], [-0.42, 0.56], [-0.58, 0.3], [-0.56, -0.26], [-0.3, -0.46], [0.08, -0.38]];
+  const ring = (k: number, z: number): V3[] => edge.map(([x, y]) => [cx + x * k, cy + y * k, z + 0.1 * (1 - (x * k) ** 2 * 1.6)]);
+  loft(m, 'stone', [ring(0.86, -0.12), ring(1, -0.04), ring(1, 0.06), ring(0.93, 0.12)], { crease: 30 });
+  closedEye(m, { ...IDENTITY, o: [cx - 0.12, cy + 0.06, 0.2] }, 0.62, 0.12, 'stone', c.detail === 2 ? 11 : 7);
+  // 眉骨與鼻樑。
+  tube(m, 'stone', [[cx - 0.5, cy + 0.24, 0.17], [cx - 0.14, cy + 0.36, 0.24], [cx + 0.24, cy + 0.27, 0.24], [cx + 0.34, cy - 0.1, 0.3], [cx + 0.38, cy - 0.32, 0.28]], (t) => 0.045 + 0.03 * t, c.detail === 2 ? 7 : 5, { crease: 70 });
+  // 睫毛結的冰。
+  for (let i = 0; i < 5; i++) {
+    const x = cx - 0.34 + i * 0.11;
+    lathe(m, 'ice', [[0.002, 0], [0.022, 0.12 + (i % 2) * 0.05]], 4, { frame: frame([x, cy - 0.17 - (i % 2) * 0.05, 0.3]), crease: 20 });
+  }
+  // 冰裡剩下的一點光，與從底座往上長、把面具捧住的尖晶。
+  lathe(m, 'molten', [[0.03, 0.16], [0.16, 0.34], [0.05, 0.6]], 6, { frame: frame([cx + 0.1, 0, -0.06]), crease: 10 });
+  const spikes: readonly (readonly [number, number, number, number])[] = [[-0.52, 0.02, 1.25, 12], [0.54, -0.04, 1.4, -13], [-0.3, -0.24, 1.75, 5], [0.28, -0.26, 1.95, -4], [-0.72, 0.1, 0.7, 24], [0.74, 0.08, 0.82, -22], [-0.24, 0.27, 0.5, 7], [0.22, 0.28, 0.54, -8], [0, -0.3, 2.05, 0]];
   for (const [x, z, h, roll] of spikes) lathe(m, 'ice', [[0.13, 0], [0.16, h * 0.55], [0.01, h]], 5, { frame: frame([x, 0, z], x * 40, 0, roll), capB: false, crease: 10 });
   lathe(m, 'ice', [[0.78, 0], [0.7, 0.14], [0.3, 0.26]], 9, { frame: { ...IDENTITY, z: [0, 0, 0.5] }, crease: 10 });
 }
@@ -806,7 +815,7 @@ export const STATION: readonly RuinDef[] = [
   defineRuin<{ size: number; leaves: number }>({ kind: 'potPlant', label: '盆栽', group: 'nature', soft: true, limit: cap(420), defaults: { size: 0.8, leaves: 14 }, variants: [{ label: '迴廊', params: {} }], bounds: (p) => ({ min: [-p.size * 0.8, 0, -p.size * 0.8], max: [p.size * 0.8, p.size * 1.35, p.size * 0.8] }), build: buildPotPlant }),
   defineRuin<KidDrawingParams>({ kind: 'kidDrawing', label: '小孩的畫', group: 'wall', limit: cap(1400), defaults: { who: 0, width: 0.9 }, variants: [{ label: '持環者', params: {} }, { label: '沉眠者', params: { who: 1 } }, { label: '鍛者', params: { who: 2 } }, { label: '育者', params: { who: 3 } }], bounds: (p) => ({ min: [-p.width * 0.65, -p.width * 0.78, 0], max: [p.width * 0.65, p.width * 0.78, 0.06] }), build: buildKidDrawing }),
   defineRuin<{ size: number }>({ kind: 'relicRing', label: '紀念物・守門者的冠頂碎瓣', group: 'repair', limit: cap(1100), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.05, 0.75] }), build: buildRelicRing }),
-  defineRuin<{ size: number }>({ kind: 'relicHeart', label: '紀念物・冰封心臟', group: 'repair', limit: cap(700), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.1, 0.75] }), build: buildRelicHeart }),
+  defineRuin<{ size: number }>({ kind: 'relicHeart', label: '紀念物・閉眼的面具', group: 'repair', limit: cap(700), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.1, 0.75] }), build: buildRelicHeart }),
   defineRuin<{ size: number }>({ kind: 'relicHammer', label: '紀念物・斷錘頭', group: 'repair', limit: cap(800), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.2, 0.75] }), build: buildRelicHammer }),
   defineRuin<{ size: number }>({ kind: 'relicSeed', label: '紀念物・樹心種子', group: 'repair', limit: cap(900), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.3, 0.75] }), build: buildRelicSeed }),
   defineRuin<TerminalCaseParams>({ kind: 'terminalCase', label: '終端', group: 'repair', limit: cap(620), defaults: { height: 1.25 }, variants: [{ label: '終端', params: {} }], bounds: (p) => ({ min: [-0.45, 0, -0.3], max: [0.45, p.height + 0.05, 0.3] }), build: buildTerminalCase }),

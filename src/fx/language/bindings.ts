@@ -10,6 +10,7 @@ import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
+import { FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER_ID } from '@/boss/gatekeeper';
 import { ELEMENTS, LAYERS } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
@@ -148,13 +149,13 @@ export function bossResponse(a: Readonly<{ id: string; kind: BossAttackKind }>):
 }
 
 /** 外觀已經重做的 Boss：預警一律訊號紅的邊加屬性填色，不再使用資料裡的 color（那個只剩 HUD 的警告文字在用）。 */
-const REBUILT_BOSSES: ReadonlySet<string> = new Set([GATEKEEPER_ID]);
+const REBUILT_BOSSES: ReadonlyMap<string, string> = new Map([[GATEKEEPER_ID, 'M7-15'], [FROST_VEIN_ID, 'M7-16']]);
 
 function bossBindings(bosses: readonly BossDef[]): FxBinding[] {
   return bosses.flatMap((b) =>
     b.attacks.map<FxBinding>((a) => {
       const [response, then] = bossResponse(a);
-      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: REBUILT_BOSSES.has(b.id) ? roleHex('threat') : a.color, owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: REBUILT_BOSSES.has(b.id) ? 'M7-15' : 'M7-16' };
+      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: REBUILT_BOSSES.has(b.id) ? roleHex('threat') : a.color, owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: REBUILT_BOSSES.get(b.id) ?? 'M7-16' };
     }),
   );
 }
@@ -250,7 +251,7 @@ export function fxBindings(): FxBinding[] {
   // 守陵者的登場（M7-14）：地面的紅色裂紋與傳送環；預警圈與光柱（encounter.warp／pod）仍由 M7-19 轉換。
   for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
   // 守門者的演出（M7-15）：登場、轉階段、受傷與死亡；沒有判定。
-  for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-15' });
+  for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: r.id.startsWith('boss.gate.') ? 'M7-15' : 'M7-16' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

@@ -90,6 +90,10 @@ export class BossRig {
       kind = 'arcZones';
       stage = s.arcs.stage;
       k = s.arcs.warnProgress;
+    } else if (s.rings.stage !== 'idle') {
+      kind = 'ringWave';
+      stage = s.rings.stage;
+      k = s.rings.warnProgress;
     } else if (s.summon) {
       kind = 'summon';
       k = Math.min(1, s.summon.time / Math.max(0.05, s.summon.attack.warn));
@@ -97,6 +101,10 @@ export class BossRig {
       kind = s.projectile.attack.kind;
       stage = s.projectile.firing ? 'active' : 'warn';
       k = s.projectile.firing ? 1 : Math.min(1, s.projectile.time / Math.max(0.05, s.projectile.attack.warn));
+    } else if (s.icefall.stage !== 'idle') {
+      kind = 'icefall';
+      stage = s.icefall.stage;
+      k = s.icefall.warnProgress;
     }
     const fresh = kind !== null && (kind !== this.attack || (stage !== this.attackStage) || k < this.attackProgress - 0.5);
     this.attack = kind;

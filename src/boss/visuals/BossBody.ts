@@ -6,6 +6,7 @@ import type { BossSystem } from '@/boss/BossSystem';
 import type { BossVisualStyle } from '@/boss/visuals/style';
 import type { WardenShare } from '@/boss/visuals/WardenPuppet';
 import type { QualityLevel } from '@/core/quality';
+import type { CombatRole } from '@/fx/language/VisualLanguage';
 import type { Vec3Like } from '@/physics/Physics';
 
 export interface GlowScaleSource {
@@ -57,6 +58,8 @@ export interface BossBody {
   /** 載入時把模型與特效放在 at 畫一次；之後 endWarmup。 */
   warmup(at: Readonly<Vec3Like>): void;
   endWarmup(): void;
+  /** 地面攻擊的屬性色（光構的填色；省略 = 電弧）。 */
+  readonly fill?: CombatRole;
   /** 演出時畫面要壓暗多少（0–1；乘在曝光上）。 */
   readonly dim?: number;
   /** 牆外的神軀擋住射線的距離（只用在本來什麼都沒打到的子彈）；沒有神軀或沒打到 = null。 */

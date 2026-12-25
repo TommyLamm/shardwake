@@ -48,6 +48,8 @@ export interface TitanSpec {
   mesh(detail: 1 | 2): TitanMeshData;
   joints: TitanJoints;
   capsules: readonly TitanCapsule[];
+  /** 星盤（dial）刻度光的顏色；省略 = 和眼縫相同的紅。 */
+  dialColor?: readonly [number, number, number];
   /** 整尊的範圍（視錐剔除）：中心與半徑。 */
   bounds: { center: P3; radius: number };
 }
@@ -111,6 +113,7 @@ export class TitanFigure {
       uTitan: { value: this.titan },
       uLive: { value: this.live },
       uLiveColor: { value: this.liveColor },
+      uDialColor: { value: spec.dialColor ? new THREE.Color(...spec.dialColor) : this.liveColor },
       // 神軀在牆外不遠處：不沉進雲海。
       uSea: { value: new THREE.Vector4(-999, 1, 0, 0) },
     };

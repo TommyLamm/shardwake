@@ -268,6 +268,12 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     return this.byId.get(id) ?? null;
   }
 
+  /** Boss 的散射（weaponId = `${Boss id}:${攻擊 id}`）：黑芯紅緣的尖刺，四個 Boss 相同；radius = 判定半徑（m）。 */
+  registerDart(weaponId: string, radius: number): void {
+    this.darts.set(weaponId, radius);
+  }
+  private readonly darts = new Map<string, number>();
+
   private registerBoltStyle(def: EnemyDef): void {
     for (const a of def.attacks) {
       const key = `${def.id}:${a.id}`;
@@ -725,6 +731,11 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   private renderAlpha = 0;
   /** 投射物外觀（固定的函式，畫面迴圈不配置閉包）。 */
   private readonly addBolt = (b: HostileBolt): void => {
+    const dart = this.darts.get(b.weaponId);
+    if (dart !== undefined) {
+      this.options.visuals!.bolts.add(b, this.renderAlpha, dart / 0.62, 2.6 * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, true);
+      return;
+    }
     const s = this.boltStyle.get(b.weaponId);
     this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, (s?.trail ?? 1.6) * HOSTILE_BOLT_LOOK.trail, s?.color ?? 0xff6a2a, 2.6);
   };

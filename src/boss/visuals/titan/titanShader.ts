@@ -34,9 +34,9 @@ uniform float uTime;`,
 
 export const TITAN_FRAGMENT = patch(
   patch(
-    patch(VISTA_FRAGMENT, 'uniform float uTime;', 'uniform float uTime;\n/* y 石化、z 往天空混多少、w 整體明暗 */\nuniform vec4 uTitan;\n/* 眼縫、裂縫、星盤的亮度 */\nuniform vec3 uLive;\nuniform vec3 uLiveColor;\nvarying float vKind;'),
+    patch(VISTA_FRAGMENT, 'uniform float uTime;', 'uniform float uTime;\n/* y 石化、z 往天空混多少、w 整體明暗 */\nuniform vec4 uTitan;\n/* 眼縫、裂縫、星盤的亮度 */\nuniform vec3 uLive;\nuniform vec3 uLiveColor;\n/* 星盤或晶冠的刻度光 */\nuniform vec3 uDialColor;\nvarying float vKind;'),
     '    glow += albedo * uGlow.z;\n    albedo *= 0.3;',
-    '    float live = vKind > 8.5 ? uLive.z : vKind > 7.5 ? uLive.x : uLive.y;\n    glow += uLiveColor * live;\n    albedo *= 0.22;',
+    '    glow += vKind > 8.5 ? uDialColor * uLive.z : uLiveColor * (vKind > 7.5 ? uLive.x : uLive.y);\n    albedo *= 0.22;',
   ),
   '  /* ── 受光',
   `  float stoneY = dot(albedo, vec3(0.2126, 0.7152, 0.0722));

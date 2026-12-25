@@ -17,8 +17,8 @@ import { bossForBiome } from '@/boss/bosses';
 import { BossSystem, type BossPlayerPort } from '@/boss/BossSystem';
 import { BOSS_VISUAL_STYLE, BossVisuals } from '@/boss/BossVisuals';
 import { FROST_VEIN } from '@/boss/frostVein';
+import type { FrostBody } from '@/boss/visuals/frost/FrostBody';
 import { GATEKEEPER } from '@/boss/gatekeeper';
-import { BOSS_SKINS } from '@/boss/skins';
 import { createDamageInfo, type Damageable } from '@/combat/Damage';
 import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
 import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
@@ -435,9 +435,13 @@ describe('色盲模式與減少閃光 × 冷卻核心', () => {
     visuals.render(1, 0, DT);
     const full = BOSS_VISUAL_STYLE.flashIntensity;
     expect(visuals.style.flashIntensity).toBe(full);
+    const fill = ((visuals.current as unknown as FrostBody).light.floor.material as unknown as { uniforms: { uFill: { value: { r: number; b: number; getHex(): number } } } }).uniforms.uFill.value;
+    const ice = fill.getHex();
+    expect(fill.b).toBeGreaterThan(fill.r);
     overrides.apply(flashOverrides());
     expect(visuals.style.flashIntensity).toBeLessThan(full);
-    expect(visuals.style.glowColor).toBe(BOSS_SKINS[FROST_VEIN.id]!.style.glowColor);
+    // M7-16：冰的顏色來自戰鬥色票（cryo），不受減少閃光影響。
+    expect(fill.getHex()).toBe(ice);
     overrides.restore();
     expect(visuals.style.flashIntensity).toBe(full);
     visuals.dispose();

@@ -61,7 +61,7 @@ const CHEST_FOLD: Fold = { count: 13, phase: 0.6 };
 const MANTLE_FOLD: Fold = { count: 15, phase: 0.9, dip: 0.075 };
 
 /** 沿 a → b 的一段肢體：t → 半徑（左右、前後），slot 石；ring 數 rows。 */
-function limb(m: RuinMesh, slot: RuinSlot, a: V3, b: V3, radii: readonly (readonly [t: number, rx: number, rz: number])[], sides: number, e = 2.6): void {
+export function limb(m: RuinMesh, slot: RuinSlot, a: V3, b: V3, radii: readonly (readonly [t: number, rx: number, rz: number])[], sides: number, e = 2.6): void {
   const f = frameAlong(a, b, [0, 0, 1]);
   const L = Math.hypot(...sub(b, a));
   loft(m, slot, radii.map(([t, rx, rz]) => Array.from({ length: sides }, (_, i) => {
