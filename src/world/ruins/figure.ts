@@ -129,8 +129,8 @@ export function hoop(m: RuinMesh, S: number, slot: RuinSlot, s: Surface, t: numb
   loft(m, slot, rings, { crease: 40, capA: !full, capB: !full });
 }
 
-/** 沿表面蜿蜒的裂縫：深色細帶，略凸出表面。 */
-export function crackOn(m: RuinMesh, S: number, s: Surface, t0: number, t1: number, a0: number, width: number, seed: number, n = 7): void {
+/** 沿表面蜿蜒的裂縫：細帶，略凸出表面。slot 預設深色；神軀的發光裂縫用 bandLive（M7-15）。 */
+export function crackOn(m: RuinMesh, S: number, s: Surface, t0: number, t1: number, a0: number, width: number, seed: number, n = 7, slot: RuinSlot = 'shade'): void {
   const rng = new Rng(seed);
   const pts: { t: number; a: number; w: number }[] = [];
   let a = a0;
@@ -139,7 +139,7 @@ export function crackOn(m: RuinMesh, S: number, s: Surface, t0: number, t1: numb
     pts.push({ t: lerp(t0, t1, k), a, w: width * Math.sin(Math.PI * clamp(k * 0.9 + 0.08, 0, 1)) * rng.range(0.6, 1.3) });
     a += rng.range(-0.16, 0.16);
   }
-  m.group('shade', () => {
+  m.group(slot, () => {
     for (let i = 0; i < n; i++) {
       const [p, q] = [pts[i]!, pts[i + 1]!];
       const L = (x: { t: number; a: number; w: number }, k: number): V3 => scaled(s.at(x.t, x.a + k * x.w, 0.0016), S);

@@ -191,6 +191,10 @@ export interface DecorItem {
   beam?: { length?: number; strength?: number };
   /** 可省略的小飾件：低畫質依 decorDensity 只放一部分。 */
   minor?: boolean;
+  /** 中、低畫質改用的參數（同一個構件的簡單樣式）。 */
+  lite?: Readonly<Record<string, number | string | boolean>>;
+  /** 整片蓋在牆上（競技場的束柱）：低畫質也先畫，後面的牆就不必再算一次光。 */
+  cover?: boolean;
   /**
    * 懸在半空的主角構件（M7-05）：離地這麼高（m，≥ 3）以上的部分不受「凸出 ≤ 0.35 m」限制（放置規則 2）；其餘規則照舊。
    * 只給一間房一兩件的主角用——玩家與子彈會穿過這一段，所以要在頭頂以上、敵人走不到的地方。

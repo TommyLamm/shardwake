@@ -9,6 +9,10 @@ export interface BossHudView {
   readonly active: boolean;
   readonly name: string;
   readonly latin: string;
+  /** 登場名稱下方的一行（M7-15；空字串 = 不顯示登場名稱）。 */
+  readonly tagline: string;
+  /** 目前狀態經過的秒數。 */
+  readonly stageTime: number;
   readonly difficulty: string;
   /** 階段索引（0 起算）與階段數。 */
   readonly phase: number;
@@ -39,6 +43,9 @@ export function formatBossTime(seconds: number): string {
   return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
 }
 
+/** 登場名稱：登場第幾秒出現、停留幾秒。 */
+export const BOSS_CARD = { at: 3.3, hold: 2.8 };
+
 export class BossWidget implements HudWidget {
   readonly id = 'boss';
   readonly anchor = 'top' as const;
@@ -58,6 +65,12 @@ export class BossWidget implements HudWidget {
   private readonly warnEl: HTMLElement;
   private readonly segs: { el: HTMLElement; fill: HTMLElement; lastW: string; lastF: string }[] = [];
   private lastWarnColor = -1;
+  private readonly card: VisibleSlot;
+  private readonly cardName: TextSlot;
+  private readonly cardLine: TextSlot;
+  private cardLeft = 0;
+  private lastStage: BossHudView['stage'] = 'idle';
+  private lastTime = 0;
 
   constructor(private readonly getState: () => Readonly<BossHudView> | null) {
     const titleEl = h('div', { class: 'sw-boss-title' });
@@ -76,12 +89,20 @@ export class BossWidget implements HudWidget {
     const warnName = h('div', { class: 'sw-boss-warn-name' });
     const warnHint = h('div', { class: 'sw-boss-warn-hint' });
     this.warnEl = h('div', { class: 'sw-boss-warn' }, [warnName, warnHint]);
+    const cardName = h('div', { class: 'sw-boss-card-name' });
+    const cardLine = h('div', { class: 'sw-boss-card-line' });
+    const cardEl = h('div', { class: 'sw-boss-card' }, [cardName, cardLine]);
     this.root = h('div', { class: 'sw-boss sw-hud-panel' }, [
       h('div', { class: 'sw-boss-head' }, [titleEl, enragedEl, clockEl]),
       bar,
       h('div', { class: 'sw-boss-foot' }, [phaseEl, statusEl]),
       this.warnEl,
+      cardEl,
     ]);
+    this.card = new VisibleSlot(cardEl);
+    this.cardName = new TextSlot(cardName);
+    this.cardLine = new TextSlot(cardLine);
+    cardEl.hidden = true;
     this.visible = new VisibleSlot(this.root);
     this.title = new TextSlot(titleEl);
     this.clock = new TextSlot(clockEl);
@@ -124,6 +145,15 @@ export class BossWidget implements HudWidget {
     this.statusHot.set(hot);
     this.enraged.set(s.enraged);
     this.immune.set(s.stage === 'intro' || s.stage === 'transition');
+    // 登場名稱：落定後出現，停留幾秒（跨進戰鬥狀態）。
+    if (s.stage === 'intro' && s.stageTime >= BOSS_CARD.at && this.cardLeft <= 0 && this.lastStage !== 'fight' && s.tagline !== '') {
+      this.cardLeft = BOSS_CARD.hold;
+      this.cardName.set(s.name);
+      this.cardLine.set(s.tagline);
+    } else if (this.cardLeft > 0) this.cardLeft -= Math.max(0, s.time - this.lastTime);
+    this.lastTime = s.time;
+    this.lastStage = s.stage;
+    this.card.set(this.cardLeft > 0);
     const total = Math.max(1e-6, s.maxShield + s.maxArmor + s.maxHull);
     const layers = [
       [s.hull, s.maxHull],

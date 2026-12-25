@@ -10,7 +10,7 @@ import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
-import { BOSS_VISUAL_STYLE } from '@/boss/BossVisuals';
+import { GATEKEEPER_ID } from '@/boss/gatekeeper';
 import { ELEMENTS, LAYERS } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
 import { SPAWN_RULES } from '@/encounters/encounters';
@@ -20,6 +20,7 @@ import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
+import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
@@ -146,11 +147,14 @@ export function bossResponse(a: Readonly<{ id: string; kind: BossAttackKind }>):
   return BOSS_RESPONSE_OVERRIDE[a.id] ?? BOSS_RESPONSE[a.kind];
 }
 
+/** 外觀已經重做的 Boss：預警一律訊號紅的邊加屬性填色，不再使用資料裡的 color（那個只剩 HUD 的警告文字在用）。 */
+const REBUILT_BOSSES: ReadonlySet<string> = new Set([GATEKEEPER_ID]);
+
 function bossBindings(bosses: readonly BossDef[]): FxBinding[] {
   return bosses.flatMap((b) =>
     b.attacks.map<FxBinding>((a) => {
       const [response, then] = bossResponse(a);
-      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: a.color, owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: 'M7-19' };
+      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: REBUILT_BOSSES.has(b.id) ? roleHex('threat') : a.color, owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: REBUILT_BOSSES.has(b.id) ? 'M7-15' : 'M7-16' };
     }),
   );
 }
@@ -187,7 +191,7 @@ export function fxBindings(): FxBinding[] {
 
   out.push(
     { id: 'weak.enemy', group: 'weak', name: '敵人弱點', current: roleHex('weak'), owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-14' },
-    { id: 'weak.bossCore', group: 'weak', name: 'Boss 晶核', current: BOSS_VISUAL_STYLE.coreColor, owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-15' },
+    { id: 'weak.bossCore', group: 'weak', name: 'Boss 晶核', current: roleHex('weak'), owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-15' },
     { id: 'weak.ward', group: 'weak', name: '織網者給的護盾', current: ENEMY_VISUAL_STYLE.bubbleColor, owner: 'neutral', role: 'shield', priority: 'P1', response: null, plan: 'M7-17' },
   );
 
@@ -198,7 +202,7 @@ export function fxBindings(): FxBinding[] {
     hz('press', '液壓機', PRESS_CONFIG.color, 'kinetic', 'leave'),
     hz('vent', '液氮噴口', VENT_CONFIG.color, 'cryo', 'lane'),
     hz('spore', '孢子霧', SPORE_CONFIG.color, 'corrosive', 'leave'),
-    hz('barrier', 'Boss 場屏障', BOSS_VISUAL_STYLE.barrierColor, 'kinetic', 'leave'),
+    { ...hz('barrier', 'Boss 場閘門', roleHex('threat'), 'kinetic', 'leave'), plan: 'M7-15' },
     field('belt', '輸送帶', LEVEL_MATERIALS.trimBrass.color, 'kinetic'),
     field('ice', '結冰地面', LEVEL_MATERIALS.coolIce.color, 'cryo'),
     field('vine', '彈射藤蔓', LEVEL_MATERIALS.lampCool.color, 'interact'),
@@ -245,6 +249,8 @@ export function fxBindings(): FxBinding[] {
   for (const r of LESSON_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: 'leave', plan: 'M7-13' });
   // 守陵者的登場（M7-14）：地面的紅色裂紋與傳送環；預警圈與光柱（encounter.warp／pod）仍由 M7-19 轉換。
   for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
+  // 守門者的演出（M7-15）：登場、轉階段、受傷與死亡；沒有判定。
+  for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-15' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

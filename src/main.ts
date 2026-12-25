@@ -63,7 +63,8 @@ import { bindVfxPanel } from '@/fx/vfx/VfxPanel';
 import { VfxPass } from '@/fx/vfx/VfxPass';
 import { VfxSystem } from '@/fx/vfx/VfxSystem';
 import { registerWarmup, runWarmup, type WarmupReport } from '@/fx/Warmup';
-import { WeaponFx } from '@/fx/WeaponFx';
+import { STONE_CHIP, WeaponFx } from '@/fx/WeaponFx';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { PHYSICS_CONFIG } from '@/physics/config';
 import { Physics, PhysicsSystem } from '@/physics/Physics';
 import { MovementDebug } from '@/player/MovementDebug';
@@ -1087,6 +1088,7 @@ async function boot(ui: BootUi): Promise<void> {
   window.addEventListener('pagehide', () => void saveSystem.flush('pagehide'));
   // ── 首個 Boss（M3-04）──────────────────────────────────
   // 訓練場東側的競技場：入口內側的 Boss 終端開始挑戰；勝利掉落走 M2-03 的 boss 來源；戰鬥紀錄存在存檔的 bosses 欄位。
+  const bossSettings = { quality: settings.get('quality'), reduceMotion: false, reduceFlash: false };
   const bossHandles = setupBoss({
     getDef: () => bossForBiome(currentDataLevel()?.data.biome),
     keyLabel: (action) => bindings.labelFor(action),
@@ -1100,6 +1102,20 @@ async function boot(ui: BootUi): Promise<void> {
     message: (text, opts) => hudMessages.push(text, opts),
     interaction: loot.interaction,
     glow: library,
+    vista,
+    bloomThreshold: () => postfx.config.bloomThreshold,
+    share: enemyVisuals,
+    play: (id, pos, opts) => void vfxSystem.play(id, { pos, ...opts }),
+    viewer: () => camera.position,
+    absent: () => currentDataLevel()?.data.id === HUB_ID,
+    decorate: (m) => library.decorate(m, 'bossHull'),
+    dim: (k) => postfx.setDim(k),
+    settings: () => {
+      bossSettings.quality = coverMode ? 'high' : settings.get('quality');
+      bossSettings.reduceMotion = settings.get('reduceMotion');
+      bossSettings.reduceFlash = settings.get('reduceFlashes');
+      return bossSettings;
+    },
     save: saveSystem,
     arena: BOSS_ARENA,
     // M4-05：任務地圖的競技場（Boss 大門後方；沒有終端，由任務流程在玩家站上地板後開始）。
@@ -1126,6 +1142,12 @@ async function boot(ui: BootUi): Promise<void> {
     lootLevel: () => TRAINING_LOOT_CONFIG.level,
     explode: (point, radius) => weaponFx.spawnExplosion(point, { x: 0, y: 1, z: 0 }, radius, { scorch: false }),
     shake: (point, amount, radius) => (point ? cameraRig.addTraumaAt(point, amount, radius) : cameraRig.addTrauma(amount)),
+  });
+  // 牆外的神軀擋下打空的子彈（M7-15；只有外觀，見 Ballistics.backdrop）。
+  ballistics.backdrop = (from, dir, max, normal) => bossHandles.visuals.backdrop(from, dir, max, normal);
+  // 打中 Boss：弱點濺出琥珀色碎片，其他部位是灰白石屑。
+  bus.on('combat:damage', (d) => {
+    if (d.target === bossHandles.system.boss && d.kind === 'hitscan') weaponFx.tintNextHit(d.isCrit ? roleHex('weak') : STONE_CHIP, d.isCrit ? 1.6 : 0.7);
   });
   // ── 房間機關（M5-04a）：結冰地面與液氮噴口 ──
   const hazardHandles = setupHazards({
@@ -1534,6 +1556,8 @@ async function boot(ui: BootUi): Promise<void> {
       const opts = { renderer, scene, camera, renderTarget: postfx.inputBuffer, uploadSliceMs: 12 };
       // 編譯期間暫停畫面（保留上一個畫面），新著色器不會在 render 時同步編譯（切換畫質時的長任務）。
       postfx.holdFrames = true;
+      // M7-15：目前 Boss 的外觀（換關卡可能換 Boss）全部顯示一次，登場時不用再編譯或上傳。
+      if (!bossHandles.system.active) bossHandles.visuals.warmup(camera.position);
       let report: WarmupReport;
       // 預熱途中生成完的貼圖也要再上傳一次：低畫質的貼圖小，常在編譯完成前就全部生成好，只看 pendingCount 會漏掉（M7-08）。
       const generated = library.textures.generated;
@@ -1541,6 +1565,9 @@ async function boot(ui: BootUi): Promise<void> {
         const release = releasePrograms;
         releasePrograms = false;
         report = await runWarmup({ ...opts, releasePrograms: release, textures: library.textures.textures() });
+      } catch (err) {
+        bossHandles.visuals.endWarmup();
+        throw err;
       } finally {
         postfx.holdFrames = false;
       }
@@ -1555,6 +1582,7 @@ async function boot(ui: BootUi): Promise<void> {
       renderFx.capture();
       // 陰影深度材質與後處理的全螢幕材質在第一次 render 時編譯：先畫一個畫面。
       postfx.draw(0);
+      if (!bossHandles.system.active) bossHandles.visuals.endWarmup();
       report.programs = renderer.info.programs?.length ?? report.programs;
       warmupReport = report;
       console.info(
@@ -2734,8 +2762,6 @@ async function boot(ui: BootUi): Promise<void> {
     renderFx.applyQuality(high);
     library.applyQuality(high);
   }
-  // M4-01：Boss 機體表面；等所有程序貼圖（環境、細節層、槍模、敵人）生成完成再預熱。
-  for (const m of bossHandles.visuals.litMaterials()) library.decorate(m, 'bossHull');
   // 載入畫面顯示進度（完成數／圖樣數）；Worker 在背景生成，這裡只輪詢。
   {
     const total = library.textures.size;
@@ -2750,8 +2776,6 @@ async function boot(ui: BootUi): Promise<void> {
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
   encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
-  // Boss（M3-04）：模型、護盾、雷射牆、電弧、飛彈、屏障同一個位置畫一次（含陰影深度）。
-  bossHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 14, y: spawn.pos.y + 2, z: spawn.pos.z - Math.cos(spawn.yaw) * 14 });
   loot.chests.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   try {
     await warmup('載入');
@@ -2760,7 +2784,6 @@ async function boot(ui: BootUi): Promise<void> {
   }
   enemyVisuals.endWarmup();
   encounterHandles.visuals.endWarmup();
-  bossHandles.visuals.endWarmup();
   loot.chests.endWarmup();
   // M5-08：HUD 特效（受擊方向弧、閃光、描邊模糊）在瀏覽器合成器的管線先編譯，第一次受擊時不停住。
   if (!coverMode) {

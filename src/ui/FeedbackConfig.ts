@@ -8,6 +8,8 @@ export interface HitMarkerConfig {
   size: number;
   critSize: number;
   killSize: number;
+  /** 免疫（M7-15：打在牆外的神軀上）。 */
+  immuneSize: number;
   /** 線粗與中心間隙（px）。 */
   thickness: number;
   gap: number;
@@ -24,6 +26,7 @@ export interface HitMarkerConfig {
   colorHit: string;
   colorCrit: string;
   colorKill: string;
+  colorImmune: string;
 }
 
 export interface DamageNumberConfig {
@@ -121,6 +124,7 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
     size: 9,
     critSize: 12,
     killSize: 14,
+    immuneSize: 6,
     thickness: 2,
     gap: 5,
     duration: 0.16,
@@ -133,6 +137,7 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
     colorHit: '#ffffff',
     colorCrit: '#ffd23a',
     colorKill: '#ff3b3b',
+    colorImmune: '#8b9096',
   },
   numbers: {
     capacity: 48,
@@ -205,6 +210,7 @@ export const HIT_MARKER_PANEL: ConfigSchema<HitMarkerConfig> = {
   size: { label: '一般臂長 px', min: 2, max: 40, step: 0.5 },
   critSize: { label: '爆頭臂長 px', min: 2, max: 40, step: 0.5 },
   killSize: { label: '擊殺臂長 px', min: 2, max: 40, step: 0.5 },
+  immuneSize: { label: '免疫臂長 px', min: 2, max: 40, step: 0.5 },
   thickness: { label: '線粗 px', min: 1, max: 8, step: 0.5 },
   gap: { label: '中心間隙 px', min: 0, max: 30, step: 0.5 },
   duration: { label: '一般時間 s', min: 0.02, max: 1, step: 0.01 },
@@ -217,6 +223,7 @@ export const HIT_MARKER_PANEL: ConfigSchema<HitMarkerConfig> = {
   colorHit: { label: '一般顏色' },
   colorCrit: { label: '爆頭顏色' },
   colorKill: { label: '擊殺顏色' },
+  colorImmune: { label: '免疫顏色' },
 };
 
 export const DAMAGE_NUMBER_PANEL: ConfigSchema<DamageNumberConfig> = {

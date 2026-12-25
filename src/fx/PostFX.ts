@@ -205,6 +205,7 @@ export class PostFX implements GameSystem {
   readonly probe: LuminanceProbePass;
   /** 玩家設定「畫面亮度」（EV，−1～+1）。 */
   private exposureEv = 0;
+  private dim = 0;
   private effectPasses: EffectPass[] = [];
   private bloom: BloomEffect | null = null;
   private ca!: ChromaticAberrationEffect;
@@ -400,7 +401,7 @@ export class PostFX implements GameSystem {
   /** 把設定寫入效果（調參面板 onChange；bloomLevels 需要 rebuild()）。 */
   applyConfig(): void {
     const cfg = this.config;
-    this.renderer.toneMappingExposure = cfg.exposure * exposureFromEv(this.exposureEv);
+    this.renderer.toneMappingExposure = this.effectiveExposure;
     const mode = TONE_MAPPING_MODES[cfg.toneMapping] ?? ToneMappingMode.NEUTRAL;
     // 改變色調映射模式會重新編譯合成著色器（只在調參面板比較時發生）。
     if (this.toneMapping.mode !== mode) this.toneMapping.mode = mode;
@@ -419,12 +420,20 @@ export class PostFX implements GameSystem {
   /** 玩家設定「畫面亮度」（EV，夾在 −1～+1）。 */
   setExposureEv(ev: number): void {
     this.exposureEv = Math.min(1, Math.max(-1, Number.isFinite(ev) ? ev : 0));
-    this.renderer.toneMappingExposure = this.config.exposure * exposureFromEv(this.exposureEv);
+    this.renderer.toneMappingExposure = this.effectiveExposure;
+  }
+
+  /** 演出時的壓暗（0–0.9；Boss 登場，M7-15）。只改曝光，不重建任何東西。 */
+  setDim(k: number): void {
+    const v = Math.min(0.9, Math.max(0, k));
+    if (v === this.dim) return;
+    this.dim = v;
+    this.renderer.toneMappingExposure = this.effectiveExposure;
   }
 
   /** 目前的曝光倍率（色調檔 × 畫面亮度）。 */
   get effectiveExposure(): number {
-    return this.config.exposure * exposureFromEv(this.exposureEv);
+    return this.config.exposure * exposureFromEv(this.exposureEv) * (1 - this.dim);
   }
 
   /** 重建效果 pass（例如改了 bloomLevels）。 */

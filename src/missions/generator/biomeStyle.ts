@@ -15,15 +15,15 @@ interface BiomeStyle {
 
 export const BIOME_STYLES: Readonly<Partial<Record<string, BiomeStyle>>> = {
   coolantCore: {
-    materials: { ...COOLANT_MATERIAL_MAP, wall: 'coolWall', arena: 'coolFloor', tower: 'coolRunWall', platform: 'coolDeck' },
+    materials: { ...COOLANT_MATERIAL_MAP, wall: 'tombWall', arena: 'coolFloor', tower: 'tombWall', platform: 'tombDeck' },
     arenaName: '霜脈競技場',
   },
   forgeWorks: {
-    materials: { ...FORGE_MATERIAL_MAP, wall: 'forgeWall', arena: 'forgeFloor', tower: 'forgeRunWall', platform: 'forgeDeck' },
+    materials: { ...FORGE_MATERIAL_MAP, wall: 'altarWall', arena: 'forgeFloor', tower: 'altarWall', platform: 'altarDeck' },
     arenaName: '鑄核競技場',
   },
   domeGarden: {
-    materials: { ...GARDEN_MATERIAL_MAP, wall: 'gardenWall', arena: 'gardenFloor', tower: 'gardenRunWall', platform: 'gardenDeck' },
+    materials: { ...GARDEN_MATERIAL_MAP, wall: 'groveWall', arena: 'gardenFloor', tower: 'groveWall', platform: 'groveDeck' },
     arenaName: '萌芽競技場',
   },
 };

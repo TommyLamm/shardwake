@@ -554,16 +554,8 @@ const MOSS = 0x747d56;
 /** 訓練場與之後關卡共用的材質表。 */
 export const LEVEL_MATERIALS = {
   floor: { label: '一般地板', color: 0xc2beb6, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.12, wearColor: 0xe2d7c2 },
-  wall: {
-    label: '外牆',
-    color: 0xb3b0a8,
-    surface: 'metal',
-    wallRunnable: true,
-    grappleable: true,
-    pattern: 'wallPanel',
-    roughness: 0.6,
-    metalness: 0.2,
-  },
+  // 外牆、戰區、浮台、高塔、格柵：M7-13 起只有 Boss 競技場在用（M7-15 改成石材；表面種類、跑牆與抓鉤旗標不變）。
+  wall: { label: '競技場・外牆', color: 0xcfc6b5, surface: 'metal', wallRunnable: true, grappleable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.2, grimeHeight: 2.4, wearColor: 0xe2d7c2, variation: 0.11, variationMeters: 11, relief: 0.025 },
   spawn: { label: '出生區', color: 0xbfb6a4, surface: 'metal', pattern: 'floorPanel', roughness: 0.78, metalness: 0.04, wearColor: 0xe2d7c2 },
   // 守陵者的試煉場（M7-13）：和外牆、戰區、浮台、高塔、掩體同樣的表面與跑牆、抓鉤旗標，只換成石材。
   // 背景的亮度避開敵人身體的亮度帶（40–60）：外牆與掩體是深色的玄武岩（受光面約 30 以下），牆頂的斷牆與地面是淺色石。
@@ -600,22 +592,14 @@ export const LEVEL_MATERIALS = {
   },
   slide: { label: '滑鏟區', color: 0xb3ab98, surface: 'metal', pattern: 'cityPaving', roughness: 0.72, metalness: 0.04, wearColor: 0xe2d7c2 },
   climb: { label: '攀爬區', color: 0xbaa88a, surface: 'concrete', pattern: 'stationPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
-  platform: { label: '浮台區', color: 0x9a9791, surface: 'grate', pattern: 'deckPlate', roughness: 0.65, metalness: 0.25 },
-  tower: {
-    label: '高塔',
-    color: 0xaeb0ae,
-    surface: 'metal',
-    wallRunnable: true,
-    grappleable: true,
-    pattern: 'towerPanel',
-    roughness: 0.6,
-    metalness: 0.25,
-  },
+  platform: { label: '競技場・高台', color: 0xc8c1b3, surface: 'grate', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.4, wearWidth: 0.06, grime: 0.18, wearColor: 0xe2d7c2 },
+  tower: { label: '競技場・航跡碑', color: 0xcbbfa8, surface: 'metal', wallRunnable: true, grappleable: true, pattern: 'stationPanel', roughness: 0.92, metalness: 0.02, wear: 0.15, grime: 0.25, grimeHeight: 3, wearColor: 0xe2d7c2, variation: 0.1, variationMeters: 9 },
   grapple: { label: '抓鉤點', color: 0x2fe0b8, emissiveRole: 'interact', surface: 'metal', grappleable: true, kind: 'glow', emissiveIntensity: 2.85 },
-  arena: { label: '戰區', drawOrder: -0.5, color: 0xb09f8d, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
+  arena: { label: '競技場・地面', drawOrder: -0.5, color: 0xb9a88f, surface: 'concrete', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.12, grime: 0.15, wearColor: 0xe2d7c2 },
   cover: { label: '掩體', color: 0x787b79, surface: 'metal', pattern: 'wornPlate', roughness: 0.6, metalness: 0.4, wear: 0.7, wearWidth: 0.04, wearColor: 0xa9a59c },
-  grate: { label: '格柵', color: 0x74777a, surface: 'grate', pattern: 'ventGrille', roughness: 0.65, metalness: 0.45, wear: 0.5 },
+  grate: { label: '競技場・橋面', color: 0xa79d8c, surface: 'grate', pattern: 'floorPanel', roughness: 0.82, metalness: 0.1, wear: 0.4, wearColor: 0xe2d7c2, grime: 0.2 },
   glass: { label: '玻璃', color: 0x9ad8ff, surface: 'glass', kind: 'glass', opacity: 0.28, roughness: 0.05, metalness: 0.1, envIntensity: 1.5 },
+  arenaEdge: { label: '競技場・坑緣刻線', color: 0x5a1c18, emissiveRole: 'threat', surface: 'hazard', pattern: 'wornPlate', roughness: 0.8, metalness: 0.1, wear: 0, grime: 0, emissiveIntensity: 0.75, castShadow: false },
   hazard: { label: '警示', color: 0xe6ded0, surface: 'hazard', pattern: 'hazardStripes', roughness: 0.7, metalness: 0.3, wear: 0.6, wearWidth: 0.06 },
   glowCyan: { label: '發光條・青', color: 0x39e6ff, surface: 'metal', kind: 'glow', emissiveIntensity: 3.2 },
   glowMagenta: { label: '發光條・洋紅', color: 0xff3df0, surface: 'metal', kind: 'glow', emissiveIntensity: 5.4 },

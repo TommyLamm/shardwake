@@ -28,6 +28,7 @@ import type {
 } from '@/world/LevelData';
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { DataLevel } from '@/world/Level';
+import { arenaDecor } from '@/boss/visuals/ArenaDress';
 import { trainingDecor } from '@/world/levels/TrainingDressing';
 import { halfPipe } from '@/world/LevelShapes';
 import { BOSS_ARENA, BOSS_CHECKPOINT, BOSS_ZONE, bossArenaLabels, bossArenaPrimitives } from '@/world/levels/BossArena';
@@ -616,7 +617,7 @@ export function createTrainingGroundData(): LevelData {
     zones: TRAINING_ZONES,
     labels: buildLabels(),
     navLinks: AI_LEDGE_LINKS,
-    decor: trainingDecor(),
+    decor: [...trainingDecor(), ...arenaDecor('skyCity', { theme: 'trial', room: 1 })],
   };
 }
 

@@ -85,6 +85,13 @@ export class Vista implements GameSystem {
   /** 調參面板的預覽：指定方位、當成史詩天候。 */
   readonly preview: { heading: number | null; epic: boolean } = { heading: null, epic: false };
   private epic = 0;
+  /** Boss 狂暴：天空的裂紋更亮（0–1；M7-15）。 */
+  rage = 0;
+
+  /** 天空裂紋的亮度：色調檔的值，狂暴時加強。 */
+  private get crackGlow(): number {
+    return this.o.sky.config.crackStrength * (1 + this.rage) + this.rage * 0.35;
+  }
   private readonly glass: THREE.ShaderMaterial;
   private shardKey = '';
   private readonly basis = new THREE.Matrix4();
@@ -173,6 +180,11 @@ export class Vista implements GameSystem {
     // 關卡之後、天空（1000）之前畫：房間擋住的部分由深度測試略過，不必先算一遍遠景再被牆蓋掉。
     m.renderOrder = VISTA_RENDER_ORDER;
     return m;
+  }
+
+  /** 主角與繞著它的星盤、船顯不顯示：Boss 的神軀在場時藏起來，不會同時看到兩尊（M7-15）。 */
+  setMainVisible(on: boolean): void {
+    for (const m of this.level.children) if (m === this.main || m.name === 'sky:vista:moving') m.visible = on;
   }
 
   /** 主角的方位（度）；沒有遠景的關卡是 0（色調檔的方位角照原值）。 */
@@ -275,7 +287,7 @@ export class Vista implements GameSystem {
     u.uAspect!.value = camera.aspect;
     this.ember.visible = on && a.emberAmount > 0;
     this.pollen.visible = on && a.pollenAmount > 0;
-    (u.uProps!.value as THREE.Vector2).set(Math.min(1, c.beltStrength * 1.2), c.crackStrength);
+    (u.uProps!.value as THREE.Vector2).set(Math.min(1, c.beltStrength * 1.2), this.crackGlow);
     this.placeShards();
     this.placeProps();
   }
@@ -292,7 +304,7 @@ export class Vista implements GameSystem {
       x.copy(sky.dome.material.uniforms.uBeltGap!.value as THREE.Vector3);
       this.shards.matrix.copy(this.basis.makeBasis(x, y, z.crossVectors(x, y)));
     }
-    this.crack.visible = c.crackStrength > 0.02;
+    this.crack.visible = this.crackGlow > 0.02;
     if (this.crack.visible) {
       skyDirection(c.crackAzimuth, c.crackElevation, y);
       const r = THREE.MathUtils.degToRad(c.crackRoll);

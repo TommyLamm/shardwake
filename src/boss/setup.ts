@@ -6,7 +6,7 @@ import { enemyDefById } from '@/ai/enemies/roster';
 import type { EnemyManager } from '@/ai/EnemyManager';
 import type { BossDef } from '@/boss/BossDef';
 import { BossSystem, BOSS_SYSTEM_CONFIG, type BossArenaGeometry, type BossPlayerPort } from '@/boss/BossSystem';
-import { BossVisuals, BOSS_VISUAL_PANEL, type GlowScaleSource } from '@/boss/BossVisuals';
+import { BossVisuals, BOSS_VISUAL_PANEL, type BossVisualsOptions, type GlowScaleSource } from '@/boss/BossVisuals';
 import { rollBossLoot } from '@/boss/balance';
 import { HIGH_GROUND_TIP, HighGroundTip } from '@/boss/highGroundTip';
 import { BossRecords } from '@/boss/records';
@@ -42,6 +42,18 @@ export interface BossSetupOptions {
   message: (text: string, opts?: MessageOptions) => void;
   interaction: InteractionSystem;
   glow: GlowScaleSource;
+  /** 遠景與 Bloom 閾值（神軀用；M7-15）。 */
+  vista?: BossVisualsOptions['vista'];
+  bloomThreshold?: () => number;
+  /** 和敵人共用的受光材質與狀態貼圖、特效配方、鏡頭位置、畫質與無障礙設定（M7-15）。 */
+  share?: BossVisualsOptions['share'];
+  play?: BossVisualsOptions['play'];
+  viewer?: BossVisualsOptions['viewer'];
+  settings?: BossVisualsOptions['settings'];
+  absent?: () => boolean;
+  decorate?: BossVisualsOptions['decorate'];
+  /** 演出時壓暗畫面（0–1；PostFX.setDim）。 */
+  dim?: (k: number) => void;
   save: SaveSystem;
   /** 競技場（目前關卡沒有時 null：終端與開始都停用）。M4-05：任務地圖回傳 Boss 大門外的競技場（BossSystem.setArena 換過去）。 */
   getArena: () => BossArenaGeometry | null;
@@ -154,6 +166,15 @@ export function setupBoss(o: BossSetupOptions) {
 
   // ── 外觀 ──
   const visuals = new BossVisuals(system, o.glow, {
+    ...(o.vista ? { vista: o.vista } : {}),
+    ...(o.bloomThreshold ? { bloomThreshold: o.bloomThreshold } : {}),
+    ...(o.share ? { share: o.share } : {}),
+    ...(o.play ? { play: o.play } : {}),
+    ...(o.viewer ? { viewer: o.viewer } : {}),
+    ...(o.settings ? { settings: o.settings } : {}),
+    ...(o.absent ? { absent: o.absent } : {}),
+    ...(o.decorate ? { decorate: o.decorate } : {}),
+    shake: (point, amount, radius) => o.shake(point, amount, radius),
     onExplosion: (point, radius, big) => {
       o.explode(point, radius);
       o.shake(point, big ? 0.9 : 0.35, big ? 60 : 25);
@@ -166,6 +187,7 @@ export function setupBoss(o: BossSetupOptions) {
     order: SystemOrder.fx,
     render(alpha, frame) {
       visuals.render(alpha, frame.simTime, frame.realDt);
+      o.dim?.(visuals.dim);
       terminals.refresh();
     },
     dispose() {
@@ -179,6 +201,8 @@ export function setupBoss(o: BossSetupOptions) {
     active: false,
     name: def.name,
     latin: def.latin,
+    tagline: '',
+    stageTime: 0,
     difficulty: '',
     phase: 0,
     phases: def.phases.length,
@@ -203,6 +227,8 @@ export function setupBoss(o: BossSetupOptions) {
     if (!view.active) return view;
     view.name = system.def.name;
     view.latin = system.def.latin;
+    view.tagline = system.def.id === GATEKEEPER.id ? t('boss.tagline.gatekeeper') : '';
+    view.stageTime = b.stateTime;
     view.phases = system.def.phases.length;
     view.difficulty = tierName(system.difficulty);
     view.phase = b.phaseIndex;

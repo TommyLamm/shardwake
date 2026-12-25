@@ -158,6 +158,8 @@ export class RuinDecor {
   stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, sprigs: 0, sprigTriangles: 0, ms: 0 };
   private readonly geometries: THREE.BufferGeometry[] = [];
   /** 會轉的環（渾天儀的內環；M7-09）。 */
+  /** 有整片蓋牆裝飾的批次。 */
+  private readonly covers = new Set<string>();
   private readonly spins: { group: THREE.Group; rate: number }[] = [];
   /** 會開合的風箱：外板、皮褶與張開的最大角度（M7-11）。 */
   private readonly bellows: { board: THREE.Object3D; fold: THREE.Object3D; open: number; length: number }[] = [];
@@ -175,16 +177,19 @@ export class RuinDecor {
   rebuild(): void {
     const t0 = performance.now();
     this.clear();
+    this.covers.clear();
     const { chunk, instanceMin } = RUIN_DECOR_CONFIG;
     const chunks = new Map<string, DecorItem[]>();
     const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, sprigs: 0, sprigTriangles: 0, ms: 0 };
-    for (const d of this.data.decor ?? []) {
-      if (!decorKept(d, RUIN_QUALITY.density)) continue;
+    for (const item of this.data.decor ?? []) {
+      if (!decorKept(item, RUIN_QUALITY.density)) continue;
+      const d = item.lite && RUIN_QUALITY.density < 1 ? { ...item, params: { ...item.params, ...item.lite } } : item;
       // 遠景的主角由 world/vista 畫（M7-08）；這裡只留標記。
       if (d.far && this.data.vista) continue;
       // 任務裡一間房一批（視錐剔除剛好以房間為單位）；其他以原點為中心的區塊——單獨一間房不會被切成四塊。
       const key = d.far ? 'far' : d.room !== undefined ? `room${d.room}` : `${Math.round(d.pos[0] / chunk)},${Math.round(d.pos[2] / chunk)}`;
       (chunks.get(key) ?? chunks.set(key, []).get(key)!).push(d);
+      if (d.cover) this.covers.add(key);
       stats.items++;
     }
     stats.chunks = chunks.size;
@@ -345,7 +350,8 @@ export class RuinDecor {
     mesh.receiveShadow = chunk !== 'far' && (shadow?.receive ?? false);
     // 構件蓋在牆面與掩體外面：先畫，後面的牆就不必再算一次光（天穹廣場中畫質省約 0.3 ms）。
     // 晶紋、浮雕、黃銅貼在石面上，再早一步。低畫質的牆很便宜，提早畫反而慢（約 0.3 ms），維持原順序。
-    if (RUIN_QUALITY.detail > 0) mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder - (/^ruin(Stone|Core)/.test(id) ? 0 : 1);
+    // 例外是整片蓋住牆的裝飾（cover；Boss 競技場低畫質省約 0.3 ms）。
+    if (RUIN_QUALITY.detail > 0 || this.covers.has(chunk)) mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder - (/^ruin(Stone|Core)/.test(id) ? 0 : 1);
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
   }

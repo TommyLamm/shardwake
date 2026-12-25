@@ -4,7 +4,6 @@
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
-import { strongerHit } from '@/combat/HitConfirm';
 import { FEEDBACK_CONFIG, type HitMarkerConfig } from '@/ui/FeedbackConfig';
 import { hitMarkerStyle, type HitMarkerStyle, type MarkerKind } from '@/ui/feedbackMath';
 
@@ -15,6 +14,8 @@ export interface HitMarkerOptions {
   isEnabled?: () => boolean;
 }
 
+const RANK: Record<MarkerKind, number> = { immune: 0, hit: 1, crit: 2, kill: 3 };
+
 export class HitMarker implements GameSystem {
   readonly name = 'hitMarker';
   readonly order = SystemOrder.ui;
@@ -23,9 +24,9 @@ export class HitMarker implements GameSystem {
   kind: MarkerKind = 'hit';
   age = Infinity;
   /** 累計觸發次數（除錯、測試）。 */
-  readonly counts = { hit: 0, crit: 0, kill: 0 };
+  readonly counts = { hit: 0, crit: 0, kill: 0, immune: 0 };
   private readonly style: HitMarkerStyle = { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0 };
-  private readonly off: () => void;
+  private readonly off: (() => void)[];
   private written = { o: -1, size: -1, color: '', sx: 0, sy: 0, th: -1, gap: -1 };
 
   constructor(private readonly options: HitMarkerOptions) {
@@ -40,7 +41,11 @@ export class HitMarker implements GameSystem {
     }
     options.container.appendChild(root);
     this.root = root;
-    this.off = options.bus.on('combat:hit', (e) => this.trigger(e.kind));
+    this.off = [
+      options.bus.on('combat:hit', (e) => this.trigger(e.kind)),
+      // 牆外的神軀（M7-15）：不走 combat:hit，命中率與命中音效不受影響。
+      options.bus.on('weapon:backdrop', () => this.trigger('immune')),
+    ];
   }
 
   /** 顯示命中標記（kind 不比目前顯示中的弱時才取代）。 */
@@ -48,7 +53,9 @@ export class HitMarker implements GameSystem {
     if (this.options.isEnabled && !this.options.isEnabled()) return;
     this.counts[kind]++;
     const showing = this.age < this.durationOf(this.kind);
-    this.kind = showing ? strongerHit(this.kind, kind) : kind;
+    // 免疫不延長正在顯示的命中標記。
+    if (showing && RANK[kind] < RANK[this.kind] && kind === 'immune') return;
+    this.kind = showing && RANK[this.kind] > RANK[kind] ? this.kind : kind;
     this.age = 0;
   }
 
@@ -90,7 +97,7 @@ export class HitMarker implements GameSystem {
   }
 
   dispose(): void {
-    this.off();
+    for (const off of this.off) off();
     this.root.remove();
   }
 }

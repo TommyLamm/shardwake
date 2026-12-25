@@ -926,6 +926,7 @@ html[data-sw-menu]:not([data-sw-menu='none']) .sw-hud {
 
 /* ── Boss 血條（M3-04，上方）：名稱與時間、分層血條（機體｜裝甲｜護盾；層間刻度 = 階段門檻）、階段與狀態、攻擊預警橫幅。 */
 .sw-boss {
+  position: relative;
   display: grid;
   gap: calc(3px * var(--s));
   width: min(calc(560px * var(--s)), 70vw);
@@ -1199,6 +1200,38 @@ body:has(.sw-fps:not([hidden])) .sw-hud-topLeft {
 
 .sw-mcompass-mark[data-kind='uplink'] {
   color: var(--sw-hud-warn);
+}
+
+/* Boss 登場名稱（M7-15）：和房間提示同一套細字，大一級，下方一行小字。 */
+.sw-boss-card {
+  position: absolute;
+  top: calc(100% + 40px * var(--s));
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: calc(6px * var(--s));
+  padding: calc(12px * var(--s)) 0;
+  background: linear-gradient(90deg, transparent, rgb(15 16 20 / 55%) 24%, rgb(15 16 20 / 55%) 76%, transparent);
+  color: var(--sw-hud-health);
+  text-shadow: var(--sw-hud-outline);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sw-boss-card-name {
+  padding-left: 0.42em;
+  font-size: calc(44px * var(--s));
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: 0.42em;
+}
+
+.sw-boss-card-line {
+  padding-left: 0.3em;
+  font-size: calc(15px * var(--s));
+  letter-spacing: 0.3em;
+  color: #d9b56c;
 }
 
 /* 進入房間的提示（M7-09）：象牙白細字與黃銅色的守序者字形，不加框。 */

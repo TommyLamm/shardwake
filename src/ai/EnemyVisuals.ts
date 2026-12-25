@@ -375,7 +375,7 @@ export class EnemyVisuals {
   readonly bolts: PlasmaBolts;
   readonly telegraphs: TelegraphVisuals;
   readonly lit: THREE.MeshStandardMaterial;
-  private readonly depth: THREE.MeshDepthMaterial;
+  readonly depth: THREE.MeshDepthMaterial;
   /** 護盾泡泡、碎石與外甲碎片。 */
   readonly bubbles: THREE.InstancedMesh;
   readonly bubbleMaterial: THREE.ShaderMaterial;

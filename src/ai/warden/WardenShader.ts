@@ -327,6 +327,8 @@ const FRAGMENT_GLOW = /* glsl */ `
     wGlow = uWEmber * ( 0.35 + 0.75 * wE ) * ( 1.0 + wW ) * min( 1.0, vWD.x );
   } else if ( wMat == ${WARDEN_MAT.weak} ) {
     wGlow = uWWeak * ( 0.86 + 0.14 * sin( 6.2831853 * uWTime.x ) ) * vWD.x;
+    // Boss 的晶核（metalness = 1）：切面有明暗，看得出是切割過的晶體而不是一顆光球。
+    if ( vWC.x > 0.5 ) wGlow *= 0.55 + 0.7 * saturate( dot( normal, vec3( -0.355, 0.609, 0.71 ) ) );
   }
   wGlow *= wOn;
   if ( wMat >= ${WARDEN_MAT.eye} ) wGlow *= step( 0.001, vWD.x );

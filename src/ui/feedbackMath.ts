@@ -4,7 +4,8 @@ import type { DamageIndicatorConfig, DamageNumberConfig, HitMarkerConfig } from 
 
 // ── 命中標記 ───────────────────────────────────────────
 
-export type MarkerKind = 'hit' | 'crit' | 'kill';
+/** immune（M7-15）：打在牆外的神軀上，沒有傷害；灰色、較細小、不放大。 */
+export type MarkerKind = 'hit' | 'crit' | 'kill' | 'immune';
 
 export interface HitMarkerStyle {
   visible: boolean;
@@ -21,8 +22,8 @@ export interface HitMarkerStyle {
 export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: number, out?: HitMarkerStyle): HitMarkerStyle {
   const o = out ?? { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0 };
   const dur = kind === 'kill' ? cfg.killDuration : kind === 'crit' ? cfg.critDuration : cfg.duration;
-  const base = kind === 'kill' ? cfg.killSize : kind === 'crit' ? cfg.critSize : cfg.size;
-  o.color = kind === 'kill' ? cfg.colorKill : kind === 'crit' ? cfg.colorCrit : cfg.colorHit;
+  const base = kind === 'kill' ? cfg.killSize : kind === 'crit' ? cfg.critSize : kind === 'immune' ? cfg.immuneSize : cfg.size;
+  o.color = kind === 'kill' ? cfg.colorKill : kind === 'crit' ? cfg.colorCrit : kind === 'immune' ? cfg.colorImmune : cfg.colorHit;
   if (!(age >= 0) || !(age < dur) || !(dur > 0)) {
     o.visible = false;
     o.opacity = 0;
@@ -33,7 +34,7 @@ export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: numb
     return o;
   }
   const t = age / dur;
-  const pop = kind === 'kill' ? cfg.killPop : cfg.pop;
+  const pop = kind === 'kill' ? cfg.killPop : kind === 'immune' ? 1 : cfg.pop;
   // 前 25% 從 pop 縮回 1。
   o.scale = 1 + (pop - 1) * (1 - smoothstep(0, 0.25, t));
   o.opacity = 1 - smoothstep(0.45, 1, t);

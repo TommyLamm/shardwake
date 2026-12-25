@@ -21,6 +21,7 @@ import { collectForgeHazards, type BeltZone, type MoltenZone, type PressMarker }
 import { GardenHazardCollector, type MoverMarker, type SporeCloud, type VineMarker } from '@/hazards/gardenHazards';
 import { hiddenLedgeDecor, type MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
+import { dressArena } from '@/boss/visuals/ArenaDress';
 import type { MissionArena } from '@/world/levels/BossArena';
 import type { RoomLibrary } from '@/missions/generator/library';
 import { mainDecor, missionVista } from '@/world/vista/levels';
@@ -112,6 +113,8 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
   const arena = o.arena ?? null;
   if (arena) {
     primitives.push(...arena.primitives);
+    // M7-15：競技場的外觀自成一批（編號接在最後一間房之後）。
+    decor.push(...dressArena(arena, lib.biome, layout.rooms.length));
     checkpoints.push(arena.checkpoint);
     zones.push(arena.zone);
   }

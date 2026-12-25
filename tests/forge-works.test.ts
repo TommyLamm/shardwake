@@ -906,9 +906,9 @@ describe('Boss 鑄核巨像：完整流程', () => {
     const v = new BossVisuals(w.sys, { glowScale: 1 });
     const marks: string[] = [];
     const tg = { ground: () => marks.push('ground'), laser: () => marks.push('laser'), charge: () => marks.push('charge') } as unknown as Parameters<BossVisuals['telegraph']>[0];
-    const vis = (name: string): boolean => v.root.getObjectByName(name)!.visible;
+    const vis = (name: string): boolean => v.root.getObjectByName(name)?.visible ?? false;
     v.render(1, 0, DT);
-    const base = v.litMaterials().map((m) => m.color.getHex());
+    const base = v.current;
     w.sys.setDef(CAST_COLOSSUS);
     w.sys.start();
     run(w.sys, CAST_COLOSSUS.intro.duration + 0.1);
@@ -942,7 +942,7 @@ describe('Boss 鑄核巨像：完整流程', () => {
     expect(vis('boss:burst')).toBe(true);
     w.sys.setDef(GATEKEEPER);
     draw();
-    expect(v.litMaterials().map((m) => m.color.getHex())).toEqual(base);
+    expect(v.current).toBeInstanceOf(base.constructor);
     for (const n of ['boss:ingots', 'boss:burst', 'boss:hammerRing', 'boss:laneEdges']) expect(vis(n), n).toBe(false);
     v.dispose();
   });

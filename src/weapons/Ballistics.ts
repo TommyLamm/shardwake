@@ -102,6 +102,8 @@ export interface Projectile {
   homing: Damageable | null;
   /** 開火武器的 hook ctx（M2-02：投射物命中也觸發詞綴）。 */
   perkCtx: PerkContext | null;
+  /** 已經打進牆外的背景（只提示一次；不影響飛行）。 */
+  backdropHit: boolean;
 }
 
 export interface BallisticsOptions {
@@ -135,11 +137,19 @@ function ballShape(radius: number): RAPIER.Ball {
 
 const v3 = (): Vec3Like => ({ x: 0, y: 0, z: 0 });
 
+/** 牆外的背景（M7-15：Boss 的神軀）：擋住射線的距離，並把表面法線寫進 normal；沒打到 = null。 */
+export type BackdropCast = (from: Readonly<Vec3Like>, dir: Readonly<Vec3Like>, max: number, normal: Vec3Like) => number | null;
+
 export class Ballistics {
   readonly config: WeaponSystemConfig;
   readonly projectiles: Pool<Projectile>;
   /** 已命中、已發出的傷害次數（除錯監看）。 */
   damageEvents = 0;
+  /**
+   * 背景（M7-15）：只問「這一步什麼都沒打到」的子彈，結果只用來畫（曳光終點、火花、「免疫」標記）。
+   * HitscanResult、詞綴、投射物的飛行與傷害都不受影響；null = 沒有背景。
+   */
+  backdrop: BackdropCast | null = null;
   private readonly physics: Physics;
   private readonly bus: EventBus<GameEvents> | undefined;
   private readonly info: DamageInfo = createDamageInfo();
@@ -177,6 +187,7 @@ export class Ballistics {
   private readonly expCenter = v3();
   private readonly expNormal = v3();
   private readonly evHitscan: GameEvents['weapon:hitscan'];
+  private readonly evBackdrop: GameEvents['weapon:backdrop'] = { weaponId: '', point: v3(), normal: { x: 0, y: 1, z: 0 } };
   private readonly evProjectile: GameEvents['weapon:projectile'];
   private readonly evExplosion: GameEvents['weapon:explosion'];
   private readonly releaseQueue: Projectile[] = [];
@@ -203,6 +214,7 @@ export class Ballistics {
         element: null,
         homing: null,
         perkCtx: null,
+        backdropHit: false,
       }),
       onRelease: (p) => {
         p.def = null as unknown as WeaponDef;
@@ -306,9 +318,24 @@ export class Ballistics {
     ev.hitWorld = res.hitWorld;
     ev.surface = res.surface;
     ev.targets = res.targetCount;
+    const wall = !res.hitWorld && res.targetCount === 0 ? this.castBackdrop(origin, dir, range, shot.weaponId) : null;
+    if (wall) copy(ev.end, wall);
     this.bus?.emit('weapon:hitscan', ev);
     this.impactHooks(shot, res.end, res.normal, res.hitWorld, res.targetCount);
     return res;
+  }
+
+  /** 沒打到東西的子彈有沒有打在背景上：有就發出 weapon:backdrop，回傳打中的點。 */
+  private castBackdrop(from: Readonly<Vec3Like>, dir: Readonly<Vec3Like>, max: number, weaponId: string): Readonly<Vec3Like> | null {
+    const ev = this.evBackdrop;
+    const d = this.backdrop?.(from, dir, max, ev.normal) ?? null;
+    if (d === null) return null;
+    ev.weaponId = weaponId;
+    ev.point.x = from.x + dir.x * d;
+    ev.point.y = from.y + dir.y * d;
+    ev.point.z = from.z + dir.z * d;
+    this.bus?.emit('weapon:backdrop', ev);
+    return ev.point;
   }
 
   /** perk 的 onImpact（每顆彈丸的終點、投射物命中點）。 */
@@ -380,6 +407,7 @@ export class Ballistics {
     p.element = shot.element !== undefined ? shot.element : (shot.def.element ?? null);
     p.homing = pd.homing ? this.findHomingTarget(origin, dir, pd.homing) : null;
     p.perkCtx = shot.perkCtx;
+    p.backdropHit = false;
     this.emitProjectile('spawn', p);
     if (advance > 0) {
       if (this.advance(p, advance)) this.projectiles.release(p);
@@ -444,6 +472,14 @@ export class Ballistics {
         }
         this.impact(p, center, normal, handle);
         return true;
+      }
+      // 沒打到東西：飛進牆外的神軀時提示一次，照樣往前飛（外觀自然沒入神軀裡）。
+      if (this.backdrop && !p.backdropHit) {
+        const dir = this.tmpDir;
+        dir.x = seg.x / len;
+        dir.y = seg.y / len;
+        dir.z = seg.z / len;
+        if (this.castBackdrop(p.position, dir, len, p.weaponId)) p.backdropHit = true;
       }
     }
     p.position.x += seg.x;

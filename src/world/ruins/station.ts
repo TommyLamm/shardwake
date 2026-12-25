@@ -680,21 +680,35 @@ function buildKidDrawing(m: RuinMesh, p: KidDrawingParams, c: RuinContext): void
 
 // ── 紀念物（大廳的壁龕；HubDecor 依 Boss 紀錄顯示）──────
 
-/** 星盤碎環：折斷的石環、黃銅內環與刻度，立在小座上。 */
+/**
+ * 守門者的冠頂碎瓣（M7-15）：四片蓋瓣中的一片，和 Boss 身上的同一個形狀——四分之一圓的石板、兩道黃銅弧與星盤刻度；
+ * 立在小座上，裂成兩塊，外緣缺了一角。
+ */
 function buildRelicRing(m: RuinMesh, _p: { size: number }, c: RuinContext): void {
-  const f = frame([0, 1.02, 0], 14, 0, 0);
-  const n = c.detail === 2 ? 26 : 12;
-  arcBar(m, 'stone', f, 0.8, 0.25, -0.1, 0.1, 118, 402, n, true);
-  arcBar(m, 'brass', f, 0.8, 0.09, -0.115, 0.115, 124, 396, n, true);
-  arcBar(m, 'brass', frame([0, 1.02, 0], -24, 18), 0.56, 0.05, -0.03, 0.03, 0, 360, n);
-  for (let i = 0; i < 18; i++) {
-    const d = 126 + i * 15.8;
-    plainBox(m, 'brass', [-0.012, 0.6, -0.02], [0.012, i % 3 ? 0.665 : 0.7, 0.02], { ...f, x: toFrame({ ...f, o: [0, 0, 0] }, Math.sin(d * RAD), -Math.cos(d * RAD), 0), y: toFrame({ ...f, o: [0, 0, 0] }, Math.cos(d * RAD), Math.sin(d * RAD), 0) });
-  }
-  // 斷口還有電。
-  for (const d of [116, 404]) lathe(m, 'molten', [[0.01, -0.07], [0.055, 0], [0.01, 0.07]], 6, { frame: { ...f, o: at(f, Math.cos(d * RAD) * 0.8, Math.sin(d * RAD) * 0.8, 0) }, capA: false, capB: false });
-  for (const s of [-1, 1]) boxOf(m, 'steel', [s * 0.3 - 0.05, 0, -0.16], [s * 0.3 + 0.05, 0.34, 0.16], { bevel: 0.015 });
-  boxOf(m, 'steel', [-0.46, 0, -0.22], [0.46, 0.09, 0.22], { bevel: 0.02 });
+  const n = c.detail === 2 ? 12 : 6;
+  const R = 1.42;
+  // 兩塊沿著裂縫錯開：左邊大塊、右邊小塊往下滑了一點。
+  const big = frame([0.02, 0.3, 0], 10, 0, 0);
+  const small = frame([0.07, 0.24, 0.03], 7, 0, -4);
+  const piece = (f: Frame, a0: number, a1: number, k: number): void => {
+    arcBar(m, 'stone', f, R - 0.6, 1.2, -0.075, 0.075, a0, a1, k, true);
+    arcBar(m, 'brass', f, R - 0.12, 0.09, -0.095, 0.095, a0 + 2, a1 - 2, k, true);
+    arcBar(m, 'brass', f, 0.78, 0.06, -0.095, 0.095, a0 + 2, a1 - 2, k, true);
+    const o: Frame = { ...f, o: [0, 0, 0] };
+    for (let d = Math.ceil((a0 + 3) / 6) * 6; d < a1 - 2; d += 6) {
+      const long = d % 18 === 0 ? 0.3 : 0.16;
+      plainBox(m, 'brass', [-0.014, 1.2 - long, -0.09], [0.014, 1.2, 0.09], { ...f, x: toFrame(o, Math.sin(d * RAD), -Math.cos(d * RAD), 0), y: toFrame(o, Math.cos(d * RAD), Math.sin(d * RAD), 0) });
+    }
+  };
+  piece(big, 74, 133, n);
+  piece(small, 50, 72, Math.ceil(n / 2));
+  // 裂縫裡還有一點電。
+  for (const r of [0.45, 0.95]) lathe(m, 'molten', [[0.008, -0.06], [0.035, 0], [0.008, 0.06]], 5, { frame: { ...big, o: at(big, Math.cos(72.6 * RAD) * r, Math.sin(72.6 * RAD) * r, 0) }, capA: false, capB: false });
+  // 小座：兩支夾腳與底板。
+  for (const s of [-1, 1]) boxOf(m, 'steel', [s * 0.24 - 0.05, 0, -0.17], [s * 0.24 + 0.05, 0.66, 0.17], { bevel: 0.015 });
+  boxOf(m, 'steel', [-0.5, 0, -0.24], [0.5, 0.1, 0.24], { bevel: 0.02 });
+  // 掉在座邊的碎角。
+  boxOf(m, 'stone', [-0.16, -0.05, -0.12], [0.14, 0.07, 0.11], { bevel: 0.03, frame: frame([0.66, 0.06, 0.28], 30, 0, 8) });
 }
 
 /** 冰封心臟：封在冰簇裡、還在發光的心。 */
@@ -791,7 +805,7 @@ export const STATION: readonly RuinDef[] = [
   defineRuin<BulbStringParams>({ kind: 'bulbString', label: '燈串', group: 'repair', soft: true, limit: (p) => 200 + Math.round(p.count) * 80, defaults: { length: 10, sag: 0.8, count: 12, dy: 0 }, variants: [{ label: '大廳', params: {} }], bounds: (p) => ({ min: [-0.15, Math.min(0, p.dy) - p.sag - 0.4, -0.15], max: [p.length + 0.15, Math.max(0, p.dy) + 0.1, 0.15] }), build: buildBulbString }),
   defineRuin<{ size: number; leaves: number }>({ kind: 'potPlant', label: '盆栽', group: 'nature', soft: true, limit: cap(420), defaults: { size: 0.8, leaves: 14 }, variants: [{ label: '迴廊', params: {} }], bounds: (p) => ({ min: [-p.size * 0.8, 0, -p.size * 0.8], max: [p.size * 0.8, p.size * 1.35, p.size * 0.8] }), build: buildPotPlant }),
   defineRuin<KidDrawingParams>({ kind: 'kidDrawing', label: '小孩的畫', group: 'wall', limit: cap(1400), defaults: { who: 0, width: 0.9 }, variants: [{ label: '持環者', params: {} }, { label: '沉眠者', params: { who: 1 } }, { label: '鍛者', params: { who: 2 } }, { label: '育者', params: { who: 3 } }], bounds: (p) => ({ min: [-p.width * 0.65, -p.width * 0.78, 0], max: [p.width * 0.65, p.width * 0.78, 0.06] }), build: buildKidDrawing }),
-  defineRuin<{ size: number }>({ kind: 'relicRing', label: '紀念物・星盤碎環', group: 'repair', limit: cap(1100), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.05, 0.75] }), build: buildRelicRing }),
+  defineRuin<{ size: number }>({ kind: 'relicRing', label: '紀念物・守門者的冠頂碎瓣', group: 'repair', limit: cap(1100), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.05, 0.75] }), build: buildRelicRing }),
   defineRuin<{ size: number }>({ kind: 'relicHeart', label: '紀念物・冰封心臟', group: 'repair', limit: cap(700), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.1, 0.75] }), build: buildRelicHeart }),
   defineRuin<{ size: number }>({ kind: 'relicHammer', label: '紀念物・斷錘頭', group: 'repair', limit: cap(800), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.2, 0.75] }), build: buildRelicHammer }),
   defineRuin<{ size: number }>({ kind: 'relicSeed', label: '紀念物・樹心種子', group: 'repair', limit: cap(900), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.3, 0.75] }), build: buildRelicSeed }),

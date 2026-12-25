@@ -3,7 +3,7 @@
 // 所以預設值（全部關閉、倍率 1）下沒有任何東西被改動。
 import type { Settings } from '@/core/Settings';
 import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
-import { BOSS_VISUAL_STYLE } from '@/boss/BossVisuals';
+import { BOSS_VISUAL_STYLE } from '@/boss/visuals/style';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import { TELEGRAPH_STYLE } from '@/ai/Telegraphs';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';

@@ -78,6 +78,9 @@ export function pylonYaw(x: number, z: number): number {
   return dx * dz > 0 ? 45 : -45;
 }
 
+/** 坑緣的警示刻線（m）：離邊緣多遠、線寬、一段多長、間隔。 */
+export const PIT_EDGE = { inset: 0.3, width: 0.16, dash: 1.5, gap: 0.9 };
+
 export interface ArenaBuildOptions {
   /** 外牆底部的高度（m；訓練場 -26。M4-05 任務地圖 -10：不超出 Boss 預留空間的下緣，坑底另有地板）。 */
   wallBottom?: number;
@@ -129,25 +132,6 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     const yaw = pylonYaw(x, z);
     P.push({ id: `boss-pylon-${i}`, type: 'box', material: 'tower', pos: [x, ph / 2, z], size: [pl, ph, pt], rot: [0, yaw, 0], flags: { ...NAV } });
     P.push({ id: `boss-pylon-${i}-anchor`, type: 'cylinder', material: 'grapple', pos: [x, ph + 1, z], size: [0.6, 2, 0.6], flags: { ...NAV } });
-    // 頂緣發光條（洋紅：可跑牆）與底座警示（青）。
-    P.push({
-      id: `glow-boss-pylon-${i}-top`,
-      type: 'box',
-      material: 'trimBrass',
-      pos: [x, ph - 0.06, z],
-      size: [pl + 0.04, 0.12, pt + 0.04],
-      rot: [0, yaw, 0],
-      flags: { noCollide: true, noNav: true },
-    });
-    P.push({
-      id: `glow-boss-pylon-${i}-base`,
-      type: 'box',
-      material: 'trimBrass',
-      pos: [x, 0.26, z],
-      size: [pl + 0.04, 0.08, pt + 0.04],
-      rot: [0, yaw, 0],
-      flags: { noCollide: true, noNav: true },
-    });
   });
   // ── 高台（懸空，可抓鉤）與台上的抓鉤柱 ──
   const [sx, sy, sz] = A.platformSize;
@@ -158,60 +142,23 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     const ox = Math.sign(x - A.center[0]) * (sx / 2 - 0.6);
     const oz = Math.sign(z - A.center[1]) * (sz / 2 - 0.6);
     P.push({ id: `boss-platform-${i}-anchor`, type: 'cylinder', material: 'grapple', pos: [x + ox, top + 1.25, z + oz], size: [0.6, 2.5, 0.6], flags: { ...NAV } });
-    // 下緣發光條（洋紅）：從地面看得出高台的輪廓。
-    P.push(
-      glow(`glow-boss-platform-${i}-n`, 'trimBrass', [x - sx / 2, top - sy - 0.02, z - sz / 2], [x + sx / 2, top - sy + 0.08, z - sz / 2 + 0.06]),
-      glow(`glow-boss-platform-${i}-s`, 'trimBrass', [x - sx / 2, top - sy - 0.02, z + sz / 2 - 0.06], [x + sx / 2, top - sy + 0.08, z + sz / 2]),
-    );
   });
-  // ── 坑緣警示條（主地板四邊，入口橋處斷開）──
-  const e = 0.6;
-  P.push(
-    glow('boss-edge-n', 'hazard', [fx0, 0, fz0], [fx1, 0.03, fz0 + e]),
-    glow('boss-edge-s', 'hazard', [fx0, 0, fz1 - e], [fx1, 0.03, fz1]),
-    glow('boss-edge-e', 'hazard', [fx1 - e, 0, fz0], [fx1, 0.03, fz1]),
-    glow('boss-edge-w-n', 'hazard', [fx0, 0, fz0], [fx0 + e, 0.03, ez0]),
-    glow('boss-edge-w-s', 'hazard', [fx0, 0, ez1], [fx0 + e, 0.03, fz1]),
-  );
-  // ── 外牆頂緣與地板高度的牆腳線（黃銅；標出墜落區的外緣）──
-  const t = 0.06;
-  for (const [y0, y1, tag, mat] of [
-    [H - 0.28, H - 0.1, 'top', 'trimBrass'],
-    [0.2, 0.28, 'base', 'trimBrass'],
-  ] as const) {
-    P.push(
-      glow(`glow-boss-wall-n-${tag}`, mat, [wx0, y0, wz0], [wx1, y1, wz0 + t]),
-      glow(`glow-boss-wall-s-${tag}`, mat, [wx0, y0, wz1 - t], [wx1, y1, wz1]),
-      glow(`glow-boss-wall-e-${tag}`, mat, [wx1 - t, y0, wz0], [wx1, y1, wz1]),
-      glow(`glow-boss-wall-w-n-${tag}`, mat, [wx0, y0, wz0], [wx0 + t, y1, ez0]),
-      glow(`glow-boss-wall-w-s-${tag}`, mat, [wx0, y0, ez1], [wx0 + t, y1, wz1]),
-    );
-  }
-  // ── 地面的同心圓標線（電弧區域的半徑：10／17 m；無碰撞）──
-  const [cx, cz] = A.center;
-  for (const r of [10, 17]) {
-    const seg = 32;
-    for (let i = 0; i < seg; i += 2) {
-      const a = ((i + 0.5) / seg) * Math.PI * 2;
-      const len = ((2 * Math.PI * r) / seg) * 0.8;
-      P.push({
-        id: `boss-ring-${r}-${i}`,
-        type: 'box',
-        material: 'trimBrass',
-        pos: [cx + Math.cos(a) * r, 0.015, cz + Math.sin(a) * r],
-        size: [0.18, 0.03, len],
-        // 線段沿切線：local Z 對齊切線方向。
-        rot: [0, (-a * 180) / Math.PI, 0],
-        flags: { noCollide: true, noNav: true },
-      });
+  // ── 坑緣：斷續的訊號紅刻線（入口橋處斷開；標線、立面與柱面的刻紋在 src/boss/visuals/ArenaDress.ts）──
+  const { inset, width, dash, gap } = PIT_EDGE;
+  const edge = (id: string, along: 'x' | 'z', at: number, from: number, to: number): void => {
+    const n = Math.max(1, Math.round((to - from + gap) / (dash + gap)));
+    const pitch = (to - from + gap) / n;
+    for (let i = 0; i < n; i++) {
+      const [u0, u1] = [from + i * pitch, from + i * pitch + pitch - gap];
+      if (along === 'x') P.push(glow(`${id}-${i}`, 'arenaEdge', [u0, 0, at - width / 2], [u1, 0.03, at + width / 2]));
+      else P.push(glow(`${id}-${i}`, 'arenaEdge', [at - width / 2, 0, u0], [at + width / 2, 0.03, u1]));
     }
-  }
-  // ── 通道的入口框（訓練場側，黃銅）──
-  P.push(
-    glow('glow-boss-gate-l', 'trimBrass', [A.corridorX[0] - 0.08, 0, ez0 - 0.2], [A.corridorX[0], 7, ez0]),
-    glow('glow-boss-gate-r', 'trimBrass', [A.corridorX[0] - 0.08, 0, ez1], [A.corridorX[0], 7, ez1 + 0.2]),
-    glow('glow-boss-gate-top', 'trimBrass', [A.corridorX[0] - 0.08, 6.8, ez0], [A.corridorX[0], 7, ez1]),
-  );
+  };
+  edge('boss-edge-n', 'x', fz0 + inset, fx0 + inset, fx1 - inset);
+  edge('boss-edge-s', 'x', fz1 - inset, fx0 + inset, fx1 - inset);
+  edge('boss-edge-e', 'z', fx1 - inset, fz0 + inset, fz1 - inset);
+  edge('boss-edge-w-n', 'z', fx0 + inset, fz0 + inset, ez0 - 0.2);
+  edge('boss-edge-w-s', 'z', fx0 + inset, ez1 + 0.2, fz1 - inset);
   return P;
 }
 

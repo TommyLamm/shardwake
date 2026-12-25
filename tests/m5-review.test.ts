@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bossForBiome } from '@/boss/bosses';
+import { FROST_VEIN } from '@/boss/frostVein';
 import { CAST_COLOSSUS } from '@/boss/castColossus';
 import { BossSystem } from '@/boss/BossSystem';
 import { BossVisuals } from '@/boss/BossVisuals';
@@ -217,9 +218,10 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
   };
 
   it('換階段與死亡時機體不再閃爍；關閉設定後還原', () => {
-    const r = bossRig();
+    // 舊外觀的 Boss（M7-16 重做）；守門者在 tests/boss-visuals.test.ts。
+    const r = bossRig(FROST_VEIN);
     const vis = new BossVisuals(r.boss, { glowScale: 1 });
-    const glow = (vis as unknown as { matGlow: THREE.MeshBasicMaterial }).matGlow;
+    const glow = (vis as unknown as { body: { matGlow: THREE.MeshBasicMaterial } }).body.matGlow;
     r.boss.start();
     r.run(r.boss.def.intro.duration + 0.1);
     const sample = (time: number): number => {
@@ -245,7 +247,7 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
     const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'pourLanes')!;
     r.boss.startAttack(a);
     r.run(a.warn * 0.9);
-    const mats = (vis as unknown as { cast: { fill: THREE.MeshBasicMaterial[] } }).cast.fill;
+    const mats = (vis as unknown as { body: { cast: { fill: THREE.MeshBasicMaterial[] } } }).body.cast.fill;
     const sample = (time: number): number => {
       (r.boss as { now: number }).now = time;
       vis.render(1, time, 0);
@@ -268,7 +270,7 @@ describe('減少閃光涵蓋爐心爆燃', () => {
     const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'heatBurst')!;
     r.boss.startAttack(a);
     r.run(a.warn + 0.05);
-    const mat = (vis as unknown as { cast: { burstMat: THREE.MeshBasicMaterial } }).cast.burstMat;
+    const mat = (vis as unknown as { body: { cast: { burstMat: THREE.MeshBasicMaterial } } }).body.cast.burstMat;
     vis.render(1, 10, 0);
     const full = mat.opacity;
     expect(r.boss.burst.stage).toBe('active');

@@ -158,6 +158,8 @@ export interface GameEvents {
     surface: string | null;
     targets: number;
   };
+  /** 沒打到任何東西的子彈打在牆外的背景上（M7-15：Boss 的神軀；只有外觀，不造成傷害）。 */
+  'weapon:backdrop': { weaponId: string; point: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number } };
   /** 扣扳機但彈匣是空的（沒有自動換彈時；音效「喀」）。 */
   'weapon:dryFire': { weaponId: string; slot: number };
   /** 開始換彈；kind：tactical（還有彈）、empty（空倉）、shell（逐發裝填）；duration 為預計時間（s）。 */

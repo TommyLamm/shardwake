@@ -1,7 +1,7 @@
 // Boss 外觀的換色（M5-04a）：機體模型共用，依 Boss 換機體色、發光色與附加的冰刺。沒有登記的 Boss 用守門者的外觀（BOSS_VISUAL_STYLE）。
 // 弱點（發射器、晶核）一律維持暖橘色：與全遊戲的弱點語言一致。機體仍是深色（M2-00：受光亮度遠低於 Bloom 閾值的 70%）。
 import * as THREE from 'three';
-import type { BossVisualStyle } from '@/boss/BossVisuals';
+import type { BossVisualStyle } from '@/boss/visuals/style';
 import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
 import { FROST_VEIN_ID } from '@/boss/frostVein';
 import { SPROUT_MIND_ID } from '@/boss/sproutMind';
@@ -22,14 +22,14 @@ export interface BossSkin {
 
 export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
   [FROST_VEIN_ID]: {
-    style: { glowColor: 0x6fd6ff, enrageColor: 0x7a6bff, armorColor: 0xb4ecff, shieldColor: 0x62b8ff, barrierColor: 0x7fdcff },
+    style: { glowColor: 0x6fd6ff, enrageColor: 0x7a6bff, armorColor: 0xb4ecff, shieldColor: 0x62b8ff },
     body: 0x2c3a47,
     trim: 0x6d8596,
     armor: 0x7f9cad,
     spikes: true,
   },
   [CAST_COLOSSUS_ID]: {
-    style: { glowColor: 0xff4a1c, enrageColor: 0xff1f3a, armorColor: 0xffc7a0, shieldColor: 0xff9466, barrierColor: 0xff7a4a },
+    style: { glowColor: 0xff4a1c, enrageColor: 0xff1f3a, armorColor: 0xffc7a0, shieldColor: 0xff9466 },
     body: 0x4a4541,
     trim: 0x9a938b,
     armor: 0xb9b3aa,
@@ -37,7 +37,7 @@ export const BOSS_SKINS: Readonly<Record<string, BossSkin>> = {
     ingots: true,
   },
   [SPROUT_MIND_ID]: {
-    style: { glowColor: 0xb884ff, enrageColor: 0xff5a80, armorColor: 0xd8c2ff, shieldColor: 0xb884ff, barrierColor: 0xc9a6ff },
+    style: { glowColor: 0xb884ff, enrageColor: 0xff5a80, armorColor: 0xd8c2ff, shieldColor: 0xb884ff },
     body: 0x35402f,
     trim: 0x748a58,
     armor: 0x8f9a7c,

@@ -26,6 +26,9 @@ import { isSupportWeapon } from '@/overdrive/OverdriveConfig';
 import { isSurfaceType, type SurfaceType } from '@/physics/SurfaceRegistry';
 import type { Vec3Like } from '@/physics/Physics';
 
+/** 石屑（打在神軀或 Boss 的外甲上）的灰白色。 */
+export const STONE_CHIP = 0xd8d4c8;
+
 /** 槍口位置的來源（Viewmodel 符合）。 */
 export interface MuzzleSource {
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
@@ -144,6 +147,8 @@ export class WeaponFx implements GameSystem {
       this.unsubs.push(
         bus.on('weapon:fire', ({ weaponId }) => this.onFire(weaponId)),
         bus.on('weapon:hitscan', (e) => this.onHitscan(e)),
+        // 牆外的神軀（M7-15）：灰白石屑，不留彈孔（神軀會動）。
+        bus.on('weapon:backdrop', (e) => this.spawnImpact(e.point, e.normal, 'concrete', { scale: 1.4, color: STONE_CHIP, decal: false })),
         // 手雷與超載有自己的特效（SupportFx、特效配方）。
         bus.on('weapon:explosion', ({ weaponId, point, normal, radius }) => {
           if (!isSupportWeapon(weaponId)) this.spawnExplosion(point, normal, radius);
@@ -167,6 +172,14 @@ export class WeaponFx implements GameSystem {
     this.muzzleFlash = this.styleFor(weaponId);
   }
 
+  /** 下一次打到目標的火花改用這個顏色（M7-15：Boss 的弱點與外甲）；用過就清掉。 */
+  tintNextHit(color: number, scale: number): void {
+    this.hitColor = color;
+    this.hitScale = scale;
+  }
+  private hitColor = -1;
+  private hitScale = 1;
+
   private onHitscan(e: Readonly<GameEvents['weapon:hitscan']>): void {
     const style = this.styleFor(e.weaponId);
     // 曳光：霰彈依機率降量（低畫質再減半）。
@@ -183,8 +196,10 @@ export class WeaponFx implements GameSystem {
       this.spawnImpact(e.end, e.normal, surface, { style });
     } else if (e.targets > 0) {
       // 打到目標（命中標記與受擊回饋在 M1-12）：少量火花、不留彈孔。
-      this.spawnImpact(e.end, e.normal, 'metal', { style, scale: 0.6, decal: false });
+      if (this.hitColor >= 0) this.spawnImpact(e.end, e.normal, 'metal', { style, scale: this.hitScale, color: this.hitColor, decal: false });
+      else this.spawnImpact(e.end, e.normal, 'metal', { style, scale: 0.6, decal: false });
     }
+    this.hitColor = -1;
   }
 
   // ── 公開 API（敵人、元素特效沿用）──────────────────────

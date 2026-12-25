@@ -928,8 +928,8 @@ describe('Boss 萌芽主機：完整流程', () => {
     const v = new BossVisuals(sys, { glowScale: 1 });
     const get = (n: string): THREE.Object3D => v.root.getObjectByName(n)!;
     v.render(1, 0, DT);
-    const base = v.litMaterials().map((m) => m.color.getHex());
-    expect(get('boss:growth').visible).toBe(false);
+    const base = v.current;
+    expect(get('boss:growth')?.visible ?? false).toBe(false);
     sys.setDef(SPROUT_MIND);
     sys.start();
     run(sys, SPROUT_MIND.intro.duration + 0.1);
@@ -961,8 +961,8 @@ describe('Boss 萌芽主機：完整流程', () => {
     expect((get('boss:petals') as THREE.InstancedMesh).count).toBe(sys.sprout.bloom.blooms.length);
     sys.setDef(GATEKEEPER);
     v.render(1, 4, DT);
-    expect(v.litMaterials().map((x) => x.color.getHex())).toEqual(base);
-    for (const n of ['boss:growth', 'boss:rootLanes', 'boss:roots', 'boss:petals']) expect(get(n).visible, n).toBe(false);
+    expect(v.current).toBeInstanceOf(base.constructor);
+    for (const n of ['boss:growth', 'boss:rootLanes', 'boss:roots', 'boss:petals']) expect(get(n)?.visible ?? false, n).toBe(false);
     v.dispose();
   });
 });

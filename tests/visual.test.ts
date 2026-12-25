@@ -249,8 +249,8 @@ describe('材質表與材質庫', () => {
     expect(floor.emissiveMap).toBeNull();
     expect(MaterialLibrary.hasSurface(floor)).toBe(true);
     expect(floor.map!.anisotropy).toBe(8);
-    const arena = lib.material('arena') as THREE.MeshStandardMaterial;
-    expect(arena.map).toBe(floor.map); // 同一個圖樣共用貼圖
+    const spawn = lib.material('spawn') as THREE.MeshStandardMaterial;
+    expect(spawn.map).toBe(floor.map); // 同一個圖樣共用貼圖
     const glow = lib.material('glowCyan') as THREE.MeshBasicMaterial;
     expect(glow).toBeInstanceOf(THREE.MeshBasicMaterial);
     expect(Math.max(glow.color.r, glow.color.g, glow.color.b)).toBeGreaterThan(1);
