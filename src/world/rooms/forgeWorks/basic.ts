@@ -1,13 +1,14 @@
 // 熔爐工區（M5-04b）：入口、走廊 ×3、寶物房、Boss 前廳。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import { forgeKit } from '@/world/rooms/forgeWorks/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { FORGE_PARAMS } from '@/world/rooms/forgeWorks/params';
 
 /** 入口「工區閘口」：南側的卸貨平台，北門（主線）、西門（支線）；通往北門的輸送帶、東側的熔融池與一台單獨的液壓機讓玩家先認識機關。 */
 export function forgeEntry(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-entry'];
-  const k = new ForgeKit('forge-entry', p.size, cfg);
+  const k = forgeKit('forge-entry', p.size, cfg);
   k.door('n', 'N', 0);
   k.door('w', 'W', -12);
   k.shell();
@@ -43,6 +44,7 @@ export function forgeEntry(cfg?: RoomKitConfig): RoomModule {
   k.sign('熔融區', '勿踏入・可跑牆越過', [14.7, 8.4, 0], -90, 0.8, SIGN.plain);
   k.sign('爐溫', '1540 °C・穩定', [14.85, 13, -2], -90, 1.6, SIGN.warn);
   k.zone('pad', '卸貨平台', [-7, 1.5, 8], [7, 6, 17], { pos: [0, 1.5, 13], yaw: 0 });
+  applyTheme(k, 'entry');
   return k.build({
     name: p.name,
     kind: 'entry',
@@ -57,7 +59,7 @@ export function forgeEntry(cfg?: RoomKitConfig): RoomModule {
 /** 走廊「進料廊道」：南北向窄廊。中央的輸送帶往南送（逆著走較慢），東側一段熔融渠（可跑牆越過），北端一台液壓機；西側 3 m 機台可以全程避開。 */
 export function forgeConveyor(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-conveyor'];
-  const k = new ForgeKit('forge-conveyor', p.size, cfg);
+  const k = forgeKit('forge-conveyor', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.shell();
@@ -82,13 +84,14 @@ export function forgeConveyor(cfg?: RoomKitConfig): RoomModule {
   k.sign('進料廊道', '輸送帶 A・運轉中', [-6.85, 7, 10], 90, 1.4, SIGN.warn);
   k.sign('液壓閘', '看到紅圈先退開', [-3.9, 2.4, -11], 90, 0.45, SIGN.warn);
   k.sign('第二鑄造線', undefined, [0, 16, -20.85], 0, 1.2, SIGN.plain);
+  applyTheme(k, 'conveyor');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 走廊「鍋爐轉角」：L 形，南門轉西門。西南角是整座鍋爐（可跑牆，牆邊是熔融池），東北角 4 m 的檢修平台；北側的輸送帶通往西門。 */
 export function forgeBend(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-bend'];
-  const k = new ForgeKit('forge-bend', p.size, cfg);
+  const k = forgeKit('forge-bend', p.size, cfg);
   k.door('s', 'S', 6);
   k.door('w', 'W', -6);
   k.shell();
@@ -112,13 +115,14 @@ export function forgeBend(cfg?: RoomKitConfig): RoomModule {
   k.sign('鍋爐 07', '高溫・請勿觸摸', [1.1, 6, 8], 90, 1.4, SIGN.warn);
   k.sign('← 鑄造區', undefined, [-6, 7, -1.1], 180, 1.2, SIGN.plain);
   k.zone('deck', '檢修平台', [5, 4, -13], [13, 8, -5], { pos: [9, 4, -9], yaw: 0 });
+  applyTheme(k, 'bend');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 4], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 走廊「出渣坡道」：南門地面、北門高 6 m。兩側各一條坡道，中央是熔融的出渣槽；兩側牆可跑牆，南側一台液壓機、上層輸送帶送往北門。 */
 export function forgeChute(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-chute'];
-  const k = new ForgeKit('forge-chute', p.size, cfg);
+  const k = forgeKit('forge-chute', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 6);
   k.shell();
@@ -145,13 +149,14 @@ export function forgeChute(cfg?: RoomKitConfig): RoomModule {
   k.sign('出渣坡道', '主槽 02・連續出渣', [0, 15, -20.85], 0, 2.2, SIGN.warn);
   k.sign('↑ 上層爐台', undefined, [8.7, 10.5, 4], -90, 0.9, SIGN.main);
   k.zone('upper', '爐台', [-9, 6, -21], [9, 10, -8], { pos: [0, 6, -18], yaw: 180 });
+  applyTheme(k, 'chute');
   return k.build({ name: p.name, kind: 'corridor', tags: ['corridor'], floorLevels: [0, 6, 13], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 寶物房「特種合金庫」：死路。成排的模具架與通往主寶箱的輸送帶；兩個隱藏點：北牆 8 m 高台（下方是熔融池）、西南角庫房頂。 */
 export function forgeVault(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-vault'];
-  const k = new ForgeKit('forge-vault', p.size, cfg);
+  const k = forgeKit('forge-vault', p.size, cfg);
   k.door('s', 'S', 0);
   k.shell({ walls: { N: 'cityRunWall' } });
   for (const z of [-9, -3, 3, 9]) k.box(`roof-beam-${z}`, 'cityTrim', [-11, 10, z - 0.25], [11, 10.6, z + 0.25]);
@@ -176,13 +181,14 @@ export function forgeVault(cfg?: RoomKitConfig): RoomModule {
   k.sign('特種合金庫', '編號鑄錠・限量配發', [10.7, 9.2, -2], -90, 1.2, SIGN.warn);
   k.sign('限制區域', '取出鑄錠須經核准', [10.85, 4, 11], -90, 0.7, SIGN.main);
   k.zone('ledge', '北牆高台', [-6, 8, -13], [6, 11, -10.5], { pos: [0, 8, -11.5], yaw: 180 });
+  applyTheme(k, 'vault');
   return k.build({ name: p.name, kind: 'loot', tags: ['loot'], floorLevels: [0, 0.6, 6, 8], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** Boss 前廳「鑄核前廳」：北側 3 m 平台上的大門通往鑄核競技場。四座坩堝、兩條熔融渠夾著中央大道、補給；沒有遭遇戰也沒有液壓機。 */
 export function forgeAntechamber(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-antechamber'];
-  const k = new ForgeKit('forge-antechamber', p.size, cfg);
+  const k = forgeKit('forge-antechamber', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('boss', 'N', 0, 3, 'gate');
   k.shell();
@@ -210,5 +216,6 @@ export function forgeAntechamber(cfg?: RoomKitConfig): RoomModule {
   k.sign('補給站', undefined, [-16.6, 3, 16], 90, 0.9, SIGN.main);
   k.sign('補給站', undefined, [16.6, 3, 16], -90, 0.9, SIGN.main);
   k.zone('dais', '閘門平台', [-14, 3, -19], [14, 8, -8], { pos: [0, 3, -10], yaw: 0 });
+  applyTheme(k, 'antechamber');
   return k.build({ name: p.name, kind: 'antechamber', tags: ['boss'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

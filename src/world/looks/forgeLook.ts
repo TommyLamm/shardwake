@@ -1,4 +1,4 @@
-// 「熔爐工區」色調檔（M5-04b；M6-03 重調）：低垂的橘紅太陽、煙塵很重的天空，遠景只剩剪影；熔融的光是唯一鮮豔的顏色。
+// 「熔爐工區」色調檔（M5-04b；M6-03、M7-11 重調）：低垂的太陽、煙塵很重的天空，遠景只剩剪影；熔融的光是唯一鮮豔的顏色（環境光、太陽與霧都往中性灰退一步，橘色留給熔融）。
 // 太陽 + 天光總量受 M2-00 亮度定標限制（受光最亮的底色 < Bloom 閾值的 70%）。材質與圖樣不覆寫（切換不重新生成貼圖）。
 // 不放進 LOOK_PROFILES；main.ts 以 LookController.register 登記，載入 biome 'forgeWorks' 的關卡時套用。
 import { DAYLIGHT_LOOK, type LookProfile } from '@/world/LookProfile';
@@ -9,11 +9,11 @@ export const FORGE_LOOK: LookProfile = {
   label: '熔爐工區',
   lighting: {
     ...DAYLIGHT_LOOK.lighting,
-    hemiSky: 0xb4aeb4,
-    hemiGround: 0x8a5e44,
-    hemiIntensity: 1.15,
-    sunColor: 0xffc48a,
-    sunIntensity: 2.7,
+    hemiSky: 0xb2b6be,
+    hemiGround: 0x9a918a,
+    hemiIntensity: 1.7,
+    sunColor: 0xffd2a6,
+    sunIntensity: 2.3,
     sunAzimuth: 302,
     sunElevation: 32,
   },
@@ -26,7 +26,7 @@ export const FORGE_LOOK: LookProfile = {
     gradientPower: 0.4,
     bandColor: 0xffb070,
     bandStrength: 0.22,
-    fogColor: 0xb39a84,
+    fogColor: 0xa4988c,
     fogDensity: 0.0066,
     structureColor: 0x82736a,
     structureHazeLow: 0.74,
@@ -57,8 +57,8 @@ export const FORGE_LOOK: LookProfile = {
     crackElevation: 56,
     crackRoll: 170,
   },
-  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogTop: 20, fogDensity: 0.005, scatterColor: 0xb2927a, scatterLevel: 0.46, sunBoost: 0.18, beamStrength: 1.2, cloudShadow: 0.1 },
-  post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x7e7a7c, gradeHighlight: 0x90806c, gradeContrast: 1.1 },
+  atmosphere: { ...DAYLIGHT_LOOK.atmosphere, fogTop: 20, fogDensity: 0.005, scatterColor: 0xa39284, scatterLevel: 0.46, sunBoost: 0.18, beamStrength: 1.2, cloudShadow: 0.1 },
+  post: { ...DAYLIGHT_LOOK.post, gradeShadow: 0x7e7a7c, gradeHighlight: 0x8c8278, gradeContrast: 1.1 },
   materials: {},
   patterns: {},
 };

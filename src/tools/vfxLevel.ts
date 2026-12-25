@@ -1,5 +1,6 @@
 // 特效展示台的場地（M7-01，#vfx）：60 × 60 m 的平台，北面白石牆、東面暗鋼牆、南面與西面是開放的天空——三種背景各驗一次特效。
-// 變體：base（一般特效）、boss:<生態區>（48 × 48 m 的 Boss 場地與四根柱子）、hazard:<機關>（用正式房間的 RoomKit 蓋出機關，外觀與任務地圖相同）。
+// 變體：base（一般特效）、boss:<生態區>（48 × 48 m 的 Boss 場地與四根柱子）、hazard:<機關>（用正式房間的 RoomKit 蓋出機關，外觀與任務地圖相同）、
+// forge（M7-11：煤黑的祭壇牆與熔融地面，驗證熱能技能和熔融同框時分得開；用 capture 的 variant 指定）。
 import type { BossArenaGeometry } from '@/boss/BossSystem';
 import type { ForgeHazardSource } from '@/hazards/forgeMarkers';
 import type { GardenHazardSource } from '@/hazards/gardenHazards';
@@ -14,7 +15,7 @@ import type { RoomKit } from '@/world/rooms/RoomKit';
 
 export const HAZARD_IDS = ['molten', 'press', 'vent', 'spore', 'belt', 'ice', 'vine', 'mover', 'grapple'] as const;
 export type StageHazard = (typeof HAZARD_IDS)[number];
-export type StageVariant = 'base' | `boss:${string}` | `hazard:${StageHazard}`;
+export type StageVariant = 'base' | `boss:${string}` | `hazard:${StageHazard}` | 'forge';
 
 /** Boss 場地：中心在原點，尺寸與正式的競技場相同（四根柱子擋爐心爆燃）。 */
 export const STAGE_ARENA: BossArenaGeometry = {
@@ -91,7 +92,16 @@ export function stageLevelData(variant: StageVariant): LevelData & HazardData {
     // 固定的背景與光線：不要遠景。
     vista: null,
   };
-  if (kind === 'boss') {
+  if (kind === 'forge') {
+    data.biome = 'forgeWorks';
+    delete data.look;
+    const swap: Record<string, LevelMaterialId> = { floor: 'forgeFloor', 'wall-stone': 'altarWall', 'wall-steel': 'altarTank' };
+    for (const p of primitives) p.material = swap[p.id ?? ''] ?? p.material;
+    // 特效的正後方與兩側各一塊熔融：同一個畫面裡都看得到。
+    const kit = new ForgeKit('vfx', [SIZE, 20, SIZE]).molten('a', -7, -13, 7, -7).molten('b', 7.5, -6, 13, 6).molten('c', -13, -6, -7.5, 6);
+    primitives.push(...kit.P);
+    data.moltenZones = kit.moltenZones;
+  } else if (kind === 'boss') {
     data.biome = arg!;
     delete data.look;
     for (const [i, x, z] of [[0, -11, -11], [1, 11, -11], [2, -11, 11], [3, 11, 11]] as const) primitives.push(box(`pylon-${i}`, 'trimStone', [x - 3.5, 0, z - 1], [x + 3.5, 10, z + 1]));

@@ -69,6 +69,10 @@ export interface SurfaceFinish {
   ice: number;
   /** 積霜（0–1）：朝上的面與牆腳 2 m 變成霜白（M7-10）。 */
   frost: number;
+  /** 積霜的顏色（sRGB）：冷卻核心是霜、熔爐工區是灰燼（M7-11）。 */
+  frostColor: number;
+  /** 熔融的黑色結殼（0–1，M7-11；和 ice 二選一）：1 = 碰得到的熔融（裂縫是白黃芯、橘紅外緣），0.5 以下 = 遠處與牆上碰不到的（只有暗紅，沒有白黃芯與亮邊）。 */
+  crust: number;
 }
 
 export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
@@ -97,6 +101,8 @@ export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
   transmission: 0,
   ice: 0,
   frost: 0,
+  frostColor: 0xaab5bc,
+  crust: 0,
 };
 
 /** 物件表面的投影：mesh = 網格 UV（關卡世界 UV）；object = 物件座標盒狀投影。 */
@@ -112,8 +118,9 @@ export interface SurfaceUniforms {
   swWet: THREE.IUniform<THREE.Vector4>;
   swGlow: THREE.IUniform<THREE.Vector4>;
   swUv: THREE.IUniform<THREE.Vector4>;
-  /** 浮雕深度（m）、背光穿透、冰、積霜。 */
+  /** 浮雕深度（m）、背光穿透、冰（> 0）或熔融結殼（< 0）、積霜。 */
   swExtra: THREE.IUniform<THREE.Vector4>;
+  swFrostColor: THREE.IUniform<THREE.Color>;
   /** 浮雕高度圖（沒有時為 null）。 */
   swReliefMap: THREE.IUniform<THREE.Texture | null>;
 }
@@ -131,6 +138,9 @@ export const SURFACE_SHARED = {
   swAoMin: { value: new THREE.Vector3() } as THREE.IUniform<THREE.Vector3>,
   swAoInv: { value: new THREE.Vector3(1, 1, 1) } as THREE.IUniform<THREE.Vector3>,
   swAo: { value: new THREE.Vector4(0, 0.7, 0.22, 0) } as THREE.IUniform<THREE.Vector4>,
+  /** 熱光（M7-11，world/HeatVolume.ts）：照度（0 = 關，體積沒有熱光時也是 0）與顏色。 */
+  swHeat: { value: 0 } as THREE.IUniform<number>,
+  swHeatColor: { value: new THREE.Color(0xff9a62) } as THREE.IUniform<THREE.Color>,
   /** 遠距陰影（M7-03，world/FarShadow.ts）：深度貼圖、世界座標 → 貼圖座標、(開關, 近距陰影邊長 ÷ 混合距離, 雲影強度, 除錯)、(1 / 貼圖邊長, 沿法線偏移 m)。 */
   swFarMap: { value: null } as THREE.IUniform<THREE.DepthTexture | null>,
   swFarMat: { value: new THREE.Matrix4() } as THREE.IUniform<THREE.Matrix4>,
@@ -170,6 +180,7 @@ export function createSurfaceUniforms(): SurfaceUniforms {
     swGlow: { value: new THREE.Vector4() },
     swUv: { value: new THREE.Vector4() },
     swExtra: { value: new THREE.Vector4() },
+    swFrostColor: { value: new THREE.Color() },
     swReliefMap: { value: null },
   };
 }
@@ -198,7 +209,8 @@ export function writeSurfaceUniforms(u: SurfaceUniforms, f: Readonly<SurfaceFini
   u.swGrimeColor.value.setHex(f.grimeColor);
   u.swWet.value.set(c(f.wetness, 0, 1), c(f.wetDarken, 0, 0.9), c(f.wetRoughness, 0.02, 1), 0);
   u.swGlow.value.set(f.glowFlowSpeed, Math.max(0, f.glowFlowFreq), c(f.glowFlow, 0, 1), c(f.glowPulse, 0, 1));
-  u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), c(f.ice, 0, 1), c(f.frost, 0, 1) * s);
+  u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), f.crust > 0 ? -c(f.crust, 0, 1) : c(f.ice, 0, 1), c(f.frost, 0, 1) * s);
+  u.swFrostColor.value.setHex(f.frostColor);
   const object = o.projection === 'object';
   // object：1 / tile；mesh：網格 UV → 圖樣 UV 的倍率。
   const scale = object ? 1 / Math.max(1e-4, o.uvMeters) : (o.meshMeters ?? o.uvMeters) / Math.max(1e-4, o.uvMeters);
@@ -285,6 +297,9 @@ uniform vec4 swWet;
 uniform vec4 swGlow;
 uniform vec4 swUv;
 uniform vec4 swExtra;
+uniform vec3 swFrostColor;
+uniform float swHeat;
+uniform vec3 swHeatColor;
 uniform sampler2D swReliefMap;
 uniform vec4 swSurfFx;
 uniform highp sampler2DShadow swFarMap;
@@ -350,6 +365,22 @@ float swCloudLight( vec3 p ) {
   return light;
 }
 vec3 swBackLight = vec3( 0.0 );
+// 熔融的結殼（M7-11）：會慢慢漂的黑色板塊，回傳 (到裂縫的距離, 板塊的亂數)。
+vec2 swPlates( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  float a = 8.0;
+  float b = 8.0;
+  float id = 0.0;
+  for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) {
+    vec2 g = vec2( float( x ), float( y ) );
+    float h = swHash( vec3( i + g, 3.7 ) );
+    vec2 o = 0.5 + 0.36 * sin( swTime * 0.16 + 6.2831853 * vec2( h, fract( h * 57.31 ) ) ) + g - f;
+    float d = dot( o, o );
+    if ( d < a ) { b = a; a = d; id = h; } else b = min( b, d );
+  }
+  return vec2( sqrt( b ) - sqrt( a ), id );
+}
 `;
 
 const FRAGMENT_MAP = /* glsl */ `
@@ -424,7 +455,8 @@ swCol *= mix( vec3( 1.0 ), swGrimeColor, swGrimeMask );
 swCol *= 1.0 - swWetAmt * swWet.y;
 float swIceGlow = 1.0;
 float swFrost = 0.0;
-if ( swExtra.z + swExtra.w > 0.0 && swUv.x < 0.5 ) {
+vec2 swLava = vec2( 0.0 );
+if ( ( swExtra.z != 0.0 || swExtra.w > 0.0 ) && swUv.x < 0.5 ) {
   // 三角形極小或正好側對鏡頭時外積是 0：直接 normalize 會得到 NaN，經過 Bloom 整個畫面變黑。
   vec3 swWfn = cross( dFdx( vSwPos ), dFdy( vSwPos ) );
   swWfn *= inversesqrt( max( dot( swWfn, swWfn ), 1e-24 ) );
@@ -450,11 +482,26 @@ if ( swExtra.z + swExtra.w > 0.0 && swUv.x < 0.5 ) {
       swIceGlow = 0.16 + 0.84 * smoothstep( 0.34, 0.76, swMilk ) + swLine * 0.35;
     }
   }
+  if ( swExtra.z < 0.0 ) {
+    vec3 swLn = abs( swWfn );
+    // 地面往一個方向漂；牆上的往下流。
+    vec2 swLp = swLn.y > 0.6 ? vSwPos.xz * 0.8 + swTime * vec2( 0.05, 0.03 ) : vec2( swLn.x > swLn.z ? vSwPos.z : vSwPos.x, vSwPos.y * 0.55 + swTime * 0.2 );
+    swLp += ( vec2( swN2, swNoise( vSwPos * 1.7 + 41.0 ) ) - 0.5 ) * 0.9;
+    vec2 swPl = swPlates( swLp );
+    float swW = mix( 0.13, 0.36, swN1 );
+    float swHot = 1.0 - smoothstep( 0.0, swW, swPl.x );
+    // 碰得到的熔融：外緣一圈亮的，剛好是判定範圍。
+    float swRim = 1.0 - smoothstep( 0.05, 0.2 + 0.24 * swN2, swEdge );
+    float swFull = smoothstep( 0.5, 0.9, - swExtra.z );
+    swHot = max( swHot, swRim * 0.72 * swFull );
+    swLava = vec2( swHot * swHot * ( 0.75 + 0.5 * swPl.y ), smoothstep( 0.62, 0.95, swHot ) * swFull );
+    swCol = mix( vec3( 0.011, 0.010, 0.010 ) * ( 0.7 + 0.9 * swPl.y + swD.b * 0.6 ), swCol, smoothstep( 0.1, 0.7, swHot ) );
+  }
   if ( swExtra.w > 0.0 ) {
     float swUp = smoothstep( 0.35, 0.8, swWfn.y );
     float swLow = vSwHalf.y > 2.0 ? exp( - max( swHeight, 0.0 ) * 0.55 ) : 0.0;
     swFrost = swExtra.w * clamp( max( swUp * 0.85, swLow ) * ( 0.45 + 0.9 * swN2 ) + ( swN1 - 0.62 ) * 0.5 * swLow, 0.0, 1.0 );
-    swCol = mix( swCol, vec3( 0.40, 0.46, 0.50 ), swFrost );
+    swCol = mix( swCol, swFrostColor, swFrost );
   }
 }
 diffuseColor.rgb = swCol;
@@ -487,7 +534,11 @@ float swG = swExtra.z > 0.0 ? swIceGlow : ( swUv.w > 0.5 ? swB.a : 1.0 );
 float swFlow = 0.5 + 0.5 * sin( 6.2831853 * ( vMapUv.x * swGlow.y - swTime * swGlow.x ) );
 float swPulse = 0.5 + 0.5 * sin( 6.2831853 * swTime * swUv.z );
 swG *= mix( 1.0, swFlow, swGlow.z ) * ( 1.0 - swGlow.w * ( 1.0 - swPulse ) );
-totalEmissiveRadiance *= swG;
+if ( swExtra.z < 0.0 ) {
+  // 橘紅的底色＋白黃的芯（芯的亮度跟著材質的發光強度）。
+  float swEm = dot( totalEmissiveRadiance, vec3( 1.0 ) );
+  totalEmissiveRadiance = ( totalEmissiveRadiance * swLava.x + swEm * vec3( 1.0, 0.66, 0.24 ) * swLava.y ) * ( 0.94 + 0.06 * swPulse );
+} else totalEmissiveRadiance *= swG;
 `;
 
 // 環境光遮蔽（M6-03）：只乘在間接光（半球光與環境反射），太陽光由陰影處理。物件（槍模、敵人）不套用，輪廓維持清楚。
@@ -501,12 +552,20 @@ if ( swUv.x < 0.5 && swAo.x > 0.0 ) {
   #ifdef FLIP_SIDED
   swWn = - swWn;
   #endif
-  float swOpen = texture( swAoMap, ( vSwPos + swWn * swAo.y - swAoMin ) * swAoInv ).r;
+  vec4 swVol = texture( swAoMap, ( vSwPos + swWn * swAo.y - swAoMin ) * swAoInv );
+  float swOpen = swVol.r;
   // 背光穿透（M7-03）：太陽從背面照來時透出底色；被建築包住的地方透不出來。
   reflectedLight.directDiffuse += swBackLight * swOpen;
   float swAoF = mix( 1.0, mix( swAo.z, 1.0, swOpen ), swAo.x );
   reflectedLight.indirectDiffuse *= swAoF;
   reflectedLight.indirectSpecular *= swAoF;
+  if ( swHeat > 0.0 ) {
+    // 熱光（M7-11）：體積裡的方向 × 強度，沒有光的格子長度是 0，先夾住再除。
+    vec3 swHv = swVol.gba * 2.007874 - 1.007874;
+    float swHs = length( swHv );
+    float swHk = dot( swHv, swWn ) / max( swHs, 1e-3 );
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * RECIPROCAL_PI * swHeatColor * swHeat * max( 0.0, swHs - 0.012 ) * clamp( 0.3 + 0.7 * swHk, 0.0, 1.0 );
+  }
 }
 `;
 
@@ -572,7 +631,7 @@ export function patchLights(src: string): string {
 
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v5';
+  return 'sw-surface:v6';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */

@@ -1,13 +1,14 @@
 // 熔爐工區（M5-04b）：小型戰鬥 ×3、大型戰鬥 ×3（多層、可跑牆、熔融池、輸送帶與液壓機）。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import { forgeKit } from '@/world/rooms/forgeWorks/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { FORGE_PARAMS } from '@/world/rooms/forgeWorks/params';
 
 /** 小型戰鬥「鍛壓間」：中線上兩台輪流下壓的液壓機，東西兩側 3 m 的平台；三個門（南、北、東），東門的輸送帶往內送。 */
 export function forgeStamping(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-stamping'];
-  const k = new ForgeKit('forge-stamping', p.size, cfg);
+  const k = forgeKit('forge-stamping', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.door('e', 'E', -6);
@@ -39,13 +40,14 @@ export function forgeStamping(cfg?: RoomKitConfig): RoomModule {
   k.sign('鍛壓間', '鍛壓機 A／B・交替下壓', [0, 10, -14.85], 0, 2, SIGN.warn);
   k.sign('壓板下勿停留', undefined, [-14.85, 8, 0], 90, 1.1, SIGN.plain);
   k.zone('terrace-w', '西平台', [-15, 3, -13], [-9, 7, 12], { pos: [-12, 3, 0], yaw: -90 });
+  applyTheme(k, 'stamping');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「鑄模工間」：三排高模具架隔出兩條走道，北走道是熔融池、南走道是輸送帶；東側 4.5 m 的檢修步道，西牆的跑牆面板。 */
 export function forgeMolds(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-molds'];
-  const k = new ForgeKit('forge-molds', p.size, cfg);
+  const k = forgeKit('forge-molds', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('w', 'W', -8);
   k.shell();
@@ -71,13 +73,14 @@ export function forgeMolds(cfg?: RoomKitConfig): RoomModule {
   k.sign('鑄模工間', '砂模 12 列・冷卻中', [0, 9, -16.85], 0, 2.2, SIGN.warn);
   k.sign('↑ 檢修步道', undefined, [12.85, 7.5, -4], -90, 0.9, SIGN.plain);
   k.zone('gantry', '檢修步道', [8, 4.5, -16], [13, 8, 7], { pos: [10.5, 4.5, -6], yaw: 0 });
+  applyTheme(k, 'molds');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「吊車橋廊」：東門地面、西門高 6 m；吊車橋下方的低層是熔融池（南牆可跑牆越過），主線走坡道上橋。 */
 export function forgeGantry(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-gantry'];
-  const k = new ForgeKit('forge-gantry', p.size, cfg);
+  const k = forgeKit('forge-gantry', p.size, cfg);
   k.door('e', 'E', 4);
   k.door('w', 'W', -4, 6);
   k.shell();
@@ -105,13 +108,14 @@ export function forgeGantry(cfg?: RoomKitConfig): RoomModule {
   k.sign('吊車橋廊', '起重 80 t・運轉中', [0, 13, -12.85], 0, 2.2, SIGN.warn);
   k.sign('↓ 低層熔融', undefined, [-16.85, 9, 6], 90, 0.9, SIGN.warn);
   k.zone('deck', '吊車橋', [-17, 6, -9], [-2, 10, 1], { pos: [-8, 6, -3], yaw: -90 });
+  applyTheme(k, 'gantry');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「坩堝大廳」：中央主坩堝與四塊熔融池（之間留十字通道），東西兩側輸送帶反向運轉；東側 6 m 高台（接東門）、西側 4 m 平台、北側雙塔與 12 m 天橋。 */
 export function forgeCrucible(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-crucible'];
-  const k = new ForgeKit('forge-crucible', p.size, cfg);
+  const k = forgeKit('forge-crucible', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('w', 'W', 10);
@@ -166,13 +170,14 @@ export function forgeCrucible(cfg?: RoomKitConfig): RoomModule {
   k.zone('terrace-e', '東高台', [16, 6, -22], [27, 10, 6], { pos: [21, 6, -8], yaw: 90 });
   k.zone('terrace-w', '西平台', [-27, 4, -22], [-16, 8, -2], { pos: [-21, 4, -8], yaw: -90 });
   k.zone('bridge', '塔間天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
+  applyTheme(k, 'crucible');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 4, 6, 12, 20], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「澆鑄長廊」：南北向長谷。中央兩段熔融澆道，兩旁是反向的輸送帶與液壓機；兩側 6 m 陽台（東陽台接東門）、6 m 與 12 m 的橋。 */
 export function forgeCasting(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-casting'];
-  const k = new ForgeKit('forge-casting', p.size, cfg);
+  const k = forgeKit('forge-casting', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('e', 'E', -12, 6);
@@ -225,13 +230,14 @@ export function forgeCasting(cfg?: RoomKitConfig): RoomModule {
   k.sign('澆道兩側可通行', undefined, [-20.85, 16, 6], 90, 1.4, SIGN.main);
   k.zone('balcony-e', '東陽台', [14, 6, -30], [21, 10, 30], { pos: [17.5, 6, -12], yaw: 90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: 90 });
+  applyTheme(k, 'casting');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「軋鋼廠」：中央軋機兩側是反向的輸送帶（像一圈跑道），東端一台大液壓機；南側兩塊熔融池、北側 9 m 夾層（接北門）與長坡道。 */
 export function forgeMill(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-mill'];
-  const k = new ForgeKit('forge-mill', p.size, cfg);
+  const k = forgeKit('forge-mill', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('w', 'W', 0, 0, 'gate');
   k.door('n', 'N', 12, 9);
@@ -282,5 +288,6 @@ export function forgeMill(cfg?: RoomKitConfig): RoomModule {
   k.sign('機台南', undefined, [24.6, 6, 17.5], -90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [0, 9, -23], [25, 13, -17], { pos: [14, 9, -20], yaw: 180 });
   k.zone('bench-s', '南機台', [-18, 3, 6], [21, 7, 14], { pos: [0, 3, 10], yaw: 0 });
+  applyTheme(k, 'mill');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

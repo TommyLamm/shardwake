@@ -52,8 +52,9 @@ import {
   type SurfaceUniforms,
   type SurfaceVariant,
 } from '@/world/SurfaceShader';
+import { HEAT_CONFIG, HEAT_LOOKS, heatSources } from '@/world/HeatVolume';
 import { buildOcclusionVolume, OCCLUSION_CONFIG, sampleOpenness, type OcclusionVolume } from '@/world/OcclusionVolume';
-import { decorSolids } from '@/world/ruins/RuinDecor';
+import { decorGlows, decorSolids } from '@/world/ruins/RuinDecor';
 import { patternTile, type PatternSpec } from '@/world/patterns';
 import { checkTextureBudget, sizeClassOf, TEXTURE_CONFIG, TextureCache, type PackedTextures, type TextureConfig, type TextureStats } from '@/world/Textures';
 
@@ -158,6 +159,8 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
   private aoTexture: THREE.Data3DTexture | null = null;
   private reliefOn = false;
   private aoVolume: OcclusionVolume | null = null;
+  /** 這一關的熱光照度（0 = 沒有）。 */
+  private heatIntensity = 0;
 
   constructor(options: MaterialLibraryOptions = {}) {
     this.table = options.table ?? LEVEL_MATERIALS;
@@ -248,14 +251,19 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     this.aoTexture?.dispose();
     this.aoTexture = null;
     const blocks = (id: string): boolean => (this.table[id]?.kind ?? 'standard') === 'standard' && this.table[id]?.castShadow !== false;
-    const v = data ? buildOcclusionVolume(data.primitives, blocks, OCCLUSION_CONFIG, decorSolids(data)) : null;
+    const heat = data && HEAT_CONFIG.strength > 0 ? heatSources(data, HEAT_LOOKS[data.biome ?? ''] ? decorGlows(data) : []) : [];
+    const v = data ? buildOcclusionVolume(data.primitives, blocks, OCCLUSION_CONFIG, decorSolids(data), heat) : null;
+    const look = v?.stride === 4 ? HEAT_LOOKS[data?.biome ?? ''] : undefined;
+    this.heatIntensity = look?.intensity ?? 0;
+    if (look) SURFACE_SHARED.swHeatColor.value.setHex(look.color);
+    SURFACE_SHARED.swHeat.value = this.heatIntensity * HEAT_CONFIG.strength;
     this.aoVolume = v;
     if (!v) {
       SURFACE_SHARED.swAo.value.x = 0;
       return;
     }
     const t = new THREE.Data3DTexture(v.data, v.nx, v.ny, v.nz);
-    t.format = THREE.RedFormat;
+    t.format = v.stride === 4 ? THREE.RGBAFormat : THREE.RedFormat;
     t.minFilter = THREE.LinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.unpackAlignment = 1;
@@ -446,6 +454,11 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
       for (const [id, e] of this.materials) if (this.table[id]?.emissiveRole) this.applyDef(id, e, this.table[id]);
     }
     SURFACE_SHARED.swTime.value = this.time % 3600;
+    // 熱光緩慢地忽明忽暗（兩個不成倍數的頻率）。
+    if (this.heatIntensity > 0) {
+      const w = this.time * Math.PI * 2 * HEAT_CONFIG.flickerRate;
+      SURFACE_SHARED.swHeat.value = this.heatIntensity * HEAT_CONFIG.strength * (1 + HEAT_CONFIG.flicker * (0.6 * Math.sin(w) + 0.4 * Math.sin(w * 2.37 + 1.3)));
+    } else SURFACE_SHARED.swHeat.value = 0;
     applyHoloUniforms(this.holoUniforms, this.holo, this.time, this.glowScaleValue);
   }
 

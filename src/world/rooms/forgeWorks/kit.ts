@@ -5,6 +5,7 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import type { BeltZone, MoltenZone, PressMarker } from '@/hazards/forgeMarkers';
 import { ROOM_KIT_CONFIG, dirVector, type ConnectorDir, type RoomKitConfig, type RoomModule } from '@/world/rooms/RoomFormat';
 import { RoomKit, type RoomMeta } from '@/world/rooms/RoomKit';
+import type { RoomTheme } from '@/world/rooms/theme';
 
 /** 市區材質 → 熔爐工區材質（表面類型與跑牆、抓鉤旗標一致，玩法不變）。生成器的隱藏平台與競技場也用這張表。 */
 export const FORGE_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialId>>> = {
@@ -30,8 +31,8 @@ export class ForgeKit extends RoomKit {
   readonly belts: BeltZone[] = [];
   readonly presses: PressMarker[] = [];
 
-  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG) {
-    super(id, size, cfg, 'forgeWorks');
+  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG, theme?: RoomTheme) {
+    super(id, size, cfg, 'forgeWorks', theme);
   }
 
   /** 熔融地面：發光的薄層（無碰撞，地板照舊）、發光框線與外圍的警示帶；登記 MoltenZone（範圍 = 框線內）。 */
@@ -55,15 +56,15 @@ export class ForgeKit extends RoomKit {
     this.deco(`belt-${id}`, 'forgeBelt', [x0, y, z0], [x1, y + 0.04, z1]);
     const w = 0.18;
     if (dx !== 0) {
-      this.deco(null, 'forgeAccent', [x0, y, z0 - w], [x1, y + 0.07, z0]);
-      this.deco(null, 'forgeAccent', [x0, y, z1], [x1, y + 0.07, z1 + w]);
-      this.deco(null, 'forgeTrim', [x0 - 0.3, y, z0 - w], [x0, y + 0.06, z1 + w]);
-      this.deco(null, 'forgeTrim', [x1, y, z0 - w], [x1 + 0.3, y + 0.06, z1 + w]);
+      this.deco(`belt-${id}-rail-1`, 'forgeAccent', [x0, y, z0 - w], [x1, y + 0.07, z0]);
+      this.deco(`belt-${id}-rail-2`, 'forgeAccent', [x0, y, z1], [x1, y + 0.07, z1 + w]);
+      this.deco(`belt-${id}-rail-3`, 'forgeTrim', [x0 - 0.3, y, z0 - w], [x0, y + 0.06, z1 + w]);
+      this.deco(`belt-${id}-rail-4`, 'forgeTrim', [x1, y, z0 - w], [x1 + 0.3, y + 0.06, z1 + w]);
     } else {
-      this.deco(null, 'forgeAccent', [x0 - w, y, z0], [x0, y + 0.07, z1]);
-      this.deco(null, 'forgeAccent', [x1, y, z0], [x1 + w, y + 0.07, z1]);
-      this.deco(null, 'forgeTrim', [x0 - w, y, z0 - 0.3], [x1 + w, y + 0.06, z0]);
-      this.deco(null, 'forgeTrim', [x0 - w, y, z1], [x1 + w, y + 0.06, z1 + 0.3]);
+      this.deco(`belt-${id}-rail-1`, 'forgeAccent', [x0 - w, y, z0], [x0, y + 0.07, z1]);
+      this.deco(`belt-${id}-rail-2`, 'forgeAccent', [x1, y, z0], [x1 + w, y + 0.07, z1]);
+      this.deco(`belt-${id}-rail-3`, 'forgeTrim', [x0 - w, y, z0 - 0.3], [x1 + w, y + 0.06, z0]);
+      this.deco(`belt-${id}-rail-4`, 'forgeTrim', [x0 - w, y, z1], [x1 + w, y + 0.06, z1 + 0.3]);
     }
     this.belts.push({ id: `belt-${id}`, pos: [(x0 + x1) / 2, y, (z0 + z1) / 2], size: [x1 - x0, 1, z1 - z0], dir: [dx, 0, dz], speed });
     return this;
@@ -81,10 +82,10 @@ export class ForgeKit extends RoomKit {
     if (rodTop > top + 0.2) this.box(`press-${id}-rod`, 'forgeTrim', [x - 0.45, top, z - 0.45], [x + 0.45, rodTop, z + 0.45]);
     this.deco(null, 'glowMolten', [x - w / 2 - e - 0.03, y + travel + 0.12, z - d / 2 - e - 0.03], [x + w / 2 + e + 0.03, y + travel + 0.24, z + d / 2 + e + 0.03]);
     const o = 0.35;
-    this.deco(null, 'hazard', [x - w / 2 - o, y, z - d / 2 - o], [x + w / 2 + o, y + 0.02, z - d / 2]);
-    this.deco(null, 'hazard', [x - w / 2 - o, y, z + d / 2], [x + w / 2 + o, y + 0.02, z + d / 2 + o]);
-    this.deco(null, 'hazard', [x - w / 2 - o, y, z - d / 2], [x - w / 2, y + 0.02, z + d / 2]);
-    this.deco(null, 'hazard', [x + w / 2, y, z - d / 2], [x + w / 2 + o, y + 0.02, z + d / 2]);
+    this.deco(`press-${id}-frame-1`, 'hazard', [x - w / 2 - o, y, z - d / 2 - o], [x + w / 2 + o, y + 0.02, z - d / 2]);
+    this.deco(`press-${id}-frame-2`, 'hazard', [x - w / 2 - o, y, z + d / 2], [x + w / 2 + o, y + 0.02, z + d / 2 + o]);
+    this.deco(`press-${id}-frame-3`, 'hazard', [x - w / 2 - o, y, z - d / 2], [x - w / 2, y + 0.02, z + d / 2]);
+    this.deco(`press-${id}-frame-4`, 'hazard', [x + w / 2, y, z - d / 2], [x + w / 2 + o, y + 0.02, z + d / 2]);
     this.deco(null, 'forgeTrim', [x - w / 2, y, z - d / 2], [x + w / 2, y + 0.03, z + d / 2]);
     this.presses.push({ id: `press-${id}`, pos: [x, y, z], size: [w, travel, d], phase });
     return this;

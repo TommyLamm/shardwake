@@ -8,7 +8,7 @@ export const DISTORTION_SOURCES = {
   heatCells: 12,
   heatRange: 38,
   heatCell: 5,
-  heatHeight: 2.6,
+  heatHeight: 2,
   heatStrength: 0.2,
 };
 

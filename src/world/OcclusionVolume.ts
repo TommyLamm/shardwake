@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { primitiveTransform, rampGeometry } from '@/world/LevelBuilder';
 import { RAMP_DEFAULT_THICKNESS, type LevelPrimitive } from '@/world/LevelData';
+import { writeHeat, type HeatSource } from '@/world/HeatVolume';
 import type { DecorSolid } from '@/world/ruins/RuinDecor';
 
 export const OCCLUSION_CONFIG = {
@@ -23,7 +24,9 @@ export const OCCLUSION_CONFIG = {
 };
 
 export interface OcclusionVolume {
+  /** 每格 stride 個位元組：1 = 只有開闊度；4 = 開闊度＋熱光（方向 × 強度，M7-11）。 */
   data: Uint8Array;
+  stride: 1 | 4;
   nx: number;
   ny: number;
   nz: number;
@@ -73,7 +76,7 @@ function boxSum(buf: Float32Array, len: number, stride: number, lines: number, s
   }
 }
 
-export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], blocks: (materialId: string) => boolean, cfg = OCCLUSION_CONFIG, decor: readonly DecorSolid[] = []): OcclusionVolume | null {
+export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], blocks: (materialId: string) => boolean, cfg = OCCLUSION_CONFIG, decor: readonly DecorSolid[] = [], heat: readonly HeatSource[] = []): OcclusionVolume | null {
   // 範圍：有碰撞的實體（遠景不算）。
   const solids = primitives.filter((p) => !p.flags?.noRender && !p.flags?.noCollide && blocks(p.material) && p.type !== 'trimesh');
   if (solids.length === 0) return null;
@@ -209,9 +212,11 @@ export function buildOcclusionVolume(primitives: readonly LevelPrimitive[], bloc
     boxSum(buf, ny, nx, nx * nz, (k) => (k % nx) + Math.floor(k / nx) * nx * ny);
     boxSum(buf, nz, nx * ny, nx * ny, (k) => k);
   }
-  const data = new Uint8Array(n);
-  for (let i = 0; i < n; i++) data[i] = Math.round(Math.min(1, Math.max(0, den[i]! > 0 ? num[i]! / den[i]! / total : 0)) * 255);
-  return { data, nx, ny, nz, min: [ox, oy, oz], cell: [c, cy, c] };
+  const stride = heat.length > 0 ? 4 : 1;
+  const data = new Uint8Array(n * stride);
+  for (let i = 0; i < n; i++) data[i * stride] = Math.round(Math.min(1, Math.max(0, den[i]! > 0 ? num[i]! / den[i]! / total : 0)) * 255);
+  if (stride === 4) writeHeat(data, { nx, ny, nz, min: [ox, oy, oz], cell: [c, cy, c] }, solid, heat);
+  return { data, stride, nx, ny, nz, min: [ox, oy, oz], cell: [c, cy, c] };
 }
 
 /** 某個位置的開闊度（最近的一格；體積外 = 1）。鏡頭在室內還是室外用（M7-03）。 */
@@ -220,5 +225,5 @@ export function sampleOpenness(v: Readonly<OcclusionVolume>, p: Readonly<{ x: nu
   const y = Math.floor((p.y - v.min[1]) / v.cell[1]);
   const z = Math.floor((p.z - v.min[2]) / v.cell[2]);
   if (x < 0 || y < 0 || z < 0 || x >= v.nx || y >= v.ny || z >= v.nz) return 1;
-  return v.data[x + v.nx * (y + v.ny * z)]! / 255;
+  return v.data[(x + v.nx * (y + v.ny * z)) * v.stride]! / 255;
 }

@@ -188,7 +188,7 @@ describe('RoomKit 與拼裝', () => {
       // M7-09：晴空市區的 29 間都有裝飾。
       for (const r of rooms) expect(data.decor!.filter((d) => d.room === r.index).length, `${seed}：${r.moduleId}`).toBeGreaterThan(20);
     }
-    expect(generateMission(7, { backdrop: false, biome: 'forgeWorks' }).data.decor).toBeUndefined();
+    expect(generateMission(7, { backdrop: false, biome: 'domeGarden' }).data.decor).toBeUndefined();
   }, 30000);
 
   it('遠景神像：正北、對準天穹廣場，標記 far，不影響玩法雜湊', () => {

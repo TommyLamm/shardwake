@@ -3,8 +3,9 @@
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
 
-export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES];
+export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES];

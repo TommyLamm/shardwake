@@ -62,13 +62,13 @@ export const BIOME_LOOKS: Readonly<Record<string, readonly LookProfile[]>> = {
   forgeWorks: [
     FORGE_LOOK,
     variant(FORGE_LOOK, 'ashfall', '灰霾', {
-      lighting: { hemiSky: 0xbcb2a8, hemiGround: 0x86705f, hemiIntensity: 1.65, sunColor: 0xf6d2ac, sunIntensity: 1.4, sunAzimuth: 40, sunElevation: 54 },
-      sky: { zenith: 0x776e68, horizon: 0xc0a68e, ground: 0x94806e, gradientPower: 0.34, bandStrength: 0.06, fogColor: 0xa08e7e, fogDensity: 0.0104, structureColor: 0x786c62, structureHazeLow: 0.86, structureHazeHigh: 0.56, windowIntensity: 0.8, sunDiscIntensity: 2.2, sunGlow: 0.35, sunGlowPower: 4, planetStrength: 0.08, beltStrength: 0, cloudCover: 0.95, cloudSoftness: 0.66, cloudColor: 0xc4ae98, cloudShade: 0x6a5e56, planetAzimuth: 342, planetRim: 0.1, beltShards: 0, crackStrength: 0.2, seaColor: 0xb49a84, seaShadeColor: 0x6e6058 },
+      lighting: { hemiSky: 0xb8b6b2, hemiGround: 0x80766e, hemiIntensity: 1.65, sunColor: 0xf6d2ac, sunIntensity: 1.4, sunAzimuth: 40, sunElevation: 54 },
+      sky: { zenith: 0x776e68, horizon: 0xc0a68e, ground: 0x94806e, gradientPower: 0.34, bandStrength: 0.06, fogColor: 0x988e84, fogDensity: 0.0104, structureColor: 0x786c62, structureHazeLow: 0.86, structureHazeHigh: 0.56, windowIntensity: 0.8, sunDiscIntensity: 2.2, sunGlow: 0.35, sunGlowPower: 4, planetStrength: 0.08, beltStrength: 0, cloudCover: 0.95, cloudSoftness: 0.66, cloudColor: 0xc4ae98, cloudShade: 0x6a5e56, planetAzimuth: 342, planetRim: 0.1, beltShards: 0, crackStrength: 0.2, seaColor: 0xb49a84, seaShadeColor: 0x6e6058 },
       atmosphere: { fogTop: 28, fogDensity: 0.0044, scatterColor: 0xab9684, sunBoost: 0.05, beamStrength: 0.7, cloudShadow: 0.05 },
       post: { gradeSaturation: 0.94, gradeShadow: 0x807c78 },
     }),
     variant(FORGE_LOOK, 'nightshift', '夜班', {
-      lighting: { hemiSky: 0x8a86ac, hemiGround: 0x8a5438, hemiIntensity: 1.4, sunColor: 0xd8d4f0, sunIntensity: 1.4, sunAzimuth: 52, sunElevation: 46 },
+      lighting: { hemiSky: 0x8a88a8, hemiGround: 0x7c6254, hemiIntensity: 1.4, sunColor: 0xd8d4f0, sunIntensity: 1.4, sunAzimuth: 52, sunElevation: 46 },
       sky: { zenith: 0x1c1f3a, horizon: 0x9c5c40, ground: 0x5c3e34, gradientPower: 0.62, bandColor: 0xff9050, bandStrength: 0.4, bandSharpness: 7, fogColor: 0x6e5450, fogDensity: 0.0062, structureColor: 0x43383c, windowIntensity: 1.6, sunDiscIntensity: 2, sunGlow: 0.18, planetAzimuth: 344, planetElevation: 19, planetRadius: 22, planetStrength: 0.8, planetHaze: 0.24, beltStrength: 0.5, cloudCover: 0.5, cloudColor: 0x9c6450, cloudShade: 0x2e2836, seaColor: 0x7c5040, seaShadeColor: 0x2a2432, crackStrength: 0.85 },
       atmosphere: { scatterColor: 0x7c5a50, scatterLevel: 0.36, sunBoost: 0.04, beamStrength: 0.8, cloudShadow: 0.08 },
       post: { exposure: 2.5, vignetteDarkness: 0.36, gradeShadow: 0x7a7884 },
@@ -123,7 +123,7 @@ export const EPIC_LOOKS: Readonly<Record<string, { epic: EpicWeatherId; look: Lo
   forgeWorks: {
     epic: 'emberfall',
     look: variant(FORGE_LOOK, 'emberfall', '灰燼雨', {
-      lighting: { hemiSky: 0xa88e8c, hemiGround: 0x7a5648, hemiIntensity: 1.55, sunColor: 0xf2c4a0, sunIntensity: 1.6, sunAzimuth: 306, sunElevation: 40 },
+      lighting: { hemiSky: 0xa49694, hemiGround: 0x74625a, hemiIntensity: 1.55, sunColor: 0xf2c4a0, sunIntensity: 1.6, sunAzimuth: 306, sunElevation: 40 },
       // 暗紅天空：明度與飽和度都壓低（偏磚褐），和敵方預警的亮紅拉開。
       sky: { zenith: 0x2e2024, horizon: 0x8a5446, ground: 0x4a3230, gradientPower: 0.42, bandColor: 0xb07a62, bandStrength: 0.16, bandSharpness: 7, fogColor: 0x6e5048, fogDensity: 0.0068, structureColor: 0x4c3c3a, structureHazeLow: 0.72, structureHazeHigh: 0.36, windowIntensity: 1.4, sunDiscIntensity: 2.4, sunGlow: 0.22, sunGlowPower: 5, planetAzimuth: 20, planetStrength: 0.5, planetHaze: 0.3, beltStrength: 0.2, beltShards: 0.6, crackStrength: 0.7, cloudCover: 0.78, cloudSoftness: 0.5, cloudColor: 0xa06a58, cloudShade: 0x33262a, cirrusCover: 0, seaColor: 0x6e4a40, seaShadeColor: 0x2a2022 },
       atmosphere: { fogTop: 26, scatterColor: 0x84604f, scatterLevel: 0.38, sunBoost: 0.06, beamStrength: 0.8, cloudShadow: 0.05, emberAmount: 1 },

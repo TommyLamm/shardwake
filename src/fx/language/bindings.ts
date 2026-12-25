@@ -19,6 +19,7 @@ import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
@@ -234,6 +235,8 @@ export function fxBindings(): FxBinding[] {
     if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-07' });
   // 冷卻核心噴口的冰霧與空氣（M7-10）：主項目 hazard.vent 仍由 M7-19 統一轉換，這裡只登記配方。噴流的邊框是環境的訊號紅，填色是冷凍。
   for (const r of [...VENT_RECIPES, ...COLD_AIR_RECIPES]) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: r.owner === 'environment' ? 'lane' : null, plan: 'M7-10' });
+  // 熔爐工區的餘燼、黑煙與鍛錘的塵（M7-11）：都是中性的裝飾；主項目 hazard.press、hazard.molten 仍由 M7-19 統一轉換。
+  for (const r of HEAT_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-11' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

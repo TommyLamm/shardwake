@@ -1,13 +1,14 @@
 // 熔爐工區（M5-04b）：垂直井 ×2（入口在地面、出口高 18 m）。熔融只放在井底，坡道與平台上沒有液壓機；高處的輸送帶順著行進方向送，帶尾離邊緣夠遠。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
 import { SIGN } from '@/world/rooms/RoomKit';
-import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import { forgeKit } from '@/world/rooms/forgeWorks/theme';
+import { applyTheme } from '@/world/rooms/theme';
 import { FORGE_PARAMS } from '@/world/rooms/forgeWorks/params';
 
 /** 垂直井「爐塔螺旋井」：沿四面牆螺旋上升的坡道，南門地面進、西門 18 m 出；中央 12 m 高的爐心頂可以抓鉤抄近路，井底北側是熔融池。 */
 export function forgeStack(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-stack'];
-  const k = new ForgeKit('forge-stack', p.size, cfg);
+  const k = forgeKit('forge-stack', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('w', 'W', 5, 18);
   k.shell();
@@ -39,13 +40,14 @@ export function forgeStack(cfg?: RoomKitConfig): RoomModule {
   k.sign('爐塔螺旋井', '↑ 上層爐台 18 m', [0, 4, 10.6], 180, 1.1, SIGN.warn);
   k.sign('1200 °C', undefined, [10.85, 22, 0], -90, 2, SIGN.plain);
   k.zone('top', '頂層出口', [-11, 18, 2], [-4, 22, 11], { pos: [-9.5, 18, 9.5], yaw: 90 });
+  applyTheme(k, 'stack');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 12, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 垂直井「上料升降井」：兩側牆的折返坡道，南門地面進、北門 18 m 出；兩層平台的輸送帶順著路線送，中央的升降機柱可以跑牆。 */
 export function forgeHoist(cfg?: RoomKitConfig): RoomModule {
   const p = FORGE_PARAMS['forge-hoist'];
-  const k = new ForgeKit('forge-hoist', p.size, cfg);
+  const k = forgeKit('forge-hoist', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 18);
   k.shell();
@@ -73,5 +75,6 @@ export function forgeHoist(cfg?: RoomKitConfig): RoomModule {
   k.sign('爐頂料場', undefined, [0, 28, -12.85], 0, 1.6, SIGN.warn);
   k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.main);
   k.zone('top', '頂層出口', [-4, 18, -13], [9, 22, -6], { pos: [0, 18, -8], yaw: 0 });
+  applyTheme(k, 'hoist');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

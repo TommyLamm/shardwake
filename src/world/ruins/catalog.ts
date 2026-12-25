@@ -1,12 +1,14 @@
 // 遺跡構件的目錄（M7-04）：所有種類、預設參數，以及依參數與種子建出網格（有快取鍵，同一件只建一次）。
 import { Rng, hashSeed } from '@/core/Rng';
 import type { DecorItem, LightGap } from '@/world/LevelData';
+import { ALTAR } from '@/world/ruins/altar';
 import { ARCHES } from '@/world/ruins/arches';
 import { ASTROLABE } from '@/world/ruins/astrolabe';
 import { COLOSSI } from '@/world/ruins/colossus';
 import { COLUMNS } from '@/world/ruins/columns';
 import { CROWNS } from '@/world/ruins/crowns';
 import { CRYPT } from '@/world/ruins/crypt';
+import { FORGE } from '@/world/ruins/forge';
 import { GROUND } from '@/world/ruins/ground';
 import type { RuinContext, RuinDef, RuinParams } from '@/world/ruins/kit';
 import { LATTICE } from '@/world/ruins/lattice';
@@ -21,7 +23,7 @@ import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 

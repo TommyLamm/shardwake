@@ -105,6 +105,8 @@ export class RuinMesh {
   bare = false;
   /** 加面之前先套用的變換（埋在地裡、傾斜的巨像）；完全在地下的面會略過。 */
   warp: ((p: V3) => V3) | null = null;
+  /** warp 之後低於這個高度的部分切掉（吊掛、貼在高牆上的構件設成 −Infinity）。 */
+  cut = GROUND_CUT;
 
   /** 一塊東西：fn 裡用 tri／quad 加面。 */
   group(slot: RuinSlot, fn: () => void, o: GroupOptions = {}): void {
@@ -125,7 +127,7 @@ export class RuinMesh {
       b = this.warp(b);
       c = this.warp(c);
       // 埋在地面下的部分切掉（切口在地面下，看不到）。
-      const low = [a, b, c].filter((p) => p[1] < GROUND_CUT).length;
+      const low = [a, b, c].filter((p) => p[1] < this.cut).length;
       if (low === 3) return;
       if (low > 0 && !o.att) {
         this.clipped(a, b, c, o);
@@ -140,11 +142,11 @@ export class RuinMesh {
     const out: typeof src = [];
     src.forEach((s, i) => {
       const t = src[(i + 1) % 3]!;
-      if (s.p[1] >= GROUND_CUT) out.push(s);
-      if (s.p[1] >= GROUND_CUT !== t.p[1] >= GROUND_CUT) {
-        const k = (GROUND_CUT - s.p[1]) / (t.p[1] - s.p[1]);
+      if (s.p[1] >= this.cut) out.push(s);
+      if (s.p[1] >= this.cut !== t.p[1] >= this.cut) {
+        const k = (this.cut - s.p[1]) / (t.p[1] - s.p[1]);
         out.push({
-          p: [lerp(s.p[0], t.p[0], k), GROUND_CUT, lerp(s.p[2], t.p[2], k)],
+          p: [lerp(s.p[0], t.p[0], k), this.cut, lerp(s.p[2], t.p[2], k)],
           uv: s.uv && t.uv ? [lerp(s.uv[0], t.uv[0], k), lerp(s.uv[1], t.uv[1], k)] : undefined,
           e: s.e !== undefined && t.e !== undefined ? lerp(s.e, t.e, k) : undefined,
         });

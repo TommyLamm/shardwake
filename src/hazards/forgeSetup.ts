@@ -17,7 +17,7 @@ export interface ForgeHazardSetupOptions {
   panel: DebugPanel;
   physics: Physics;
   scene: THREE.Scene;
-  materials: { material(id: string, owner?: string): THREE.Material; releaseOwner(owner: string): number };
+  materials: { material(id: string, owner?: string): THREE.Material; releaseOwner(owner: string): number; readonly uvTileMeters: number };
   player: {
     readonly enabled: boolean;
     readonly position: Vec3Like;
@@ -31,6 +31,8 @@ export interface ForgeHazardSetupOptions {
   levelData: () => unknown;
   telegraphHooks: TelegraphHook[];
   play: (id: string, at: Readonly<Vec3Like>) => void;
+  /** 鍛錘砸到底時揚起的塵（M7-11；裝飾）。 */
+  slam?: (at: Readonly<Vec3Like>, size: number) => void;
 }
 
 const CUES = { pressWarn: 'hazard.pressWarn', pressSlam: 'hazard.pressSlam', molten: 'hazard.molten' } as const;
@@ -49,7 +51,7 @@ export function setupForgeHazards(o: ForgeHazardSetupOptions): ForgeHazards {
     },
     onCue: (cue, at) => o.play(CUES[cue], at),
   });
-  const visuals = new ForgeHazardVisuals(sys, { material: (id, owner) => o.materials.material(id, owner), release: (owner) => void o.materials.releaseOwner(owner) });
+  const visuals = new ForgeHazardVisuals(sys, { material: (id, owner) => o.materials.material(id, owner), release: (owner) => void o.materials.releaseOwner(owner), uvTileMeters: o.materials.uvTileMeters, ...(o.slam ? { slam: o.slam } : {}) });
   o.scene.add(visuals.root);
   o.player.beltQuery = (x, y, z) => (sys.belts.length > 0 ? sys.beltAt(x, y, z) : null);
   const sync = (): void => sys.setSource((o.levelData() ?? {}) as ForgeHazardSource);

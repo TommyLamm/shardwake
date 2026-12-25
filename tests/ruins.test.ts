@@ -153,7 +153,8 @@ describe('網格品質', () => {
   });
 
   const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut', 'bay', 'dado', 'portal', 'starChart', 'waymark', 'runLine', 'frieze', 'vaultDoor', 'guard', 'wallGod',
-    'tombBay', 'tombDado', 'sleeperFace', 'sleepEye', 'iceWindow', 'cortege', 'tombGate', 'tombLamp', 'iceNiche', 'giantArm', 'plaque']);
+    'tombBay', 'tombDado', 'sleeperFace', 'sleepEye', 'iceWindow', 'cortege', 'tombGate', 'tombLamp', 'iceNiche', 'giantArm', 'plaque',
+    'altarBay', 'altarDado', 'altarGate', 'nameSlate', 'wound', 'lavaFall', 'armorMold', 'furnaceGate', 'furnaceSlit', 'greatHelm', 'hearthGod', 'chainWheel', 'bearers']);
   const onWall = (item: { kind: string; params?: Readonly<Record<string, unknown>> }): boolean => wall.has(item.kind) || item.params?.['relief'] === true || (item.kind === 'iceFall' && item.params?.['free'] !== true) || (item.kind === 'maw' && item.params?.['wall'] === true);
   // 箍與音管方柱一定套在柱子或管子外面、盤旋的航跡貼在塔身上，內側看不到。
   it.each(CASES.filter((c) => c.item.kind !== 'hoop' && c.item.kind !== 'spiral' && c.item.kind !== 'tombPier'))('$name：從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', ({ item }) => {

@@ -5,6 +5,7 @@ import type { WardenId } from '@/world/glyphs';
 import type { RuinSlot } from '@/world/ruins/mesh';
 
 // molten、slag 是「這一區裡面會發光的東西」與「它冷掉、變暗的樣子」：熔爐＝熔流與爐渣，冷卻核心＝內部發光的冰與冰裡的黑影（M7-10）。
+// 熔爐工區的 snow＝灰燼、ice＝氧化鐵紅的鐵件、slag＝熔融表面的黑色結殼（M7-11）。
 export interface RuinTheme {
   id: string;
   warden: WardenId;
@@ -13,6 +14,8 @@ export interface RuinTheme {
   slots: Readonly<Record<RuinSlot, LevelMaterialId>>;
   /** 遠景（DecorItem.far）改用的材質：深一階，隔著薄霧才有明暗，不會糊成一片白；全部併成一個材質 = 一個 draw call。 */
   far?: Readonly<Partial<Record<RuinSlot, LevelMaterialId>>>;
+  /** 中、低畫質再併掉哪些槽（M7-11：每間房少幾個 draw call；共用的合併見 RuinDecor 的 MERGE_*）。 */
+  merge?: Readonly<Record<'medium' | 'low', Readonly<Partial<Record<RuinSlot, RuinSlot>>>>>;
 }
 
 const COMMON = {
@@ -36,7 +39,7 @@ const COMMON = {
 export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
   skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' }, far: { stone: 'ruinFarSky', core: 'ruinFarSky', shade: 'ruinFarSky', steel: 'ruinFarSky', plate: 'ruinFarSky', brass: 'ruinFarSky', band: 'ruinFarSky' } },
   coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost', procession: 'tombProcession', inlay: 'tombInlay', ice: 'tombIce', molten: 'tombGlow', slag: 'tombDeep' } },
-  forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale' } },
+  forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale', steel: 'altarRail', procession: 'altarProcession', inlay: 'altarInlay', snow: 'altarAsh', ice: 'altarRust', slag: 'altarSlag' }, merge: { medium: { ice: 'steel', slag: 'steel', inlay: 'steel' }, low: { ice: 'steel', slag: 'steel', inlay: 'steel', brass: 'steel', snow: 'stone', motif: 'stone' } } },
   domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot' } },
 };
 

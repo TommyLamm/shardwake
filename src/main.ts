@@ -177,6 +177,8 @@ import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms'
 import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { COLD_AIR_PANEL, ColdAir } from '@/fx/ColdAir';
+import { HEAT_AIR_PANEL, HeatAir } from '@/fx/HeatAir';
+import type { ForgeHazardSource } from '@/hazards/forgeMarkers';
 import type { HazardSource } from '@/hazards/roomHazards';
 import { setupHazards } from '@/hazards/setup';
 import { setupForgeHazards } from '@/hazards/forgeSetup';
@@ -1138,6 +1140,17 @@ async function boot(ui: BootUi): Promise<void> {
   syncColdAir();
   game.addSystem(coldAir);
   panel.bindConfig('冷卻核心/空氣', coldAir.config, COLD_AIR_PANEL, { expanded: false });
+  // 熔爐工區的空氣（M7-11）：熔融上方的餘燼與低矮的黑煙（P3，只是裝飾）。
+  const heatAir = new HeatAir({ play: (id, o) => vfxSystem.play(id, o), feet: () => (player.enabled ? player.position : null) });
+  const syncHeatAir = (): void => {
+    const d = currentDataLevel()?.data;
+    heatAir.setLevel(d?.biome === 'forgeWorks' ? ((d as ForgeHazardSource).moltenZones ?? []) : null);
+  };
+  bus.on('level:loaded', syncHeatAir);
+  bus.on('level:unloaded', () => heatAir.setLevel(null));
+  syncHeatAir();
+  game.addSystem(heatAir);
+  panel.bindConfig('熔爐工區/空氣', heatAir.config, HEAT_AIR_PANEL, { expanded: false });
   // ── 熔爐工區的機關（M5-04b）：熔融地面、輸送帶與液壓機 ──
   const forgeHazards = setupForgeHazards({
     game,
@@ -1151,6 +1164,7 @@ async function boot(ui: BootUi): Promise<void> {
     levelData: () => currentDataLevel()?.data,
     telegraphHooks: enemies.telegraphHooks,
     play: (id, at) => void audio.play(id, { position: at }),
+    slam: (at, size) => void vfxSystem.play('hazard.press.dust', { pos: at, scale: size / 2 }),
   });
   // 彈射藤蔓、孢子霧、移動平台（M5-04c）。
   const gardenHazards = setupGardenHazards({

@@ -5,7 +5,8 @@ import type { ConnectorDir, RoomKitConfig } from '@/world/rooms/RoomFormat';
 import type { CoolantKit } from '@/world/rooms/coolantCore/kit';
 import { COOLANT_THEME, coolantKit } from '@/world/rooms/coolantCore/theme';
 import { GardenKit } from '@/world/rooms/domeGarden/kit';
-import { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import type { ForgeKit } from '@/world/rooms/forgeWorks/kit';
+import { FORGE_THEME, forgeKit } from '@/world/rooms/forgeWorks/theme';
 import type { RoomKit } from '@/world/rooms/RoomKit';
 import { SKY_THEME, skyKit } from '@/world/rooms/skyCity/theme';
 import type { SharedRoomKey } from '@/world/rooms/shared/params';
@@ -104,9 +105,9 @@ const COOLANT: SharedTheme<CoolantKit> = {
 };
 
 const FORGE: SharedTheme<ForgeKit> = {
-  ...CLASSIC_THEME,
+  ...FORGE_THEME,
   biome: 'forgeWorks',
-  make: (id, size, cfg) => new ForgeKit(id, size, cfg),
+  make: (id, size, cfg) => forgeKit(id, size, cfg),
   landmark: (k, id, x, z, d, h, y = 0) => void k.crucible(id, x, z, d, h, y),
   low: (k, id, x, z, axis, side, y = 0) => void k.machine(id, x, z, axis, side, y),
   high: (k, id, x, z, w, d, side, y = 0) => void k.mold(id, x, z, w, d, side, y),

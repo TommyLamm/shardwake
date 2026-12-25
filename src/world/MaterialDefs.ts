@@ -313,7 +313,7 @@ const iceSheet: ConcretePattern = {
 const forgePanel: SlabPattern = { ...wallPanel, rows: 3, minW: 2.6, maxW: 5.4, splitTo: 1.5, base: 0.74, variation: 0.08, tint: 0xc99a6c, tintAmount: 0.6, streak: 0.8, stain: 0.6, boltChance: 0.5, ventChance: 0.14, seed: 151 };
 
 /** 熔爐工區的耐火地面：燻黑的大塊石板。 */
-const forgeFloor: SlabPattern = { ...SLAB_BASE, rows: 6, minW: 1.6, maxW: 3.6, base: 0.7, variation: 0.08, tint: 0xc4a284, tintAmount: 0.55, crack: 0.35, chips: 0.9, stain: 0.75, seed: 157 };
+const forgeFloor: SlabPattern = { ...SLAB_BASE, rows: 6, minW: 1.6, maxW: 3.6, base: 0.7, variation: 0.08, tint: 0xb4aaa0, tintAmount: 0.4, crack: 0.35, chips: 0.9, stain: 0.75, seed: 157 };
 
 /** 熔融表面：整面都是發光遮罩（glowWidth 大於半格），流動由材質的 glowFlow 做。 */
 const moltenSheet: ConcretePattern = {
@@ -525,6 +525,9 @@ export type PatternId = keyof typeof PATTERNS;
 
 // ── 材質表 ─────────────────────────────────────────────
 
+/** 熔爐工區的積灰（SurfaceFinish.frostColor）。 */
+const ASH = 0xcac3ba;
+
 /** 訓練場與之後關卡共用的材質表。 */
 export const LEVEL_MATERIALS = {
   floor: { label: '一般地板', color: 0xc2beb6, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.12, wearColor: 0xe2d7c2 },
@@ -720,7 +723,7 @@ export const LEVEL_MATERIALS = {
   coolAccent: { label: '橘色塗裝（冷卻核心）', color: 0xb87434, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   // ── 熔爐工區（M5-04b）：暖白機台、石墨結構。與市區材質一一對應（FORGE_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
   // 熔融（forgeMolten、glowMolten）是偏紅的深橘並緩慢流動，和弱點的暖橘色（#ff8a1a）分開。──
-  forgeFloor: { label: '耐火地磚', color: 0x90847a, surface: 'concrete', pattern: 'forgeFloor', roughness: 0.85, metalness: 0.05, wear: 0.1, grime: 0.12, grimeHeight: 0.35, grimeColor: 0x9a8f86 },
+  forgeFloor: { label: '耐火地磚', color: 0x8b8783, surface: 'concrete', pattern: 'forgeFloor', roughness: 0.88, metalness: 0.03, wear: 0.1, grime: 0.12, grimeHeight: 0.35, grimeColor: 0x8c8782 },
   forgeDeck: { label: '工作平台', color: 0x968a7e, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.12, wear: 0.12, grime: 0.08, grimeColor: 0x9a8f86 },
   forgeWall: {
     label: '機台牆',
@@ -759,7 +762,7 @@ export const LEVEL_MATERIALS = {
   forgeSlag: { label: '爐渣', color: 0x5c544e, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.95, metalness: 0 },
   forgeAccent: { label: '橘色塗裝（熔爐工區）', color: 0xb05c2c, surface: 'metal', pattern: 'coverPanel', roughness: 0.6, metalness: 0.2 },
   forgeBelt: { label: '輸送帶', color: 0x4a4a4a, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.2 },
-  forgeMolten: { label: '熔融表面', color: 0x6a2412, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff4a10, emissiveIntensity: 1.3, wear: 0, grime: 0, castShadow: false, glowFlow: 0.22, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
+  forgeMolten: { label: '熔融表面', color: 0x5a1a0c, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.95, metalness: 0, emissive: 0xff4a10, emissiveIntensity: 1.15, wear: 0, grime: 0, castShadow: false, crust: 1 },
   glowMolten: { label: '發光條・熔融', color: 0xff5220, surface: 'metal', kind: 'glow', emissiveIntensity: 6.6 },
   // ── 穹頂花園（M5-04c）：暖白溫室與綠葉。與市區材質一一對應（GARDEN_MATERIAL_MAP），表面類型與跑牆、抓鉤旗標相同；離開時釋放。
   // 葉色是中間調：比敵人的石墨機體亮很多（輪廓看得出來），也遠低於發光弱點（tests/dome-garden.test.ts）。──
@@ -811,8 +814,8 @@ export const LEVEL_MATERIALS = {
   ruinCoreSky: { label: '遺跡斷面（市區）', color: 0xdcd2c0, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinStoneCool: { label: '遺跡石材（冷卻核心）', color: 0x94a6b2, surface: 'concrete', pattern: 'stationPanel', roughness: 0.9, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xd2dee6, edgeGrime: 0.12, grime: 0, variation: 0.1, variationMeters: 9, frost: 0.6 },
   ruinCoreCool: { label: '遺跡斷面（冷卻核心）', color: 0xbdcbd3, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, frost: 0.5 },
-  ruinStoneForge: { label: '遺跡石材（熔爐工區）', color: 0x84776b, surface: 'concrete', pattern: 'stationPanel', roughness: 0.95, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xb3a28f, edgeGrime: 0.2, grime: 0.45, grimeHeight: 1.6, grimeColor: 0x4e443c, variation: 0.12, variationMeters: 9 },
-  ruinCoreForge: { label: '遺跡斷面（熔爐工區）', color: 0xb29f8a, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinStoneForge: { label: '遺跡石材（熔爐工區）', color: 0x9a958f, surface: 'concrete', pattern: 'stationPanel', roughness: 0.95, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xb8b0a6, edgeGrime: 0.25, grime: 0.2, grimeHeight: 0.5, grimeColor: 0x6e6964, variation: 0.14, variationMeters: 9, frost: 0.45, frostColor: ASH },
+  ruinCoreForge: { label: '遺跡斷面（熔爐工區）', color: 0xa39b92, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinStoneGarden: { label: '遺跡石材（穹頂花園）', color: 0xbcb294, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.35, wearWidth: 0.07, wearColor: 0xdcd6bc, edgeGrime: 0.25, grime: 0.5, grimeHeight: 2, grimeColor: 0x6e7c4c, variation: 0.13, variationMeters: 7 },
   ruinCoreGarden: { label: '遺跡斷面（穹頂花園）', color: 0xd6ceb4, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinShade: { label: '遺跡暗部（壁龕、裂縫、眼縫）', color: 0x35322f, surface: 'concrete', pattern: 'concreteSlab', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, envIntensity: 0.4, castShadow: false },
@@ -820,7 +823,7 @@ export const LEVEL_MATERIALS = {
   ruinSnow: { label: '遺跡積雪', color: 0xa9b2ba, surface: 'concrete', pattern: 'softSheet', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinClothTeal: { label: '遺跡布幔・青綠', color: 0x2f6a70, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
   ruinClothRust: { label: '遺跡布幔・磚紅', color: 0x93452f, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
-  ruinMolten: { label: '遺跡熔流', color: 0x3a140a, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.9, metalness: 0, emissive: 0xff5212, emissiveIntensity: 0.62, wear: 0, grime: 0, castShadow: false, glowFlow: 0.35, glowFlowSpeed: 0.06, glowFlowFreq: 1 },
+  ruinMolten: { label: '遺跡熔流（碰不到的：暗紅，沒有亮邊）', color: 0x2c0e07, surface: 'hazard', pattern: 'moltenSheet', roughness: 0.95, metalness: 0, emissive: 0xe0300a, emissiveIntensity: 0.62, wear: 0, grime: 0, castShadow: false, crust: 0.45 },
   // 氧化的黃銅、暗鋼與冰：比各區的 trimBrass、trimDark、coolIce 粗糙，細桿與稜角逆光時才不會閃過 Bloom 閾值。
   ruinBrass: { label: '遺跡黃銅', color: 0x94744a, surface: 'metal', pattern: 'wornPlate', roughness: 0.82, metalness: 0.6, wear: 0.25, wearWidth: 0.02, wearColor: 0xb8925e, castShadow: false },
   ruinSteel: { label: '遺跡暗鋼', color: 0x505355, surface: 'metal', pattern: 'wornPlate', roughness: 0.84, metalness: 0.45, wear: 0.3, wearWidth: 0.03, wearColor: 0x8f8b83 },
@@ -831,11 +834,25 @@ export const LEVEL_MATERIALS = {
   tombDeep: { label: '冰裡的黑影', color: 0x29414f, surface: 'glass', pattern: 'iceSheet', roughness: 0.8, metalness: 0, wear: 0, grime: 0, ice: 0.7, castShadow: false },
   tombProcession: { label: '浮雕・抬棺隊伍', color: 0xa7b5be, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, frost: 0.4, castShadow: false },
   tombInlay: { label: '陵寢鑲嵌深石', color: 0x6d7f8b, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.84, metalness: 0.02, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  // ── 熔爐工區・鍛神祭壇（M7-11）：煤黑的牆與冷灰的鐵，牆腳蒙著灰燼（敵人背後亮）；表面種類與跑牆、抓鉤旗標和換掉的材質相同。
+  // 顏色分工：碰得到的熔融 forgeMolten（結殼、白黃芯、亮邊）、碰不到的 ruinMolten（暗紅）；其他表面都不發光。──
+  altarWall: { label: '祭壇牆面（可跑牆）', color: 0x8a867f, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.94, metalness: 0.02, wear: 0.1, grime: 0, wearColor: 0x9c958c, variation: 0.14, variationMeters: 11, relief: 0.025, frost: 0.95, frostColor: ASH },
+  altarRun: { label: '跑牆面板（氧化鐵）', color: 0x96756a, surface: 'metal', wallRunnable: true, pattern: 'wallPanel', roughness: 0.82, metalness: 0.2, wear: 0.4, wearColor: 0xb08a74, grime: 0, frost: 0.35, frostColor: ASH },
+  altarTrim: { label: '祭壇線腳（可抓鉤）', color: 0x7a7773, surface: 'metal', grappleable: true, pattern: 'stationPanel', roughness: 0.92, metalness: 0.04, wear: 0.4, wearWidth: 0.07, wearColor: 0xa39c93, grime: 0, frost: 0.6, frostColor: ASH },
+  altarDeck: { label: '祭壇平台', color: 0x827d78, surface: 'metal', pattern: 'forgeFloor', roughness: 0.88, metalness: 0.03, wear: 0.15, wearColor: 0xb3aca2, grime: 0, frost: 0.35, frostColor: ASH },
+  altarRail: { label: '暗鋼（可抓鉤）', color: 0x706e6c, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.86, metalness: 0.2, wear: 0.4, wearWidth: 0.05, wearColor: 0x8e8a84, frost: 0.4, frostColor: ASH },
+  altarGrate: { label: '便橋鋼板（熔爐工區）', color: 0x64615e, surface: 'glass', pattern: 'floorPanel', roughness: 0.82, metalness: 0.25, wear: 0.4, wearColor: 0x98938b, frost: 0.25, frostColor: ASH },
+  altarTank: { label: '燻黑的機殼', color: 0x837c73, surface: 'metal', pattern: 'coverPanel', roughness: 0.88, metalness: 0.1, wear: 0.3, wearColor: 0xb8afa3, grime: 0.4, grimeHeight: 1.2, grimeColor: 0x55504b, frost: 0.6, frostColor: ASH },
+  altarProcession: { label: '浮雕・扛鑄塊的隊伍', color: 0x7a746d, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
+  altarInlay: { label: '祭壇鑲嵌黑石', color: 0x45423f, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.9, metalness: 0.02, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  altarAsh: { label: '灰燼', color: 0xa39d95, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  altarRust: { label: '氧化鐵紅的鐵件', color: 0x7a4637, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.3, wearWidth: 0.03, wearColor: 0x9c6f5c },
+  altarSlag: { label: '冷掉的爐渣', color: 0x3b3734, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
   ruinPlate: { label: '遺跡裝甲板', color: 0x7d8688, surface: 'metal', pattern: 'wallPanel', roughness: 0.8, metalness: 0.4, wear: 0.5, wearWidth: 0.05, wearColor: 0xa6a39a, grime: 0.2 },
   // 浮雕（邊長為環境貼圖的一半）。
   ruinBandSky: { label: '晶紋帶（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
   ruinBandCool: { label: '晶紋帶（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false, frost: 0.35 },
-  ruinBandForge: { label: '晶紋帶（鍛者）', color: 0x8f8072, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
+  ruinBandForge: { label: '晶紋帶（鍛者）', color: 0x7d7770, surface: 'concrete', pattern: 'reliefBandSmith', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
   ruinBandGarden: { label: '晶紋帶（育者）', color: 0xc2b89a, surface: 'concrete', pattern: 'reliefBandGrow', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },
   ruinLiveSky: { label: '發光晶紋（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
   ruinLiveCool: { label: '發光晶紋（沉眠者）', color: 0xa4b5bf, surface: 'concrete', pattern: 'reliefBandSleep', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, emissive: 0xfff3d0, emissiveRole: 'aegis', emissiveIntensity: 2.6, castShadow: false },
@@ -844,7 +861,7 @@ export const LEVEL_MATERIALS = {
   ruinProcession: { label: '浮雕・隊伍', color: 0xc6bba7, surface: 'concrete', pattern: 'reliefProcession', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
   ruinOrbit: { label: '浮雕・星圖', color: 0xc6bca8, surface: 'concrete', pattern: 'reliefOrbit', roughness: 0.85, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.03, castShadow: false },
   ruinFrost: { label: '浮雕・霜紋', color: 0xa9bcc7, surface: 'concrete', pattern: 'reliefFrost', roughness: 0.75, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.07, castShadow: false, frost: 0.35 },
-  ruinScale: { label: '浮雕・甲片', color: 0x8a7a69, surface: 'metal', pattern: 'reliefScale', roughness: 0.7, metalness: 0.5, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
+  ruinScale: { label: '浮雕・甲片', color: 0x6f6c69, surface: 'metal', pattern: 'reliefScale', roughness: 0.82, metalness: 0.35, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.08, castShadow: false },
   ruinRoot: { label: '浮雕・根脈', color: 0xb6ab8a, surface: 'concrete', pattern: 'reliefRoot', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.1, castShadow: false },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
