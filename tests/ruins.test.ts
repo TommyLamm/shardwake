@@ -143,8 +143,9 @@ describe('網格品質', () => {
       const piece = buildRuin(item, q(detail));
       const { bad, min, max } = inspect(piece);
       expect(bad.slice(0, 4), `細節 ${detail}`).toEqual([]);
-      expect(piece.triangles, `細節 ${detail}`).toBeGreaterThan(0);
-      expect(piece.triangles, `細節 ${detail}`).toBeLessThanOrEqual(def.limit(p, detail));
+      // 整件都是葉片的草地（M7-12）：低畫質整片不畫，只留枝幹與大塊樹冠。
+      if (item.kind !== 'meadow' || detail > 0) expect(piece.triangles + piece.sprigTriangles, `細節 ${detail}`).toBeGreaterThan(0);
+      expect(piece.triangles + piece.waterTriangles, `細節 ${detail}`).toBeLessThanOrEqual(def.limit(p, detail));
       for (let k = 0; k < 3; k++) {
         expect(min[k]!, `細節 ${detail} 的 ${'xyz'[k]} 下限`).toBeGreaterThanOrEqual(b.min[k]! - 0.3);
         expect(max[k]!, `細節 ${detail} 的 ${'xyz'[k]} 上限`).toBeLessThanOrEqual(b.max[k]! + 0.3);
@@ -154,8 +155,9 @@ describe('網格品質', () => {
 
   const wall = new Set(['niche', 'blindArch', 'portico', 'plates', 'roots', 'vine', 'banner', 'slag', 'rivets', 'snow', 'icicles', 'collapse', 'strut', 'bay', 'dado', 'portal', 'starChart', 'waymark', 'runLine', 'frieze', 'vaultDoor', 'guard', 'wallGod',
     'tombBay', 'tombDado', 'sleeperFace', 'sleepEye', 'iceWindow', 'cortege', 'tombGate', 'tombLamp', 'iceNiche', 'giantArm', 'plaque',
-    'altarBay', 'altarDado', 'altarGate', 'nameSlate', 'wound', 'lavaFall', 'armorMold', 'furnaceGate', 'furnaceSlit', 'greatHelm', 'hearthGod', 'chainWheel', 'bearers']);
-  const onWall = (item: { kind: string; params?: Readonly<Record<string, unknown>> }): boolean => wall.has(item.kind) || item.params?.['relief'] === true || (item.kind === 'iceFall' && item.params?.['free'] !== true) || (item.kind === 'maw' && item.params?.['wall'] === true);
+    'altarBay', 'altarDado', 'altarGate', 'nameSlate', 'wound', 'lavaFall', 'armorMold', 'furnaceGate', 'furnaceSlit', 'greatHelm', 'hearthGod', 'chainWheel', 'bearers',
+    'groveGate', 'groveBay', 'groveDado', 'treeArch', 'trunkGate', 'growerKnees', 'rootStele', 'leafHalo', 'lecturer', 'waterHands', 'rootWall', 'mossMound', 'ivy']);
+  const onWall = (item: { kind: string; params?: Readonly<Record<string, unknown>> }): boolean => wall.has(item.kind) || item.params?.['relief'] === true || (item.kind === 'iceFall' && item.params?.['free'] !== true) || (item.kind === 'maw' && item.params?.['wall'] === true) || (item.kind === 'stoneFlower' && item.params?.['wall'] === true) || (item.kind === 'handTree' && item.params?.['from'] !== 'arm') || item.kind === 'waterFall';
   // 箍與音管方柱一定套在柱子或管子外面、盤旋的航跡貼在塔身上，內側看不到。
   it.each(CASES.filter((c) => c.item.kind !== 'hoop' && c.item.kind !== 'spiral' && c.item.kind !== 'tombPier'))('$name：從外面看到的都是正面（背面 ≤ 4%：交疊處與鋼筋、管子的開口）', ({ item }) => {
     expect(backfaces(buildRuin(item, q(1)), onWall(item))).toBeLessThanOrEqual(0.04);

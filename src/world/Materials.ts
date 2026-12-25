@@ -298,7 +298,7 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     const kind = def?.kind ?? 'standard';
     if (kind === 'glow') {
       const b = m as THREE.MeshBasicMaterial;
-      b.color.setHex(def?.color ?? 0xff00ff).multiplyScalar((def?.emissiveIntensity ?? 1) * this.glowScaleValue);
+      b.color.setHex(def?.emissiveRole ? roleHex(def.emissiveRole) : (def?.color ?? 0xff00ff)).multiplyScalar((def?.emissiveIntensity ?? 1) * this.glowScaleValue);
       return;
     }
     const s = m as THREE.MeshStandardMaterial;
@@ -352,6 +352,11 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
       if ((def?.relief ?? 0) > 0) this.textures.setRelief(e.tex, this.reliefOn);
       e.uniforms.swReliefMap.value = (def?.relief ?? 0) > 0 ? e.tex.h : null;
       if (!e.uniforms.swReliefMap.value) e.uniforms.swExtra.value.x = 0;
+    }
+    if (def?.cutout) {
+      s.side = THREE.DoubleSide;
+      s.defines = { ...s.defines, SW_LEAF: '' };
+      if (def.falls && e.uniforms) e.uniforms.swUv.value.x = -1;
     }
     // 只有貼圖有無或透明改變時才需要 needsUpdate（重新選擇著色器變體）；其他數值是 uniform。
     const sig = `${s.map ? 1 : 0}|${s.normalMap ? 1 : 0}|${s.transparent ? 1 : 0}`;

@@ -9,13 +9,16 @@
 //   Worker 與 generatePattern() 用同一個 generator 跑到底，像素完全相同。
 // - 標誌字樣（編號、警示標語、廠商標記）用內建 5 × 7 點陣字型（純資料），不需要 Canvas 與字型，Worker 內也能生成。
 // - 浮雕（M7-04）：relief（晶紋帶、隊伍、星圖、甲片、根脈、霜紋）在 reliefPatterns.ts。
+// - 葉片圖集（M7-12）：foliage 在 foliagePattern.ts；粗糙度通道改放覆蓋率。
 // - 建築表面（M6-03）：slab（大小不一的石材與裝甲板）與 facade（石造樓面）在 archPatterns.ts。
 import { facadePixels, slabPixels, type FacadePattern, type SlabPattern } from '@/world/archPatterns';
+import { foliagePixels, type FoliagePattern } from '@/world/foliagePattern';
 import { reliefBump, reliefPixels, type ReliefPattern } from '@/world/reliefPatterns';
 import { GREYBOX_CONFIG, makeGridPixels, type GreyboxConfig } from '@/world/Greybox';
 
 export type { FacadePattern, SlabPattern } from '@/world/archPatterns';
 export type { ReliefPattern } from '@/world/reliefPatterns';
+export type { FoliagePattern } from '@/world/foliagePattern';
 
 /** 預設 tile 尺寸（m；與 LevelBuilder 的世界 UV 相同）。 */
 export const DEFAULT_TILE_METERS = GREYBOX_CONFIG.tileMeters;
@@ -276,7 +279,8 @@ export type PatternSpec =
   | GunPattern
   | FacadePattern
   | SlabPattern
-  | ReliefPattern;
+  | ReliefPattern
+  | FoliagePattern;
 
 export type PatternKind = PatternSpec['kind'];
 
@@ -1264,6 +1268,10 @@ export function* generatePatternSteps(spec: PatternSpec, size: number, tileMeter
     case 'relief':
       yield* reliefPixels(spec, layerWriter(L));
       bump = reliefBump(spec);
+      break;
+    case 'foliage':
+      yield* foliagePixels(spec, layerWriter(L));
+      bump = spec.mat ? 12 : 0;
       break;
     case 'detail':
       throw new Error('detail 圖樣只有打包格式（generatePacked）');

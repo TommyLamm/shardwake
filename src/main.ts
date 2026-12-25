@@ -177,6 +177,7 @@ import { ALL_ROOM_IDS, isBiomeRoom, roomParams } from '@/world/rooms/biomeRooms'
 import { bindCoolantPanel } from '@/world/rooms/coolantCore/panel';
 import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { COLD_AIR_PANEL, ColdAir } from '@/fx/ColdAir';
+import { GARDEN_AIR_PANEL, GardenAir } from '@/fx/GardenAir';
 import { HEAT_AIR_PANEL, HeatAir } from '@/fx/HeatAir';
 import type { ForgeHazardSource } from '@/hazards/forgeMarkers';
 import type { HazardSource } from '@/hazards/roomHazards';
@@ -1151,6 +1152,18 @@ async function boot(ui: BootUi): Promise<void> {
   syncHeatAir();
   game.addSystem(heatAir);
   panel.bindConfig('熔爐工區/空氣', heatAir.config, HEAT_AIR_PANEL, { expanded: false });
+  // 聖林的空氣（M7-12）：花粉、飛蟲與濕霧（P3，只是裝飾），以及玩家與爆炸撥動的葉子。
+  const gardenAir = new GardenAir({ play: (id, o) => vfxSystem.play(id, o), feet: () => (player.enabled ? player.position : null) });
+  const syncGardenAir = (): void => {
+    const d = currentDataLevel()?.data;
+    gardenAir.setLevel(d?.biome === 'domeGarden' ? (d.decor ?? []) : null);
+  };
+  bus.on('level:loaded', syncGardenAir);
+  bus.on('level:unloaded', () => gardenAir.setLevel(null));
+  bus.on('weapon:explosion', (e) => gardenAir.burst(e.point, e.radius));
+  syncGardenAir();
+  game.addSystem(gardenAir);
+  panel.bindConfig('穹頂花園/空氣', gardenAir.config, GARDEN_AIR_PANEL, { expanded: false });
   // ── 熔爐工區的機關（M5-04b）：熔融地面、輸送帶與液壓機 ──
   const forgeHazards = setupForgeHazards({
     game,
@@ -1179,6 +1192,8 @@ async function boot(ui: BootUi): Promise<void> {
     material: (id, owner) => library.material(id, owner),
     telegraphHooks: enemies.telegraphHooks,
     play: (id, at) => void audio.play(id, { position: at }),
+    effect: (id, at, radius) => void vfxSystem.play(id, { pos: at, scale: radius }),
+    uvTileMeters: library.uvTileMeters,
   });
   // ── 手雷與超載（M5-02）────────────────────────────────
   support = setupSupport({

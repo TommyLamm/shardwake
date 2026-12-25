@@ -1,6 +1,6 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v5`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v7`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
@@ -14,6 +14,12 @@
 // - 冰與積霜（M7-10，uniform 分支）：冰是不透明的，沿折射方向往裡 0.45 m 取樣程序霧斑與裂紋，走動時內部會動（極致再加 1.3 m 深的一層，低畫質只有底色）；
 //   積霜把朝上的面與高處牆腳的顏色拉向霜白，牆腳（敵人背後）因此最亮。發光的冰用內部的霧斑當發光遮罩。
 //   極致另有浮雕視差（swReliefMap，只有寫了 relief 的材質）與背光穿透（transmission：冰、葉片、布料）。關閉時走 uniform 分支，不增加程式。
+// - 苔（M7-12，uniform 分支）：growth 把朝上的面、牆腳與石縫換成 growthColor，邊緣用雜訊與石縫的深淺切開（積霜是漸層，苔是一塊一塊的）。
+// - 葉片（M7-12，SW_LEAF）：全部是實例化的交叉面片（world/Foliage.ts），從同一張圖集取一格；覆蓋率放在 A 的 alpha，不夠的像素丟掉。
+//   這是唯一會 discard 的表面材質，多一支程式；風、玩家與爆炸的推擠、遠處收掉小草都在頂點著色器。
+// - 落下的水（M7-12，也在 SW_LEAF 這支程式裡，swUv.x = −1 分支）：同樣是實例化面片，水絲依「落到這裡花的時間」往下捲，薄的地方丟掉；
+//   落點是往外推的白沫與濕地（swWetAmt，極致會有反射）。沒有多的程式、貼圖單元或每幀配置。
+// - 葉影（M7-12）：和雲影同一次取樣（雲圖的 G 通道），只在樹冠下與牆邊（開闊度低的地方）出現，房間中央保持乾淨的天光。
 // - 輸出的 alpha（M7-03，不透明的材質）：1 = 一般、0.5 = 物件（敵人；光束與霧的上限）、0–0.45 = 濕潤的地面（越小越濕，給反射用）。
 // - 亮度定標（M2-00）：磨損只把顏色拉向 wearColor（比白色面板暗的拋光鋼），髒污與濕潤只會變暗；發光動畫只會讓發光 ≤ 原值。
 import * as THREE from 'three';
@@ -71,6 +77,10 @@ export interface SurfaceFinish {
   frost: number;
   /** 積霜的顏色（sRGB）：冷卻核心是霜、熔爐工區是灰燼（M7-11）。 */
   frostColor: number;
+  /** 苔（0–1，M7-12）：朝上的面、牆腳 2 m 與石縫長出一塊一塊的 growthColor。 */
+  growth: number;
+  /** 苔的顏色（sRGB）。 */
+  growthColor: number;
   /** 熔融的黑色結殼（0–1，M7-11；和 ice 二選一）：1 = 碰得到的熔融（裂縫是白黃芯、橘紅外緣），0.5 以下 = 遠處與牆上碰不到的（只有暗紅，沒有白黃芯與亮邊）。 */
   crust: number;
 }
@@ -102,6 +112,8 @@ export const SURFACE_FINISH_DEFAULTS: Readonly<SurfaceFinish> = {
   ice: 0,
   frost: 0,
   frostColor: 0xaab5bc,
+  growth: 0,
+  growthColor: 0x8a9466,
   crust: 0,
 };
 
@@ -121,6 +133,7 @@ export interface SurfaceUniforms {
   /** 浮雕深度（m）、背光穿透、冰（> 0）或熔融結殼（< 0）、積霜。 */
   swExtra: THREE.IUniform<THREE.Vector4>;
   swFrostColor: THREE.IUniform<THREE.Color>;
+  swGrowColor: THREE.IUniform<THREE.Color>;
   /** 浮雕高度圖（沒有時為 null）。 */
   swReliefMap: THREE.IUniform<THREE.Texture | null>;
 }
@@ -155,7 +168,9 @@ export const SURFACE_SHARED = {
   swRing: { value: new THREE.Vector4(0, 0, 26, 0) } as THREE.IUniform<THREE.Vector4>,
   /** 場景表面鏡面反光的上限（線性亮度；RenderFx 依 Bloom 閾值設定）。M7-08 起太陽在主角側後方，玩家常逆光看金屬邊。 */
   swSpecMax: { value: 0.2 } as THREE.IUniform<number>,
-  /** 極致的表面效果：(浮雕倍率, 1 / 淡出距離, 背光穿透倍率, 0)；全 0 = 關。 */
+  /** 葉片的擾動點（M7-12）：玩家與爆炸，(位置, 半徑；0 = 沒有)。 */
+  swPush: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] } as THREE.IUniform<THREE.Vector4[]>,
+  /** 極致的表面效果：(浮雕倍率, 1 / 淡出距離, 背光穿透倍率)，w = 葉影強度（M7-12，色調檔的 leafShadow）；全 0 = 關。 */
   swSurfFx: { value: new THREE.Vector4() } as THREE.IUniform<THREE.Vector4>,
 };
 
@@ -181,6 +196,7 @@ export function createSurfaceUniforms(): SurfaceUniforms {
     swUv: { value: new THREE.Vector4() },
     swExtra: { value: new THREE.Vector4() },
     swFrostColor: { value: new THREE.Color() },
+    swGrowColor: { value: new THREE.Color() },
     swReliefMap: { value: null },
   };
 }
@@ -205,12 +221,13 @@ export function writeSurfaceUniforms(u: SurfaceUniforms, f: Readonly<SurfaceFini
   u.swVar.value.set(1 / Math.max(0.1, f.variationMeters), c(f.variation, 0, 0.5) * s, c(f.roughVariation, 0, 1) * s, 0);
   u.swWear.value.set(Math.max(1e-4, f.wearWidth), c(f.wear, 0, 1) * s, c(f.scratches, 0, 1) * s, 0);
   u.swWearColor.value.setHex(f.wearColor);
-  u.swGrime.value.set(Math.max(1e-3, f.grimeHeight), c(f.grime, 0, 1) * s, c(f.edgeGrime, 0, 1) * s, 0);
+  u.swGrime.value.set(Math.max(1e-3, f.grimeHeight), c(f.grime, 0, 1) * s, c(f.edgeGrime, 0, 1) * s, c(f.growth, 0, 1) * s);
   u.swGrimeColor.value.setHex(f.grimeColor);
   u.swWet.value.set(c(f.wetness, 0, 1), c(f.wetDarken, 0, 0.9), c(f.wetRoughness, 0.02, 1), 0);
   u.swGlow.value.set(f.glowFlowSpeed, Math.max(0, f.glowFlowFreq), c(f.glowFlow, 0, 1), c(f.glowPulse, 0, 1));
   u.swExtra.value.set(c(f.relief, 0, 0.2) * s, c(f.transmission, 0, 1), f.crust > 0 ? -c(f.crust, 0, 1) : c(f.ice, 0, 1), c(f.frost, 0, 1) * s);
   u.swFrostColor.value.setHex(f.frostColor);
+  u.swGrowColor.value.setHex(f.growthColor);
   const object = o.projection === 'object';
   // object：1 / tile；mesh：網格 UV → 圖樣 UV 的倍率。
   const scale = object ? 1 / Math.max(1e-4, o.uvMeters) : (o.meshMeters ?? o.uvMeters) / Math.max(1e-4, o.uvMeters);
@@ -241,9 +258,40 @@ uniform vec3 swWind;
 varying vec3 vSwBox;
 varying vec3 vSwHalf;
 varying vec3 vSwPos;
+#ifdef SW_LEAF
+attribute vec4 swLeaf;
+uniform vec4 swPush[ 4 ];
+varying vec2 vSwLeaf;
+#endif
 `;
 
 const VERTEX_SWAY = /* glsl */ `
+#ifdef SW_LEAF
+{
+  // 葉片（swLeaf ＝ 格子、深淺、多遠收掉、擺幅 m；swBox ＝ 內側的陰影、0、離根部多遠）。位移在世界座標算，再換回實例自己的座標。
+  vec3 swIx = instanceMatrix[ 0 ].xyz;
+  vec3 swIy = instanceMatrix[ 1 ].xyz;
+  vec3 swIz = instanceMatrix[ 2 ].xyz;
+  vec3 swAt = instanceMatrix[ 3 ].xyz;
+  float swPh = dot( swAt.xz, vec2( 0.41, 0.33 ) );
+  float swGust = 0.55 + 0.45 * sin( swTime * 0.37 + swPh * 0.3 );
+  float swSlow = sin( swTime * 1.1 + swPh + swAt.y * 0.35 );
+  float swFast = sin( swTime * 2.9 + swPh * 3.0 + position.x * 2.0 );
+  float swFlex = swBox.z * swLeaf.w * swWind.x * swGust;
+  vec3 swOff = vec3( 0.0 );
+  swOff.xz = swFlex * ( swWind.yz * ( 0.3 + swSlow * 0.7 ) + vec2( - swWind.z, swWind.y ) * swFast * 0.3 );
+  if ( swUv.x > - 0.5 && swLeaf.z > 0.0 ) for ( int i = 0; i < 4; i ++ ) {
+    if ( swPush[ i ].w <= 0.0 ) continue;
+    vec3 swTo = swAt - swPush[ i ].xyz;
+    float swR = length( swTo.xz );
+    float swK = swBox.z * ( 1.0 - smoothstep( 0.2, 1.0, swR / swPush[ i ].w ) ) * step( abs( swTo.y ), 1.6 );
+    swOff.xz += swTo.xz / max( swR, 0.05 ) * swK * 0.3;
+    swOff.y -= swK * 0.12;
+  }
+  float swNear = swUv.x > - 0.5 && swLeaf.z > 0.0 ? 1.0 - smoothstep( swLeaf.z * 0.7, swLeaf.z, distance( cameraPosition, swAt ) ) : 1.0;
+  transformed = transformed * swNear + vec3( dot( swIx, swOff ) / dot( swIx, swIx ), dot( swIy, swOff ) / dot( swIy, swIy ), dot( swIz, swOff ) / dot( swIz, swIz ) );
+}
+#else
 if ( swHalf.x + swHalf.y + swHalf.z < 1e-4 && swBox.z * swWind.x > 0.0 ) {
   vec3 swAt = position;
   #ifdef USE_INSTANCING
@@ -255,12 +303,24 @@ if ( swHalf.x + swHalf.y + swHalf.z < 1e-4 && swBox.z * swWind.x > 0.0 ) {
   float swFast = sin( swTime * 2.9 + swPh * 2.0 + swAt.y * 1.7 );
   transformed.xz += swBox.z * swWind.x * swGust * ( swWind.yz * swSlow * 0.75 + vec2( - swWind.z, swWind.y ) * swFast * 0.25 );
 }
+#endif
 `;
 
 const VERTEX_UV = /* glsl */ `
 vSwBox = swBox;
 vSwHalf = swHalf;
-#ifdef USE_MAP
+#ifdef SW_LEAF
+vMapUv = ( vec2( mod( swLeaf.x, 4.0 ), floor( swLeaf.x * 0.25 ) ) + uv ) * 0.25;
+#ifdef USE_NORMALMAP
+vNormalMapUv = vMapUv;
+#endif
+vSwLeaf = vec2( swLeaf.y, swBox.x );
+if ( swUv.x < - 0.5 ) {
+  // 水：swLeaf ＝ 起點、水量、散開的程度；swHalf ＝ 寬、長（m）、1 水幕／2 水花。
+  vMapUv = vec2( swLeaf.x, swLeaf.z );
+  vSwHalf.xy = vec2( length( instanceMatrix[ 0 ].xyz ), swHalf.z > 1.5 ? length( instanceMatrix[ 2 ].xyz ) : length( instanceMatrix[ 1 ].xyz ) );
+}
+#elif defined( USE_MAP )
 if ( swUv.x > 0.5 ) {
   vec3 swAn = abs( objectNormal );
   vec2 swP = ( swAn.y >= swAn.x && swAn.y >= swAn.z ) ? position.xz : ( ( swAn.x >= swAn.z ) ? position.zy : position.xy );
@@ -298,6 +358,10 @@ uniform vec4 swGlow;
 uniform vec4 swUv;
 uniform vec4 swExtra;
 uniform vec3 swFrostColor;
+uniform vec3 swGrowColor;
+#ifdef SW_LEAF
+varying vec2 vSwLeaf;
+#endif
 uniform float swHeat;
 uniform vec3 swHeatColor;
 uniform sampler2D swReliefMap;
@@ -356,9 +420,17 @@ float swRingShade( vec2 q ) {
   s = max( s, smoothstep( 1.5, 0.2, a ) * smoothstep( swRing.z + 0.6, swRing.z - 0.6, r ) );
   return swRing.w * s;
 }
+float swDapple = 0.0;
+const float swWindUv = 0.012;
 // 雲影：沿太陽光投影到高度 0 的位置取樣（牆面上的雲影才會跟地面接起來）。
 float swCloudLight( vec3 p ) {
   vec2 q = ( p.xz - swCloudDir * p.y ) * swCloud.x;
+  if ( swSurfFx.w > 0.0 ) {
+    // 花園：同樣兩次取樣，第二次改讀葉影的遮罩，只在原地輕輕晃。
+    vec2 swLs = swWindUv * vec2( sin( swTime * 0.7 + p.x * 0.05 ), sin( swTime * 0.53 + p.z * 0.05 + 1.3 ) );
+    swDapple = texture2D( swCloudMap, q * 11.0 + swLs ).g;
+    return 1.0 - swSunFx.z * smoothstep( 0.42, 0.62, texture2D( swCloudMap, q + swCloud.yz ).r );
+  }
   float n = texture2D( swCloudMap, q + swCloud.yz ).r * 0.65 + texture2D( swCloudMap, q * 2.7 - swCloud.zy ).r * 0.35;
   float light = 1.0 - swSunFx.z * smoothstep( 0.42, 0.62, n );
   if ( swRing.w > 0.0 ) light *= 1.0 - swRingShade( p.xz - swCloudDir * p.y );
@@ -381,9 +453,85 @@ vec2 swPlates( vec2 p ) {
   }
   return vec2( sqrt( b ) - sqrt( a ), id );
 }
+#ifdef SW_LEAF
+// 落下的水（M7-12）：圖樣 waterVeil（a 水絲、r 水珠、g 大片的疏密）取兩次，直向座標是「落到這裡花的時間」——越往下流得越快、水絲拉得越長。
+// 水薄的地方直接丟掉，看得到後面的石頭；thin → thick 決定明暗。
+void swWaterFall( inout vec3 col, out float glow ) {
+  float y = clamp( vSwBox.y, 0.0, 1.0 );
+  float d = y * vSwHalf.y;
+  float x = vSwBox.x * 0.5 * vSwHalf.x;
+  float s = ( sqrt( 1.4 + 6.4 * d ) - 1.1832 ) * 0.3125;
+  vec4 a = texture2D( map, vec2( x * 0.42 + vMapUv.x, ( swTime - s ) * 1.05 ) );
+  vec4 b = texture2D( map, vec2( x * 0.21 - vMapUv.x * 1.7, ( swTime * 0.84 - s ) * 0.7 + 0.37 ) );
+  // 顏色通道會被當成 sRGB 解碼：開根號還原成大約 0–1 的疏密。
+  b.g = sqrt( max( b.g, 0.0 ) );
+  // 到側緣幾公尺：外側 0.1–0.5 m 散成單獨的水絲。
+  float e = ( 1.0 - abs( vSwBox.x ) ) * 0.5 * vSwHalf.x;
+  float side = 1.0 - smoothstep( 0.0, clamp( vSwHalf.x * 0.32, 0.1, 0.55 ), e + ( b.g - 0.5 ) * 0.3 );
+  // 落到底的只有最後 1.2 m 打散；細的在半空就散成水珠。
+  float low = smoothstep( mix( 1.0 - min( 0.4, 1.2 / max( vSwHalf.y, 0.1 ) ), 0.3, vMapUv.y ), 1.0 + 0.1 * ( 1.0 - vMapUv.y ), y );
+  float h = a.a * 0.6 + b.a * 0.55 + ( b.g - 0.5 ) * 0.4;
+  // 散開的地方由水絲換成水珠。
+  h = mix( h, sqrt( max( a.r, 0.0 ) ) * 0.8 + b.a * 0.25, low * 0.8 );
+  float th = 0.62 - 0.6 * vSwLeaf.x + 0.42 * side + low * mix( 0.08, 0.5, vMapUv.y ) - 0.22 * ( 1.0 - smoothstep( 0.0, 0.5, d ) );
+  if ( h < th ) discard;
+  float k = smoothstep( 0.0, 0.42, h - th );
+  col *= mix( vec3( 0.42, 0.42, 0.38 ), vec3( 1.0 ), k ) * mix( 0.74, 1.0, smoothstep( 0.1, 0.8, a.a ) );
+  glow = k;
+}
+// 水落下的地方：從中間往外推的白沫（兩個相位輪流放大，接縫藏在權重是 0 的時候），外圍是一灘邊緣不規則的濕石頭。
+void swWaterFoam( inout vec3 col, out float glow, out float wet ) {
+  vec2 q = vSwBox.xy;
+  float r = length( q );
+  vec2 m = q * vSwHalf.xy * 0.31;
+  vec4 b = texture2D( map, m * 0.8 + vMapUv.x );
+  b.g = sqrt( max( b.g, 0.0 ) );
+  float edge = r + ( b.g - 0.5 ) * 0.55 + ( 0.4 - b.a ) * 0.1;
+  float p0 = fract( swTime * 0.45 );
+  float p1 = fract( swTime * 0.45 + 0.5 );
+  vec4 a0 = texture2D( map, m * ( 1.7 - p0 * 0.8 ) + vMapUv.x + 0.31 );
+  vec4 a1 = texture2D( map, m.yx * ( 1.7 - p1 * 0.8 ) + vMapUv.x + 0.77 );
+  float w = abs( 1.0 - 2.0 * p0 );
+  if ( edge > 0.86 ) discard;
+  float f = mix( a0.a * 0.45 + sqrt( max( a0.r, 0.0 ) ) * 0.6, a1.a * 0.45 + sqrt( max( a1.r, 0.0 ) ) * 0.6, w ) + ( b.g - 0.5 ) * 0.5;
+  float th = 0.1 + r * 1.05 - 0.35 * vSwLeaf.x;
+  float k = smoothstep( th, th + 0.22, f );
+  wet = ( 1.0 - k ) * 0.9;
+  col *= mix( mix( vec3( 0.13, 0.135, 0.115 ), vec3( 0.24, 0.24, 0.2 ), smoothstep( 0.55, 0.86, edge ) ), vec3( 0.95 ), k );
+  glow = k;
+}
+#endif
 `;
 
 const FRAGMENT_MAP = /* glsl */ `
+#ifdef SW_LEAF
+vec4 swA = vec4( 1.0 );
+vec4 swB = vec4( 0.5, 0.5, 1.0, 1.0 );
+float swWetAmt = 0.0;
+if ( swUv.x < - 0.5 ) {
+  if ( vSwHalf.z < 1.5 ) swWaterFall( diffuseColor.rgb, swB.a );
+  else swWaterFoam( diffuseColor.rgb, swB.a, swWetAmt );
+} else {
+  swA = texture2D( map, vMapUv );
+  swB = texture2D( normalMap, vMapUv );
+  // 縮小的 mipmap 會把葉子平均到不見：依 mip 級數把覆蓋率補回來。
+  vec2 swTx = vMapUv * vec2( textureSize( map, 0 ) );
+  vec2 swDx = dFdx( swTx );
+  vec2 swDy = dFdy( swTx );
+  float swLod = max( 0.0, 0.5 * log2( max( max( dot( swDx, swDx ), dot( swDy, swDy ) ), 1e-6 ) ) );
+  if ( swA.a * ( 1.0 + swLod * 0.22 ) < 0.5 ) discard;
+  diffuseColor.rgb *= swA.rgb * vSwLeaf.y * mix( vec3( 0.74, 0.78, 0.74 ), vec3( 1.16, 1.13, 1.0 ), vSwLeaf.x );
+}
+vec4 swD = vec4( 0.5, 0.5, 0.5, 0.0 );
+float swN1 = 0.5;
+float swN2 = 0.5;
+float swWearMask = 0.0;
+float swGrimeMask = 0.0;
+float swIceGlow = 1.0;
+float swFrost = 0.0;
+vec2 swLava = vec2( 0.0 );
+swA.a = 1.0;
+#else
 vec4 swA = texture2D( map, vMapUv );
 vec4 swB = texture2D( normalMap, vNormalMapUv );
 vec4 swD = vec4( 0.5, 0.5, 0.5, 0.0 );
@@ -504,7 +652,19 @@ if ( ( swExtra.z != 0.0 || swExtra.w > 0.0 ) && swUv.x < 0.5 ) {
     swCol = mix( swCol, swFrostColor, swFrost );
   }
 }
+if ( swGrime.w > 0.0 && swUv.x < 0.5 ) {
+  // 苔：朝上的面、牆腳與石縫；雜訊決定長在哪裡，細節層與石縫的深淺切出邊緣。
+  vec3 swGn = cross( dFdx( vSwPos ), dFdy( vSwPos ) );
+  swGn *= inversesqrt( max( dot( swGn, swGn ), 1e-24 ) );
+  float swGu = smoothstep( 0.4, 0.85, swGn.y );
+  float swGl = vSwHalf.y > 1.2 ? exp( - max( swHeight, 0.0 ) * 0.6 ) : 0.0;
+  float swGw = swGrime.w * ( 0.12 + 0.62 * swGu + 0.6 * swGl * ( 1.0 - swGu ) );
+  swGw += ( swN1 - 0.5 ) * 0.85 + ( swN2 - 0.5 ) * 0.6 + ( 0.55 - swA.g ) * 0.45 + ( swD.b - 0.5 ) * 0.4;
+  swFrost = max( swFrost, smoothstep( 0.42, 0.62, swGw ) );
+  swCol = mix( swCol, swGrowColor * ( 0.72 + 0.34 * swN2 + 0.44 * ( swD.b - 0.25 ) ), smoothstep( 0.42, 0.62, swGw ) );
+}
 diffuseColor.rgb = swCol;
+#endif
 `;
 
 const FRAGMENT_ROUGHNESS = /* glsl */ `
@@ -523,10 +683,15 @@ metalnessFactor = mix( metalnessFactor, max( metalnessFactor, 0.55 ), swWearMask
 `;
 
 const FRAGMENT_NORMAL = /* glsl */ `
+#ifdef SW_LEAF
+// 兩面都用樹冠的球面法線：背面不翻，整團葉子的明暗才連得起來。
+normal = normalize( vNormal );
+#else
 vec2 swNxy = swB.rg * 2.0 - 1.0;
 vec3 mapN = vec3( swNxy * normalScale, sqrt( saturate( 1.0 - dot( swNxy, swNxy ) ) ) );
 mapN.xy += ( swD.rg * 2.0 - 1.0 ) * swDetail.y;
 normal = normalize( tbn * mapN );
+#endif
 `;
 
 const FRAGMENT_EMISSIVE = /* glsl */ `
@@ -554,6 +719,8 @@ if ( swUv.x < 0.5 && swAo.x > 0.0 ) {
   #endif
   vec4 swVol = texture( swAoMap, ( vSwPos + swWn * swAo.y - swAoMin ) * swAoInv );
   float swOpen = swVol.r;
+  // 葉影（M7-12）：樹冠下與牆邊才有，空曠的房間中央是乾淨的天光。
+  if ( swSurfFx.w > 0.0 ) reflectedLight.directDiffuse *= 1.0 - swSurfFx.w * swDapple * ( 1.0 - smoothstep( 0.62, 0.9, swOpen ) );
   // 背光穿透（M7-03）：太陽從背面照來時透出底色；被建築包住的地方透不出來。
   reflectedLight.directDiffuse += swBackLight * swOpen;
   float swAoF = mix( 1.0, mix( swAo.z, 1.0, swOpen ), swAo.x );
@@ -631,7 +798,7 @@ export function patchLights(src: string): string {
 
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v6';
+  return 'sw-surface:v7';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */

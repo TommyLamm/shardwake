@@ -524,8 +524,9 @@ describe('色調檔、植物與貼圖', () => {
 
   it('葉子蓋不掉敵人：石墨機體遠暗於每一種葉色（≥ 4 倍）、弱點與變體的發光遠亮於葉子（≥ 3 倍），變體的發光不是綠色', () => {
     const body = estimateLitLuminance(p, { color: BODY_GRAPHITE, metalness: 0 }, 1);
-    for (const id of ['gardenLeaf', 'gardenLeafLight', 'gardenBloom']) {
-      const lit = estimateLitLuminance(p, { ...mats[id]!, metalness: 0 }, 0.8);
+    // M7-12：葉片與樹冠換成圖集（貼圖本身的平均亮度 0.56）。
+    for (const id of ['groveLeaf', 'groveLeafLight', 'groveBloom', 'groveFoliage']) {
+      const lit = estimateLitLuminance(p, { ...mats[id]!, metalness: 0 }, id === 'groveBloom' ? 0.8 : 0.56);
       expect(lit / body, id).toBeGreaterThan(4);
       expect((p.post.bloomThreshold * GLOW_MIN) / lit, id).toBeGreaterThan(3);
     }
@@ -536,29 +537,24 @@ describe('色調檔、植物與貼圖', () => {
     }
   });
 
-  it('植物不擋戰鬥視線：葉子全部無碰撞、不進導航網格；貼地的高度 ≤ 1.5 m，其餘的下緣離地 ≥ 1.8 m（掩體上的除外）', () => {
+  it('植物不擋戰鬥視線：關卡資料裡沒有葉子的網格（全部是沒有碰撞的構件）；立著的葉片高度 ≤ 0.36 m，垂下來的下緣離地 ≥ 1.8 m（貼牆與花台除外）', () => {
     const errors: string[] = [];
     for (const m of ROOMS) {
-      const solids = solidAabbs(m);
-      for (const q of m.primitives) {
-        if (q.type !== 'trimesh' || q.material === 'gardenGlass') continue;
-        expect(q.flags?.noCollide && q.flags?.noNav, `${m.id}.${q.id}`).toBe(true);
-        if (/^(shelf-leaf|pod-fern)/.test(q.id ?? '')) continue;
-        const axis = (k: number): number[] => q.vertices.filter((_, i) => i % 3 === k);
-        const [xs, ys, zs] = [axis(0), axis(1), axis(2)];
-        const lo = Math.min(...ys);
-        const hi = Math.max(...ys);
-        // 植物正下方的地面：水平範圍重疊、頂面不高於植物底部的實體（樹幹除外）。
-        const floor = Math.max(
-          ...solids.filter(({ prim, box }) => prim.material !== 'gardenBark' && prim.material !== 'gardenPlanter' && box.max[1] <= lo + 0.6 && box.min[0] < Math.max(...xs) && box.max[0] > Math.min(...xs) && box.min[2] < Math.max(...zs) && box.max[2] > Math.min(...zs)).map(({ box }) => box.max[1]),
-        );
-        if (hi - floor > 1.5 && lo - floor < 1.8) errors.push(`${m.id}.${q.id}（${lo.toFixed(1)}–${hi.toFixed(1)}，地面 ${floor}）`);
+      expect(m.primitives.filter((q) => q.type === 'trimesh' && !q.id?.startsWith('grapple')).map((q) => q.id), m.id).toEqual([]);
+      for (const d of m.decor ?? []) {
+        if (d.kind === 'meadow' && Number(d.params?.height) > 0.36) errors.push(`${m.id} 草高 ${d.params?.height}`);
+        if (d.kind !== 'hanging') continue;
+        const lo = d.pos[1] - Number(d.params?.drop);
+        const [w, dp] = [Number(d.params?.width) / 2, Number(d.params?.depth) / 2];
+        // 正下方的地面：水平範圍重疊、頂面低於垂藤下緣的實體。
+        const floor = Math.max(0, ...solidAabbs(m).filter(({ box }) => box.max[1] <= lo + 0.6 && box.min[0] < d.pos[0] + w && box.max[0] > d.pos[0] - w && box.min[2] < d.pos[2] + dp && box.max[2] > d.pos[2] - dp).map(({ box }) => box.max[1]));
+        if (lo - floor < 1.8 - 1e-6) errors.push(`${m.id} 垂藤（${lo.toFixed(1)}，地面 ${floor}）`);
       }
     }
     expect(errors).toEqual([]);
   });
 
-  it('draw call：關卡網格依材質合併，整張地圖（含遠景）的材質 ≤ 30 種、植物只佔 4 種；三角形 < 25 萬', () => {
+  it('draw call：關卡網格依材質合併，整張地圖（含遠景）的材質 ≤ 30 種、植物只佔 4 種（遠景）；三角形 < 25 萬', () => {
     const plant = new Set(['gardenLeaf', 'gardenLeafLight', 'gardenBark', 'gardenBloom']);
     for (const seed of SEEDS) {
       const prims = generateMission(seed, { biome: 'domeGarden' }).data.primitives;

@@ -1,6 +1,6 @@
 // 特效展示台的場地（M7-01，#vfx）：60 × 60 m 的平台，北面白石牆、東面暗鋼牆、南面與西面是開放的天空——三種背景各驗一次特效。
 // 變體：base（一般特效）、boss:<生態區>（48 × 48 m 的 Boss 場地與四根柱子）、hazard:<機關>（用正式房間的 RoomKit 蓋出機關，外觀與任務地圖相同）、
-// forge（M7-11：煤黑的祭壇牆與熔融地面，驗證熱能技能和熔融同框時分得開；用 capture 的 variant 指定）。
+// garden（M7-12：聖林的石牆、孢子霧與花台，驗證腐蝕、孢子霧與弱點琥珀同框時分得開）、forge（M7-11：煤黑的祭壇牆與熔融地面，驗證熱能技能和熔融同框時分得開；用 capture 的 variant 指定）。
 import type { BossArenaGeometry } from '@/boss/BossSystem';
 import type { ForgeHazardSource } from '@/hazards/forgeMarkers';
 import type { GardenHazardSource } from '@/hazards/gardenHazards';
@@ -15,7 +15,7 @@ import type { RoomKit } from '@/world/rooms/RoomKit';
 
 export const HAZARD_IDS = ['molten', 'press', 'vent', 'spore', 'belt', 'ice', 'vine', 'mover', 'grapple'] as const;
 export type StageHazard = (typeof HAZARD_IDS)[number];
-export type StageVariant = 'base' | `boss:${string}` | `hazard:${StageHazard}` | 'forge';
+export type StageVariant = 'base' | `boss:${string}` | `hazard:${StageHazard}` | 'forge' | 'garden';
 
 /** Boss 場地：中心在原點，尺寸與正式的競技場相同（四根柱子擋爐心爆燃）。 */
 export const STAGE_ARENA: BossArenaGeometry = {
@@ -101,6 +101,21 @@ export function stageLevelData(variant: StageVariant): LevelData & HazardData {
     const kit = new ForgeKit('vfx', [SIZE, 20, SIZE]).molten('a', -7, -13, 7, -7).molten('b', 7.5, -6, 13, 6).molten('c', -13, -6, -7.5, 6);
     primitives.push(...kit.P);
     data.moltenZones = kit.moltenZones;
+  } else if (kind === 'garden') {
+    data.biome = 'domeGarden';
+    delete data.look;
+    const swap: Record<string, LevelMaterialId> = { floor: 'groveDeck', 'wall-stone': 'groveWall', 'wall-steel': 'groveRun' };
+    for (const p of primitives) p.material = swap[p.id ?? ''] ?? p.material;
+    // 正後方與右側各一團孢子霧，左側一排蕨與花、一棵樹：同一個畫面裡都看得到。
+    const kit = new GardenKit('vfx', [SIZE, 20, SIZE]).spores('a', 0, -9, 3).spores('b', 9, 0, 3);
+    primitives.push(...kit.P);
+    data.sporeClouds = kit.sporeClouds;
+    data.decor = [
+      { kind: 'fungusBed', pos: [0, 0, -9], params: { radius: 2.9 } },
+      { kind: 'fungusBed', pos: [9, 0, 0], params: { radius: 2.9 } },
+      { kind: 'sacredTree', pos: [-9, 0, -9], params: { height: 8, dia: 0.8, trunk: 6.4, crown: 2.6, crownHeight: 2.6 } },
+      ...[-6, 0, 6].map((z, i) => ({ kind: 'meadow', pos: [-9, 0, z] as [number, number, number], params: { width: 4, depth: 5, height: 0.33, dense: 3, bloom: 0.4, kind: i % 2 ? 'fern' : 'mixed' } })),
+    ];
   } else if (kind === 'boss') {
     data.biome = arg!;
     delete data.look;

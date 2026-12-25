@@ -140,6 +140,8 @@ export interface LookAtmosphere {
   pollenAmount: number;
   /** 日蝕時星盤的影子掃過地面：太陽光最多再減弱多少（和雲影同一段著色器，中以上才有）。 */
   ringShadow: number;
+  /** 葉影（M7-12）：樹冠下與牆邊的太陽光最多減弱多少；和雲影同一次取樣，中以上才有。 */
+  leafShadow: number;
 }
 
 export interface LookPost {
@@ -312,6 +314,7 @@ export const DAYLIGHT_LOOK: LookProfile = {
     emberAmount: 0,
     pollenAmount: 0,
     ringShadow: 0,
+    leafShadow: 0,
   },
   post: {
     exposure: 2,
@@ -495,7 +498,6 @@ export const NIGHT_LOOK: LookProfile = {
     frostPanel: { base: 0.55 },
     iceSheet: { base: 0.6 },
     forgePanel: { base: 0.55 },
-    gardenPanel: { base: 0.55 },
   },
 };
 
@@ -685,6 +687,7 @@ export const LOOK_RANGES = {
     emberAmount: [0, 1],
     pollenAmount: [0, 1],
     ringShadow: [0, 0.6],
+    leafShadow: [0, 0.6],
   },
   post: {
     exposure: [0.1, 4],

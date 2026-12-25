@@ -30,6 +30,8 @@ export const HEAT_LOOKS: Readonly<Record<string, HeatLook>> = {
   forgeWorks: { color: 0xff9a62, intensity: 5, zone: { range: 6.5, strength: 1 }, glow: { min: 3, max: 7, strength: 0.75 } },
   // 冰封陵寢：封著東西的冰照在旁邊的雪與石頭上（M7-10 留下的「冰的內光」）。
   coolantCore: { color: 0x8fc4dc, intensity: 1, zone: { range: 0, strength: 0 }, glow: { min: 2.5, max: 5, strength: 0.6 } },
+  // 聖林：樹心、種子燈與眼角的樹脂照在旁邊的樹皮與石頭上（M7-12）。
+  domeGarden: { color: 0xf2d28a, intensity: 1.7, zone: { range: 0, strength: 0 }, glow: { min: 2.5, max: 6.5, strength: 0.75 } },
 };
 
 export const HEAT_CONFIG = {

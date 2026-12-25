@@ -733,7 +733,8 @@ function antlers(b: Builder, H: (x: number, y: number, z: number) => V3): void {
 const GROWER: Pose = {
   total: 1.3,
   half: [0.33, 0.37],
-  cut: 0.68,
+  // 頭與肩的版本連捧著樹的雙手一起留著。
+  cut: 0.6,
   crown: 1.06,
   build(b) {
     const { m, S, d, c } = b;
@@ -935,12 +936,12 @@ export const COLOSSI = [
         if (p.bust) {
           // 只留頭與肩：以下的都壓回牆面。
           y -= cut;
-          if (y < 0) return [(x * cs + z * sn) * 0.6, c.warden === 'smith' ? Math.min(p.size * 0.2, Math.hypot(x, z) * 0.5) : 0, 0];
-          // 兜帽的頂收成尖的（不留能站的平面）；身體往前傾 14 度，俯視著房間。
-          if (y > p.size * 0.9) y += Math.max(0, p.size * 0.15 - Math.hypot(x, z)) * 0.95;
+          if (y < 0) return [(x * cs + z * sn) * 0.6, c.warden === 'smith' ? Math.min(p.size * 0.2, Math.hypot(x, z) * 0.5) : c.warden === 'grower' ? Math.min(p.size * 0.3, Math.hypot(x, z) * 0.7) : 0, 0];
+          // 兜帽的頂收成尖的（不留能站的平面；育者頭上還有樹，兜帽比較低）；身體往前傾 14 度，俯視著房間。
+          if (y > p.size * (c.warden === 'grower' ? 0.6 : 0.9)) y += Math.max(0, p.size * 0.15 - Math.hypot(x, z)) * 0.95;
           z += y * 0.25;
-          // 鍛者的鎚頭與鎧甲是平的：多壓一點，頂面都斜過 20 度。
-          y -= c.warden === 'smith' ? z * 0.45 : Math.max(0, z) * 0.25;
+          // 鍛者的鎚頭與鎧甲、育者平舉的前臂是平的：多壓一點，頂面都斜過 20 度。
+          y -= c.warden === 'grower' ? z * 0.62 : c.warden === 'smith' ? z * 0.45 : Math.max(0, z) * 0.25;
         } else if (y < p.size * 0.046) y -= Math.hypot(x, z) * 0.42 * Math.min(1, (0.046 - y / p.size) / 0.01);
         return [x * cs + z * sn, y, zz < 0 ? (Math.max(zz, -back) / back) * 0.8 : zz * p.out];
       };

@@ -179,6 +179,7 @@ export const ATMOSPHERE_PANEL: ConfigSchema<AtmosphereConfig> = {
   emberAmount: { label: '餘燼', min: 0, max: 1, step: 0.05, description: '減少動態時不畫' },
   pollenAmount: { label: '花粉', min: 0, max: 1, step: 0.05, description: '減少動態時不畫' },
   ringShadow: { label: '星盤影子', min: 0, max: 0.6, step: 0.01, description: '日蝕；中以上' },
+  leafShadow: { label: '葉影', min: 0, max: 0.6, step: 0.01, description: '樹冠下與牆邊；中以上' },
   fogAmount: { label: '高度霧倍率', min: 0, max: 2, step: 0.05, description: '0 = 關；全部色調檔共用' },
   fogMax: { label: '最大霧量', min: 0, max: 1, step: 0.01 },
   fogCap: { label: '敵人的霧量上限', min: 0, max: 1, step: 0.01 },

@@ -7,7 +7,7 @@ import { bandPanel, bandStrip, glyphRelief, rod } from '@/world/ruins/profiles';
 import { closedEye, entombed, flat, fringe, hexMould, hexOutline, icePatch, robed, snowLip } from '@/world/ruins/tomb';
 
 /** 高度場的浮雕：f(x, y) = 凸出多少公尺，null = 不畫。面朝 +z。 */
-function field(m: RuinMesh, slot: RuinSlot, x0: number, x1: number, y0: number, y1: number, nx: number, ny: number, f: (x: number, y: number) => number | null, crease = 62): void {
+export function field(m: RuinMesh, slot: RuinSlot, x0: number, x1: number, y0: number, y1: number, nx: number, ny: number, f: (x: number, y: number) => number | null, crease = 62): void {
   const P: (V3 | null)[][] = [];
   for (let j = 0; j <= ny; j++) {
     const row: (V3 | null)[] = [];

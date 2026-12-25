@@ -41,7 +41,7 @@ export const TEXTURE_CONFIG: TextureConfig = {
 export type SizeClass = 'env' | 'detail' | 'object' | 'relief';
 
 /** 環境材質的圖樣用哪一類尺寸。 */
-export const sizeClassOf = (spec: PatternSpec): SizeClass => (spec.kind === 'relief' || (spec.kind === 'concrete' && spec.half) ? 'relief' : 'env');
+export const sizeClassOf = (spec: PatternSpec): SizeClass => (spec.kind === 'relief' || (spec.kind === 'foliage' && (spec.mat || spec.water)) || (spec.kind === 'concrete' && spec.half) ? 'relief' : 'env');
 
 export interface TextureSizes {
   env: number;

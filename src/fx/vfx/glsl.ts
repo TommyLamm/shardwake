@@ -66,7 +66,7 @@ bool begin( out Handle h, out float age, out float t, out float fade ) {
 
 /** 顏色與受光：頂點與片段共用。 */
 export const GLSL_COLOR = /* glsl */ `
-uniform vec3 uPal[ 20 ];  // 0–11 角色色（亮度 = 1）、12–19 物質的反照率
+uniform vec3 uPal[ 21 ];  // 0–11 角色色（亮度 = 1）、12–20 物質的反照率
 uniform vec4 uBloom;      // Bloom 閾值、受光的亮度上限、深色外緣、減少閃光時的發光上限（0 = 不限）
 uniform vec3 uRimColor;
 uniform vec3 uSunDir;

@@ -1,15 +1,15 @@
 // 穹頂花園的編寫工具（M5-04c）：沿用 RoomKit 的積木，輸出時把市區材質換成花園的材質（GARDEN_MATERIAL_MAP），
-// 並加上這一區的積木：玻璃拱頂、樹、蕨叢、花叢、垂藤，以及三種機關（彈射藤蔓、孢子霧、移動平台；同時登記標記）。
+// 並加上這一區的積木：溫室穹頂、樹、蕨叢、垂藤、花台、種子架、溫室艙，以及三種機關（彈射藤蔓、孢子霧、移動平台；同時登記標記）。
+// 植物與穹頂在這裡只登記位置（有碰撞的部分照舊建立），外觀由 theme.ts 換成聖林的構件（M7-12）。
 //
-// 植物的規則（tests/dome-garden.test.ts 檢查）：葉子全部無碰撞；樹冠只放在牆邊、角落或飛行敵人的高度以上，貼地的植物不超過 1.3 m——
+// 植物的規則（tests/sacred-grove.test.ts 檢查）：葉子全部無碰撞；樹冠只放在牆邊、角落或飛行敵人的高度以上，貼地的草不超過 0.35 m——
 // 戰鬥空間的視線不被葉子擋住，看得到敵人的輪廓與弱點。
 import type { LevelMaterialId } from '@/world/MaterialDefs';
-import type { TrimeshPrimitive, Vec3Tuple } from '@/world/LevelData';
-import { Rng } from '@/core/Rng';
+import type { Vec3Tuple } from '@/world/LevelData';
 import { launchVelocity, type MoverMarker, type SporeCloud, type VineMarker } from '@/hazards/gardenHazards';
 import { ROOM_KIT_CONFIG, type ConnectorDir, type RoomKitConfig, type RoomModule } from '@/world/rooms/RoomFormat';
 import { RoomKit, type RoomMeta } from '@/world/rooms/RoomKit';
-import { crown, fern, hangingVines, leafBlob, mergeMeshes, plantSeed, vault, vaultPoint, type PlantMesh } from '@/world/rooms/domeGarden/plants';
+import type { RoomTheme } from '@/world/rooms/theme';
 
 /** 市區材質 → 穹頂花園材質（表面類型與跑牆、抓鉤旗標一致，玩法不變）。生成器的隱藏平台與競技場也用這張表。 */
 export const GARDEN_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialId>>> = {
@@ -30,7 +30,21 @@ export const GARDEN_MATERIAL_MAP: Readonly<Partial<Record<string, LevelMaterialI
   trimStone: 'gardenPlanter',
 };
 
-type LeafMaterial = 'gardenLeaf' | 'gardenLeafLight' | 'gardenBloom';
+/** 樹冠的樹種（flora.ts 的 LeafKind）：闊葉、嫩葉、花樹、金葉。 */
+export type TreeLeaf = 'broad' | 'fine' | 'bloom' | 'gold';
+
+/** 登記過的樹：樹幹的碰撞圓柱 id、中心、底面高、樹冠中心離底面多高、樹幹直徑、樹冠半徑與高。 */
+export interface TreeMark {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  h: number;
+  d: number;
+  r: number;
+  ch: number;
+  leaf: TreeLeaf;
+}
 
 /** 彈道標記用的重力（與 MOVEMENT_CONFIG.gravity 的預設相同；只影響標記點的位置）。 */
 const ARC_GRAVITY = 24;
@@ -39,146 +53,90 @@ export class GardenKit extends RoomKit {
   readonly vines: VineMarker[] = [];
   readonly sporeClouds: SporeCloud[] = [];
   readonly movers: MoverMarker[] = [];
-  private plantSeq = 0;
+  readonly trees: TreeMark[] = [];
+  readonly ferns: { x: number; y: number; z: number; r: number }[] = [];
+  readonly hangs: { x: number; z: number; y0: number; y1: number; w: number; d: number; n: number }[] = [];
+  /** 種子架、溫室艙的碰撞方塊（圓柱）id。 */
+  readonly shelves = new Set<string>();
+  readonly pods: string[] = [];
+  /** 溫室穹頂：起拱高與拱肋的間距。 */
+  vaultAt: { y0: number; spacing: number } | null = null;
 
-  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG) {
-    super(id, size, cfg, 'domeGarden');
-  }
-
-  private rng(): Rng {
-    return new Rng(plantSeed(`${this.id}:${this.plantSeq}`));
-  }
-
-  /** 植物網格（無碰撞、不進導航網格）。 */
-  private mesh(material: LevelMaterialId, m: PlantMesh, kind: string): this {
-    const p: TrimeshPrimitive = { id: `${kind}-${this.plantSeq++}`, type: 'trimesh', material, pos: [0, 0, 0], vertices: m.vertices, indices: m.indices, ...(m.normals ? { normals: m.normals } : {}), flags: { noCollide: true, noNav: true } };
-    this.P.push(p);
-    return this;
+  constructor(id: string, size: Vec3Tuple, cfg: RoomKitConfig = ROOM_KIT_CONFIG, theme?: RoomTheme) {
+    super(id, size, cfg, 'domeGarden', theme);
   }
 
   // ── 穹頂 ───────────────────────────────────────────
 
-  /** 玻璃拱頂：沿 z 的筒形穹頂（起拱高 y0，拱頂在天頂下 0.7 m）＋ 每 spacing 公尺一道結構拱肋。全部無碰撞。 */
+  /** 溫室穹頂：沿 z 的筒形拱（起拱高 y0，拱頂在天頂下 0.7 m），每 spacing 公尺一道結構拱肋。沒有碰撞。 */
   dome(y0: number, spacing = 8): this {
-    const hw = this.hx - this.t - 0.1;
-    const hz = this.hz - this.t - 0.1;
-    const y1 = this.H - 0.7;
-    const segs = 12;
-    this.mesh('gardenGlass', vault(hw, y0, y1, -hz, hz, segs), 'dome');
-    const n = Math.max(1, Math.round((hz * 2) / spacing));
-    for (let k = 0; k <= n; k++) {
-      const z = -hz + 0.2 + ((hz * 2 - 0.4) * k) / n;
-      for (let i = 0; i < segs; i++) {
-        const [ax, ay] = vaultPoint(hw - 0.2, y0, y1 - 0.2, i / segs);
-        const [bx, by] = vaultPoint(hw - 0.2, y0, y1 - 0.2, (i + 1) / segs);
-        const len = Math.hypot(bx - ax, by - ay);
-        this.P.push({
-          id: `rib-${k}-${i}`,
-          type: 'box',
-          material: 'gardenTrim',
-          pos: [(ax + bx) / 2, (ay + by) / 2, z],
-          size: [len, 0.22, 0.3],
-          rot: [0, 0, (Math.atan2(by - ay, bx - ax) * 180) / Math.PI],
-          flags: { noCollide: true, noNav: true },
-        });
-      }
-    }
+    this.vaultAt = { y0, spacing };
     return this;
   }
 
   // ── 植物 ───────────────────────────────────────────
 
-  /** 樹：實心樹幹（直徑 d、高到樹冠）、樹冠（半徑 r、中心高 y + h、高 ch）。material 可換嫩葉或花樹。 */
-  tree(id: string, x: number, z: number, o: { d?: number; h: number; r: number; ch?: number; y?: number; material?: LeafMaterial }): this {
+  /** 樹：實心樹幹（直徑 d、高到樹冠）、樹冠（半徑 r、中心高 y + h、高 ch）。 */
+  tree(id: string, x: number, z: number, o: { d?: number; h: number; r: number; ch?: number; y?: number; leaf?: TreeLeaf }): this {
     const y = o.y ?? 0;
     const d = o.d ?? 0.7;
     const ch = o.ch ?? o.r * 1.3;
     this.cyl(id, 'gardenBark', x, z, d, y, y + o.h - ch * 0.2, undefined, 12);
-    return this.mesh(o.material ?? 'gardenLeaf', crown(x, y + o.h, z, o.r, ch, this.rng()), 'crown');
+    this.trees.push({ id, x, y, z, h: o.h, d, r: o.r, ch, leaf: o.leaf ?? 'broad' });
+    return this;
   }
 
   /** 蕨叢（貼地）。 */
-  fern(x: number, z: number, r = 1, h = 0.8, y = 0, material: LeafMaterial = 'gardenLeafLight'): this {
-    return this.mesh(material, fern(x, y, z, r, h, this.rng()), 'fern');
+  fern(x: number, z: number, r = 1, y = 0): this {
+    this.ferns.push({ x, y, z, r });
+    return this;
   }
 
   /** 垂藤：從 y1 垂下。 */
   hang(x: number, z: number, y0: number, y1: number, spreadX: number, spreadZ: number, n = 6): this {
-    return this.mesh('gardenLeaf', hangingVines(x, z, y0, y1, spreadX, spreadZ, n, this.rng()), 'hang');
+    this.hangs.push({ x, z, y0, y1, w: spreadX, d: spreadZ, n });
+    return this;
   }
 
-  /** 花圃：植栽槽（實心、可當掩體）＋ 低矮的葉團與花。總高 h + 0.45。 */
+  /** 花台（實心、可當掩體）：石槽高 h，花與蕨最多再高 0.45 m。 */
   bed(id: string, x0: number, z0: number, x1: number, z1: number, h = 0.8, coverSide?: ConnectorDir, y = 0): this {
     const xa = Math.min(x0, x1);
     const xb = Math.max(x0, x1);
     const za = Math.min(z0, z1);
     const zb = Math.max(z0, z1);
     this.box(id, 'cityPlanter', [xa, y, za], [xb, y + h, zb]);
-    const rng = this.rng();
-    const w = xb - xa;
-    const d = zb - za;
-    const n = Math.max(2, Math.round(Math.max(w, d) / 1.1));
-    const leaves: PlantMesh[] = [];
-    const blooms: PlantMesh[] = [];
-    for (let i = 0; i < n; i++) {
-      const u = (i + 0.5) / n;
-      const px = w >= d ? xa + w * u : (xa + xb) / 2;
-      const pz = w >= d ? (za + zb) / 2 : za + d * u;
-      const rx = w >= d ? w / n / 2 + 0.1 : w / 2 - 0.12;
-      const rz = w >= d ? d / 2 - 0.12 : d / n / 2 + 0.1;
-      leaves.push(leafBlob(px, y + h + 0.05, pz, Math.min(rx, w / 2), 0.36, Math.min(rz, d / 2), rng));
-      if (i % 2 === 0) blooms.push(leafBlob(px + rng.range(-0.15, 0.15), y + h + 0.32, pz + rng.range(-0.15, 0.15), 0.2, 0.12, 0.2, rng));
-    }
-    this.mesh('gardenLeaf', mergeMeshes(leaves), 'bed-leaf');
-    this.mesh('gardenBloom', mergeMeshes(blooms), 'bed-bloom');
-    if (coverSide) this.coverAt((xa + xb) / 2, (za + zb) / 2, w, d, coverSide, y);
+    if (coverSide) this.coverAt((xa + xb) / 2, (za + zb) / 2, xb - xa, zb - za, coverSide, y);
     return this;
   }
 
-  /** 育苗架（高掩體，擋視線）：三層層架、生長燈條與層間的嫩葉；高 2.8 m。 */
+  /** 種子架（高掩體，擋視線）：高 2.5 m。 */
   shelf(id: string, x: number, z: number, w: number, d: number, coverSide?: ConnectorDir, y = 0): this {
     this.box(id, 'cityTrim', [x - w / 2, y, z - d / 2], [x + w / 2, y + 2.5, z + d / 2]);
-    const rng = this.rng();
-    const leaves: PlantMesh[] = [];
-    const n = Math.max(2, Math.round(Math.max(w, d) / 1.2));
-    for (const h of [0.75, 1.6, 2.5]) {
-      this.deco(null, 'trimBrass', [x - w / 2 - 0.02, y + h - 0.16, z - d / 2 - 0.02], [x + w / 2 + 0.02, y + h - 0.11, z + d / 2 + 0.02]);
-      if (h < 2.5) continue;
-      for (let i = 0; i < n; i++) {
-        const u = (i + 0.5) / n - 0.5;
-        leaves.push(leafBlob(x + (w >= d ? w * u : 0), y + h + 0.05, z + (w >= d ? 0 : d * u), w >= d ? w / n / 2 : w / 2 - 0.05, 0.28, w >= d ? d / 2 - 0.05 : d / n / 2, rng));
-      }
-    }
-    this.mesh('gardenLeafLight', mergeMeshes(leaves), 'shelf-leaf');
+    this.shelves.add(id);
     if (coverSide) this.coverAt(x, z, w, d, coverSide, y);
     return this;
   }
 
-  /** 溫室艙（圓柱玻璃艙體 + 結構頂，可抓鉤）：裡面一叢蕨。 */
+  /** 溫室艙（圓柱艙體 + 結構頂，可抓鉤）。 */
   pod(id: string, x: number, z: number, diameter: number, height: number, coverSide?: ConnectorDir, y = 0): this {
     this.cyl(id, 'cityPlanter', x, z, diameter, y, y + 1, undefined, 24);
     this.cyl(`${id}-glass`, 'cityGlass', x, z, diameter - 0.2, y + 1, y + height - 0.5, undefined, 24);
     this.cyl(`${id}-cap`, 'cityTrim', x, z, diameter + 0.2, y + height - 0.5, y + height, undefined, 24);
-    this.cyl(null, 'trimBrass', x, z, diameter + 0.06, y + 0.86, y + 0.94, { noCollide: true }, 24);
-    this.mesh('gardenLeafLight', fern(x, y + 1, z, diameter * 0.4, 1.2, this.rng(), 9), 'pod-fern');
+    this.pods.push(id);
     if (coverSide) this.coverAt(x, z, diameter, diameter, coverSide, y);
     return this;
   }
 
   // ── 機關 ───────────────────────────────────────────
 
-  /** 彈射藤蔓：盤繞的墊子（發光圈）、弧線標記、落點圈；登記 VineMarker。 */
+  /** 彈射藤蔓：弧線標記與落點圈；登記 VineMarker。花苞由 GardenHazardVisuals 畫。 */
   vine(id: string, pos: Vec3Tuple, target: Vec3Tuple, time: number, radius = 1.1): this {
     const [x, y, z] = pos;
-    this.cyl(null, 'gardenLeafLight', x, z, radius * 2, y, y + 0.06, { noCollide: true }, 20);
-    this.cyl(null, 'lampCool', x, z, radius * 1.5, y, y + 0.08, { noCollide: true }, 20);
-    this.cyl(null, 'gardenLeaf', x, z, radius * 1.25, y, y + 0.1, { noCollide: true }, 20);
-    this.fern(x, z, radius * 1.35, 0.5, y, 'gardenLeaf');
     // 落點：同色的圈（中間是地板色）。
     const [tx, ty, tz] = target;
-    this.cyl(null, 'lampCool', tx, tz, 2.2, ty, ty + 0.03, { noCollide: true }, 28);
-    this.cyl(null, 'gardenDeck', tx, tz, 1.9, ty, ty + 0.04, { noCollide: true }, 28);
-    this.cyl(null, 'lampCool', tx, tz, 0.5, ty, ty + 0.05, { noCollide: true }, 16);
+    this.cyl(`vine-${id}-land-0`, 'lampCool', tx, tz, 2.2, ty, ty + 0.03, { noCollide: true }, 28);
+    this.cyl(`vine-${id}-land-1`, 'cityTerrace', tx, tz, 1.9, ty, ty + 0.04, { noCollide: true }, 28);
+    this.cyl(`vine-${id}-land-2`, 'lampCool', tx, tz, 0.5, ty, ty + 0.05, { noCollide: true }, 16);
     // 弧線：沿彈道的小光點（指出方向與高度）。
     const v = launchVelocity({ x, y, z }, target, time, ARC_GRAVITY);
     for (let i = 1; i <= 5; i++) {
@@ -186,33 +144,31 @@ export class GardenKit extends RoomKit {
       const px = x + v.x * t;
       const py = y + v.y * t - (ARC_GRAVITY / 2) * t * t + 0.9;
       const pz = z + v.z * t;
-      this.deco(null, 'lampCool', [px - 0.06, py - 0.06, pz - 0.06], [px + 0.06, py + 0.06, pz + 0.06]);
+      this.deco(`vine-${id}-arc-${i}`, 'lampCool', [px - 0.06, py - 0.06, pz - 0.06], [px + 0.06, py + 0.06, pz + 0.06]);
     }
     this.vines.push({ id: `vine-${id}`, pos, radius, target, time });
     return this;
   }
 
-  /** 孢子霧：地面一圈孢子菇與警示圈；霧由 GardenHazardVisuals 畫。登記 SporeCloud。 */
+  /** 孢子霧：地面的警示圈（剛好是判定範圍）；菌叢由主題放，霧由 GardenHazardVisuals 畫。登記 SporeCloud。 */
   spores(id: string, x: number, z: number, radius: number, y = 0, height = 2.6): this {
-    this.cyl(null, 'glowOrange', x, z, radius * 2, y, y + 0.02, { noCollide: true }, 40);
-    this.cyl(null, y > 0 ? 'gardenDeck' : 'gardenFloor', x, z, radius * 2 - 0.16, y, y + 0.025, { noCollide: true }, 40);
-    const rng = this.rng();
-    const caps: PlantMesh[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = ((i + rng.range(-0.3, 0.3)) / 6) * Math.PI * 2;
-      const d = i === 0 ? 0 : radius * rng.range(0.35, 0.8);
-      const s = rng.range(0.16, 0.3);
-      caps.push(leafBlob(x + Math.cos(a) * d, y + s, z + Math.sin(a) * d, s * 1.3, s * 0.7, s * 1.3, rng));
-    }
-    this.mesh('gardenBloom', mergeMeshes(caps), 'spore-caps');
+    this.cyl(`spore-${id}-rim`, 'glowOrange', x, z, radius * 2, y, y + 0.02, { noCollide: true }, 40);
+    this.cyl(`spore-${id}-bed`, y > 0 ? 'cityTerrace' : 'cityPaving', x, z, radius * 2 - 0.16, y, y + 0.025, { noCollide: true }, 40);
     this.sporeClouds.push({ id: `spore-${id}`, pos: [x, y, z], radius, height });
     return this;
   }
 
-  /** 移動平台：頂面中心 from ↔ to。平台本身由 MoverSystem 建立；這裡只登記標記與路線兩端的光點。 */
+  /** 移動平台：頂面中心 from ↔ to。平台本身由 MoverSystem 建立；這裡登記標記，並沿路線放導引點（兩端大、中間小）。 */
   mover(id: string, from: Vec3Tuple, to: Vec3Tuple, travel: number, o: { size?: Vec3Tuple; dwell?: number; phase?: number } = {}): this {
     const size = o.size ?? [3, 0.4, 3];
-    for (const p of [from, to]) this.deco(null, 'glowOrange', [p[0] - 0.12, p[1] - size[1] - 0.3, p[2] - 0.12], [p[0] + 0.12, p[1] - size[1] - 0.06, p[2] + 0.12]);
+    const n = Math.max(2, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) / 2.2));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const [x, y, z] = [0, 1, 2].map((k) => from[k]! + (to[k]! - from[k]!) * t) as [number, number, number];
+      const r = i === 0 || i === n ? 0.12 : 0.05;
+      const top = y - size[1] - 0.92;
+      this.deco(`mover-${id}-path-${i}`, 'glowOrange', [x - r, top - r * 2, z - r], [x + r, top, z + r]);
+    }
     this.movers.push({ id: `mover-${id}`, from, to, size, travel, dwell: o.dwell ?? 1.5, phase: o.phase ?? 0 });
     return this;
   }

@@ -220,7 +220,7 @@ export class RenderFx implements GameSystem {
     const c = this.config;
     this.farShadow.update(dt, lighting.config.shadowExtent, atmosphere.config.cloudShadow, atmosphere.sunDir, atmosphere.config.ringShadow);
     SURFACE_SHARED.swSunFx.value.w = c.view === 'farShadow' ? 1 : 0;
-    SURFACE_SHARED.swSurfFx.value.set(this.relief && c.relief ? c.reliefAmount : 0, 1 / Math.max(1, c.reliefFade), this.transmission ? c.transmission : 0, 0);
+    SURFACE_SHARED.swSurfFx.value.set(this.relief && c.relief ? c.reliefAmount : 0, 1 / Math.max(1, c.reliefFade), this.transmission ? c.transmission : 0, atmosphere.config.leafShadow);
     // 漫射最亮到閾值的 70%（LIT_LIMIT），鏡面反光最多再加 28%。
     SURFACE_SHARED.swSpecMax.value = this.o.postfx.config.bloomThreshold * 0.28;
     this.lights.scale = c.fxLight;

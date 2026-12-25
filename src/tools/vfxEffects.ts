@@ -10,6 +10,7 @@ import { ELEMENTS, type DefenseLayer, type ElementId } from '@/combat/DamagePipe
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
 import type { FxBinding } from '@/fx/language/bindings';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
+import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
@@ -636,7 +637,7 @@ const demos = (): StageEffect[] => DEMO_RECIPES.map((r) => recipeEffect(r, DEMO_
 /** 手雷與超載的陪襯（落點、引信、槍口環…；M7-07）、冷卻核心的噴口與空氣（M7-10）、熔爐工區的空氣與鍛錘的塵（M7-11）：單獨播放，方便調整；實際的樣子看主特效。 */
 function parts(): StageEffect[] {
   const main = new Set([...Object.keys(GRENADE_TYPES).map((id) => `grenade.${id}`), ...Object.keys(OVERDRIVE_TYPES).map((id) => `overdrive.${id}`)]);
-  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3))];
+  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3))];
 }
 
 /** 完整的節目表。依場地排序，同一個場地只載入一次。 */

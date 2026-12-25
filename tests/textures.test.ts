@@ -147,7 +147,7 @@ describe('畫質與記憶體預算（M4-01）', () => {
     }
     expect(checkTextureBudget(600 * 1048576, 512)).toMatchObject({ ok: false });
     // 浮雕（M7-04）：邊長是環境貼圖的一半，另有自己的上限；一個生態區只用三張（晶紋帶、隊伍、該區紋樣），這裡算全部。
-    expect(reliefs).toBe(10); // 九張浮雕＋布與雪共用的一張
+    expect(reliefs).toBe(14); // 十張浮雕＋布與雪、葉面、整面發光、水絲各一張
     for (const [q, limit] of [['high', 48], ['ultra', 160]] as const) {
       const size = resolveQualityPreset(q).textureSize / 2;
       expect(estimateTextureMemory({ relief: reliefs * (2 + 1 / 16) }, { relief: size }) / 1048576, q).toBeLessThanOrEqual(limit);
@@ -277,7 +277,7 @@ describe('表面著色器（M4-01）', () => {
     expect(out.fragment).toContain('totalEmissiveRadiance *= swG');
     expect(out.fragment).not.toContain('#include <aomap_fragment>');
     expect(out.fragment).toContain('swAoMap');
-    expect(surfaceCacheKey()).toBe('sw-surface:v6');
+    expect(surfaceCacheKey()).toBe('sw-surface:v7');
     expect(() => patchSurfaceShader(std.vertexShader, 'void main() {}')).toThrow(/找不到/);
   });
 

@@ -5,12 +5,13 @@
 //   scale       重疊甲片。
 //   root        分岔的根脈，由下往上爬。
 //   frost       六角格與垂直的水流線。
+//   bark        樹皮（M7-12）：沿 v 方向的長條裂片，接縫深而曲折。
 // 高度以「浮雕深度」為單位（0 = 底、1 = 最高），depth 公尺只影響法線的斜率；視差深度在 MaterialDefs 的 relief。
 // 全部是純函式，左右上下可無縫重複；晶紋只用 world/glyphs.ts 的筆畫。
 import { GLYPH_GRID, glyphDistance, wardenGlyphs, type GlyphDef, type WardenId } from '@/world/glyphs';
 import { hash2, periodicFbm, periodicNoise, type LayerWriter } from '@/world/patterns';
 
-export const RELIEF_MOTIFS = ['band', 'procession', 'orbit', 'scale', 'root', 'frost'] as const;
+export const RELIEF_MOTIFS = ['band', 'procession', 'orbit', 'scale', 'root', 'frost', 'bark'] as const;
 export type ReliefMotif = (typeof RELIEF_MOTIFS)[number];
 
 export interface ReliefPattern {
@@ -284,6 +285,29 @@ function rootField(p: ReliefPattern): Field {
   };
 }
 
+function barkField(p: ReliefPattern): Field {
+  const cols = 9;
+  const T = p.tile;
+  return (u, v, _px, o) => {
+    // 裂縫左右蜿蜒；每一條裂片再沿 v 切成長短不一的塊。
+    const bend = (periodicNoise((u / T) * 4, (v / T) * 5, 20, p.seed) - 0.5) * 0.9 + (periodicNoise((u / T) * 9, (v / T) * 14, 126, p.seed + 3) - 0.5) * 0.45;
+    const q = (u / T) * cols + bend;
+    const i = Math.floor(q);
+    const fu = q - i;
+    const k = hash2(mod(i, cols), 1, p.seed);
+    const rowsN = 3 + Math.floor(k * 3);
+    const w = (v / T) * rowsN + k * 7 + (fu - 0.5) * 0.35;
+    const fv = w - Math.floor(w);
+    const e = Math.min(fu, 1 - fu) * (0.75 + 0.5 * k);
+    const cut = smooth(0.0, 0.05, Math.min(fv, 1 - fv) * 0.7 + (hash2(mod(i, cols), mod(Math.floor(w), rowsN) + 5, p.seed) < 0.45 ? 0.2 : 0));
+    const plate = smooth(0.04, 0.26, e) * (0.55 + 0.45 * cut);
+    const grain = periodicNoise((u / T) * 60, (v / T) * 7, 420, p.seed + 9) - 0.5;
+    o.h = 0.1 + plate * (0.6 + 0.24 * k) + grain * 0.16 * plate;
+    o.glow = 0;
+    o.dark = (1 - smooth(0.02, 0.16, e)) * 0.5 + (1 - cut) * 0.16 - grain * 0.12;
+  };
+}
+
 function frostField(p: ReliefPattern): Field {
   const cols = 8;
   const w = p.tile / cols;
@@ -328,6 +352,7 @@ const FIELDS: Readonly<Record<ReliefMotif, (p: ReliefPattern) => Field>> = {
   scale: scaleField,
   root: rootField,
   frost: frostField,
+  bark: barkField,
 };
 
 /** 每種紋樣在 512 px 時的法線強度：深度 ÷ 一個像素的公尺數（真實的斜率）。 */

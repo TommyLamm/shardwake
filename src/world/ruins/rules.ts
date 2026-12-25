@@ -9,6 +9,7 @@ import { primitiveTransform, rampGeometry } from '@/world/LevelBuilder';
 import { RAMP_DEFAULT_THICKNESS, type DecorItem, type LevelPrimitive, type Vec3Tuple } from '@/world/LevelData';
 import { dirVector, type RoomModule } from '@/world/rooms/RoomFormat';
 import { ruinBounds, ruinDef, ruinPiece, type RuinQuality } from '@/world/ruins/catalog';
+import { SPRIG_SHAPES, SPRIG_STRIDE } from '@/world/ruins/mesh';
 import { checkDecorKinds, decorKept, decorMatrix } from '@/world/ruins/RuinDecor';
 
 export const DECOR_RULES = {
@@ -77,13 +78,17 @@ function distance(s: Solid, p: THREE.Vector3): number {
   return Math.hypot(Math.max(0, Math.abs(_v.x) - s.half.x), y, Math.max(0, Math.abs(_v.z) - s.half.z));
 }
 
-/** 一件裝飾的世界座標三角形。 */
-function trianglesOf(d: DecorItem, q: RuinQuality, biome: string): Float32Array {
+/** 樹冠與花瓣的葉團：看起來就是踩不住的，不算「能站的平面」（規則 6）；凸出、淨空、抓鉤點照樣要檢查。 */
+const LEAF_SLOTS: ReadonlySet<string> = new Set(['leaf', 'leafLight', 'bloom']);
+
+/** 一件裝飾的世界座標三角形；leaves = 每個三角形是不是葉團。 */
+function trianglesOf(d: DecorItem, q: RuinQuality, biome: string, leaves?: boolean[]): Float32Array {
   const piece = ruinPiece(d, q, biome);
   const m = decorMatrix(d);
   const out = new Float32Array(piece.triangles * 9);
   let k = 0;
   for (const part of piece.parts) {
+    leaves?.push(...Array.from({ length: part.index.length / 3 }, () => LEAF_SLOTS.has(part.slot)));
     for (const i of part.index) {
       _v.fromArray(part.position, i * 3).applyMatrix4(m).toArray(out, k);
       k += 3;
@@ -149,7 +154,8 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
     const where = `decor[${i}]（${def.label}）`;
     // 1：裝飾不得帶碰撞設定。
     if ('flags' in d || 'collide' in d) errors.push(`${where}：規則 1：裝飾不可以有碰撞`);
-    const tris = trianglesOf(d, quality, room.biome);
+    const leaves: boolean[] = [];
+    const tris = trianglesOf(d, quality, room.biome, leaves);
     box.setFromArray(tris as unknown as number[]);
     const near = solids.filter((q) => q.box.clone().expandByScalar(R.protrude + 0.1).intersectsBox(box));
     // 整件都貼在地上的（鑲嵌、碎石；高 ≤ ground）踩得過去，經過牆腳時不算牆面凸出。
@@ -193,7 +199,7 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
         }
       }
       // 6：朝上的面先收集起來。
-      if (!def.soft) {
+      if (!def.soft && !leaves[k / 9]) {
         const n = b.clone().sub(a).cross(s.copy(c).sub(a));
         const area = n.length() / 2;
         const y = (a.y + b.y + c.y) / 3;
@@ -205,6 +211,8 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
     if (blocked) errors.push(`${where}：規則 3：擋到${blocked}`);
     if (anchor) errors.push(`${where}：規則 4：離抓鉤點「${anchor}」不到 ${R.grapple} m`);
     if (sight) errors.push(`${where}：規則 4：擋住從出生點看抓鉤點「${sight}」的視線`);
+    const leaf = sprigConflict(d, room, quality, keep);
+    if (leaf) errors.push(`${where}：${leaf}`);
     const stand = standable(tris, flat, near);
     if (stand) errors.push(`${where}：規則 6：(${stand}) 有看起來能站的平面，下方沒有碰撞`);
   });
@@ -213,10 +221,40 @@ export function validateDecor(room: RoomModule, o: DecorRuleOptions = {}): strin
     const { statueDetail, decorDensity } = QUALITY_PRESETS[q];
     const rq: RuinQuality = { detail: statueDetail as RuinQuality['detail'], density: decorDensity };
     let total = 0;
-    for (const d of items) if (decorKept(d, rq.density)) total += ruinPiece(d, rq, room.biome).triangles;
+    for (const d of items) if (decorKept(d, rq.density)) {
+      const p = ruinPiece(d, rq, room.biome);
+      total += p.triangles + p.sprigTriangles + p.waterTriangles;
+    }
     if (total > R.triangles[q]) errors.push(`規則 7：${q === 'high' ? '高' : '極致'}畫質的裝飾共 ${total} 個三角形，上限 ${R.triangles[q]}`);
   }
   return errors;
+}
+
+/** 葉片（M7-12）：不在門洞與重要地點的淨空範圍內（貼地 0.15 m 以下的可以），也不靠近抓鉤點、不蓋住可跑的牆面。 */
+function sprigConflict(d: DecorItem, room: RoomModule, q: RuinQuality, keep: readonly { id: string; box: THREE.Box3 }[]): string | null {
+  const { sprigs } = ruinPiece(d, q, room.biome);
+  if (!sprigs) return null;
+  const m = decorMatrix(d);
+  const box = new THREE.Box3();
+  for (let i = 0; i < sprigs.length; i += SPRIG_STRIDE) {
+    const shape = SPRIG_SHAPES[sprigs[i]!]!;
+    const [w, h] = [sprigs[i + 9]! / 2, sprigs[i + 10]!];
+    _v.set(sprigs[i + 2]!, sprigs[i + 3]!, sprigs[i + 4]!).applyMatrix4(m);
+    const [x, y, z] = [_v.x, _v.y, _v.z];
+    // 圖集四周是空的：以 0.8 倍的大小計算。
+    const r = w * 0.8;
+    if (shape === 'tuft') box.min.set(x - r, y, z - r), box.max.set(x + r, y + h * 0.9, z + r);
+    else if (shape === 'strand') box.min.set(x - r, y - h * 0.9, z - r), box.max.set(x + r, y, z + r);
+    else if (shape === 'pad') {
+      _v.set(sprigs[i + 5]!, sprigs[i + 6]!, sprigs[i + 7]!).transformDirection(m);
+      const [a, b, c] = [r * Math.sqrt(1 - Math.min(1, _v.x * _v.x)), r * Math.sqrt(1 - Math.min(1, _v.y * _v.y)), r * Math.sqrt(1 - Math.min(1, _v.z * _v.z))];
+      box.min.set(x - a, y - b, z - c), box.max.set(x + a, y + b, z + c);
+    } else box.min.set(x - r, y - r, z - r), box.max.set(x + r, y + r, z + r);
+    for (const k of keep) if (k.box.intersectsBox(box)) return `規則 3：葉片擋到${k.id}（${f(x)}, ${f(y)}, ${f(z)}）`;
+    for (const g of room.grappleAnchors) if (box.distanceToPoint(_p.set(...g.pos)) < DECOR_RULES.grapple - 0.05) return `規則 4：葉片離抓鉤點「${g.id}」不到 ${DECOR_RULES.grapple} m`;
+    if (box.max.y - box.min.y > DECOR_RULES.ground) for (const s of room.wallRunSurfaces) if (runBox(s, 0.3).intersectsBox(box)) return `規則 2：葉片蓋住可跑的牆面（${f(x)}, ${f(y)}, ${f(z)}）`;
+  }
+  return null;
 }
 
 type RunSurface = RoomModule['wallRunSurfaces'][number];

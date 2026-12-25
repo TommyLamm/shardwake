@@ -229,7 +229,7 @@ export function threatEnvelope(elapsed: number, warn: number, active: number, re
 // 煙、塵、石塊、金屬、冰沒有「屬性」：它們是場景的東西，靠光照看見，不泛光，也不帶任何戰鬥資訊，所以不算角色色、
 // 不列入色差檢查、色盲模式也不替換。要表達屬性時，用角色色的光照在它上面，不要替物質染色（M7-06）。
 
-export const MATTER_IDS = ['soot', 'smoke', 'dust', 'steam', 'stone', 'metal', 'ice', 'glass'] as const;
+export const MATTER_IDS = ['soot', 'smoke', 'dust', 'steam', 'stone', 'metal', 'ice', 'glass', 'pollen'] as const;
 export type MatterId = (typeof MATTER_IDS)[number];
 
 /** 物質的反照率（sRGB）。 */
@@ -242,6 +242,7 @@ export const MATTER: Readonly<Record<MatterId, string>> = {
   metal: '#8b8f96',
   ice: '#bfe3ee',
   glass: '#a9bfd6',
+  pollen: '#dcc78a',
 };
 
 // ── 優先級與亮度階 ───────────────────────────────────────

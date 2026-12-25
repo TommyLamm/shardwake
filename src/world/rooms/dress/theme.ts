@@ -116,6 +116,8 @@ export interface DressStyle<K extends RoomKit = RoomKit, L extends RoomLook<K> =
   scatter(k: K, look: L, rng: Rng, place: Place, count: (per: number, mult: number) => number): void;
   /** 植被、冰柱、積雪。 */
   nature?(k: K, look: L, solids: readonly Span3[]): void;
+  /** 路標避開重要地點的淨空範圍（前三區當時沒有檢查，位置不改）。 */
+  waySafe?: boolean;
   /** 最後一步（路標之後）。 */
   after?(k: K, look: L): void;
 }
@@ -419,6 +421,8 @@ export function dressTheme<K extends RoomKit, L extends RoomLook<K> = RoomLook<K
         if (k.connectors.some((o) => o !== c && o.dir === c.dir && Math.abs(uOf(o) - q) < o.width / 2 + 2.6 && Math.abs(o.pos[1] - c.pos[1]) < 8)) continue;
         const y = c.pos[1] + 1.5;
         if (solids.some((o) => !isShell(o.p.id ?? '') && o.min[a] < q + 0.8 && o.max[a] > q - 0.8 && o.min[w] < plane + 0.5 && o.max[w] > plane - 0.5 && o.min[1] < y + 1.7 && o.max[1] > y)) continue;
+        const at: Vec3Tuple = a === 0 ? [q, y, plane] : [plane, y, q];
+        if (S.waySafe && blocked(k, at.map((v, j) => v - (j === 1 ? 0 : 0.6)), at.map((v, j) => v + (j === 1 ? 1.4 : 0.6)))) continue;
         // 構件的 +x 在這面牆是沿面座標的哪個方向 → 箭頭要指回門口。
         k.onWall('waymark', c.dir, q, y, { size: 1.1, dir: s * SIDE[c.dir] > 0 ? 180 : 0, glyph: i % 6 });
         return;

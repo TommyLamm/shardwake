@@ -581,7 +581,6 @@ function buildShared<K extends RoomKit>(biome: string, key: SharedRoomKey, th: S
   k.theme = th as unknown as RoomTheme;
   const e = SKELETONS[key](k, th as unknown as SharedTheme, th.names[key]);
   applyTheme(k, key);
-  th.dress?.(k, key);
   return k.build({ name: th.names[key][0], kind: s.kind, tags: [TAG[s.kind]], encounterBudget: spec.encounterBudget, flyHeight: spec.flyHeight, floorLevels: e.floorLevels, ...(e.spawn ? { spawn: e.spawn } : {}) });
 }
 

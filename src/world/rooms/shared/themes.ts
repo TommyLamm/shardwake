@@ -4,15 +4,16 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import type { ConnectorDir, RoomKitConfig } from '@/world/rooms/RoomFormat';
 import type { CoolantKit } from '@/world/rooms/coolantCore/kit';
 import { COOLANT_THEME, coolantKit } from '@/world/rooms/coolantCore/theme';
-import { GardenKit } from '@/world/rooms/domeGarden/kit';
+import type { GardenKit } from '@/world/rooms/domeGarden/kit';
+import { GROVE_THEME, gardenKit } from '@/world/rooms/domeGarden/theme';
 import type { ForgeKit } from '@/world/rooms/forgeWorks/kit';
 import { FORGE_THEME, forgeKit } from '@/world/rooms/forgeWorks/theme';
 import type { RoomKit } from '@/world/rooms/RoomKit';
 import { SKY_THEME, skyKit } from '@/world/rooms/skyCity/theme';
 import type { SharedRoomKey } from '@/world/rooms/shared/params';
-import { CLASSIC_THEME, type RoomTheme } from '@/world/rooms/theme';
+import type { RoomTheme } from '@/world/rooms/theme';
 
-/** 門、牆、牆頂、方柱、主角與地面見 RoomTheme（M7-09）；還沒改版的生態區展開 CLASSIC_THEME，外觀和 M6-03 相同。 */
+/** 門、牆、牆頂、方柱、主角與地面見 RoomTheme（M7-09）；四個生態區各展開自己的主題。 */
 export interface SharedTheme<K extends RoomKit = RoomKit> extends RoomTheme<K> {
   biome: string;
   make(id: string, size: Vec3Tuple, cfg?: RoomKitConfig): K;
@@ -24,8 +25,6 @@ export interface SharedTheme<K extends RoomKit = RoomKit> extends RoomTheme<K> {
   high(k: K, id: string, x: number, z: number, w: number, d: number, side: ConnectorDir, y?: number): void;
   /** 地面機關（矩形範圍；晴空市區沒有機關，放地面標線）。 */
   hazard(k: K, id: string, x0: number, z0: number, x1: number, z1: number): void;
-  /** 骨架完成後的裝飾（無碰撞）。 */
-  dress?(k: K, key: SharedRoomKey): void;
   /** 房間名稱與看板副標。 */
   names: Record<SharedRoomKey, readonly [string, string]>;
 }
@@ -132,39 +131,15 @@ const FORGE: SharedTheme<ForgeKit> = {
 };
 
 const GARDEN: SharedTheme<GardenKit> = {
-  ...CLASSIC_THEME,
+  ...GROVE_THEME,
   biome: 'domeGarden',
-  make: (id, size, cfg) => new GardenKit(id, size, cfg),
+  make: (id, size, cfg) => gardenKit(id, size, cfg),
   landmark(k, id, x, z, d, h, y = 0) {
     k.pod(id, x, z, Math.min(d, 4.4), Math.min(h, 6.5), undefined, y);
   },
   low: (k, id, x, z, axis, side, y = 0) => void k.bed(id, x - (axis === 'x' ? 1.8 : 0.8), z - (axis === 'x' ? 0.8 : 1.8), x + (axis === 'x' ? 1.8 : 0.8), z + (axis === 'x' ? 0.8 : 1.8), 0.8, side, y),
   high: (k, id, x, z, w, d, side, y = 0) => void k.shelf(id, x, z, w, d, side, y),
   hazard: (k, id, x0, z0, x1, z1) => void k.spores(id, (x0 + x1) / 2, (z0 + z1) / 2, Math.min(3.4, (Math.min(x1 - x0, z1 - z0) / 2))),
-  dress(k, key) {
-    // 玻璃拱頂（有橫樑或屋架的房間不加）、牆頂垂下的藤、牆腳的蕨叢。蕨叢長在該處最高的地面上（低於 10 m 的實心平台也算）。
-    if (key === 'mound' || key === 'split' || key === 'stacks' || key === 'theatre' || key === 'spire' || key === 'islands' || key === 'cross') k.dome(k.H * 0.62);
-    const ground = (x: number, z: number): number => {
-      let y = 0;
-      for (const p of k.P) {
-        if (p.type !== 'box' || p.flags?.noCollide || !p.size) continue;
-        const top = p.pos[1] + p.size[1] / 2;
-        if (top > y && top < 10 && Math.abs(x - p.pos[0]) < p.size[0] / 2 && Math.abs(z - p.pos[2]) < p.size[2] / 2) y = top;
-      }
-      return y;
-    };
-    const wx = k.hx - 1.5;
-    const wz = k.hz - 1.5;
-    const top = k.H - 1.6;
-    // 北牆中央留給看板。
-    for (const u of [-0.78, -0.5, 0.56, 0.82]) {
-      k.hang(u * wx, -wz, top - 7 - 3 * Math.abs(u), top, 2.4, 0.3, 7);
-      k.hang(-u * wx, wz, top - 5 - 4 * Math.abs(u), top, 2.4, 0.3, 6);
-    }
-    for (const s of [-1, 1]) for (const u of [-0.6, 0.1, 0.7]) k.hang(s * wx, u * s * wz, top - 6 - 3 * Math.abs(u), top, 0.3, 2.6, 7);
-    const spots: [number, number][] = [[-wx + 0.4, -wz + 0.4], [wx - 0.4, -wz + 0.4], [-wx + 0.4, wz - 0.4], [wx - 0.4, wz - 0.4], [-wx + 0.2, wz * 0.45], [wx - 0.2, -wz * 0.4]];
-    for (const [x, z] of spots) k.fern(x, z, 1.3, 1, ground(x, z), z < 0 ? 'gardenLeafLight' : 'gardenLeaf');
-  },
   names: {
     hangar: ['種子船塢', '檢疫中・請勿觸摸'],
     overlook: ['林冠觀景台', '前方：第二溫室'],

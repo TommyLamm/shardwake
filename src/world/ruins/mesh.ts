@@ -65,6 +65,38 @@ export interface BakedPart {
   index: Uint32Array;
 }
 
+/** 葉片的面片種類（M7-12）：clump 葉叢（三片斜面，朝法線鼓起）、tuft 直立的草與花、strand 垂掛、pad 平貼。 */
+export const SPRIG_SHAPES = ['clump', 'tuft', 'strand', 'pad', 'fall', 'foam'] as const;
+export type SprigShape = (typeof SPRIG_SHAPES)[number];
+/** 每種面片幾個三角形（fall、foam 是水，見 RuinMesh.fall）。 */
+export const SPRIG_TRIANGLES: Readonly<Record<SprigShape, number>> = { clump: 6, tuft: 4, strand: 4, pad: 2, fall: 48, foam: 2 };
+/** 一片佔幾個數字：種類、圖集格子、位置 3、法線 3（垂掛的填 0, 1, 0）、繞法線轉幾弧度、寬、長、深淺 0–1、多遠收掉（m，0 = 不收）、擺幅（m）。 */
+export const SPRIG_STRIDE = 14;
+
+export interface SprigOptions {
+  /** 繞法線轉幾弧度。 */
+  yaw?: number;
+  /** 長（預設 = 寬）。 */
+  height?: number;
+  /** 深淺（0–1）。 */
+  tint?: number;
+  /** 多遠收掉（m；0 = 不收）。 */
+  fade?: number;
+  /** 擺幅（m，尖端）。 */
+  sway?: number;
+}
+
+export interface FallOptions {
+  /** 離開石唇後往外拋多遠（m）。 */
+  out?: number;
+  /** 水量（0–1；0.5 = 一般，越小縫隙越多）。 */
+  flow?: number;
+  /** 半空散成水珠的程度（0 = 落到底才散，1 = 一半就開始散）。 */
+  scatter?: number;
+  /** 水絲從圖樣的哪裡開始（每一道不同）。 */
+  seed?: number;
+}
+
 export interface Box {
   min: [number, number, number];
   max: [number, number, number];
@@ -97,6 +129,11 @@ export class RuinMesh {
   /** 大型構件的近似方塊（環境光遮蔽用；local）。 */
   readonly solids: Box[] = [];
   triangles = 0;
+  /** 葉片（SPRIG_STRIDE 個數字一片；由 RuinDecor 實例化，不進三角形網格）。 */
+  private readonly sprigData: number[] = [];
+  private readonly waterData: number[] = [];
+  sprigTriangles = 0;
+  waterTriangles = 0;
   /** 巨像眼縫的材質槽（遠景用 bandLive，史詩天候時亮起；M7-08）。 */
   eyeSlot: RuinSlot = 'shade';
   /** 不做倒角（最低細節）。 */
@@ -184,6 +221,49 @@ export class RuinMesh {
     const { uv, edge } = o;
     this.tri(a, b, c, { ...(uv ? { uv: [uv[0], uv[1], uv[2]] as const } : {}), ...(edge ? { edge: [edge[0], edge[1], edge[2]] as const } : {}) });
     this.tri(a, c, d, { ...(uv ? { uv: [uv[0], uv[2], uv[3]] as const } : {}), ...(edge ? { edge: [edge[0], edge[2], edge[3]] as const } : {}) });
+  }
+
+  /** 一片葉（M7-12）：cell = 圖集格子（foliagePattern.ts 的 LEAF_CELLS）。 */
+  sprig(shape: SprigShape, cell: number, at: V3, up: V3, width: number, o: SprigOptions = {}): void {
+    const p = this.warp ? this.warp(at) : at;
+    const n = norm(up);
+    this.sprigData.push(SPRIG_SHAPES.indexOf(shape), cell, p[0], p[1], p[2], n[0], n[1], n[2], o.yaw ?? 0, width, o.height ?? width, o.tint ?? 0.5, o.fade ?? 0, o.sway ?? 0.05);
+    this.sprigTriangles += SPRIG_TRIANGLES[shape];
+  }
+
+  /** 一道落下的水：at = 上緣中央，往 out 方向拋出、往下 length。和葉片用同一種實例資料，但低畫質也畫（分開收集）。 */
+  fall(at: V3, dir: V3, width: number, length: number, o: FallOptions = {}): void {
+    const n = norm([dir[0], 0, dir[2]]);
+    this.waterData.push(SPRIG_SHAPES.indexOf('fall'), o.seed ?? 0, at[0], at[1], at[2], n[0], 0, n[2], o.out ?? 0.2, width, length, o.flow ?? 0.5, o.scatter ?? 0, 0.05);
+    this.waterTriangles += SPRIG_TRIANGLES.fall;
+  }
+
+  /** 水落下的地方：一灘濕地（橢圓，寬 × 深，m），中間是翻騰的白沫（froth 0–1）。 */
+  foam(at: V3, width: number, depth: number, o: { froth?: number; seed?: number; /** 地面往 +x 升高的斜率（坡道）。 */ slope?: number } = {}): void {
+    const n = norm([-(o.slope ?? 0), 1, 0]);
+    this.waterData.push(SPRIG_SHAPES.indexOf('foam'), o.seed ?? 0, at[0], at[1], at[2], n[0], n[1], n[2], 0, width, depth, o.froth ?? 0.5, 0, 0);
+    this.waterTriangles += SPRIG_TRIANGLES.foam;
+  }
+
+  /** 水的資料；沒有水時為 null。 */
+  bakeWater(mirror = false): Float32Array | null {
+    return this.bakeCards(this.waterData, mirror);
+  }
+
+  /** 葉片的資料；沒有葉片時為 null。 */
+  bakeSprigs(mirror = false): Float32Array | null {
+    return this.bakeCards(this.sprigData, mirror);
+  }
+
+  private bakeCards(data: readonly number[], mirror: boolean): Float32Array | null {
+    if (data.length === 0) return null;
+    const out = new Float32Array(data);
+    if (mirror) for (let i = 0; i < out.length; i += SPRIG_STRIDE) {
+      out[i + 2] = -out[i + 2]!;
+      out[i + 5] = -out[i + 5]!;
+      if (SPRIG_SHAPES[out[i]!] !== 'fall') out[i + 8] = -out[i + 8]!;
+    }
+    return out;
   }
 
   /** 登記一個遮蔽用的方塊（體積 ≤ 1 m³ 的不計）。 */

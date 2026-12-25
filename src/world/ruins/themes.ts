@@ -14,6 +14,10 @@ export interface RuinTheme {
   slots: Readonly<Record<RuinSlot, LevelMaterialId>>;
   /** 遠景（DecorItem.far）改用的材質：深一階，隔著薄霧才有明暗，不會糊成一片白；全部併成一個材質 = 一個 draw call。 */
   far?: Readonly<Partial<Record<RuinSlot, LevelMaterialId>>>;
+  /** 葉片的材質（M7-12）；省略 = 這一區沒有葉片。 */
+  foliage?: LevelMaterialId;
+  /** 落下的水與水花的材質（M7-12）；省略 = 不畫。 */
+  falls?: LevelMaterialId;
   /** 中、低畫質再併掉哪些槽（M7-11：每間房少幾個 draw call；共用的合併見 RuinDecor 的 MERGE_*）。 */
   merge?: Readonly<Record<'medium' | 'low', Readonly<Partial<Record<RuinSlot, RuinSlot>>>>>;
 }
@@ -40,7 +44,7 @@ export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
   skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' }, far: { stone: 'ruinFarSky', core: 'ruinFarSky', shade: 'ruinFarSky', steel: 'ruinFarSky', plate: 'ruinFarSky', brass: 'ruinFarSky', band: 'ruinFarSky' } },
   coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost', procession: 'tombProcession', inlay: 'tombInlay', ice: 'tombIce', molten: 'tombGlow', slag: 'tombDeep' } },
   forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale', steel: 'altarRail', procession: 'altarProcession', inlay: 'altarInlay', snow: 'altarAsh', ice: 'altarRust', slag: 'altarSlag' }, merge: { medium: { ice: 'steel', slag: 'steel', inlay: 'steel' }, low: { ice: 'steel', slag: 'steel', inlay: 'steel', brass: 'steel', snow: 'stone', motif: 'stone' } } },
-  domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot' } },
+  domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot', steel: 'groveRail', bark: 'groveBark', leaf: 'groveLeaf', leafLight: 'groveLeafLight', bloom: 'groveBloom', snow: 'groveMoss', molten: 'groveGlow', ice: 'grovePool' }, foliage: 'groveFoliage', falls: 'groveFall', merge: { medium: { bark: 'bark', inlay: 'core', slag: 'shade' }, low: { bark: 'bark', inlay: 'stone', slag: 'steel', brass: 'steel', snow: 'leaf', core: 'stone', motif: 'stone', procession: 'stone' } } },
 };
 
 /** 不認得的生態區用市區的主題。 */

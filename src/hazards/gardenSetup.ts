@@ -8,7 +8,7 @@ import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game } from '@/core/Game';
 import type { DebugPanel } from '@/debug/DebugPanel';
 import type { GardenHazardSource } from '@/hazards/gardenHazards';
-import { GardenHazardVisuals, SPORE_VISUAL_PANEL } from '@/hazards/GardenHazardVisuals';
+import { BUD_CONFIG, BUD_PANEL, GardenHazardVisuals, SPORE_VISUAL_PANEL } from '@/hazards/GardenHazardVisuals';
 import { MOVER_PANEL, MoverSystem } from '@/hazards/MoverSystem';
 import { SPORE_PANEL, SporeSystem, type SporePlayer } from '@/hazards/SporeSystem';
 import { VINE_PANEL, VineSystem, type VinePlayer } from '@/hazards/VineSystem';
@@ -27,6 +27,9 @@ export interface GardenHazardOptions {
   material: (id: string, owner: string) => THREE.Material;
   telegraphHooks: TelegraphHook[];
   play: (id: string, at: Readonly<Vec3Like>) => void;
+  /** 特效配方（彈射時的花粉；M7-12）。 */
+  effect?: (id: string, at: Readonly<Vec3Like>, radius: number) => void;
+  uvTileMeters?: number;
 }
 
 export interface GardenHazards {
@@ -38,7 +41,16 @@ export interface GardenHazards {
 
 export function setupGardenHazards(o: GardenHazardOptions): GardenHazards {
   const movers = new MoverSystem(o.physics);
-  const vines = new VineSystem({ getPlayer: () => (o.player.enabled ? o.player : null), onLaunch: (at) => o.play('hazard.vineLaunch', at) });
+  const vines: VineSystem = new VineSystem({
+    getPlayer: () => (o.player.enabled ? o.player : null),
+    onLaunch: (at) => {
+      o.play('hazard.vineLaunch', at);
+      const pad = vines.last;
+      if (!pad) return;
+      visuals.launch(pad.id);
+      o.effect?.('hazard.vine.pollen', { x: pad.pos[0], y: pad.pos[1], z: pad.pos[2] }, pad.radius);
+    },
+  });
   const port = { feet: o.player.position as Vec3Like, radius: 0.35, height: 1.8, target: o.health as Damageable | null };
   const spores = new SporeSystem({
     bus: o.bus,
@@ -50,7 +62,7 @@ export function setupGardenHazards(o: GardenHazardOptions): GardenHazards {
     },
     onStage: (stage, at) => o.play(stage === 'enter' ? 'hazard.sporeEnter' : 'hazard.sporeFull', at),
   });
-  const visuals = new GardenHazardVisuals(o.scene, o.material);
+  const visuals = new GardenHazardVisuals(o.scene, o.material, undefined, o.uvTileMeters);
   const clear = (): void => {
     o.player.groundCarrier = null;
     vines.setVines([]);
@@ -67,7 +79,7 @@ export function setupGardenHazards(o: GardenHazardOptions): GardenHazards {
       movers.setMovers(d.movers);
       o.player.groundCarrier = movers.carrier;
     }
-    visuals.rebuild(d.id ?? '', spores.clouds, movers.movers);
+    visuals.rebuild(d.id ?? '', spores.clouds, movers.movers, d.vines ?? []);
   };
   o.bus.on('level:loaded', sync);
   o.bus.on('level:unloaded', clear);
@@ -78,9 +90,10 @@ export function setupGardenHazards(o: GardenHazardOptions): GardenHazards {
   o.game.addSystem(vines);
   o.game.addSystem(spores);
   let clock = 0;
-  o.game.addSystem({ name: 'garden-visuals', order: SystemOrder.world + 7, update: (dt, frame) => visuals.update(frame.alpha, (clock += dt)) });
+  o.game.addSystem({ name: 'garden-visuals', order: SystemOrder.world + 7, update: (dt, frame) => visuals.update(frame.alpha, (clock += dt), dt, o.player.enabled ? o.player.position : null) });
   o.telegraphHooks.push((tg, time) => spores.telegraph(tg, time));
   o.panel.bindConfig('穹頂花園/彈射藤蔓', vines.config, VINE_PANEL, { expanded: false });
+  o.panel.bindConfig('穹頂花園/花苞外觀', BUD_CONFIG, BUD_PANEL, { expanded: false });
   o.panel.bindConfig('穹頂花園/孢子霧', spores.config, SPORE_PANEL, { expanded: false });
   o.panel.bindConfig('穹頂花園/孢子霧外觀', visuals.config, SPORE_VISUAL_PANEL, { expanded: false });
   o.panel.bindConfig('穹頂花園/移動平台', movers.config, MOVER_PANEL, { expanded: false });

@@ -177,7 +177,7 @@ describe('RoomKit 與拼裝', () => {
     if (id === 'city-plaza') expect(hidden).toBeGreaterThan(8);
   }, 20000);
 
-  it('任務資料：有裝飾的房間帶著編號（一間一批）；裝飾不伸進別的房間；沒有裝飾的生態區欄位不存在', () => {
+  it('任務資料：有裝飾的房間帶著編號（一間一批）；裝飾不伸進別的房間；四個生態區都有', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const { data, layout } = generateMission(seed, { backdrop: false, biome: 'skyCity' });
       const rooms = layout.rooms;
@@ -188,7 +188,9 @@ describe('RoomKit 與拼裝', () => {
       // M7-09：晴空市區的 29 間都有裝飾。
       for (const r of rooms) expect(data.decor!.filter((d) => d.room === r.index).length, `${seed}：${r.moduleId}`).toBeGreaterThan(20);
     }
-    expect(generateMission(7, { backdrop: false, biome: 'domeGarden' }).data.decor).toBeUndefined();
+    // M7-12：花園是最後一區，四個生態區現在都有。
+    const garden = generateMission(7, { backdrop: false, biome: 'domeGarden' });
+    for (const r of garden.layout.rooms) expect(garden.data.decor!.filter((d) => d.room === r.index).length, r.moduleId).toBeGreaterThan(20);
   }, 30000);
 
   it('遠景神像：正北、對準天穹廣場，標記 far，不影響玩法雜湊', () => {

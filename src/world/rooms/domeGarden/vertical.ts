@@ -1,13 +1,13 @@
 // 穹頂花園（M5-04c）：垂直井 ×2（入口在地面、出口高 18 m）。主線是坡道；藤蔓與移動平台是捷徑，掉下去都落在下層的地板。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
-import { SIGN } from '@/world/rooms/RoomKit';
-import { GardenKit } from '@/world/rooms/domeGarden/kit';
 import { GARDEN_PARAMS } from '@/world/rooms/domeGarden/params';
+import { gardenKit } from '@/world/rooms/domeGarden/theme';
+import { applyTheme } from '@/world/rooms/theme';
 
 /** 垂直井「螺旋花梯」：沿四面牆螺旋上升的坡道，南門地面進、西門 18 m 出；中央 12 m 的樹樁頂可以用藤蔓抄近路。 */
 export function domeSpiral(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-spiral'];
-  const k = new GardenKit('dome-spiral', p.size, cfg);
+  const k = gardenKit('dome-spiral', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('w', 'W', 5, 18);
   k.shell();
@@ -29,7 +29,7 @@ export function domeSpiral(cfg?: RoomKitConfig): RoomModule {
   k.cyl('stump', 'gardenBark', 0, 0, 5, 0, 11.6, undefined, 24);
   k.cyl('stump-crown', 'cityTrim', 0, 0, 5.4, 11.6, 12, undefined, 24);
   k.cyl(null, 'trimBrass', 0, 0, 5.46, 11.7, 11.8, { noCollide: true }, 24);
-  k.fern(-1.4, 1.5, 0.9, 0.9, 12);
+  k.fern(-1.4, 1.5, 0.9, 12);
   k.vine('stump', [5, 0, 5.5], [0.4, 12, -0.4], 1.6);
   k.grapple('high', 0, 25, 0, k.H - 0.2);
   k.grapple('nw', -6, 14, -6, k.H - 0.2);
@@ -41,20 +41,19 @@ export function domeSpiral(cfg?: RoomKitConfig): RoomModule {
   k.hang(-9.5, -7, 1.8, 3.8, 1.4, 3, 6);
   k.hang(9.5, -7, 6.4, 8.3, 1.4, 2, 6);
   k.hang(9.5, 7, 10.9, 12.8, 1.4, 3, 6);
-  k.fern(-9.8, -9.8, 0.9, 0.8, 4.5).fern(9.8, -9.8, 0.9, 0.8, 9).fern(9.8, 9.8, 0.9, 0.8, 13.5).fern(-6, 9.9, 0.8, 0.7, 0);
+  k.fern(-9.8, -9.8, 0.9, 4.5).fern(9.8, -9.8, 0.9, 9).fern(9.8, 9.8, 0.9, 13.5).fern(-6, 9.9, 0.8);
   k.spawn('ground', 2.6, -6).spawn('ground', -5.2, 4).spawn('ledge', -9.5, -7, 4.5).spawn('ledge', 9.5, -7, 9);
   k.spawn('ledge', 9.5, 7, 13.5).spawn('top', -9.5, 9.5, 18);
   k.loot('cache-stump', 'cache', [0, 12, 1.4]);
-  k.sign('螺旋花梯', '↑ 上層溫室 18 m', [0, 4, 10.6], 180, 1.1, SIGN.main);
-  k.sign('攀緣植物區', undefined, [10.85, 21, 0], -90, 1.6, SIGN.plain);
   k.zone('top', '頂層出口', [-11, 18, 2], [-4, 22, 11], { pos: [-9.5, 18, 9.5], yaw: 90 });
+  applyTheme(k, 'spiral');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 4.5, 9, 12, 13.5, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 垂直井「垂直農場」：兩側牆的折返坡道，南門地面進、北門 18 m 出；中央的水耕塔可以跑牆，旁邊的升降平台接 6 m 與 12 m 兩層。 */
 export function domeFarm(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-farm'];
-  const k = new GardenKit('dome-farm', p.size, cfg);
+  const k = gardenKit('dome-farm', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0, 18);
   k.shell();
@@ -79,13 +78,11 @@ export function domeFarm(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-2', 3, -9, 1, 2.4, 1.1, 'W', 6);
   k.hang(0, -5.9, 3.2, 5.3, 8, 0.1, 9);
   k.hang(0, 7.9, 9.2, 11.3, 8, 0.1, 9);
-  k.fern(-8, -12, 0.9, 0.8, 6).fern(8, 12, 0.8, 0.8, 12).fern(-8, 12, 0.8, 0.8, 0).fern(8, -12, 0.8, 0.8, 18);
+  k.fern(-8, -12, 0.9, 6).fern(8, 12, 0.8, 12).fern(-8, 12, 0.8).fern(8, -12, 0.8, 18);
   k.spawn('ground', 4, 8.5).spawn('ground', -4.5, -3.5).spawn('ledge', 6, -9, 6).spawn('ledge', -5, -9, 6);
   k.spawn('ledge', -2, 10.5, 12).spawn('top', 6, -9, 18);
   k.loot('cache-ledge', 'cache', [-6, 12, 11]);
-  k.sign('垂直農場', '水耕塔・六層', [0, 9, 12.6], 180, 1.1, SIGN.main);
-  k.sign('本週收成 2.4 t', undefined, [0, 27, -12.6], 0, 1.4, SIGN.plain);
-  k.sign('↑ 頂層 18 m', undefined, [8.85, 9, 4], -90, 0.8, SIGN.warn);
   k.zone('top', '頂層出口', [-4, 18, -13], [9, 22, -6], { pos: [0, 18, -8], yaw: 0 });
+  applyTheme(k, 'farm');
   return k.build({ name: p.name, kind: 'shaft', tags: ['vertical'], floorLevels: [0, 6, 12, 18], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }

@@ -10,7 +10,8 @@ import type { LevelVisuals } from '@/world/Greybox';
 import { degToRad, type DecorItem, type LevelData, type LightGap, type Vec3Tuple } from '@/world/LevelData';
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { ruinDef, ruinGaps, ruinPiece, type RuinQuality } from '@/world/ruins/catalog';
-import type { BakedPart, Box, RuinSlot } from '@/world/ruins/mesh';
+import { foliageMeshes } from '@/world/Foliage';
+import { SPRIG_STRIDE, type BakedPart, type Box, type RuinSlot } from '@/world/ruins/mesh';
 import { ARMILLARY_RINGS } from '@/world/ruins/sanctum';
 import { ruinTheme } from '@/world/ruins/themes';
 
@@ -139,6 +140,9 @@ export interface RuinDecorStats {
   meshes: number;
   instanced: number;
   chunks: number;
+  /** 葉片數與它們的三角形（M7-12；已含在 triangles）。 */
+  sprigs: number;
+  sprigTriangles: number;
   ms: number;
 }
 
@@ -151,7 +155,7 @@ interface Batch {
 
 export class RuinDecor {
   readonly root = new THREE.Group();
-  stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
+  stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, sprigs: 0, sprigTriangles: 0, ms: 0 };
   private readonly geometries: THREE.BufferGeometry[] = [];
   /** 會轉的環（渾天儀的內環；M7-09）。 */
   private readonly spins: { group: THREE.Group; rate: number }[] = [];
@@ -173,7 +177,7 @@ export class RuinDecor {
     this.clear();
     const { chunk, instanceMin } = RUIN_DECOR_CONFIG;
     const chunks = new Map<string, DecorItem[]>();
-    const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, ms: 0 };
+    const stats: RuinDecorStats = { items: 0, triangles: 0, meshes: 0, instanced: 0, chunks: 0, sprigs: 0, sprigTriangles: 0, ms: 0 };
     for (const d of this.data.decor ?? []) {
       if (!decorKept(d, RUIN_QUALITY.density)) continue;
       // 遠景的主角由 world/vista 畫（M7-08）；這裡只留標記。
@@ -191,6 +195,7 @@ export class RuinDecor {
         (byPiece.get(key) ?? byPiece.set(key, []).get(key)!).push(d);
       }
       const merge = new Map<string, Batch[]>();
+      const leaves = new Map<LevelMaterialId, { sprigs: Float32Array; matrix: THREE.Matrix4 }[]>();
       for (const list of byPiece.values()) {
         const first = list[0]!;
         const piece = ruinPiece(first, RUIN_QUALITY, this.data.biome);
@@ -198,7 +203,17 @@ export class RuinDecor {
         const merged: Partial<Record<RuinSlot, RuinSlot>> = RUIN_QUALITY.detail === 0 ? { ...MERGE_LOW, ...theme.merge?.low } : RUIN_QUALITY.density < 1 ? { ...MERGE_MEDIUM, ...theme.merge?.medium } : {};
         const slots = first.far && theme.far ? { ...theme.slots, ...theme.far } : theme.slots;
         const sway = first.far ? 0 : (ruinDef(first.kind).sway ?? 0);
-        stats.triangles += piece.triangles * list.length;
+        stats.triangles += (piece.triangles + piece.sprigTriangles + piece.waterTriangles) * list.length;
+        if (piece.sprigs && theme.foliage) {
+          const all = leaves.get(theme.foliage) ?? leaves.set(theme.foliage, []).get(theme.foliage)!;
+          for (const d of list) all.push({ sprigs: piece.sprigs, matrix: decorMatrix(d) });
+          stats.sprigs += (piece.sprigs.length / SPRIG_STRIDE) * list.length;
+          stats.sprigTriangles += piece.sprigTriangles * list.length;
+        }
+        if (piece.water && theme.falls) {
+          const all = leaves.get(theme.falls) ?? leaves.set(theme.falls, []).get(theme.falls)!;
+          for (const d of list) all.push({ sprigs: piece.water, matrix: decorMatrix(d) });
+        }
         for (const part of piece.parts) {
           const id = slots[merged[part.slot] ?? part.slot];
           // 發光的燈不受光、面數少，一律合併（不必多一個實例化的著色器程式）。
@@ -214,6 +229,13 @@ export class RuinDecor {
             for (const d of list) batch.push({ part, matrix: decorMatrix(d), sway });
           }
         }
+      }
+      for (const [id, list] of leaves) for (const mesh of foliageMeshes(list, this.visuals.material(id, this.data.id))) {
+        this.geometries.push(mesh.geometry);
+        this.add(mesh, id, name);
+        // 葉片最後畫：前面的石頭與樹幹先寫好深度，丟像素的面少算一點。
+        mesh.renderOrder = 0;
+        stats.instanced++;
       }
       for (const [id, batch] of merge) this.add(new THREE.Mesh(this.geometry(batch), this.visuals.material(id, this.data.id)), id, name);
     }
@@ -427,7 +449,7 @@ const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate:
 const THIN = new Set(['gardenBark', 'gardenBloom']);
 
 /** 中畫質只有石材、裝甲板與葉片投影：細鋼筋與黃銅線的影子只有幾個像素，卻各多一次繪製。 */
-const CASTERS = /^(ruinStone|ruinCore|ruinPlate|gardenLeaf)/;
+const CASTERS = /^(ruinStone|ruinCore|ruinPlate|gardenLeaf|groveBark)/;
 
 const IDENTITY = new THREE.Matrix4();
 

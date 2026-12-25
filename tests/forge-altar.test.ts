@@ -153,7 +153,7 @@ describe('熱光體積', () => {
     for (let i = 0; i < 27; i++) for (let k = 1; k < 4; k++) expect(data[i * 4 + k]).toBeGreaterThanOrEqual(1);
   });
 
-  it('熔爐工區每塊熔融都是光源；最大的房間體積 ≤ 2 MiB；冷卻核心用同一個機制照出冰的內光，其他區沒有', () => {
+  it('熔爐工區每塊熔融都是光源；最大的房間體積 ≤ 2 MiB；冷卻核心與穹頂花園用同一個機制照出冰與樹心的內光，晴空市區沒有', () => {
     for (const r of rooms) {
       const s = heatSources({ biome: 'forgeWorks', moltenZones: r.moltenZones ?? [] }, decorGlows({ decor: r.decor!, biome: 'forgeWorks' }));
       expect(s.length, r.id).toBeGreaterThanOrEqual((r.moltenZones ?? []).length);
@@ -164,7 +164,7 @@ describe('熱光體積', () => {
     const cool = buildBiomeRoom('cool-basin');
     expect(heatSources({ biome: 'coolantCore' }, decorGlows({ decor: cool.decor!, biome: 'coolantCore' })).length).toBeGreaterThan(0);
     expect(heatSources({ biome: 'skyCity', moltenZones: rooms[0]!.moltenZones! }, [])).toEqual([]);
-    expect(Object.keys(HEAT_LOOKS).sort()).toEqual(['coolantCore', 'forgeWorks']);
+    expect(Object.keys(HEAT_LOOKS).sort()).toEqual(['coolantCore', 'domeGarden', 'forgeWorks']);
   });
 });
 

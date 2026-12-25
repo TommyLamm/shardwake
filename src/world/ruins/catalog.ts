@@ -9,6 +9,9 @@ import { COLUMNS } from '@/world/ruins/columns';
 import { CROWNS } from '@/world/ruins/crowns';
 import { CRYPT } from '@/world/ruins/crypt';
 import { FORGE } from '@/world/ruins/forge';
+import { FLORA } from '@/world/ruins/flora';
+import { GROVE } from '@/world/ruins/grove';
+import { GROVE_HEROES } from '@/world/ruins/groveHeroes';
 import { GROUND } from '@/world/ruins/ground';
 import type { RuinContext, RuinDef, RuinParams } from '@/world/ruins/kit';
 import { LATTICE } from '@/world/ruins/lattice';
@@ -23,7 +26,7 @@ import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...FLORA, ...GROVE, ...GROVE_HEROES, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 
@@ -54,7 +57,14 @@ export interface RuinPiece {
   key: string;
   kind: string;
   parts: BakedPart[];
+  /** 網格的三角形數（不含葉片）。 */
   triangles: number;
+  /** 葉片（M7-12）：資料與三角形數。 */
+  sprigs: Float32Array | null;
+  sprigTriangles: number;
+  /** 落下的水與水花（M7-12；低畫質也畫）。 */
+  water: Float32Array | null;
+  waterTriangles: number;
   solids: readonly Box[];
 }
 
@@ -82,7 +92,7 @@ export function buildRuin(d: PieceSource, q: RuinQuality, biome?: string): RuinP
   const c: RuinContext = { rng: new Rng(hashSeed(`${d.kind}:${seed}`)), seed, biome: theme.id, warden: theme.warden, detail: q.detail, density: q.density, mirror: d.mirror === true, ...(q.part ? { part: q.part } : {}) };
   def.build(m, ruinParams(d.kind, d.params), c);
   const flip = (b: Box): Box => ({ min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] });
-  return { key: pieceKey(d, q, biome), kind: d.kind, parts: m.bake(d.mirror === true), triangles: m.triangles, solids: d.mirror ? m.solids.map(flip) : m.solids };
+  return { key: pieceKey(d, q, biome), kind: d.kind, parts: m.bake(d.mirror === true), triangles: m.triangles, sprigs: m.bakeSprigs(d.mirror === true), water: m.bakeWater(d.mirror === true), waterTriangles: m.waterTriangles, sprigTriangles: m.sprigTriangles, solids: d.mirror ? m.solids.map(flip) : m.solids };
 }
 
 /** 構件座標的範圍（含鏡像；不建網格）。 */

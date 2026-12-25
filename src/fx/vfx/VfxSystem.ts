@@ -212,7 +212,7 @@ export class VfxSystem implements GameSystem {
     this.scene.name = 'vfx';
     this.table = new Float32Array(HANDLE_TEXELS * VFX_HANDLES * 4);
     this.tableTexture = floatTexture(this.table, HANDLE_TEXELS, VFX_HANDLES, 'vfx:handles');
-    for (let i = 0; i < 20; i++) this.palette.push(new THREE.Vector3(1, 1, 1));
+    for (let i = 0; i < COLOR_ROLE_IDS.length + 1 + MATTER_IDS.length; i++) this.palette.push(new THREE.Vector3(1, 1, 1));
     const rows = Math.ceil((VFX_CAPACITY.ribbon.back + VFX_CAPACITY.ribbon.front) * capacityScale('ribbon'));
     this.paths = new Float32Array(PATH_W * rows);
     this.pathTexture = floatTexture(this.paths, RIBBON_SEGMENTS + 1, rows, 'vfx:paths');

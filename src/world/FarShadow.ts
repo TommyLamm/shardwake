@@ -50,6 +50,37 @@ export function cloudPixels(size = CLOUD_SIZE, seed = 7): Uint8Array {
   return out;
 }
 
+/** 葉影的遮罩（M7-12，可拼接，0–255；255 = 葉子擋住）：大小不一的橢圓疊成一片，中間漏下圓圓的光斑。純函式。 */
+export function dapplePixels(size = CLOUD_SIZE, seed = 5): Uint8Array {
+  const out = new Uint8Array(size * size).fill(235);
+  let s = seed;
+  const r = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 150; i++) {
+    const [cx, cy, a] = [r() * size, r() * size, r() * Math.PI];
+    const rx = size * (0.018 + 0.05 * r() * r() + (i % 9 === 0 ? 0.05 : 0));
+    const ry = rx * (0.55 + 0.45 * r());
+    const R = Math.ceil(Math.max(rx, ry)) + 1;
+    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+      const [u, v] = [(x * Math.cos(a) + y * Math.sin(a)) / rx, (y * Math.cos(a) - x * Math.sin(a)) / ry];
+      const k = Math.min(1, Math.max(0, (1.15 - Math.hypot(u, v)) / 0.4));
+      const o = ((Math.floor(cy + y) % size) + size) % size * size + (((Math.floor(cx + x) % size) + size) % size);
+      out[o] = Math.min(out[o]!, Math.round(235 * (1 - k)));
+    }
+  }
+  return out;
+}
+
+/** 雲影貼圖的像素：R = 雲、G = 葉影。 */
+function shadePixels(): Uint8Array {
+  const [cloud, leaf] = [cloudPixels(), dapplePixels()];
+  const out = new Uint8Array(cloud.length * 2);
+  for (let i = 0; i < cloud.length; i++) {
+    out[i * 2] = cloud[i]!;
+    out[i * 2 + 1] = leaf[i]!;
+  }
+  return out;
+}
+
 const _m = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
@@ -120,7 +151,7 @@ export class FarShadow {
     this.material = new THREE.MeshBasicMaterial({ name: 'farShadow:depth', side: THREE.BackSide, fog: false });
     this.scene.name = 'farShadow:scene';
     this.scene.matrixWorldAutoUpdate = false;
-    this.cloud = new THREE.DataTexture(cloudPixels(), CLOUD_SIZE, CLOUD_SIZE, THREE.RedFormat);
+    this.cloud = new THREE.DataTexture(shadePixels(), CLOUD_SIZE, CLOUD_SIZE, THREE.RGFormat);
     this.cloud.name = 'farShadow:cloud';
     this.cloud.wrapS = this.cloud.wrapT = THREE.RepeatWrapping;
     this.cloud.minFilter = THREE.LinearMipmapLinearFilter;

@@ -16,6 +16,7 @@ import type {
   ConcretePattern,
   DetailPattern,
   FacadePattern,
+  FoliagePattern,
   GunPattern,
   HazardPattern,
   PatternSpec,
@@ -54,6 +55,10 @@ export interface LevelMaterialDef extends Partial<SurfaceFinish> {
   opacity?: number;
   /** 水面（glass）：極致畫質有即時反射（M7-03）。 */
   water?: boolean;
+  /** 葉片（M7-12）：實例化的面片，依圖集的覆蓋率丟掉像素，兩面都畫。 */
+  cutout?: boolean;
+  /** 落下的水（M7-12）：和葉片共用著色器程式的實例化面片，水絲往下捲、邊緣散開（一定也要 cutout）。 */
+  falls?: boolean;
   /** 陰影（預設：standard 投射與接收；glow 都不；glass 只接收）。 */
   castShadow?: boolean;
   receiveShadow?: boolean;
@@ -331,8 +336,6 @@ const moltenSheet: ConcretePattern = {
   seed: 163,
 };
 
-/** 穹頂花園（M5-04c）的石灰岩牆：大塊石材、苔痕。 */
-const gardenPanel: SlabPattern = { ...SLAB_BASE, rows: 5, minW: 1.8, maxW: 4.6, base: 0.79, variation: 0.06, tint: 0xc6c6a8, tintAmount: 0.5, jointDark: 0.45, crack: 0.1, chips: 0.6, streak: 0.7, stain: 0.45, relief: 0.35, seed: 149 };
 
 /** 穹頂花園的步道：不規則石板、寬縫。 */
 const gardenPaver: SlabPattern = { ...SLAB_BASE, rows: 8, minW: 0.9, maxW: 2.6, jointWidth: 0.045, bevel: 0.05, base: 0.74, variation: 0.08, tint: 0xc2c2a4, tintAmount: 0.45, jointDark: 0.45, crack: 0.15, chips: 0.8, stain: 0.5, relief: 0.4, seed: 151 };
@@ -340,6 +343,9 @@ const gardenPaver: SlabPattern = { ...SLAB_BASE, rows: 8, minW: 0.9, maxW: 2.6, 
 /** 葉面：沒有接縫與發光線，明暗斑駁、細葉脈（葉、草地、樹皮共用，靠底色區分）。 */
 /** 柔軟的東西（積雪、布幔，M7-04）：只有細微起伏，沒有裂紋與孔洞。 */
 const softSheet: ConcretePattern = { ...mineralSheet, base: 0.86, variation: 0.1, noise: 0.05, pores: 0, crack: 0, bump: 1, roughPanel: 0.95, half: true, seed: 211 };
+
+/** 整面都會發光的（樹心、種子燈、落下的水，M7-12）：發光遮罩全開，亮度由材質的 emissiveIntensity 決定。 */
+const glowSheet: ConcretePattern = { ...softSheet, glowWidth: 99, glowAlbedo: 1, seed: 213 };
 
 const leafField: ConcretePattern = {
   ...mineralSheet,
@@ -356,6 +362,13 @@ const leafField: ConcretePattern = {
   roughSeam: 1,
   seed: 157,
 };
+
+/** 葉片圖集（M7-12）：聖林全部的葉、草、花、垂藤共用這一張。 */
+const foliageAtlas: FoliagePattern = { kind: 'foliage', tile: 5, seed: 12, base: 0.56, variation: 0.24 };
+/** 鋪滿葉子的表面（樹冠的核心、苔堆）。 */
+/** 落下的水（M7-12）：直向的水絲與水珠；顏色與疏密由著色器決定。 */
+const waterVeil: FoliagePattern = { kind: 'foliage', tile: 1.6, seed: 77, water: true, base: 0.8, variation: 0.2 };
+const leafMat: FoliagePattern = { kind: 'foliage', tile: 3, seed: 21, mat: true, base: 0.56, variation: 0.2 };
 
 /** 浮雕（M7-04）：遺跡構件的雕刻紋樣，邊長是環境貼圖的一半；深度寫在材質的 relief（極致的視差）。 */
 const RELIEF_BASE: ReliefPattern = {
@@ -385,6 +398,8 @@ const reliefProcession: ReliefPattern = { ...RELIEF_BASE, motif: 'procession', t
 const reliefOrbit: ReliefPattern = { ...RELIEF_BASE, motif: 'orbit', tile: 8, depth: 0.04, wear: 0.3, seed: 239 };
 const reliefFrost: ReliefPattern = { ...RELIEF_BASE, motif: 'frost', warden: 'sleeper', depth: 0.09, tint: 0xb4cbd8, wear: 0.25, dirt: 0.35, seed: 241 };
 const reliefScale: ReliefPattern = { ...RELIEF_BASE, motif: 'scale', warden: 'smith', tile: 5, depth: 0.1, tint: 0xc4a284, wear: 0.2, rough: 0.75, seed: 251 };
+/** 樹皮（M7-12）。 */
+const reliefBark: ReliefPattern = { ...RELIEF_BASE, motif: 'bark', warden: 'grower', tile: 3, depth: 0.09, tint: 0xb09a7c, tintAmount: 0.5, wear: 0.15, dirt: 0.4, seed: 263 };
 const reliefRoot: ReliefPattern = { ...RELIEF_BASE, motif: 'root', warden: 'grower', depth: 0.14, tint: 0xb8b48c, wear: 0.25, seed: 257 };
 
 /** 程序貼圖規格表（可在調參面板改數值後重建）。 */
@@ -409,10 +424,13 @@ export const PATTERNS = {
   forgePanel,
   forgeFloor,
   moltenSheet,
-  gardenPanel,
   gardenPaver,
   leafField,
+  foliageAtlas,
+  waterVeil,
+  leafMat,
   softSheet,
+  glowSheet,
   reliefBandRing,
   reliefBandSleep,
   reliefBandSmith,
@@ -422,6 +440,7 @@ export const PATTERNS = {
   reliefFrost,
   reliefScale,
   reliefRoot,
+  reliefBark,
 } satisfies Record<string, PatternSpec>;
 
 /** 細節層（M4-01）：每 1 m 重複，所有環境材質共用一張（細節法線、粗糙度變化、細刮痕）。 */
@@ -527,6 +546,8 @@ export type PatternId = keyof typeof PATTERNS;
 
 /** 熔爐工區的積灰（SurfaceFinish.frostColor）。 */
 const ASH = 0xcac3ba;
+/** 聖林的苔（SurfaceFinish.growthColor）：偏灰偏黃，和腐蝕的亮黃綠分得開；刻意淺，牆腳是敵人的背景。 */
+const MOSS = 0x747d56;
 
 /** 訓練場與之後關卡共用的材質表。 */
 export const LEVEL_MATERIALS = {
@@ -773,7 +794,7 @@ export const LEVEL_MATERIALS = {
     color: 0xccc6b4,
     surface: 'metal',
     wallRunnable: true,
-    pattern: 'gardenPanel',
+    pattern: 'stationPanel',
     roughness: 0.8,
     metalness: 0.02,
     wear: 0.05,
@@ -784,7 +805,7 @@ export const LEVEL_MATERIALS = {
     variationMeters: 10,
   },
   gardenHall: { label: '砂岩牆', color: 0xc2b496, surface: 'metal', wallRunnable: true, pattern: 'concreteSlab', roughness: 0.92, metalness: 0.03, wear: 0.05, grime: 0.36, grimeHeight: 2.4, grimeColor: 0x6e7c4c, relief: 0.03 },
-  gardenWallFar: { label: '遠景溫室', color: 0xbcb8a2, surface: 'metal', pattern: 'gardenPanel', roughness: 0.9, metalness: 0.15, wear: 0, grime: 0, castShadow: false },
+  gardenWallFar: { label: '遠景溫室', color: 0xbcb8a2, surface: 'metal', pattern: 'stationPanel', roughness: 0.9, metalness: 0.15, wear: 0, grime: 0, castShadow: false },
   gardenRunWall: {
     label: '跑牆面板（穹頂花園）',
     color: 0x7f9a86,
@@ -816,8 +837,8 @@ export const LEVEL_MATERIALS = {
   ruinCoreCool: { label: '遺跡斷面（冷卻核心）', color: 0xbdcbd3, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, frost: 0.5 },
   ruinStoneForge: { label: '遺跡石材（熔爐工區）', color: 0x9a958f, surface: 'concrete', pattern: 'stationPanel', roughness: 0.95, metalness: 0.02, wear: 0.4, wearWidth: 0.07, wearColor: 0xb8b0a6, edgeGrime: 0.25, grime: 0.2, grimeHeight: 0.5, grimeColor: 0x6e6964, variation: 0.14, variationMeters: 9, frost: 0.45, frostColor: ASH },
   ruinCoreForge: { label: '遺跡斷面（熔爐工區）', color: 0xa39b92, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
-  ruinStoneGarden: { label: '遺跡石材（穹頂花園）', color: 0xbcb294, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.35, wearWidth: 0.07, wearColor: 0xdcd6bc, edgeGrime: 0.25, grime: 0.5, grimeHeight: 2, grimeColor: 0x6e7c4c, variation: 0.13, variationMeters: 7 },
-  ruinCoreGarden: { label: '遺跡斷面（穹頂花園）', color: 0xd6ceb4, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
+  ruinStoneGarden: { label: '遺跡石材（穹頂花園）', color: 0xcdc5ae, surface: 'concrete', pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.35, wearWidth: 0.07, wearColor: 0xdcd6bc, edgeGrime: 0.25, grime: 0.5, grimeHeight: 2, grimeColor: 0x6e7c4c, variation: 0.13, variationMeters: 7 },
+  ruinCoreGarden: { label: '遺跡斷面（穹頂花園）', color: 0xe6e0cd, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.97, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
   ruinShade: { label: '遺跡暗部（壁龕、裂縫、眼縫）', color: 0x35322f, surface: 'concrete', pattern: 'concreteSlab', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, envIntensity: 0.4, castShadow: false },
   ruinInlay: { label: '遺跡鑲嵌深石', color: 0xa29a8b, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.82, metalness: 0.02, wear: 0, grime: 0.1, edgeGrime: 0, castShadow: false },
   ruinSnow: { label: '遺跡積雪', color: 0xa9b2ba, surface: 'concrete', pattern: 'softSheet', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0 },
@@ -848,6 +869,24 @@ export const LEVEL_MATERIALS = {
   altarAsh: { label: '灰燼', color: 0xa39d95, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
   altarRust: { label: '氧化鐵紅的鐵件', color: 0x7a4637, surface: 'metal', pattern: 'wornPlate', roughness: 0.9, metalness: 0.2, wear: 0.3, wearWidth: 0.03, wearColor: 0x9c6f5c },
   altarSlag: { label: '冷掉的爐渣', color: 0x3b3734, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.96, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  // ── 穹頂花園・聖林（M7-12）：暖石、苔綠、深褐根；表面種類與跑牆、抓鉤旗標和換掉的材質相同。苔（growth）從朝上的面與牆腳長出來，刻意淺（敵人背後亮）。
+  // 顏色分工：葉是偏灰偏黃的苔綠、花是紫與白；腐蝕的亮黃綠、敵人的紫光與互動物的顏色都不用在植物上。會發光的只有樹心與菌類（groveGlow）。──
+  groveWall: { label: '聖林牆面（可跑牆）', color: 0xddd6c4, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.94, metalness: 0.02, wear: 0.1, wearColor: 0xe8e2d2, grime: 0, variation: 0.12, variationMeters: 11, relief: 0.025, growth: 0.42, growthColor: MOSS },
+  groveRun: { label: '跑牆面板（溫室銅綠）', color: 0xb9cabd, surface: 'metal', wallRunnable: true, pattern: 'wallPanel', roughness: 0.8, metalness: 0.15, wear: 0.3, wearColor: 0xb8c4b4, grime: 0, growth: 0.2, growthColor: MOSS },
+  groveTrim: { label: '聖林線腳（可抓鉤）', color: 0xc9c1a8, surface: 'metal', grappleable: true, pattern: 'stationPanel', roughness: 0.92, metalness: 0.04, wear: 0.4, wearWidth: 0.07, wearColor: 0xd2cab0, grime: 0, growth: 0.5, growthColor: MOSS },
+  groveDeck: { label: '聖林平台', color: 0xbfb8a2, surface: 'metal', pattern: 'gardenPaver', roughness: 0.88, metalness: 0.03, wear: 0.15, wearColor: 0xcec6ac, grime: 0, growth: 0.09, growthColor: MOSS },
+  groveRail: { label: '溫室鋼肋（可抓鉤）', color: 0x6d7c70, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.86, metalness: 0.2, wear: 0.4, wearWidth: 0.05, wearColor: 0x9aa693, growth: 0.25, growthColor: MOSS },
+  groveGrate: { label: '便橋木板', color: 0x8e7b60, surface: 'glass', pattern: 'deckPlate', roughness: 0.9, metalness: 0, wear: 0.3, wearColor: 0xb4a486, growth: 0.2, growthColor: MOSS },
+  groveBark: { label: '樹皮', color: 0xa3957f, surface: 'concrete', pattern: 'reliefBark', roughness: 0.95, metalness: 0, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, growth: 0.3, growthColor: MOSS },
+  groveLeaf: { label: '樹冠', color: 0xc4cab0, surface: 'concrete', pattern: 'leafMat', roughness: 0.95, metalness: 0, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, transmission: 0.45, castShadow: true },
+  groveLeafLight: { label: '嫩葉樹冠', color: 0xf0eccc, surface: 'concrete', pattern: 'leafMat', roughness: 0.95, metalness: 0, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, transmission: 0.55 },
+  groveBloom: { label: '花瓣', color: 0xbcaacb, surface: 'concrete', pattern: 'softSheet', roughness: 0.92, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, transmission: 0.5 },
+  groveMoss: { label: '苔堆', color: 0xd2d4ae, surface: 'concrete', pattern: 'leafMat', roughness: 1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  groveSpring: { label: '彈射花苞的花心（互動色）', color: 0x63d4a5, emissiveRole: 'interact', surface: 'metal', kind: 'glow', emissiveIntensity: 3.1 },
+  groveGlow: { label: '樹心與菌類的光', color: 0xb8ab84, surface: 'concrete', pattern: 'glowSheet', roughness: 0.9, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, emissive: 0xf0d48c, emissiveIntensity: 0.8, castShadow: false },
+  groveFall: { label: '落下的水', color: 0xbdbfb7, surface: 'concrete', pattern: 'waterVeil', cutout: true, falls: true, roughness: 0.42, metalness: 0, wetRoughness: 0.08, transmission: 0.6, emissive: 0xc8d2d0, emissiveIntensity: 0.08, castShadow: false },
+  grovePool: { label: '靜止的水面', color: 0x46524e, surface: 'concrete', pattern: 'softSheet', roughness: 0.1, metalness: 0, wear: 0, grime: 0, edgeGrime: 0, castShadow: false },
+  groveFoliage: { label: '葉片（圖集）', color: 0xe0e0dc, surface: 'concrete', pattern: 'foliageAtlas', cutout: true, roughness: 0.95, metalness: 0, transmission: 0.5, emissive: 0xe8d8f0, emissiveIntensity: 0.35, castShadow: false },
   ruinPlate: { label: '遺跡裝甲板', color: 0x7d8688, surface: 'metal', pattern: 'wallPanel', roughness: 0.8, metalness: 0.4, wear: 0.5, wearWidth: 0.05, wearColor: 0xa6a39a, grime: 0.2 },
   // 浮雕（邊長為環境貼圖的一半）。
   ruinBandSky: { label: '晶紋帶（持環者）', color: 0xcfc4b0, surface: 'concrete', pattern: 'reliefBandRing', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.05, castShadow: false },

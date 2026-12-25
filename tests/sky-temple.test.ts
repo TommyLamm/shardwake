@@ -43,8 +43,8 @@ describe('晴空市區 29 間', () => {
     }
   });
 
-  it('花園還沒改：沒有裝飾', () => {
-    for (const id of ALL_ROOM_IDS) if (!/^(city|cool|forge)-/.test(id)) expect(buildBiomeRoom(id).decor, id).toBeUndefined();
+  it('四個生態區的房間都有裝飾（M7-12 完成最後一區）', () => {
+    for (const id of ALL_ROOM_IDS) expect(buildBiomeRoom(id).decor?.length ?? 0, id).toBeGreaterThan(20);
   });
 
   it('id 結尾 ~m 給鏡像版（預覽用），未知的照樣丟錯', () => {

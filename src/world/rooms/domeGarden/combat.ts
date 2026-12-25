@@ -1,14 +1,14 @@
 // 穹頂花園（M5-04c）：小型戰鬥 ×3、大型戰鬥 ×3（多層、可跑牆、藤蔓、孢子霧與移動平台）。座標見 RoomFormat.ts（-Z 為北，地面 y = 0）。
 // 移動平台與藤蔓都只是捷徑或通往補給的支線：每個門之間都有不靠機關的坡道路線（導航網格驗證）。
 import type { RoomKitConfig, RoomModule } from '@/world/rooms/RoomFormat';
-import { SIGN } from '@/world/rooms/RoomKit';
-import { GardenKit } from '@/world/rooms/domeGarden/kit';
 import { GARDEN_PARAMS } from '@/world/rooms/domeGarden/params';
+import { gardenKit } from '@/world/rooms/domeGarden/theme';
+import { applyTheme } from '@/world/rooms/theme';
 
 /** 小型戰鬥「授粉中庭」：中央噴泉與四座溫室艙，東西兩側 3 m 的平台；三個門（南、北、西）。 */
 export function domeCourt(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-court'];
-  const k = new GardenKit('dome-court', p.size, cfg);
+  const k = gardenKit('dome-court', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('n', 'N', 0);
   k.door('w', 'W', -6);
@@ -40,22 +40,21 @@ export function domeCourt(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-e', 12, -4, 2, 1, 1.1, 'S', 3);
   k.cover('cv-w', -12, 8.6, 2, 1, 1.1, 'S', 3);
   k.bed('bed-e', 13.4, 6, 14.8, 10.5, 0.7, 'W', 3);
-  k.tree('tree-se', 12.8, 14.1, { h: 6, r: 1.7, material: 'gardenBloom' });
+  k.tree('tree-se', 12.8, 14.1, { h: 6, r: 1.7, leaf: 'bloom' });
   k.tree('tree-sw', -13.4, 14.2, { h: 6.5, r: 1.6 });
-  k.fern(-14, -1, 0.9, 0.8).fern(14, -14.2, 0.8, 0.8).fern(8, 14.2, 0.7, 0.7);
+  k.fern(-14, -1, 0.9).fern(14, -14.2, 0.8).fern(8, 14.2, 0.7);
   k.hang(0, -14.6, 9.5, 15, 13, 0.3, 14);
   k.spawn('north', -8, -13).spawn('north', 3, -13).spawn('east', 12, -8, 3).spawn('east', 12, 8.5, 3);
   k.spawn('west', -12, 6.6, 3).spawn('center', -9, -3).spawn('center', 7.6, 0).spawn('south', -9, 13.8);
-  k.sign('授粉中庭', '蜂群作業中', [0, 9.6, -14.6], 0, 2, SIGN.main);
-  k.sign('噴泉 A', undefined, [14.85, 8, 0], -90, 1.1, SIGN.plain);
   k.zone('terrace-e', '東平台', [9, 3, -13], [15, 7, 12], { pos: [12, 3, 0], yaw: 90 });
+  applyTheme(k, 'court');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 3], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「育苗棚架」：三排高育苗架隔出的走道（擋視線），走道裡有孢子霧；西側 4.5 m 的步道，東牆的跑牆面板。 */
 export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-nursery'];
-  const k = new GardenKit('dome-nursery', p.size, cfg);
+  const k = gardenKit('dome-nursery', p.size, cfg);
   k.door('s', 'S', 0);
   k.door('e', 'E', -8);
   k.shell();
@@ -68,7 +67,6 @@ export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   [-12, -4, 4].forEach((z, i) => {
     k.shelf(`shelf-${i}-a`, -1.5, z, 5, 1.3, 'S');
     k.shelf(`shelf-${i}-b`, 5.5, z, 4, 1.3, 'N');
-    k.sign(`育苗列 ${'ABC'[i]}`, undefined, [-1.5, 3.5, z + 0.75], 0, 0.42, i === 1 ? SIGN.warn : SIGN.main);
   });
   k.spores('lane-n', 0.5, -8, 2.3);
   k.spores('lane-s', 4, 0, 2.3);
@@ -80,21 +78,20 @@ export function domeNursery(cfg?: RoomKitConfig): RoomModule {
   k.bed('bed-2', -3.5, 11, -1.8, 14, 0.8, 'W');
   // 靠牆放：擺在步道中央時兩側各剩 1.5 m，導航網格被切成兩段，北段的敵人下不來。
   k.cover('cv-1', -12, -8, 2, 1, 1.1, 'S', 4.5);
-  k.tree('tree-se', 11.2, 15.4, { h: 5.5, r: 1.5, material: 'gardenLeafLight' });
-  k.fern(-5.8, -15.8, 0.9, 0.8).fern(11.5, 9, 0.8, 0.8).fern(-6.5, 15.5, 0.9, 0.8);
+  k.tree('tree-se', 11.2, 15.4, { h: 5.5, r: 1.5, leaf: 'fine' });
+  k.fern(-5.8, -15.8, 0.9).fern(11.5, 9, 0.8).fern(-6.5, 15.5, 0.9);
   k.hang(0, -16.6, 9, 15, 11, 0.3, 12);
   k.spawn('north', -4, -14.8).spawn('north', 5, -14.8).spawn('west', -10.5, -12, 4.5).spawn('west', -10.5, 5.5, 4.5);
   k.spawn('east', 10, 5).spawn('east', 9.5, 12.5).spawn('center', -3.5, -7);
-  k.sign('育苗棚架', '第 12 批・發芽率 99%', [0, 8.6, -16.6], 0, 2, SIGN.main);
-  k.sign('↑ 觀察步道', undefined, [-12.85, 7.5, -4], 90, 0.9, SIGN.plain);
   k.zone('gantry', '觀察步道', [-13, 4.5, -16], [-8, 8, 7], { pos: [-10.5, 4.5, -5], yaw: 0 });
+  applyTheme(k, 'nursery');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 4.5], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 小型戰鬥「林冠步道」：西門地面、東門高 6 m；高架步道下是蕨類低地，兩座藤蔓分別從西側與低地彈上步道。 */
 export function domeCanopy(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-canopy'];
-  const k = new GardenKit('dome-canopy', p.size, cfg);
+  const k = gardenKit('dome-canopy', p.size, cfg);
   k.door('w', 'W', 4);
   k.door('e', 'E', -4, 6);
   k.shell();
@@ -120,21 +117,20 @@ export function domeCanopy(cfg?: RoomKitConfig): RoomModule {
   k.bed('bed-low-2', -5, 10.4, -1.4, 11.8, 0.8, 'N');
   k.cover('cv-2', 14, -11, 2.4, 1, 1.1, 'S');
   k.tree('tree-ne', 15, -11, { h: 13.5, r: 1.8, d: 0.6 });
-  k.tree('tree-sw', -15.2, 11, { h: 5.5, r: 1.6, material: 'gardenBloom' });
-  k.fern(15.6, 4, 0.9, 0.9).fern(15.6, 9.5, 0.9, 0.9).fern(2.8, -10.8, 1, 0.9).fern(-9, -11.6, 1, 0.8);
+  k.tree('tree-sw', -15.2, 11, { h: 5.5, r: 1.6, leaf: 'bloom' });
+  k.fern(15.6, 4, 0.9).fern(15.6, 9.5, 0.9).fern(2.8, -10.8, 1).fern(-9, -11.6, 1);
   k.hang(9.5, 1.05, 3.4, 5.2, 7, 0.1, 10);
   k.spawn('deck', 14.5, -2, 6).spawn('deck', 6, -2.5, 6).spawn('lower', 8.5, 8.6).spawn('lower', 14, 4).spawn('lower', -3, 6);
   k.spawn('west', -15.5, -5.8).spawn('west', -10, -11);
-  k.sign('林冠步道', '離地 6 m・請扶好', [0, 12, -12.7], 0, 2.2, SIGN.main);
-  k.sign('↓ 蕨類低地', undefined, [16.85, 9, 6], -90, 0.9, SIGN.plain);
   k.zone('deck', '林冠步道', [2, 6, -9], [17, 10, 1], { pos: [8, 6, -4], yaw: 90 });
+  applyTheme(k, 'canopy');
   return k.build({ name: p.name, kind: 'smallCombat', tags: ['combat'], floorLevels: [0, 6], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「大樹穹頂」：中央的巨樹（樹冠在 18 m 以上）；西側 6 m 高台（接西門）、東側 4 m 平台、雙塔與 12 m 天橋；移動平台通往天橋與東南高台。 */
 export function domeGrove(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-grove'];
-  const k = new GardenKit('dome-grove', p.size, cfg);
+  const k = gardenKit('dome-grove', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('e', 'E', 10);
@@ -189,29 +185,26 @@ export function domeGrove(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-3', -22, -11, 1, 2.4, 1.1, 'E', 6);
   k.cover('cv-4', 22, -12, 1, 2.4, 1.1, 'W', 4);
   k.tree('tree-sw', -23.5, 23, { h: 8, r: 3 });
-  k.tree('tree-nw', -23.5, -24.6, { h: 13, r: 2.2, material: 'gardenLeafLight' });
-  k.tree('tree-ne', 23.5, -24.6, { h: 12, r: 2.2, material: 'gardenBloom' });
+  k.tree('tree-nw', -23.5, -24.6, { h: 13, r: 2.2, leaf: 'fine' });
+  k.tree('tree-ne', 23.5, -24.6, { h: 12, r: 2.2, leaf: 'bloom' });
   k.tree('roof-w', -13, -15, { h: 3.4, r: 2.4, y: 17 });
-  k.tree('roof-e', 13, -15, { h: 3.4, r: 2.4, y: 17, material: 'gardenLeafLight' });
-  k.fern(-25, 14, 1.2, 1, 6).fern(-25.5, -20.5, 1.2, 1, 6).fern(25.5, -20.5, 1.2, 1, 4).fern(25.5, 5, 1.1, 0.9).fern(-8.5, 25.5, 1.1, 1);
+  k.tree('roof-e', 13, -15, { h: 3.4, r: 2.4, y: 17, leaf: 'fine' });
+  k.fern(-25, 14, 1.2, 6).fern(-25.5, -20.5, 1.2, 6).fern(25.5, -20.5, 1.2, 4).fern(25.5, 5, 1.1).fern(-8.5, 25.5, 1.1);
   k.hang(0, -15, 9.4, 11.2, 9, 1.4, 14);
   k.spawn('north', -6, -24).spawn('north', 6, -24).spawn('west', -21, -18, 6).spawn('west', -21, 2, 6);
   k.spawn('east', 21, -16, 4).spawn('east', 24, -8, 4).spawn('south', -20, 20).spawn('south', 13, 24);
   k.spawn('center', -13.5, -0.5).spawn('center', 14, 2).spawn('center', 0, 10).spawn('north', 0, -21);
-  k.sign('大樹穹頂', '樹齡 212 年・第一株', [0, 17, -26.6], 0, 3.2, SIGN.main);
-  k.sign('塔 A', '授粉機庫', [-13, 7, -11.9], 0, 1.4, SIGN.plain);
-  k.sign('塔 B', '授粉機庫', [13, 7, -11.9], 0, 1.4, SIGN.plain);
-  k.sign('升降平台', undefined, [26.85, 11, 6], -90, 0.8, SIGN.warn);
   k.zone('terrace-w', '西高台', [-27, 6, -22], [-16, 10, 6], { pos: [-21, 6, -8], yaw: -90 });
   k.zone('terrace-e', '東平台', [16, 4, -22], [27, 8, -2], { pos: [21, 4, -8], yaw: 90 });
   k.zone('bridge', '樹冠天橋', [-10, 12, -17], [10, 15, -13], { pos: [0, 12, -15], yaw: 180 });
+  applyTheme(k, 'grove');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 4, 6, 8, 12, 17], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「蕨谷」：南北向長谷，谷底是溪流與蕨叢。兩側 6 m 陽台（西陽台接西門）、6 m 與 12 m 的橋，加上一座橫越谷地的移動平台。 */
 export function domeValley(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-valley'];
-  const k = new GardenKit('dome-valley', p.size, cfg);
+  const k = gardenKit('dome-valley', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('n', 'N', 0, 0, 'gate');
   k.door('w', 'W', -12, 6);
@@ -257,26 +250,24 @@ export function domeValley(cfg?: RoomKitConfig): RoomModule {
   k.cover('cv-w', -17, -18, 2.4, 1, 1.1, 'S', 6);
   k.cover('cv-e', 17, 6, 2.4, 1, 1.1, 'N', 6);
   k.tree('tree-nw', -18.4, -29, { h: 14, r: 2.2 });
-  k.tree('tree-se', 18.4, 28.6, { h: 9, r: 2.3, material: 'gardenBloom' });
-  k.tree('tree-ne', 18.4, -28.6, { h: 9, r: 2.3, material: 'gardenLeafLight' });
-  k.fern(-4, -27, 1.1, 1).fern(3.6, -19, 0.9, 1).fern(-3.6, 17, 0.9, 1).fern(4, 26, 1.1, 1).fern(-12, -4, 1.1, 1).fern(12, 8, 1, 1).fern(-19.5, 26, 1.2, 1, 6).fern(19.5, 21.5, 1.2, 1, 6);
+  k.tree('tree-se', 18.4, 28.6, { h: 9, r: 2.3, leaf: 'bloom' });
+  k.tree('tree-ne', 18.4, -28.6, { h: 9, r: 2.3, leaf: 'fine' });
+  k.fern(-4, -27, 1.1).fern(3.6, -19, 0.9).fern(-3.6, 17, 0.9).fern(4, 26, 1.1).fern(-12, -4, 1.1).fern(12, 8, 1).fern(-19.5, 26, 1.2, 6).fern(19.5, 21.5, 1.2, 6);
   k.hang(0, -6, 9.2, 11.2, 16, 1.5, 16);
   k.hang(0, 1, 4, 5.2, 13, 1.5, 12);
   k.spawn('north', -8, -28).spawn('north', 8, -29).spawn('west', -17, -24, 6).spawn('west', -17, 3, 6);
   k.spawn('east', 17, -8, 6).spawn('east', 17, 18, 6).spawn('center', -9, -8).spawn('center', 9, 8);
   k.spawn('center', 0, 4.5).spawn('ledge', 19, -8, 12).spawn('south', 7, 28).spawn('north', 5, -16);
-  k.sign('蕨谷', '第四溫室・潮濕林床', [0, 17, -30.6], 0, 3, SIGN.main);
-  k.sign('溫度 24 °C', '相對濕度 86%', [-20.85, 16, 14], 90, 2, SIGN.plain);
-  k.sign('孢子濃度偏高', undefined, [20.85, 16, 6], -90, 1.4, SIGN.warn);
   k.zone('balcony-w', '西陽台', [-21, 6, -30], [-14, 10, 30], { pos: [-17.5, 6, -12], yaw: -90 });
   k.zone('bridge-high', '高天橋', [-17, 12, -8], [17, 15, -4], { pos: [0, 12, -6], yaw: -90 });
+  applyTheme(k, 'valley');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 6, 12], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
 
 /** 大型戰鬥「生態實驗場」：中央的灌溉渠道兩側是 3 m 試驗田，移動平台橫越渠道；北側 9 m 夾層（接北門）與長坡道，南側高台要搭平台上去。 */
 export function domeBiolab(cfg?: RoomKitConfig): RoomModule {
   const p = GARDEN_PARAMS['dome-biolab'];
-  const k = new GardenKit('dome-biolab', p.size, cfg);
+  const k = gardenKit('dome-biolab', p.size, cfg);
   k.door('s', 'S', 0, 0, 'gate');
   k.door('e', 'E', 0, 0, 'gate');
   k.door('n', 'N', -12, 9);
@@ -322,17 +313,14 @@ export function domeBiolab(cfg?: RoomKitConfig): RoomModule {
   k.bed('bed-2', 15, 19.2, 18.6, 20.8, 0.8, 'S');
   k.bed('bed-3', 21, 7.2, 22.6, 10.8, 0.8, 'E');
   k.tree('tree-se', 22.6, 20.6, { h: 9, r: 2.2 });
-  k.tree('tree-ne', 22.6, -20.8, { h: 13, r: 2.1, material: 'gardenBloom' });
-  k.fern(-23.4, 0, 1.2, 1).fern(23.5, -9, 1.2, 1).fern(-19.5, -10, 1, 0.9, 3).fern(-19.5, 12, 1, 0.9, 3).fern(-23.5, -21.5, 1.2, 1, 9);
+  k.tree('tree-ne', 22.6, -20.8, { h: 13, r: 2.1, leaf: 'bloom' });
+  k.fern(-23.4, 0, 1.2).fern(23.5, -9, 1.2).fern(-19.5, -10, 1, 3).fern(-19.5, 12, 1, 3).fern(-23.5, -21.5, 1.2, 9);
   k.hang(0, 22.7, 11.5, 17, 22, 0.2, 16);
   k.spawn('bench-n', -12, -10, 3).spawn('bench-n', 9, -8, 3).spawn('bench-s', -14, 12.5, 3).spawn('bench-s', 14.5, 12, 3);
   k.spawn('trench', -13, -3.5).spawn('trench', 16, 1.5).spawn('north', -10, -15.5).spawn('mezz', -20, -20, 9);
   k.spawn('mezz', -6, -20, 9).spawn('south', -14.5, 21.5).spawn('south', 11, 22);
-  k.sign('生態實驗場', '灌溉機組 01・全速', [9, 14, -22.6], 0, 2.2, SIGN.main);
-  k.sign('移動平台運轉中', undefined, [12, 9, 22.7], 180, 1.4, SIGN.warn);
-  k.sign('試驗田 北', undefined, [-24.6, 6, -10], 90, 0.8, SIGN.plain);
-  k.sign('試驗田 南', undefined, [-24.6, 6, 10], 90, 0.8, SIGN.plain);
   k.zone('mezz', '北側夾層', [-25, 9, -23], [0, 13, -17], { pos: [-12, 9, -20], yaw: 180 });
   k.zone('bench-s', '南試驗田', [-21, 3, 6], [18, 7, 14], { pos: [0, 3, 10], yaw: 0 });
+  applyTheme(k, 'biolab');
   return k.build({ name: p.name, kind: 'largeCombat', tags: ['combat'], floorLevels: [0, 3, 9], encounterBudget: p.encounterBudget, flyHeight: p.flyHeight });
 }
