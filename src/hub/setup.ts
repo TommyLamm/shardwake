@@ -56,6 +56,10 @@ export interface HubSetupOptions {
   /** 已解鎖的難度數（軍需官的庫存等級；M5-03）。 */
   unlockedTiers(): number;
   message: (text: string, opts?: MessageOptions) => void;
+  /** 任務終端目前選的生態區（碎晶星圖升起哪一位守序者；M7-13）。 */
+  selectedBiome(): string;
+  /** 這一區的 Boss 打贏過沒有（壁龕的紀念物；只讀 Boss 紀錄）。 */
+  bossDefeated(biome: string): boolean;
 }
 
 export interface HubHandles {
@@ -132,11 +136,20 @@ export function setupHub(o: HubSetupOptions): HubHandles {
   // ── 裝飾 ──
   const decor = new HubDecor();
   o.scene.add(decor.root);
+  // 進度只讀現有的資料：進站與讀檔時更新紀念物，倉庫件數每畫面比對版本。
+  const showProgress = (snap: boolean): void => {
+    decor.setRelics(o.bossDefeated);
+    decor.setStash(stash.count, STASH_CONFIG.capacity);
+    decor.map.select(o.selectedBiome(), snap);
+  };
 
   const apply = (id: string | null): void => {
     terminals.set(id === HUB_ID ? hubSpecs() : id === TRAINING_GROUND_ID ? trainingSpecs() : []);
     decor.setVisible(id === HUB_ID);
-    if (id === HUB_ID) refreshVendor();
+    if (id === HUB_ID) {
+      refreshVendor();
+      showProgress(true);
+    }
   };
   apply(o.levelId());
   o.bus.on('level:loaded', ({ id }) => apply(id));
@@ -152,6 +165,7 @@ export function setupHub(o: HubSetupOptions): HubHandles {
     if (e.type === 'loaded' || e.type === 'replaced') {
       stashVer = stash.version;
       vendorVer = vendor.version;
+      if (o.levelId() === HUB_ID) showProgress(true);
     }
   });
   o.game.addSystem({
@@ -168,6 +182,10 @@ export function setupHub(o: HubSetupOptions): HubHandles {
       }
     },
     render(_alpha, frame) {
+      if (decor.visible) {
+        decor.map.select(o.selectedBiome());
+        decor.setStash(stash.count, STASH_CONFIG.capacity);
+      }
       decor.update(frame.realDt);
       terminals.refresh();
     },

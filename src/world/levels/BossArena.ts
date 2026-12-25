@@ -173,10 +173,10 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
     glow('boss-edge-w-n', 'hazard', [fx0, 0, fz0], [fx0 + e, 0.03, ez0]),
     glow('boss-edge-w-s', 'hazard', [fx0, 0, ez1], [fx0 + e, 0.03, fz1]),
   );
-  // ── 外牆頂緣（橘）與地板高度的牆腳線（青；標出墜落區的外緣）──
+  // ── 外牆頂緣與地板高度的牆腳線（黃銅；標出墜落區的外緣）──
   const t = 0.06;
   for (const [y0, y1, tag, mat] of [
-    [H - 0.28, H - 0.1, 'top', 'glowOrange'],
+    [H - 0.28, H - 0.1, 'top', 'trimBrass'],
     [0.2, 0.28, 'base', 'trimBrass'],
   ] as const) {
     P.push(
@@ -197,7 +197,7 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
       P.push({
         id: `boss-ring-${r}-${i}`,
         type: 'box',
-        material: 'marker',
+        material: 'trimBrass',
         pos: [cx + Math.cos(a) * r, 0.015, cz + Math.sin(a) * r],
         size: [0.18, 0.03, len],
         // 線段沿切線：local Z 對齊切線方向。
@@ -206,11 +206,11 @@ export function bossArenaPrimitives(opts: ArenaBuildOptions = {}): LevelPrimitiv
       });
     }
   }
-  // ── 通道的入口框（訓練場側，橘色發光）──
+  // ── 通道的入口框（訓練場側，黃銅）──
   P.push(
-    glow('glow-boss-gate-l', 'glowOrange', [A.corridorX[0] - 0.08, 0, ez0 - 0.2], [A.corridorX[0], 7, ez0]),
-    glow('glow-boss-gate-r', 'glowOrange', [A.corridorX[0] - 0.08, 0, ez1], [A.corridorX[0], 7, ez1 + 0.2]),
-    glow('glow-boss-gate-top', 'glowOrange', [A.corridorX[0] - 0.08, 6.8, ez0], [A.corridorX[0], 7, ez1]),
+    glow('glow-boss-gate-l', 'trimBrass', [A.corridorX[0] - 0.08, 0, ez0 - 0.2], [A.corridorX[0], 7, ez0]),
+    glow('glow-boss-gate-r', 'trimBrass', [A.corridorX[0] - 0.08, 0, ez1], [A.corridorX[0], 7, ez1 + 0.2]),
+    glow('glow-boss-gate-top', 'trimBrass', [A.corridorX[0] - 0.08, 6.8, ez0], [A.corridorX[0], 7, ez1]),
   );
   return P;
 }

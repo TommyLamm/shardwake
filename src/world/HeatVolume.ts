@@ -3,6 +3,7 @@
 // - 強度依距離衰減，再沿實心格步進：牆後面照不到。純函式，不依賴渲染器，可測試。
 // - 只作用在場景表面；敵人與槍模不吃熱光，輪廓維持清楚。顏色與強度由 SURFACE_SHARED.swHeat 控制（面板「熔爐工區/熱光」），全部是 0 時完全不計算。
 import type { MoltenZone } from '@/hazards/forgeMarkers';
+import type { RuinSlot } from '@/world/ruins/mesh';
 import type { DecorGlow } from '@/world/ruins/RuinDecor';
 
 /** 一個光源：水平的長方形（中心、半寬、半深）、照得到多遠（m）與強度。 */
@@ -23,16 +24,24 @@ export interface HeatLook {
   zone: { range: number; strength: number };
   /** 構件裡發光的部分（molten 槽）：爐口、熔流、火盆；範圍隨大小在 min–max 之間。 */
   glow: { min: number; max: number; strength: number };
+  /** 多算哪些材質槽（預設只有 molten）與最小的面積（m²，預設 0.15）。 */
+  slots?: readonly RuinSlot[];
+  minArea?: number;
 }
 
-/** 有熱光的生態區；沒有列的不計算（貼圖維持單通道）。 */
+/** 有熱光的生態區（或 LevelData.heat 指定的）；沒有列的不計算（貼圖維持單通道）。 */
 export const HEAT_LOOKS: Readonly<Record<string, HeatLook>> = {
   forgeWorks: { color: 0xff9a62, intensity: 5, zone: { range: 6.5, strength: 1 }, glow: { min: 3, max: 7, strength: 0.75 } },
   // 冰封陵寢：封著東西的冰照在旁邊的雪與石頭上（M7-10 留下的「冰的內光」）。
   coolantCore: { color: 0x8fc4dc, intensity: 1, zone: { range: 0, strength: 0 }, glow: { min: 2.5, max: 5, strength: 0.6 } },
   // 聖林：樹心、種子燈與眼角的樹脂照在旁邊的樹皮與石頭上（M7-12）。
   domeGarden: { color: 0xf2d28a, intensity: 1.7, zone: { range: 0, strength: 0 }, glow: { min: 2.5, max: 6.5, strength: 0.75 } },
+  // 錨點站：燈串、吊燈、火盆與鍛爐照在人身邊的石頭與木頭上（M7-13）。
+  station: { color: 0xffb070, intensity: 2.6, zone: { range: 0, strength: 0 }, glow: { min: 3.2, max: 6.5, strength: 0.8 }, slots: ['molten', 'lamp'], minArea: 0.02 },
 };
+
+/** 這一關用哪一組熱光：LevelData.heat 優先，其次生態區。 */
+export const heatKey = (data: Readonly<{ biome?: string | undefined; heat?: string }> | null): string => data?.heat ?? data?.biome ?? '';
 
 export const HEAT_CONFIG = {
   /** 1 = 開、0 = 關；忽明忽暗的幅度與速度（Hz）。 */
@@ -42,8 +51,8 @@ export const HEAT_CONFIG = {
 };
 
 /** 這一關的光源：熔融地面與構件裡發光的部分。 */
-export function heatSources(data: Readonly<{ biome?: string | undefined; moltenZones?: readonly Pick<MoltenZone, 'pos' | 'size'>[] }>, glows: readonly DecorGlow[]): HeatSource[] {
-  const look = HEAT_LOOKS[data.biome ?? ''];
+export function heatSources(data: Readonly<{ biome?: string | undefined; heat?: string; moltenZones?: readonly Pick<MoltenZone, 'pos' | 'size'>[] }>, glows: readonly DecorGlow[]): HeatSource[] {
+  const look = HEAT_LOOKS[heatKey(data)];
   if (!look) return [];
   const out: HeatSource[] = [];
   if (look.zone.strength > 0) for (const z of data.moltenZones ?? []) out.push({ pos: [z.pos[0], z.pos[1] + 0.05, z.pos[2]], hx: z.size[0] / 2, hy: 0, hz: z.size[2] / 2, range: look.zone.range, strength: look.zone.strength });
@@ -51,7 +60,7 @@ export function heatSources(data: Readonly<{ biome?: string | undefined; moltenZ
     const [w, h, d] = [g.max[0] - g.min[0], g.max[1] - g.min[1], g.max[2] - g.min[2]];
     // 面積越大照得越遠；一扇小爐門約 3 m、整面熔流 7 m。
     const area = Math.max(w * h, h * d, w * d);
-    if (area < 0.15) continue;
+    if (area < (look.minArea ?? 0.15)) continue;
     out.push({
       pos: [(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2, (g.min[2] + g.max[2]) / 2],
       hx: w / 2, hy: h / 2, hz: d / 2,

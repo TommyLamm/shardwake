@@ -18,7 +18,9 @@ import type { Checkpoint, CylinderPrimitive, LevelData, LevelLabel, LevelPrimiti
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { DataLevel } from '@/world/Level';
 import { Rng } from '@/core/Rng';
+import type { VistaSpec } from '@/world/vista/spec';
 import { leafBlob, mergeMeshes } from '@/world/rooms/domeGarden/plants';
+import { HUB_DOCK_GATE, hubDecor } from '@/world/levels/HubDressing';
 import { grappleVisuals, propPrimitive } from '@/world/rooms/props';
 
 export const HUB_ID = 'anchor-station';
@@ -81,6 +83,9 @@ export const HUB_SPAWNS = {
   fromTraining: { pos: [28.5, 0, 16] as Vec3Tuple, yaw: 90 },
 } as const;
 
+/** 只有碰撞：外觀由 HubDressing 的構件畫。 */
+const HIDDEN: PrimitiveFlags = { noRender: true };
+
 // ── 小工具 ─────────────────────────────────────────────
 
 function box(id: string, material: LevelMaterialId, min: Vec3Tuple, max: Vec3Tuple, flags?: PrimitiveFlags): LevelPrimitive {
@@ -131,8 +136,7 @@ function buildPrimitives(): LevelPrimitive[] {
     // 觀景台南緣的兩階台階（0.3 m 一階，自動上台階）。
     box('deck-step-1', 'hubDeck', [-16, 0, -17.35], [16, 0.3, -16.7]),
     box('deck-step-2', 'hubDeck', [-16, 0.3, -18], [16, 0.6, -17.35]),
-    // 大廳中央的格柵帶（全息桌周圍）與抵達區的落地墊。
-    box('floor-grate', 'grate', [-5, 0, -9.5], [5, 0.02, 0.5], { noCollide: true }),
+    // 抵達區的落地墊（大廳中央的星圖鑲嵌是裝飾，見 HubDressing）。
     box('arrival-pad', 'hubDeck', [-4, 0, 24], [4, 0.02, 31], { noCollide: true }),
   );
 
@@ -141,7 +145,11 @@ function buildPrimitives(): LevelPrimitive[] {
     // 南牆（兩翼高 6.5、大廳高 14；中央是封閉的氣閘門）。
     box('wall-south-w', 'hubWall', [-34.6, 0, 34], [-16, ceil, 34.6]),
     box('wall-south-e', 'hubWall', [16, 0, 34], [34.6, ceil, 34.6]),
-    box('wall-south-c', 'hubWall', [-16, 0, 34], [16, L.roofY, 34.6]),
+    box('wall-south-c', 'hubWall', [-16, 0, 34], [16, L.roofY, 34.6], HIDDEN),
+    // 看得到的南牆留一個月台的門洞（格柵後面是抓鉤艇）；碰撞仍是上面那一整面。
+    deco('dress-wall-south-w', 'hubWall', [-16, 0, 34], [-HUB_DOCK_GATE.half, L.roofY, 34.6]),
+    deco('dress-wall-south-e', 'hubWall', [HUB_DOCK_GATE.half, 0, 34], [16, L.roofY, 34.6]),
+    deco('dress-wall-south-top', 'hubWall', [-HUB_DOCK_GATE.half, HUB_DOCK_GATE.height, 34], [HUB_DOCK_GATE.half, L.roofY, 34.6]),
     // 西牆、東牆（兩翼）：東牆留訓練室大門的門洞。
     box('wall-west', 'hubWall', [-34.6, 0, -18], [-34, ceil, 34]),
     box('wall-east-n', 'hubWall', [34, 0, -18], [34.6, ceil, HUB_TRAINING_DOOR.z[0]]),
@@ -165,13 +173,34 @@ function buildPrimitives(): LevelPrimitive[] {
     box('wall-clerestory-e', 'hubWall', [16, ceil + 0.5, -18], [16.6, L.roofY, 34]),
   );
 
+  // 牆與地板、天花板都有倒角，外側的邊相接處會留一條透到室外的縫：牆身裡墊一條深色壓條擋住。
+  {
+    const [door0, door1] = HUB_TRAINING_DOOR.z;
+    const gate = HUB_DOCK_GATE.half;
+    const strip = (id: string, x: readonly [number, number], z: readonly [number, number], y: number): void => {
+      P.push(deco(`dress-seam-${id}`, 'hubTrim', [x[0], y, z[0]], [x[1], y + 0.5, z[1]]));
+    };
+    for (const [k, y] of [
+      ['floor', -0.4],
+      ['ceil', ceil - 0.1],
+    ] as const) {
+      strip(`${k}-w`, [-34.5, -34.005], [-18, 34.5], y);
+      strip(`${k}-en`, [34.005, 34.5], [-18, door0], y);
+      strip(`${k}-es`, [34.005, 34.5], [door1, 34.5], y);
+      const inner = k === 'floor' ? gate : 16;
+      strip(`${k}-sw`, [-34, -inner], [34.005, 34.5], y);
+      strip(`${k}-se`, [inner, 34], [34.005, 34.5], y);
+    }
+    strip('ceil-ed', [34.005, 34.5], [door0, door1], ceil - 0.1);
+  }
+
   // ── 兩翼天花板（不投射陰影）與頂燈條 ──
   P.push(
     box('ceiling-w', 'hubCeiling', [-34, ceil, -18], [-16, ceil + 0.5, 34]),
     box('ceiling-e', 'hubCeiling', [16, ceil, -18], [34, ceil + 0.5, 34]),
   );
   for (const side of [-1, 1] as const) {
-    for (let i = 0; i < 6; i++) {
+    for (const i of [1, 4]) {
       const z = -14 + i * 8.6;
       const x0 = side < 0 ? -31 : 19;
       P.push(deco(`ceiling-light-${side < 0 ? 'w' : 'e'}-${i}`, 'hubLight', [x0, ceil - 0.06, z - 0.22], [x0 + 12, ceil, z + 0.22]));
@@ -209,14 +238,14 @@ function buildPrimitives(): LevelPrimitive[] {
     P.push({ id: 'window-glass', type: 'box', material: 'hubGlass', pos: [0, midY, midZ], size: [68, len, 0.08], rot: [-w.leanDeg, 0, 0] });
     for (let i = 0; i <= 16; i++) {
       const x = -34 + i * 4.25;
-      P.push({ id: `window-mullion-${i}`, type: 'box', material: 'hubTrim', pos: [x, midY, midZ - 0.12], size: [0.22, len, 0.3], rot: [-w.leanDeg, 0, 0] });
+      P.push({ id: `window-mullion-${i}`, type: 'box', material: 'hubTrim', pos: [x, midY, midZ - 0.12], size: [0.22, len, 0.3], rot: [-w.leanDeg, 0, 0], flags: HIDDEN });
     }
     for (const [k, y] of [
       [0, 5.6],
       [1, 10.4],
     ] as const) {
       const z = w.z - (y - w.bottom) * Math.tan(lean);
-      P.push({ id: `window-transom-${k}`, type: 'box', material: 'hubTrim', pos: [0, y, z - 0.12], size: [68, 0.18, 0.3], rot: [-w.leanDeg, 0, 0] });
+      P.push({ id: `window-transom-${k}`, type: 'box', material: 'hubTrim', pos: [0, y, z - 0.12], size: [68, 0.18, 0.3], rot: [-w.leanDeg, 0, 0], flags: HIDDEN });
     }
     // 窗台（低矮的座椅高度），與窗台前緣的青色發光條。
     P.push(box('window-sill', 'hubTrim', [-34, dy, -36.2], [34, dy + 0.45, -35.4]));
@@ -270,8 +299,8 @@ function buildPrimitives(): LevelPrimitive[] {
     P.push(deco('glow-bridge', 'trimBrass', [-12, my - 0.32, -14.63], [12, my - 0.24, -14.57]));
     // 支柱。
     for (const z of [-11, -1, 9, 19]) {
-      P.push(cyl(`pillar-w-${z}`, 'hubTrim', -12.6, z, 0.6, 0, my - 0.4));
-      P.push(cyl(`pillar-e-${z}`, 'hubTrim', 12.6, z, 0.6, 0, my - 0.4));
+      P.push(cyl(`pillar-w-${z}`, 'hubTrim', -12.6, z, 0.6, 0, my - 0.4, HIDDEN));
+      P.push(cyl(`pillar-e-${z}`, 'hubTrim', 12.6, z, 0.6, 0, my - 0.4, HIDDEN));
     }
   }
 
@@ -292,22 +321,20 @@ function buildPrimitives(): LevelPrimitive[] {
   // ── 中央全息桌（任務終端）──
   {
     const T = HUB_HOLO_TABLE;
-    P.push(cyl('holo-table-base', 'hubTrim', T.center[0], T.center[2], T.radius * 2, 0, T.height - 0.08, undefined, 32));
-    P.push(cyl('holo-table-top', 'hubDeck', T.center[0], T.center[2], T.radius * 2 + 0.2, T.height - 0.08, T.height, undefined, 32));
-    P.push(cyl('holo-table-ring', 'trimBrass', T.center[0], T.center[2], T.radius * 2 + 0.26, T.height - 0.05, T.height - 0.02, { noCollide: true }, 32));
+    P.push(cyl('holo-table-base', 'hubTrim', T.center[0], T.center[2], T.radius * 2, 0, T.height - 0.08, HIDDEN, 32));
+    P.push(cyl('holo-table-top', 'hubDeck', T.center[0], T.center[2], T.radius * 2 + 0.2, T.height - 0.08, T.height, HIDDEN, 32));
   }
 
   // ── 西翼北：軍需官（櫃台、貨架、貨箱）──
   P.push(
-    box('vendor-counter', 'hubTrim', [-24.4, 0, -10], [-23.2, 1.05, 2]),
+    box('vendor-counter', 'hubWood', [-24.4, 0, -10], [-23.2, 1.05, 2]),
     box('vendor-counter-top', 'hubFloor', [-24.6, 1.05, -10.2], [-23, 1.15, 2.2]),
-    box('vendor-counter-wing', 'hubTrim', [-31, 0, 1.6], [-24.4, 1.05, 2.8]),
+    box('vendor-counter-wing', 'hubWood', [-31, 0, 1.6], [-24.4, 1.05, 2.8]),
   );
   P.push(deco('glow-vendor-counter', 'trimBrass', [-23.04, 0.9, -10.2], [-22.98, 0.98, 2.2]));
   for (let i = 0; i < 4; i++) {
     const z = -15 + i * 4.2;
-    P.push(box(`vendor-rack-${i}`, 'hubTrim', [-33.8, 0, z], [-32.4, 4.2, z + 3.4]));
-    for (let k = 0; k < 3; k++) P.push(deco(`glow-vendor-rack-${i}-${k}`, 'lampWarm', [-32.42, 1.1 + k * 1.2, z + 0.2], [-32.36, 1.16 + k * 1.2, z + 3.2]));
+    P.push(box(`vendor-rack-${i}`, 'hubTrim', [-33.8, 0, z], [-32.4, 4.2, z + 3.4], HIDDEN));
   }
   for (const [i, x, z, s, h] of [
     [0, -28.5, -15.5, 1.6, 1.6],
@@ -316,43 +343,41 @@ function buildPrimitives(): LevelPrimitive[] {
     [3, -30.2, 6.2, 1.6, 1.6],
     [4, -28.2, 6.6, 1.4, 1.0],
   ] as const) {
-    P.push(box(`vendor-crate-${i}`, 'cover', [x - s / 2, 0, z - s / 2], [x + s / 2, h, z + s / 2]));
+    P.push(box(`vendor-crate-${i}`, 'cover', [x - s / 2, 0, z - s / 2], [x + s / 2, h, z + s / 2], HIDDEN));
   }
 
   // ── 西翼南：倉庫（西牆整面置物櫃）──
   for (let i = 0; i < 9; i++) {
     const z = 11.6 + i * 2.4;
-    P.push(box(`locker-${i}`, 'hubWall', [-33.9, 0, z], [-32.6, 3.6, z + 2.2]));
-    P.push(deco(`glow-locker-${i}`, 'trimBrass', [-32.62, 2.2, z + 0.2], [-32.56, 2.3, z + 2.0]));
+    P.push(box(`locker-${i}`, 'hubWall', [-33.9, 0, z], [-32.6, 3.6, z + 2.2], HIDDEN));
   }
-  P.push(box('stash-bench', 'hubTrim', [-28.5, 0, 16], [-27.3, 0.5, 28]));
-  P.push(box('stash-crate-0', 'cover', [-31.6, 0, 31], [-29.6, 1.2, 33.4]));
+  P.push(box('stash-bench', 'hubWood', [-28.5, 0, 16], [-27.3, 0.5, 28]));
+  P.push(box('stash-crate-0', 'cover', [-31.6, 0, 31], [-29.6, 1.2, 33.4], HIDDEN));
 
   // ── 東翼北：站內靶場（射擊線、側牆、後擋牆、地面距離線）──
   {
     const R = HUB_RANGE;
-    P.push(box('range-counter', 'hubTrim', [R.lane.x[0] + 1, 0, R.firingLineZ], [R.lane.x[1], 1.05, R.firingLineZ + 0.6]));
+    P.push(box('range-counter', 'hubWood', [R.lane.x[0] + 1, 0, R.firingLineZ], [R.lane.x[1], 1.05, R.firingLineZ + 0.6]));
     P.push(deco('glow-range-counter', 'trimBrass', [R.lane.x[0] + 1, 0.98, R.firingLineZ - 0.03], [R.lane.x[1], 1.05, R.firingLineZ + 0.01]));
     P.push(box('range-backstop', 'cover', [17, 0, -18], [34, 6.5, -17.4]));
     for (const d of [8, 14, 20]) {
       const z = R.firingLineZ - d;
-      P.push(deco(`range-line-${d}`, 'marker', [R.lane.x[0] + 1, 0, z - 0.1], [R.lane.x[1], 0.025, z + 0.1]));
+      P.push(deco(`range-line-${d}`, 'trimBrass', [R.lane.x[0] + 1, 0, z - 0.1], [R.lane.x[1], 0.025, z + 0.1]));
     }
   }
 
   // ── 東翼南：工坊（封閉的捲門與工作台）──
-  P.push(box('workshop-shutter', 'hubTrim', [33.4, 0, 25], [34, 4.6, 33]));
-  P.push(box('workshop-bench', 'hubTrim', [26, 0, 31.6], [32, 0.95, 33.2]));
-  P.push(deco('hazard-workshop', 'hazard', [24.5, 0, 24.4], [33.4, 0.025, 33.6]));
-  // 訓練室大門的發光面（無碰撞；門後有牆擋住）與門檻警示。
+  P.push(box('workshop-shutter', 'hubTrim', [33.4, 0, 25], [34, 4.6, 33], HIDDEN));
+  P.push(box('workshop-bench', 'hubWood', [26, 0, 31.6], [32, 0.95, 33.2]));
+  P.push(deco('floor-workshop', 'hubDeck', [24.5, 0, 24.4], [33.4, 0.025, 33.6]));
+  // 訓練室大門的門面（無碰撞；門後有牆擋住）與門內凹處的地板（少了它會從門底看到室外）。
+  P.push(deco('training-door-floor', 'hubDeck', [33.9, -0.3, HUB_TRAINING_DOOR.z[0]], [35.4, 0.02, HUB_TRAINING_DOOR.z[1]]));
   P.push(deco('training-door-glow', 'trimBrass', [35.3, 0.1, HUB_TRAINING_DOOR.z[0]], [35.36, HUB_TRAINING_DOOR.height, HUB_TRAINING_DOOR.z[1]]));
-  P.push(deco('training-door-hazard', 'hazard', [32.6, 0, HUB_TRAINING_DOOR.z[0]], [34, 0.025, HUB_TRAINING_DOOR.z[1]]));
 
   // ── 抵達區：外觀台（預留）、南牆的氣閘門 ──
   P.push(cyl('cosmetics-pedestal', 'hubTrim', -6.5, 30.6, 2.4, 0, 0.35, undefined, 24));
   P.push(cyl('cosmetics-ring', 'trimBrass', -6.5, 30.6, 2.52, 0.3, 0.34, { noCollide: true }, 24));
-  P.push(box('airlock-door', 'hubTrim', [-3.5, 0, 33.6], [3.5, 6, 34]));
-  P.push(deco('glow-airlock', 'lampWarm', [-1.6, 6.3, 33.5], [1.6, 6.4, 33.62]));
+  P.push(box('airlock-door', 'hubTrim', [-3.5, 0, 33.6], [3.5, 6, 34], HIDDEN));
 
   // ── 牆腳與外殼的發光條（青）──
   P.push(
@@ -373,17 +398,6 @@ function buildPrimitives(): LevelPrimitive[] {
 
   hubDressing(P);
 
-  // ── 窗外：停泊臂與天線（無碰撞；讓窗外有遠近層次）──
-  P.push(
-    deco('ext-arm-w', 'hubTrim', [-44, -9, -110], [-41, -6, -38]),
-    deco('ext-arm-e', 'hubTrim', [41, -12, -95], [44, -9, -38]),
-    deco('ext-arm-w-glow', 'trimBrass', [-41.1, -6.2, -110], [-40.9, -6, -38]),
-    deco('ext-arm-e-glow', 'trimBrass', [40.9, -9.2, -95], [41.1, -9, -38]),
-    deco('ext-pod-w', 'hubWall', [-48, -12, -118], [-37, -3, -108]),
-    deco('ext-mast', 'hubTrim', [-0.3, -40, -46], [0.3, -2, -45.4]),
-    deco('ext-mast-tip', 'glowOrange', [-0.5, -2, -45.9], [0.5, -1.4, -45.5]),
-  );
-  P.push(cyl('ext-ring', 'hubTrim', 60, -160, 26, -30, -27, { noCollide: true }, 48));
   return P;
 }
 
@@ -393,7 +407,6 @@ function buildPrimitives(): LevelPrimitive[] {
  */
 function hubDressing(P: LevelPrimitive[]): void {
   const L = HUB_LAYOUT;
-  const my = L.mezzanineY;
   for (const side of [-1, 1] as const) {
     const s = side < 0 ? 'w' : 'e';
     const wall = side * 16;
@@ -426,7 +439,8 @@ function hubDressing(P: LevelPrimitive[]): void {
     }
     slab(`dress-string-${s}`, 'trimStone', -0.05, 0.22, 7.0, 7.4, -18, 34);
     // 布旗：每隔一個開間一面，黃銅橫桿、下緣壓條與菱形徽記。
-    for (let i = 0; i < 4; i++) {
+    // 北邊兩個開間是紀念物的壁龕，第三間是吊床與曬衣繩（HubDressing）。
+    for (let i = 3; i < 4; i++) {
       const z = -8.25 + i * 13;
       const cloth: LevelMaterialId = i % 2 === 0 ? 'clothTeal' : 'clothRust';
       slab(`dress-banner-${s}-${i}`, cloth, 0.3, 0.36, 7.9, 12.3, z - 1.05, z + 1.05);
@@ -448,13 +462,6 @@ function hubDressing(P: LevelPrimitive[]): void {
         });
       }
     }
-    // 迴廊柱：石座與柱頭。
-    for (const z of [-11, -1, 9, 19]) {
-      const x = side * 12.6;
-      P.push(cyl(`dress-pillar-base-${s}-${z}`, 'trimStone', x, z, 1.05, 0, 0.45, { noCollide: true }, 20));
-      P.push(cyl(`dress-pillar-ring-${s}-${z}`, 'trimBrass', x, z, 0.72, 0.45, 0.52, { noCollide: true }, 20));
-      P.push(deco(`dress-pillar-cap-${s}-${z}`, 'trimStone', [x - 0.6, my - 0.75, z - 0.6], [x + 0.6, my - 0.4, z + 0.6]));
-    }
     // 吊燈。
     for (const z of [1.5, 14.5]) {
       const x = side * 6;
@@ -463,8 +470,6 @@ function hubDressing(P: LevelPrimitive[]): void {
       P.push(cyl(`dress-lamp-${s}-${z}`, 'lampWarm', x, z, 1.25, 8.93, 9.0, { noCollide: true }, 24));
       P.push(cyl(`dress-lamp-${s}-${z}-rim`, 'trimBrass', x, z, 1.56, 8.96, 9.04, { noCollide: true }, 24));
     }
-    // 通往任務終端的鑲邊。
-    P.push(deco(`dress-inlay-${s}`, 'trimBrass', [side * 2.6 - 0.06, 0, 0.6], [side * 2.6 + 0.06, 0.012, 25]));
     // 南牆邊的花槽。
     const px = side < 0 ? [-8.8, -4.1] : [4.1, 8.8];
     P.push(box(`dress-planter-${s}`, 'cityPlanter', [px[0]!, 0, 32.5], [px[1]!, 0.7, 34]));
@@ -473,10 +478,6 @@ function hubDressing(P: LevelPrimitive[]): void {
     for (let i = 0; i < 5; i++) blobs.push(leafBlob(px[0]! + 0.55 + i * 0.9, 0.85, 33.25, 0.62, rng.range(0.4, 0.75), 0.55, rng));
     P.push(propPrimitive(`dress-hedge-${s}`, 'cityFoliage', mergeMeshes(blobs), [0, 0, 0]));
   }
-  // 任務終端四周的圓形鑲邊。
-  const T = HUB_HOLO_TABLE;
-  P.push(cyl('dress-table-ring', 'trimBrass', T.center[0], T.center[2], 9.2, 0, 0.012, { noCollide: true }, 48));
-  P.push(cyl('dress-table-floor', 'hubDeck', T.center[0], T.center[2], 8.9, 0, 0.018, { noCollide: true }, 48));
 }
 
 /** 抓鉤點（id、x、y、z）：大廳南、大廳北、觀景台上方（觀景步道前）。 */
@@ -491,14 +492,14 @@ export const HUB_GRAPPLE_POINTS: readonly (readonly [string, number, number, num
 function buildLabels(): LevelLabel[] {
   return [
     { text: '錨點站', sub: '拾荒公會・疾行者整備區', pos: [0, 9.4, 33.4], yaw: 180, height: 1.4, color: 0xeadfc8 },
-    { text: '任務終端', sub: '選擇任務・出發', pos: [0, 4.2, -4.5], yaw: 0, height: 0.9, color: 0xeadfc8 },
-    { text: '軍需官', sub: '買賣與買回', pos: [-23.4, 3.6, -4], yaw: 90, height: 1.1, color: 0xe8b070 },
+    { text: '任務終端', sub: '選擇任務・出發', pos: [0, 4.85, -4.5], yaw: 0, height: 0.9, color: 0xeadfc8 },
+    { text: '軍需官', sub: '買賣與買回', pos: [-23, 3.85, -4], yaw: 90, height: 1, color: 0xe8b070 },
     { text: '倉庫', sub: `容量 200・和背包批次轉移`, pos: [-22.4, 3.4, 22], yaw: 90, height: 1.1, color: 0xeadfc8 },
     { text: '站內靶場', sub: '不會掉落物品', pos: [25, 5.6, 6.6], yaw: 180, height: 0.9, color: 0xe8b070 },
     { text: '訓練室', sub: '長按 E 出發', pos: [33.3, 5.8, 16], yaw: -90, height: 1.0, color: 0xa8cfca },
     { text: '工坊', sub: '強化・重鑄・分解', pos: [33.3, 5.4, 29], yaw: -90, height: 0.9, color: 0xcfc8ba },
     { text: '外觀台', sub: '預留', pos: [-6.5, 2.6, 30.6], yaw: 0, height: 0.55, color: 0xcfc8ba },
-    { text: '觀景台', sub: '氣態巨星與碎晶航跡', pos: [0, 7.6, -17.9], yaw: 0, height: 0.8, color: 0xeadfc8 },
+    { text: '觀景台', sub: '氣態巨星與碎晶航跡', pos: [-15.4, 9.6, -17.9], yaw: 0, height: 0.8, color: 0xeadfc8 },
     { text: '▲ 捷徑：跑牆上二樓', pos: [-9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xa8cfca },
     { text: '▲ 捷徑：跑牆上二樓', pos: [9.6, 6.1, 31.5], yaw: 0, height: 0.42, color: 0xa8cfca },
     { text: '8 m', pos: [32.4, 0.9, HUB_RANGE.firingLineZ - 8], yaw: 0, height: 0.45, color: 0xe8b070 },
@@ -527,6 +528,9 @@ export const HUB_CHECKPOINTS: readonly Checkpoint[] = [
   { id: 'hub-training', pos: HUB_SPAWNS.fromTraining.pos, yaw: 90 },
 ];
 
+/** 窗外：持環者的背影在左前方（北偏西 28 度），巨星與碎晶航跡的方位寫在色調檔 station，以這個方位為準。 */
+export const HUB_VISTA: VistaSpec = { biome: 'skyCity', seed: 0x5ead, heading: 332, turn: 180, area: { min: [-34.6, -40.4], max: [34.6, 34.6] }, focus: [0, 0, -4], crowd: 0.55, crowdTop: 4, bare: true };
+
 export function createHubData(): LevelData {
   return {
     id: HUB_ID,
@@ -542,6 +546,9 @@ export function createHubData(): LevelData {
     zones: HUB_ZONES,
     labels: buildLabels(),
     navigation: false,
+    decor: hubDecor(),
+    heat: 'station',
+    vista: HUB_VISTA,
   };
 }
 

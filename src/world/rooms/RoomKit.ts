@@ -552,7 +552,7 @@ export class RoomKit {
     this.prop('trimDark', hullMesh([[-1.8, 0.78, 0.3, 0.5], [0, 0.86, 0.28, 0.5], [1.8, 0.74, 0.3, 0.5]], 0.08), 'car', at, yaw);
     this.prop('trimDark', hullMesh([[-1.55, 0.62, 1.05, 1.2], [-0.9, 0.74, 1.05, 1.68], [0.35, 0.72, 1.05, 1.7], [1.35, 0.6, 1, 1.12]], 0.14), 'car', at, yaw);
     this.prop('lampWarm', hullMesh([[2.12, 0.5, 0.66, 0.7], [2.2, 0.48, 0.66, 0.7]], 0.01), 'car', at, yaw);
-    this.prop('glowOrange', hullMesh([[-2.21, 0.5, 0.78, 0.82], [-2.14, 0.52, 0.78, 0.82]], 0.01), 'car', at, yaw);
+    this.prop('lampWarm', hullMesh([[-2.21, 0.5, 0.78, 0.82], [-2.14, 0.52, 0.78, 0.82]], 0.01), 'car', at, yaw);
     if (coverSide) this.coverAt(x, z, sx, sz, coverSide, y);
     return this;
   }
@@ -634,8 +634,8 @@ export class RoomKit {
     const l: LootSpot = { id, kind, pos };
     if (access) l.access = access;
     this.lootSpots.push(l);
-    // 寶物點的台座（隱藏點加橘色發光圈，提示「這裡有東西」）。
-    if (kind === 'secret') this.cyl(null, 'glowOrange', pos[0], pos[2], 1.6, pos[1], pos[1] + 0.04, { noCollide: true }, 24);
+    // 寶物點的台座（隱藏點加互動色的發光圈，提示「這裡有東西」）。
+    if (kind === 'secret') this.cyl(null, 'interactLine', pos[0], pos[2], 1.6, pos[1], pos[1] + 0.04, { noCollide: true }, 24);
     return this;
   }
 

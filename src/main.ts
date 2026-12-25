@@ -54,6 +54,7 @@ import { bindVisualPanel } from '@/fx/VisualPanel';
 import { bindDistortionSources } from '@/fx/distortionSources';
 import { RenderFx } from '@/fx/RenderFx';
 import { SLOW_LOOK } from '@/fx/slowLook';
+import { TrainingLessons } from '@/tools/TrainingLessons';
 import { VFX_RECIPES } from '@/fx/recipes';
 import { defaultJobs } from '@/world/Textures';
 import { legacyLayers } from '@/fx/vfx/layers/legacy';
@@ -188,9 +189,10 @@ import { bindForgePanel } from '@/world/rooms/forgeWorks/panel';
 import { setupGardenHazards } from '@/hazards/gardenSetup';
 import { bindGardenPanel } from '@/world/rooms/domeGarden/panel';
 import { GARDEN_LOOK } from '@/world/looks/gardenLook';
+import { STATION_LOOKS, stationLook } from '@/world/looks/stationLook';
 import { BIOME_LOOKS, EPIC_LOOKS, levelLook } from '@/world/looks/variants';
 import { Vista } from '@/world/vista/Vista';
-import { bossForBiome } from '@/boss/bosses';
+import { BIOME_BOSSES, bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
 import { SKY_CITY_PARAMS, SKY_CITY_ROOM_IDS } from '@/world/rooms/skyCity';
 import { TRAINING_TARGET_LAYOUT } from '@/combat/targets/TargetConfig';
@@ -1635,7 +1637,8 @@ async function boot(ui: BootUi): Promise<void> {
   // M4-02：錨點站用「錨點站」色調檔（氣態巨星在觀景窗正前方、柔和的頂光），其他關卡用晴空；調參面板手動切換的檔案在換關卡時重設。
   // M4-03：帶生態區的關卡（房間模組、之後的任務地圖）用生態區的色調檔（晴空市區）。
   const lookFor = (id: string | null): string => {
-    if (id === HUB_ID) return 'station';
+    // M7-13：錨點站的時段看上一次任務的結果（成功 = 日出、失敗或撤退 = 黃昏、還沒出過任務 = 正午）。
+    if (id === HUB_ID) return stationLook(missionHandles?.debrief()?.result ?? null);
     // M6-04：任務地圖依種子帶自己的天候與時段（data.look）。
     const data = currentDataLevel()?.data;
     // M7-08：抽中史詩天候時用它的外觀。
@@ -1646,6 +1649,7 @@ async function boot(ui: BootUi): Promise<void> {
   look.register(GARDEN_LOOK);
   for (const list of Object.values(BIOME_LOOKS)) for (const p of list.slice(1)) look.register(p);
   for (const { look: p } of Object.values(EPIC_LOOKS)) look.register(p);
+  for (const p of [STATION_LOOKS.dawn, STATION_LOOKS.dusk]) look.register(p);
   vista.attach();
   if (!look.setProfile(lookFor(level.id), vista.heading)) look.apply();
   bus.on('level:loaded', ({ id }) => {
@@ -2093,7 +2097,19 @@ async function boot(ui: BootUi): Promise<void> {
     keyLabel: (action) => bindings.labelFor(action),
     unlockedTiers: () => endgame.progress.unlocked,
     message: (text, opts) => hudMessages.push(text, opts),
+    // 任務流程比錨點站晚建立：還沒有時用存檔的預設（晴空市區）。
+    selectedBiome: () => missionHandles?.progress.selection.biome ?? 'skyCity',
+    bossDefeated: (biome) => (bossHandles.records.peek(BIOME_BOSSES[biome]?.id ?? '')?.kills ?? 0) > 0,
   });
+  // M7-13：訓練場的識別教學（三個石台）。
+  const lessons = new TrainingLessons({
+    vfx: vfxSystem,
+    scene,
+    active: () => currentDataLevel()?.data.id === TRAINING_GROUND_ID,
+    player: () => player.position,
+    message: (text) => hudMessages.push(text, { key: 'lesson', duration: 5 }),
+  });
+  game.addSystem({ name: 'lessons', order: SystemOrder.ui, update: (_dt, frame) => lessons.update(frame.realDt) });
   const vendorScreen = menu.register(
     new VendorScreen({
       vendor: hubHandles.vendor,
@@ -2124,6 +2140,7 @@ async function boot(ui: BootUi): Promise<void> {
       bindings,
       close: () => closeHubScreen('workshop', true),
       toPause: () => closeHubScreen('workshop', true),
+      onCrafted: () => hubHandles.decor.spark(),
     }),
   ) as WorkshopScreen;
   const terminalScreen = menu.register(
@@ -2301,7 +2318,7 @@ async function boot(ui: BootUi): Promise<void> {
     save: saveSystem,
     message: (text, opts) => hudMessages.push(text, opts),
     level: () => (levels.current instanceof MissionLevel ? levels.current : null),
-    gateMaterial: () => library.material('hazard'),
+    gateMaterial: () => library.material('hazard', levels.current?.id), // 屬於這張任務地圖：離開時一起釋放（錨點站不再用 hazard，M7-13）。
     boss: { start: (d, scale) => bossHandles.start(d, scale), stop: () => bossHandles.stop() },
     dropReward: (def, at, difficulty) => {
       const tier = ENEMY_DIFFICULTY.tiers[difficulty];

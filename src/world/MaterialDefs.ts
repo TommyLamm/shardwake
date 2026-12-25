@@ -59,6 +59,8 @@ export interface LevelMaterialDef extends Partial<SurfaceFinish> {
   cutout?: boolean;
   /** 落下的水（M7-12）：和葉片共用著色器程式的實例化面片，水絲往下捲、邊緣散開（一定也要 cutout）。 */
   falls?: boolean;
+  /** 關卡方塊的繪製順序（M7-13，預設 0）：大片地面先畫（負）、地面底下的坑壁後畫（正），被擋住的像素不必算。 */
+  drawOrder?: number;
   /** 陰影（預設：standard 投射與接收；glow 都不；glass 只接收）。 */
   castShadow?: boolean;
   receiveShadow?: boolean;
@@ -562,20 +564,28 @@ export const LEVEL_MATERIALS = {
     roughness: 0.6,
     metalness: 0.2,
   },
-  spawn: { label: '出生區', color: 0xc4c0b4, surface: 'metal', pattern: 'floorPanel', roughness: 0.65, metalness: 0.15, wearColor: 0xe2d7c2 },
+  spawn: { label: '出生區', color: 0xbfb6a4, surface: 'metal', pattern: 'floorPanel', roughness: 0.78, metalness: 0.04, wearColor: 0xe2d7c2 },
+  // 守陵者的試煉場（M7-13）：和外牆、戰區、浮台、高塔、掩體同樣的表面與跑牆、抓鉤旗標，只換成石材。
+  // 背景的亮度避開敵人身體的亮度帶（40–60）：外牆與掩體是深色的玄武岩（受光面約 30 以下），牆頂的斷牆與地面是淺色石。
+  trialWall: { label: '試煉場・外牆', color: 0x6b6459, surface: 'metal', wallRunnable: true, grappleable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.22, grimeHeight: 2.4, wearColor: 0x9a8f7c, variation: 0.1, variationMeters: 11, relief: 0.025 },
+  trialTower: { label: '試煉場・高塔', color: 0xcbbfa8, surface: 'metal', wallRunnable: true, grappleable: true, pattern: 'stationPanel', roughness: 0.92, metalness: 0.02, wear: 0.15, grime: 0.25, grimeHeight: 4, wearColor: 0xe2d7c2, variation: 0.1, variationMeters: 9 },
+  trialArena: { label: '試煉場・戰區', drawOrder: -0.5, color: 0xb9a88f, surface: 'concrete', pattern: 'cityPaving', roughness: 0.88, metalness: 0.02, wear: 0.12, grime: 0.15, wearColor: 0xe2d7c2 },
+  trialPlatform: { label: '試煉場・浮台', color: 0xafa691, surface: 'grate', pattern: 'floorPanel', roughness: 0.85, metalness: 0.03, wear: 0.2, wearColor: 0xe2d7c2 },
+  trialCover: { label: '試煉場・掩體', color: 0x6f675b, surface: 'metal', pattern: 'stationPanel', roughness: 0.92, metalness: 0.02, wear: 0.5, wearWidth: 0.05, grime: 0.3, grimeHeight: 0.6, wearColor: 0xa99c86 },
   range: { label: '靶場', color: 0xc6b99f, surface: 'concrete', pattern: 'concreteSlab', roughness: 0.8, metalness: 0.05, wear: 0.15, grime: 0.2, wearColor: 0xe2d7c2 },
   marker: { label: '標線', color: 0xffa04a, surface: 'metal', kind: 'glow', emissiveIntensity: 3.6 },
   wallrun: {
     label: '跑牆區',
-    color: 0x8ba3aa,
+    color: 0x9c907c,
     surface: 'metal',
     wallRunnable: true,
     pattern: 'wallPanel',
     roughness: 0.6,
-    metalness: 0.2,
+    metalness: 0.05,
   },
   pit: {
     label: '深坑',
+    drawOrder: 0.5,
     color: 0x4a4e52,
     surface: 'metal',
     pattern: 'pipeRun',
@@ -588,8 +598,8 @@ export const LEVEL_MATERIALS = {
     glowFlowSpeed: 0.35,
     glowFlowFreq: 1,
   },
-  slide: { label: '滑鏟區', color: 0xa3aca4, surface: 'metal', pattern: 'floorPanel', roughness: 0.5, metalness: 0.2 },
-  climb: { label: '攀爬區', color: 0xc0a982, surface: 'concrete', pattern: 'coverPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
+  slide: { label: '滑鏟區', color: 0xb3ab98, surface: 'metal', pattern: 'cityPaving', roughness: 0.72, metalness: 0.04, wearColor: 0xe2d7c2 },
+  climb: { label: '攀爬區', color: 0xbaa88a, surface: 'concrete', pattern: 'stationPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
   platform: { label: '浮台區', color: 0x9a9791, surface: 'grate', pattern: 'deckPlate', roughness: 0.65, metalness: 0.25 },
   tower: {
     label: '高塔',
@@ -601,8 +611,8 @@ export const LEVEL_MATERIALS = {
     roughness: 0.6,
     metalness: 0.25,
   },
-  grapple: { label: '抓鉤點', color: 0x7fe6ea, surface: 'metal', grappleable: true, kind: 'glow', emissiveIntensity: 2.8 },
-  arena: { label: '戰區', color: 0xb09f8d, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
+  grapple: { label: '抓鉤點', color: 0x2fe0b8, emissiveRole: 'interact', surface: 'metal', grappleable: true, kind: 'glow', emissiveIntensity: 2.85 },
+  arena: { label: '戰區', drawOrder: -0.5, color: 0xb09f8d, surface: 'concrete', pattern: 'floorPanel', roughness: 0.75, metalness: 0.1, wearColor: 0xe2d7c2 },
   cover: { label: '掩體', color: 0x787b79, surface: 'metal', pattern: 'wornPlate', roughness: 0.6, metalness: 0.4, wear: 0.7, wearWidth: 0.04, wearColor: 0xa9a59c },
   grate: { label: '格柵', color: 0x74777a, surface: 'grate', pattern: 'ventGrille', roughness: 0.65, metalness: 0.45, wear: 0.5 },
   glass: { label: '玻璃', color: 0x9ad8ff, surface: 'glass', kind: 'glass', opacity: 0.28, roughness: 0.05, metalness: 0.1, envIntensity: 1.5 },
@@ -619,7 +629,7 @@ export const LEVEL_MATERIALS = {
   lampWarm: { label: '暖色燈', color: 0xffd6a0, surface: 'metal', kind: 'glow', emissiveIntensity: 2.6 },
   lampCool: { label: '冷色燈', color: 0xd4eaff, surface: 'metal', kind: 'glow', emissiveIntensity: 2.2 },
   // ── 錨點站（M4-02）：白色面板、柔和的頂光；只有錨點站使用的材質在離開時釋放（共用的發光條、警示、抓鉤點保留）。──
-  hubFloor: { label: '站內地板', color: 0xb8b4ac, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.08, wear: 0.08, grime: 0.06, wearColor: 0xe2d7c2 },
+  hubFloor: { label: '站內地板', color: 0xaea48f, surface: 'metal', pattern: 'floorPanel', roughness: 0.7, metalness: 0.08, wear: 0.08, grime: 0.06, wearColor: 0xe2d7c2 },
   hubDeck: { label: '觀景台', color: 0x8f8c84, surface: 'grate', pattern: 'deckPlate', roughness: 0.45, metalness: 0.35 },
   hubWall: {
     label: '站內牆板',
@@ -636,6 +646,11 @@ export const LEVEL_MATERIALS = {
   hubTrim: { label: '結構框架', color: 0x66696b, surface: 'metal', pattern: 'wornPlate', roughness: 0.7, metalness: 0.55, wear: 0.2, wearWidth: 0.03, wearColor: 0xa9a59c },
   // 天花板不投射陰影：方向光穿過天花板照進站內（「柔和的頂光」，側翼不會整片落在陰影裡）；底面只受半球光，自然比牆面暗。
   hubCeiling: { label: '天花板', color: 0xbab5ab, surface: 'metal', pattern: 'towerPanel', roughness: 0.9, metalness: 0.1, castShadow: false },
+  // 錨點站搬進來的東西（M7-13）：木料與帆布；木料的表面種類沿用原本的櫃台（金屬），腳步與彈著不變。
+  hubWood: { label: '舊木料', color: 0x8f6a46, surface: 'metal', pattern: 'wornPlate', roughness: 0.92, metalness: 0, wear: 0.3, wearWidth: 0.02, wearColor: 0xb8925e, grime: 0.15 },
+  hubCanvas: { label: '帆布', color: 0xb9a887, surface: 'concrete', pattern: 'softSheet', roughness: 1, metalness: 0, wear: 0, grime: 0, transmission: 0.35 },
+  // 可互動的刻線（跑牆面、滑鏟坡、抓鉤點、移動平台的路線）：跟著角色色與色盲模式。
+  interactLine: { label: '互動刻線', color: 0x2fe0b8, emissiveRole: 'interact', surface: 'metal', kind: 'glow', emissiveIntensity: 2.85 },
   hubGlass: { label: '觀景窗', color: 0xc6dce0, surface: 'glass', kind: 'glass', opacity: 0.1, roughness: 0.45, metalness: 0.1, envIntensity: 1.1 },
   hubLight: { label: '頂燈', color: 0xffe9c8, surface: 'metal', kind: 'glow', emissiveIntensity: 2.1 },
   // ── 晴空市區（M4-03）：白與淺灰為底、青色主色、橘色警示。只有市區用的材質在離開時釋放（共用的發光條、警示、掩體、抓鉤點保留）。
@@ -674,7 +689,7 @@ export const LEVEL_MATERIALS = {
   },
   cityTrim: { label: '市區結構', color: 0x696a69, surface: 'metal', grappleable: true, pattern: 'wornPlate', roughness: 0.75, metalness: 0.5, wear: 0.3, wearWidth: 0.03, wearColor: 0xb0a896 },
   cityTrimFar: { label: '遠景結構', color: 0x67666a, surface: 'metal', pattern: 'wornPlate', roughness: 0.85, metalness: 0.45, wear: 0.3, wearWidth: 0.03, wearColor: 0xa9b1bb, castShadow: false },
-  // 懸浮列車車身（BiomeSystem 的 InstancedMesh；車窗帶用 glowCyan）。
+  // 懸浮列車車身（BiomeSystem 的 InstancedMesh）。
   cityTrain: { label: '懸浮列車', color: 0xc4baa8, surface: 'metal', pattern: 'coverPanel', roughness: 0.55, metalness: 0.35, wear: 0.1, grime: 0.05, castShadow: false },
   // M7-05：會碰撞的方塊換成神殿外觀時用的材質。表面種類、跑牆與抓鉤旗標和原本的材質相同（玩法不變），貼圖沿用既有圖樣。
   templeWall: { label: '神殿牆面（可跑牆）', color: 0xd9d0bf, surface: 'metal', wallRunnable: true, pattern: 'stationPanel', roughness: 0.93, metalness: 0.02, wear: 0.1, grime: 0.2, grimeHeight: 2.4, wearColor: 0xe2d7c2, variation: 0.11, variationMeters: 11, relief: 0.025 },
@@ -904,6 +919,9 @@ export const LEVEL_MATERIALS = {
   ruinRoot: { label: '浮雕・根脈', color: 0xb6ab8a, surface: 'concrete', pattern: 'reliefRoot', roughness: 0.95, metalness: 0.02, normalScale: 1, wear: 0, grime: 0, edgeGrime: 0, relief: 0.1, castShadow: false },
   citySkyLid: { label: '天頂（隱形）', color: 0x404850, surface: 'metal', roughness: 1, metalness: 0, emissive: 0x000000 },
 } satisfies Record<string, LevelMaterialDef>;
+
+/** M1-09 的發光條與標線：M7-13 起關卡都不再使用，只留給調參面板的亮度定標與測試。 */
+export const GLOW_MATERIAL_IDS_LEGACY = ['glowCyan', 'glowMagenta', 'glowOrange', 'marker'] as const;
 
 export type LevelMaterialId = keyof typeof LEVEL_MATERIALS;
 

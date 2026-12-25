@@ -85,7 +85,7 @@ const PAGE = String.raw`(() => {
       if (restore) restore();
       seed = 0x5eed;
       sw.sky.time = 40; sw.library.time = 40;
-      if (sw.hub.decor) sw.hub.decor.time = 40;
+      if (sw.hub.decor) sw.hub.decor.settle ? sw.hub.decor.settle(40) : (sw.hub.decor.time = 40);
       if (sw.rooms && sw.rooms.biome) sw.rooms.biome.time = 40;
       // 機關的時鐘從載入關卡起算，載入期間的畫面數每次不同：固定下來，噴口、液壓機與平台才會停在同一個相位
       // （輸送帶的箭頭只影響外觀、差異 < 0.1%，沒有重設）。

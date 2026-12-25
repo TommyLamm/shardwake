@@ -52,16 +52,17 @@ export interface TargetVisualStyle {
 }
 
 export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
-  bodyColor: 0x3b4658,
-  bodyRoughness: 0.5,
-  bodyMetalness: 0.55,
-  droneColor: 0x2b3240,
-  critGlow: 0xff8a2a,
+  // M7-13：木頭人身上釘鐵片；細節是漆上去的象牙白。
+  bodyColor: 0x8a6238,
+  bodyRoughness: 0.8,
+  bodyMetalness: 0.08,
+  droneColor: 0x4a4034,
+  critGlow: 0xffc24a,
   critGlowIntensity: 2.6,
-  trimGlow: 0x39e6ff,
-  trimGlowIntensity: 1.8,
-  railGlow: 0xff4fd8,
-  railGlowIntensity: 1.3,
+  trimGlow: 0xffe9c4,
+  trimGlowIntensity: 0.62,
+  railGlow: 0xc99a58,
+  railGlowIntensity: 0.7,
   boltColor: 0xff6a2a,
   boltIntensity: 2.4,
   boltGlowRadius: 0.42,
@@ -141,6 +142,18 @@ function place(g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0,
   return g;
 }
 
+/** 假人的配色（M7-13：木頭與釘上去的鐵片）：頂點色，乘在材質底色上。 */
+const WOOD: readonly [number, number, number] = [1, 1, 1];
+const IRON: readonly [number, number, number] = [0.5, 0.56, 0.64];
+const STRAW: readonly [number, number, number] = [1.35, 1.36, 1.3];
+function paint(g: THREE.BufferGeometry, c: readonly [number, number, number]): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) a.set(c, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return g;
+}
+
 function merge(parts: THREE.BufferGeometry[], name: string): THREE.BufferGeometry {
   const merged = mergeGeometries(parts, false);
   if (!merged) throw new Error(`TargetVisuals：無法合併 ${name}`);
@@ -155,14 +168,17 @@ export function buildDummyBodyGeometry(sled: boolean): THREE.BufferGeometry {
   const s = DUMMY_SHAPE;
   const lift = sled ? s.sledHeight : 0;
   const parts = [
-    place(new THREE.CylinderGeometry(0.34, 0.38, 0.06, 20), 0, lift + 0.03, 0),
-    place(new THREE.CylinderGeometry(0.05, 0.06, 0.36, 10), 0, lift + 0.24, 0),
-    place(new THREE.BoxGeometry(0.36, 0.12, 0.22), 0, lift + 0.42, 0),
-    place(new THREE.CapsuleGeometry(s.torsoRadius, s.torsoLength, 6, 14), 0, lift + s.torsoY, 0),
-    place(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 10), 0, lift + 1.47, 0),
-    place(new THREE.SphereGeometry(s.headRadius, 18, 12), 0, lift + s.headY, 0),
+    paint(place(new THREE.CylinderGeometry(0.34, 0.38, 0.06, 20), 0, lift + 0.03, 0), IRON),
+    paint(place(new THREE.CylinderGeometry(0.05, 0.06, 0.36, 10), 0, lift + 0.24, 0), WOOD),
+    paint(place(new THREE.BoxGeometry(0.36, 0.12, 0.22), 0, lift + 0.42, 0), IRON),
+    paint(place(new THREE.CapsuleGeometry(s.torsoRadius, s.torsoLength, 6, 14), 0, lift + s.torsoY, 0), WOOD),
+    paint(place(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 10), 0, lift + 1.47, 0), IRON),
+    paint(place(new THREE.SphereGeometry(s.headRadius, 18, 12), 0, lift + s.headY, 0), STRAW),
+    // 兩道鐵箍與胸前釘的鐵片（貼著身體，受擊範圍不變）。
+    ...[-0.2, 0.2].map((y) => paint(place(new THREE.CylinderGeometry(s.torsoRadius + 0.012, s.torsoRadius + 0.012, 0.055, 16, 1, true), 0, lift + s.torsoY + y, 0), IRON)),
+    paint(place(new THREE.BoxGeometry(0.24, 0.26, 0.04), 0, lift + s.torsoY, s.torsoRadius - 0.01, 0, 0, 0.06), IRON),
   ];
-  if (sled) parts.push(place(new THREE.BoxGeometry(0.95, s.sledHeight, 0.62), 0, s.sledHeight / 2, 0));
+  if (sled) parts.push(paint(place(new THREE.BoxGeometry(0.95, s.sledHeight, 0.62), 0, s.sledHeight / 2, 0), WOOD));
   return merge(parts, sled ? 'target:mover-body' : 'target:dummy-body');
 }
 
@@ -256,6 +272,7 @@ export class TargetVisuals {
     this.root.name = 'targets';
     this.baseMaterial = new THREE.MeshStandardMaterial({
       name: 'target:body',
+      vertexColors: true,
       color: style.bodyColor,
       roughness: style.bodyRoughness,
       metalness: style.bodyMetalness,
@@ -263,6 +280,7 @@ export class TargetVisuals {
       emissiveIntensity: 0,
     });
     this.droneBaseMaterial = this.baseMaterial.clone();
+    this.droneBaseMaterial.vertexColors = false;
     this.droneBaseMaterial.name = 'target:drone';
     this.droneBaseMaterial.color.setHex(style.droneColor);
     const [dummyCrit, dummyTrim] = buildDummyGlowGeometry(false);

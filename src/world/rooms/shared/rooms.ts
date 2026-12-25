@@ -32,7 +32,7 @@ function lander(k: RoomKit, id: string, x: number, z: number): void {
   k.prop('cityAccent', hullMesh([[-5.4, 2.34, 1.9, 2.2], [-1, 2.36, 1.9, 2.2], [2.8, 2.3, 1.9, 2.2]], 0.05), 'lander', at);
   for (const s of [-1, 1]) {
     k.prop('trimDark', hullMesh([[-6.9, 0.55, 1.5, 2.6], [-3.6, 0.7, 1.3, 2.9], [-2.6, 0.45, 1.6, 2.5]], 0.25), 'lander', [x, 0, z + s * 2.75]);
-    k.prop('glowOrange', hullMesh([[-6.96, 0.36, 1.75, 2.35], [-6.88, 0.38, 1.73, 2.37]], 0.15), 'lander', [x, 0, z + s * 2.75]);
+    k.prop('lampWarm', hullMesh([[-6.96, 0.36, 1.75, 2.35], [-6.88, 0.38, 1.73, 2.37]], 0.15), 'lander', [x, 0, z + s * 2.75]);
     for (const dx of [-3.8, 3.6]) k.box(null, 'trimDark', [x + dx - 0.16, 0, z + s * 1.6 - 0.16], [x + dx + 0.16, 1, z + s * 1.6 + 0.16]);
   }
   k.coverAt(x, z, 12, 4.4, 'S');

@@ -164,7 +164,7 @@ describe('熱光體積', () => {
     const cool = buildBiomeRoom('cool-basin');
     expect(heatSources({ biome: 'coolantCore' }, decorGlows({ decor: cool.decor!, biome: 'coolantCore' })).length).toBeGreaterThan(0);
     expect(heatSources({ biome: 'skyCity', moltenZones: rooms[0]!.moltenZones! }, [])).toEqual([]);
-    expect(Object.keys(HEAT_LOOKS).sort()).toEqual(['coolantCore', 'domeGarden', 'forgeWorks']);
+    expect(Object.keys(HEAT_LOOKS).sort()).toEqual(['coolantCore', 'domeGarden', 'forgeWorks', 'station']);
   });
 });
 

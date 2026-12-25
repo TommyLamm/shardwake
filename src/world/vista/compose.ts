@@ -346,7 +346,7 @@ export function skylineProfile(off: number): number {
 function crowd(s: Scene): void {
   const c = VISTA_CROWD;
   const { spec, main } = s;
-  const want = Math.round(c.count * s.q.crowd * VISTA_CONFIG.crowd);
+  const want = Math.round(c.count * s.q.crowd * VISTA_CONFIG.crowd * (spec.crowd ?? 1));
   const rng = new Rng(hashSeed(`${spec.seed}:crowd:${spec.biome}`));
   const [cx, cz] = s.center;
   const hx = (spec.area.max[0] - spec.area.min[0]) / 2;
@@ -369,6 +369,7 @@ function crowd(s: Scene): void {
       if (inFront(main, x, z, r) || off < 22) top = Math.min(top, main.kneeY - 8, sightCap(s, x, z, main.kneeY - 8));
       else top = Math.min(top, sightCap(s, x, z, main.pos[1] + main.height * 0.72));
     }
+    if (spec.crowdTop !== undefined) top = Math.min(top, spec.crowdTop - rh * 26);
     // 太矮的只剩一截在霧裡，不放。
     if (top < ground - 14) continue;
     if (blocked(s, x, z, r * 1.2, top, 5) !== null) continue;
@@ -441,7 +442,7 @@ export function composeVista(spec: VistaSpec, q: VistaQuality = VISTA_QUALITY.hi
   rails(s);
   if (main) {
     mainItems(s);
-    supports(s);
+    if (!spec.bare) supports(s);
   }
   shells(s);
   crowd(s);

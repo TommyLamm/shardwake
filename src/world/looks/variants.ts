@@ -8,7 +8,8 @@ import { COOLANT_LOOK } from '@/world/looks/coolantLook';
 import { FORGE_LOOK } from '@/world/looks/forgeLook';
 import { GARDEN_LOOK } from '@/world/looks/gardenLook';
 
-function variant(base: LookProfile, id: string, label: string, o: { lighting: Partial<LookLighting>; sky: Partial<LookSky>; atmosphere: Partial<LookAtmosphere>; post?: Partial<LookPost>; environment?: number }): LookProfile {
+/** 由基本色調檔改幾個欄位（不碰材質與圖樣）。 */
+export function variant(base: LookProfile, id: string, label: string, o: { lighting: Partial<LookLighting>; sky: Partial<LookSky>; atmosphere: Partial<LookAtmosphere>; post?: Partial<LookPost>; environment?: number }): LookProfile {
   return {
     ...base,
     id: `${base.id}:${id}`,

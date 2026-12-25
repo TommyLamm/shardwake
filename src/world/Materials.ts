@@ -52,7 +52,7 @@ import {
   type SurfaceUniforms,
   type SurfaceVariant,
 } from '@/world/SurfaceShader';
-import { HEAT_CONFIG, HEAT_LOOKS, heatSources } from '@/world/HeatVolume';
+import { HEAT_CONFIG, HEAT_LOOKS, heatKey, heatSources } from '@/world/HeatVolume';
 import { buildOcclusionVolume, OCCLUSION_CONFIG, sampleOpenness, type OcclusionVolume } from '@/world/OcclusionVolume';
 import { decorGlows, decorSolids } from '@/world/ruins/RuinDecor';
 import { patternTile, type PatternSpec } from '@/world/patterns';
@@ -240,6 +240,10 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     return materialShadowFlags(this.table[id]);
   }
 
+  drawOrder(id: string): number {
+    return this.table[id]?.drawOrder ?? 0;
+  }
+
   /** 倒角（M6-03）：實體表面的盒子邊緣倒圓；玻璃、發光條與遠景保持簡單的盒子。 */
   bevel(id: string): boolean {
     const def = this.table[id];
@@ -251,9 +255,9 @@ export class MaterialLibrary implements LevelVisuals, SurfaceDecorator {
     this.aoTexture?.dispose();
     this.aoTexture = null;
     const blocks = (id: string): boolean => (this.table[id]?.kind ?? 'standard') === 'standard' && this.table[id]?.castShadow !== false;
-    const heat = data && HEAT_CONFIG.strength > 0 ? heatSources(data, HEAT_LOOKS[data.biome ?? ''] ? decorGlows(data) : []) : [];
+    const heat = data && HEAT_CONFIG.strength > 0 ? heatSources(data, HEAT_LOOKS[heatKey(data)] ? decorGlows(data, undefined, HEAT_LOOKS[heatKey(data)]!.slots) : []) : [];
     const v = data ? buildOcclusionVolume(data.primitives, blocks, OCCLUSION_CONFIG, decorSolids(data), heat) : null;
-    const look = v?.stride === 4 ? HEAT_LOOKS[data?.biome ?? ''] : undefined;
+    const look = v?.stride === 4 ? HEAT_LOOKS[heatKey(data)] : undefined;
     this.heatIntensity = look?.intensity ?? 0;
     if (look) SURFACE_SHARED.swHeatColor.value.setHex(look.color);
     SURFACE_SHARED.swHeat.value = this.heatIntensity * HEAT_CONFIG.strength;

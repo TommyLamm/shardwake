@@ -152,7 +152,7 @@ export class GardenKit extends RoomKit {
 
   /** 孢子霧：地面的警示圈（剛好是判定範圍）；菌叢由主題放，霧由 GardenHazardVisuals 畫。登記 SporeCloud。 */
   spores(id: string, x: number, z: number, radius: number, y = 0, height = 2.6): this {
-    this.cyl(`spore-${id}-rim`, 'glowOrange', x, z, radius * 2, y, y + 0.02, { noCollide: true }, 40);
+    this.cyl(`spore-${id}-rim`, 'hazard', x, z, radius * 2, y, y + 0.02, { noCollide: true }, 40);
     this.cyl(`spore-${id}-bed`, y > 0 ? 'cityTerrace' : 'cityPaving', x, z, radius * 2 - 0.16, y, y + 0.025, { noCollide: true }, 40);
     this.sporeClouds.push({ id: `spore-${id}`, pos: [x, y, z], radius, height });
     return this;
@@ -167,7 +167,7 @@ export class GardenKit extends RoomKit {
       const [x, y, z] = [0, 1, 2].map((k) => from[k]! + (to[k]! - from[k]!) * t) as [number, number, number];
       const r = i === 0 || i === n ? 0.12 : 0.05;
       const top = y - size[1] - 0.92;
-      this.deco(`mover-${id}-path-${i}`, 'glowOrange', [x - r, top - r * 2, z - r], [x + r, top, z + r]);
+      this.deco(`mover-${id}-path-${i}`, 'interactLine', [x - r, top - r * 2, z - r], [x + r, top, z + r]);
     }
     this.movers.push({ id: `mover-${id}`, from, to, size, travel, dwell: o.dwell ?? 1.5, phase: o.phase ?? 0 });
     return this;

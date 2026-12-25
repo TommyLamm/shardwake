@@ -19,7 +19,7 @@ import { decorClashes } from '@/world/ruins/rules';
 import { transformIce, transformVent, type IceZone, type VentMarker } from '@/hazards/roomHazards';
 import { collectForgeHazards, type BeltZone, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
 import { GardenHazardCollector, type MoverMarker, type SporeCloud, type VineMarker } from '@/hazards/gardenHazards';
-import type { MissionContent } from '@/missions/generator/content';
+import { hiddenLedgeDecor, type MissionContent } from '@/missions/generator/content';
 import type { MissionLayout } from '@/missions/generator/layout';
 import type { MissionArena } from '@/world/levels/BossArena';
 import type { RoomLibrary } from '@/missions/generator/library';
@@ -104,7 +104,10 @@ export function assembleMission(layout: MissionLayout, content: MissionContent, 
     garden.add(m, r.transform, prefix);
     lowest = Math.min(lowest, r.transform.pos[1] + Math.min(0, ...m.floorLevels));
   }
-  for (const h of content.hidden) primitives.push(...h.primitives);
+  content.hidden.forEach((h, i) => {
+    primitives.push(...h.primitives);
+    decor.push(hiddenLedgeDecor(h, i));
+  });
   // M4-05：Boss 競技場（大門的鐵門改成執行期的閘門，由任務流程開關）。
   const arena = o.arena ?? null;
   if (arena) {

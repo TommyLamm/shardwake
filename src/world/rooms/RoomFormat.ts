@@ -392,7 +392,7 @@ export function connectorSeal(c: RoomConnector, cfg: RoomKitConfig = ROOM_KIT_CO
     { id: `${idPrefix}${c.id}`, type: 'box', material: 'cover', pos: [cx, c.pos[1] + c.height / 2, cz], size: [sx, c.height, sz] },
     band('kick', 'hazard', 0.35, 0.75, 0.05),
     ...ribs,
-    band('glow', 'glowOrange', c.height - 0.24, c.height - 0.18, 0.08, c.width * 0.36),
+    band('glow', 'lampWarm', c.height - 0.24, c.height - 0.18, 0.08, c.width * 0.36),
   ];
 }
 

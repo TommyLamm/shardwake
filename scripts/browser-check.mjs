@@ -33,6 +33,7 @@
 //               戰鬥紀錄寫入存檔（bosses 欄位）；著色器程式數不增加、沒有主控台錯誤。
 //               有 --shots 時存下 M3-04-terminal.png、M3-04-intro.png、M3-04-lasers.png、M3-04-missiles.png、M3-04-arcs.png、M3-04-core.png、M3-04-victory.png。
 //   hub         M4-02：不帶 #training 啟動 → 錨點站（「錨點站」色調檔）；觀景窗、中庭、全息桌截圖；軍需官終端提示 → 點按 E 開啟；
+//               紀念物（沒有紀錄／打贏一位）、碎晶星圖跟著選擇的生態區、三種時段不增加著色器程式（M7-13）；
 //               軍需官（滑鼠）：雙擊買入、按鈕賣出、高稀有度二次確認、拖放賣出、買回頁籤雙擊買回、一鍵賣垃圾；
 //               倉庫（滑鼠）：Ctrl 多選存入、拖放取回、雙擊存入、全部存入／全部取出；暫停（立即存檔）→ 重新整理後倉庫、商人庫存與買回一致；
 //               錨點站 ↔ 訓練室往返 20 次：切換時間、碰撞體、貼圖、材質、GPU 貼圖、場景子物件回到基準，幾何不成長，JS 堆積（GC 後）不持續成長，
@@ -1724,6 +1725,35 @@ try {
       await view(0, 5, -14, 180, -10);
       await sleep(700);
       await shot('M4-02-holo.png');
+      // 1b. 進度與時段（M7-13）：沒有紀錄 = 壁龕空的；打贏一位 → 存檔 → 讀檔後出現紀念物；改選生態區 → 那一簇碎晶升起；三種時段不增加著色器程式。
+      const station = await page.evaluate(`(async () => {
+        const sw = window.__shardwake, d = sw.hub.decor;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const out = { empty: d.relicsShown.length, lamps0: d.lampsLit, look: sw.look.profileId };
+        const save = JSON.parse(JSON.stringify(sw.boss.records.save()));
+        const id = 'castColossus';
+        const back = JSON.parse(JSON.stringify(save));
+        save[id] = { ...sw.boss.records.get(id), kills: 1 };
+        sw.boss.records.load(save);
+        sw.save.flush('manual');
+        await sw.hub.travel('training');
+        out.away = d.visible;
+        await sw.hub.travel('hub');
+        out.relics = d.relicsShown;
+        const sel = sw.missionFlow.progress.selection;
+        const keep = sel.biome;
+        sel.biome = 'domeGarden';
+        await wait(1900);
+        out.map = [d.map.selection, d.map.rise('domeGarden'), d.map.rise(keep)];
+        sel.biome = keep;
+        const n = sw.renderer.info.programs.length;
+        for (const look of ['station:dawn', 'station:dusk', 'station']) { sw.look.setProfile(look, sw.vista?.heading); await wait(120); }
+        out.programs = sw.renderer.info.programs.length - n;
+        sw.boss.records.load(back);
+        sw.save.flush('manual');
+        return out;
+      })()`);
+      if (station.empty !== 0 || station.lamps0 !== 0 || station.look !== 'station' || station.away !== false || station.relics.join() !== 'forgeWorks' || station.map.join() !== 'domeGarden,1,0' || station.programs !== 0) throw new Error(`錨點站的進度或時段不對：${JSON.stringify(station)}`);
       // 2. 軍需官終端：準星對準時的提示 → 點按 E 開啟軍需官畫面。
       await view(-20.9, 0, -4, 90, -22);
       await sleep(700);

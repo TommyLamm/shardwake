@@ -18,6 +18,8 @@ export interface RuinTheme {
   foliage?: LevelMaterialId;
   /** 落下的水與水花的材質（M7-12）；省略 = 不畫。 */
   falls?: LevelMaterialId;
+  /** 重複的構件也合併、不實例化（M7-13：整個場景只有一批，合併後每種材質剛好一次繪製）。 */
+  merged?: boolean;
   /** 中、低畫質再併掉哪些槽（M7-11：每間房少幾個 draw call；共用的合併見 RuinDecor 的 MERGE_*）。 */
   merge?: Readonly<Record<'medium' | 'low', Readonly<Partial<Record<RuinSlot, RuinSlot>>>>>;
 }
@@ -44,6 +46,10 @@ export const RUIN_THEMES: Readonly<Record<string, RuinTheme>> = {
   skyCity: { id: 'skyCity', warden: 'ringbearer', name: '持環者', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothTeal', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit' }, far: { stone: 'ruinFarSky', core: 'ruinFarSky', shade: 'ruinFarSky', steel: 'ruinFarSky', plate: 'ruinFarSky', brass: 'ruinFarSky', band: 'ruinFarSky' } },
   coolantCore: { id: 'coolantCore', warden: 'sleeper', name: '沉眠者', slots: { ...COMMON, stone: 'ruinStoneCool', core: 'ruinCoreCool', cloth: 'ruinClothTeal', band: 'ruinBandCool', bandLive: 'ruinLiveCool', motif: 'ruinFrost', procession: 'tombProcession', inlay: 'tombInlay', ice: 'tombIce', molten: 'tombGlow', slag: 'tombDeep' } },
   forgeWorks: { id: 'forgeWorks', warden: 'smith', name: '鍛者', slots: { ...COMMON, stone: 'ruinStoneForge', core: 'ruinCoreForge', cloth: 'ruinClothRust', band: 'ruinBandForge', bandLive: 'ruinLiveForge', motif: 'ruinScale', steel: 'altarRail', procession: 'altarProcession', inlay: 'altarInlay', snow: 'altarAsh', ice: 'altarRust', slag: 'altarSlag' }, merge: { medium: { ice: 'steel', slag: 'steel', inlay: 'steel' }, low: { ice: 'steel', slag: 'steel', inlay: 'steel', brass: 'steel', snow: 'stone', motif: 'stone' } } },
+  // 錨點站（M7-13）：持環者的石頭，加上人搬進來的木料（ice 槽）、帆布（snow 槽）與會照亮附近的燈（molten 槽）。
+  station: { id: 'station', warden: 'ringbearer', name: '錨點站', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothRust', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit', ice: 'hubWood', snow: 'hubCanvas', molten: 'lampWarm', slag: 'ruinSteel', bloom: 'interactLine' }, merged: true, merge: { medium: { inlay: 'core' }, low: { inlay: 'stone', core: 'stone', cloth: 'snow' } } },
+  // 訓練場（M7-13）：守陵者的試煉場。石頭同市區，刻線用互動色。
+  trial: { id: 'trial', warden: 'ringbearer', name: '試煉場', slots: { ...COMMON, stone: 'ruinStoneSky', core: 'ruinCoreSky', cloth: 'ruinClothRust', band: 'ruinBandSky', bandLive: 'ruinLiveSky', motif: 'ruinOrbit', bloom: 'interactLine', ice: 'hubWood', snow: 'hubCanvas', molten: 'lampWarm', slag: 'ruinSteel' }, merged: true, merge: { medium: { inlay: 'core' }, low: { inlay: 'stone', core: 'stone', cloth: 'snow' } } },
   domeGarden: { id: 'domeGarden', warden: 'grower', name: '育者', slots: { ...COMMON, stone: 'ruinStoneGarden', core: 'ruinCoreGarden', cloth: 'ruinClothTeal', band: 'ruinBandGarden', bandLive: 'ruinLiveGarden', motif: 'ruinRoot', steel: 'groveRail', bark: 'groveBark', leaf: 'groveLeaf', leafLight: 'groveLeafLight', bloom: 'groveBloom', snow: 'groveMoss', molten: 'groveGlow', ice: 'grovePool' }, foliage: 'groveFoliage', falls: 'groveFall', merge: { medium: { bark: 'bark', inlay: 'core', slag: 'shade' }, low: { bark: 'bark', inlay: 'stone', slag: 'steel', brass: 'steel', snow: 'leaf', core: 'stone', motif: 'stone', procession: 'stone' } } },
 };
 

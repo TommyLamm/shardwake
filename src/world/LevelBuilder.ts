@@ -430,6 +430,7 @@ export function buildLevel(data: LevelData, options: BuildOptions = {}): LevelBu
     merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, visuals.material(materialId, data.id));
     mesh.name = `level:${data.id}:${materialId}`;
+    mesh.renderOrder = visuals.drawOrder?.(materialId) ?? 0;
     const shadow = visuals.shadowFlags?.(materialId);
     mesh.castShadow = shadow?.cast ?? false;
     mesh.receiveShadow = shadow?.receive ?? false;

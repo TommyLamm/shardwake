@@ -133,7 +133,7 @@ export class GardenHazardVisuals {
       this.placeMist();
     }
     // 同一關的平台尺寸相同（3 × 0.4 × 3）；其他尺寸以縮放補足。
-    if (movers.length > 0) this.rafts = this.piece('raft', { width: RAFT[0], depth: RAFT[2], height: RAFT[1] }, movers.length, owner, 'glowOrange', 'garden:movers');
+    if (movers.length > 0) this.rafts = this.piece('raft', { width: RAFT[0], depth: RAFT[2], height: RAFT[1] }, movers.length, owner, 'interactLine', 'garden:movers');
     if (vines.length > 0) {
       this.buds = vines.map((v) => ({ marker: v, yaw: Math.atan2(v.target[0] - v.pos[0], v.target[2] - v.pos[2]), tight: 0, fling: 0 }));
       this.budMeshes = this.piece('springBud', {}, vines.length, owner, 'groveSpring', 'garden:buds');

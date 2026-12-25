@@ -165,6 +165,8 @@ export interface LevelVisuals {
   labels?(labels: readonly LevelLabel[]): THREE.Object3D | null;
   /** 材質 id 的陰影旗標（省略時不投射、不接收）。 */
   shadowFlags?(id: string): { cast: boolean; receive: boolean };
+  /** 繪製順序（省略 = 0）；見 MaterialDef.drawOrder。 */
+  drawOrder?(id: string): number;
   /** 這個材質的盒子要不要倒角（M6-03；省略時不倒角）。 */
   bevel?(id: string): boolean;
   /** 關卡載入時計算環境光遮蔽，卸載時傳 null（M6-03）。 */

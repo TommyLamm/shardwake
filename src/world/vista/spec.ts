@@ -29,6 +29,13 @@ export interface VistaSpec {
   focus: Vec3Tuple;
   /** 主角的大小與高度以站在哪裡看為準（地面；省略 = focus）。任務地圖是入口後第一個戰鬥區。 */
   eye?: Vec3Tuple;
+  /** 主角多轉幾度（M7-13；180 = 背對關卡，錨點站的窗外）。 */
+  turn?: number;
+  /** 群眾的數量倍率與最高的頂端（世界 y）：窗外要空曠時用（M7-13）；省略 = 1、不限。 */
+  crowd?: number;
+  crowdTop?: number;
+  /** 不放配角（錨點站的窗外只留主角、巨星與碎晶航跡；M7-13）。 */
+  bare?: boolean;
   /** 對準了巨門（天穹廣場的構圖，大小與高度照 PLAZA_LANDMARK）。 */
   gate?: boolean;
   /** 遠景軌道與列車的路線（已避開主角；只有外觀，LevelData.trainLines 不動）。 */
@@ -142,7 +149,7 @@ export const levelDistance = (s: Pick<VistaSpec, 'area' | 'rooms'>, x: number, z
 export const farthest = (a: VistaArea, x: number, z: number, r: number): number => Math.hypot(Math.max(x - a.min[0], a.max[0] - x), Math.max(z - a.min[1], a.max[1] - z)) + r;
 
 /** 主角站在哪：沿方位往外走，直到佔地離關卡範圍夠遠。 */
-export function vistaMain(spec: Pick<VistaSpec, 'biome' | 'heading' | 'area' | 'rooms' | 'focus' | 'eye' | 'gate'>, cfg = VISTA_CONFIG): VistaMain | null {
+export function vistaMain(spec: Pick<VistaSpec, 'biome' | 'heading' | 'area' | 'rooms' | 'focus' | 'eye' | 'gate' | 'turn'>, cfg = VISTA_CONFIG): VistaMain | null {
   if (!cfg.enabled || !PLAZA_LANDMARK.enabled) return null;
   const def = VISTA_MAINS[spec.biome] ?? VISTA_MAINS.skyCity!;
   const [dx, dz] = dirOf(spec.heading);
@@ -166,7 +173,7 @@ export function vistaMain(spec: Pick<VistaSpec, 'biome' | 'heading' | 'area' | '
   const height = def.size * k * scale;
   // 任務裡的房間有 18–24 m 的牆：腳底再墊高一點，頭與肩才露得出牆頂（對準巨門的廣場沒有這個問題，維持 M7-05 的構圖）。
   const y = eye[1] + def.base * lift * scale + (spec.eye && !spec.gate ? cfg.missionLift * scale : 0);
-  return { ...def, pos: [at(distance)[0], y, at(distance)[1]], height, scale, foot, kneeY: y + def.knee * height, distance, heading: spec.heading, yaw: -spec.heading };
+  return { ...def, pos: [at(distance)[0], y, at(distance)[1]], height, scale, foot, kneeY: y + def.knee * height, distance, heading: spec.heading, yaw: -spec.heading + (spec.turn ?? 0) };
 }
 
 /** (x, z) 半徑 r 的東西會不會進到主角前方的扇形（頂點在主角、朝向關卡）；behind 內的背後也算，輪廓後面要乾淨。 */

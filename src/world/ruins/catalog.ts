@@ -19,14 +19,16 @@ import { NATURE } from '@/world/ruins/nature';
 import { REPAIR } from '@/world/ruins/repair';
 import { SANCTUM } from '@/world/ruins/sanctum';
 import { STAIRS } from '@/world/ruins/stairs';
+import { STATION } from '@/world/ruins/station';
 import { TEMPLE } from '@/world/ruins/temple';
 import { TOMB } from '@/world/ruins/tomb';
+import { TRIAL } from '@/world/ruins/trial';
 import { RuinMesh, type BakedPart, type Box } from '@/world/ruins/mesh';
 import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...FLORA, ...GROVE, ...GROVE_HEROES, ...ASTROLABE, ...SANCTUM, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...FLORA, ...GROVE, ...GROVE_HEROES, ...ASTROLABE, ...SANCTUM, ...STATION, ...TRIAL, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 

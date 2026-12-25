@@ -27,6 +27,8 @@ export interface WorkshopScreenOptions {
   bindings: Bindings;
   close(): void;
   toPause(): void;
+  /** 改造成功（錨點站的鐵砧噴火花；M7-13）。 */
+  onCrafted?(): void;
   now?: () => number;
 }
 
@@ -204,6 +206,7 @@ export class WorkshopScreen implements MenuScreen {
       this.say(t(`workshop.denied.${r.reason}` as StringKey), 'warn');
       return false;
     }
+    this.o.onCrafted?.();
     let from: string | number = level;
     let to: string | number = r.item.itemLevel;
     if (req.op === 'reroll') [from, to] = [affix, affixSlotText(r.item, req.slot)];

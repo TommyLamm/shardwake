@@ -19,6 +19,7 @@ import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
@@ -201,7 +202,7 @@ export function fxBindings(): FxBinding[] {
     field('belt', '輸送帶', LEVEL_MATERIALS.trimBrass.color, 'kinetic'),
     field('ice', '結冰地面', LEVEL_MATERIALS.coolIce.color, 'cryo'),
     field('vine', '彈射藤蔓', LEVEL_MATERIALS.lampCool.color, 'interact'),
-    field('mover', '移動平台', LEVEL_MATERIALS.glowOrange.color, 'interact'),
+    field('mover', '移動平台', LEVEL_MATERIALS.interactLine.color, 'interact'),
   );
 
   for (const a of Object.values(ELITE_AFFIXES)) {
@@ -240,6 +241,8 @@ export function fxBindings(): FxBinding[] {
   for (const r of HEAT_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-11' });
   // 聖林的花粉、飛蟲與濕霧，花苞甩出的花粉（M7-12）：都是中性的裝飾；主項目 field.vine、hazard.spore 由 M7-19 統一轉換。
   for (const r of GARDEN_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-12' });
+  // 識別教學的危險圈（M7-13）：只展示、不傷人；M7-19 做好正式的危險圈後換掉。
+  for (const r of LESSON_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: 'leave', plan: 'M7-13' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

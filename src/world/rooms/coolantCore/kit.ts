@@ -51,7 +51,7 @@ export class CoolantKit extends RoomKit {
   /** 液氮噴口：噴嘴（無碰撞）、警示圈；dir = 'U' 往上，或水平方向。(x, y, z) = 噴嘴口。 */
   vent(id: string, x: number, y: number, z: number, dir: VentDir, length: number, radius: number, phase: number): this {
     if (dir === 'U') {
-      this.cyl(null, 'glowOrange', x, z, radius * 2 + 0.2, y, y + 0.05, { noCollide: true }, 24);
+      this.cyl(null, 'hazard', x, z, radius * 2 + 0.2, y, y + 0.05, { noCollide: true }, 24);
       this.cyl(null, 'coolTrim', x, z, radius * 2 - 0.1, y, y + 0.08, { noCollide: true }, 24);
       this.cyl(null, 'coolFrost', x, z, radius * 0.9, y, y + 0.14, { noCollide: true }, 16);
       this.vents.push({ id: `vent-${id}`, pos: [x, y + 0.1, z], dir: [0, 1, 0], length, radius, phase });
@@ -63,7 +63,7 @@ export class CoolantKit extends RoomKit {
     const min: Vec3Tuple = [x - (dx !== 0 ? (dx < 0 ? t : 0) : h), y - h, z - (dz !== 0 ? (dz < 0 ? t : 0) : h)];
     const max: Vec3Tuple = [x + (dx !== 0 ? (dx > 0 ? t : 0) : h), y + h, z + (dz !== 0 ? (dz > 0 ? t : 0) : h)];
     this.deco(null, 'coolTrim', min, max);
-    this.deco(null, 'glowOrange', [min[0] - (dx === 0 ? 0.08 : 0), y + h, min[2] - (dz === 0 ? 0.08 : 0)], [max[0] + (dx === 0 ? 0.08 : 0), y + h + 0.1, max[2] + (dz === 0 ? 0.08 : 0)]);
+    this.deco(null, 'hazard', [min[0] - (dx === 0 ? 0.08 : 0), y + h, min[2] - (dz === 0 ? 0.08 : 0)], [max[0] + (dx === 0 ? 0.08 : 0), y + h + 0.1, max[2] + (dz === 0 ? 0.08 : 0)]);
     this.vents.push({ id: `vent-${id}`, pos: [x + dx * t, y, z + dz * t], dir: [dx, 0, dz], length, radius, phase });
     return this;
   }

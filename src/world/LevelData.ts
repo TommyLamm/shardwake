@@ -230,6 +230,8 @@ export interface LevelData {
   decor?: readonly DecorItem[];
   /** 史詩天候（M7-08，選填）：任務種子約 10% 抽中；有值時蓋過 look 的外觀（looks/variants.ts 的 levelLook）。 */
   epic?: EpicWeatherId;
+  /** 熱光用哪一組（HEAT_LOOKS 的 key，M7-13，選填）：沒有生態區的關卡也能有暖光；省略 = 依生態區。 */
+  heat?: string;
   /** 遠景的規格（M7-08，選填）：省略 = 依關卡範圍用預設方位（world/vista），null = 不要遠景。 */
   vista?: VistaSpec | null;
 }

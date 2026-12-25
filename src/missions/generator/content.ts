@@ -14,7 +14,7 @@ import { ENCOUNTERS } from '@/encounters/encounters';
 import { waveShares } from '@/encounters/budget';
 import type { SpawnArea } from '@/encounters/spawnPoints';
 import type { DropSource } from '@/loot/LootTables';
-import type { LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
+import type { DecorItem, LevelPrimitive, Vec3Tuple } from '@/world/LevelData';
 import { roomSpawnArea, transformPoint, transformPrimitive } from '@/world/rooms/RoomFormat';
 import type { MissionGenConfig } from '@/missions/generator/config';
 import type { HiddenCandidate, LibraryRoom, RoomLibrary } from '@/missions/generator/library';
@@ -129,20 +129,22 @@ function yawToward(from: Vec3Tuple, to: readonly [number, number]): number {
   return Math.round((Math.atan2(dx, dz) * 180) / Math.PI);
 }
 
-/** 隱藏平台的幾何（local）：4 × 4 m 的薄平台（不進導航網格）、四邊的橘色發光條、底下的洋紅色信標。 */
+/**
+ * 隱藏平台的幾何（local）：4 × 4 m 的薄平台（不進導航網格）與底下三顆互動色的碎晶（從下方找得到它）。
+ * 缺角的石邊與長明燈是裝飾（M7-13：hiddenLedgeDecor），不進任務資料的雜湊。
+ */
 export function hiddenPlatformPrimitives(c: HiddenCandidate, id: string): LevelPrimitive[] {
   const [x, top, z] = c.pos;
   const s = c.half * 2;
   const out: LevelPrimitive[] = [{ id, type: 'box', material: 'cityTerrace', pos: [x, top - 0.2, z], size: [s, 0.4, s], flags: { noNav: true } }];
-  const glow = (n: string, pos: Vec3Tuple, size: Vec3Tuple): void => {
-    out.push({ id: `${id}-${n}`, type: 'box', material: 'glowOrange', pos, size, flags: { noCollide: true } });
-  };
-  glow('n', [x, top - 0.12, z - c.half - 0.03], [s + 0.06, 0.08, 0.06]);
-  glow('s', [x, top - 0.12, z + c.half + 0.03], [s + 0.06, 0.08, 0.06]);
-  glow('w', [x - c.half - 0.03, top - 0.12, z], [0.06, 0.08, s + 0.06]);
-  glow('e', [x + c.half + 0.03, top - 0.12, z], [0.06, 0.08, s + 0.06]);
-  out.push({ id: `${id}-beacon`, type: 'cylinder', material: 'lampWarm', pos: [x, top - 0.55, z], size: [0.5, 0.3, 0.5], segments: 12, flags: { noCollide: true } });
+  for (const [i, dx, dz, h] of [[0, 0.1, -0.2, 0.9], [1, -0.7, 0.5, 0.6], [2, 0.8, 0.45, 0.5]] as const)
+    out.push({ id: `${id}-shard-${i}`, type: 'box', material: 'interactLine', pos: [x + dx, top - 1.75 + h * 0.2, z + dz], size: [0.16, h, 0.16], rot: [10 - i * 9, 45 + i * 20, 8 - i * 7], flags: { noCollide: true } });
   return out;
+}
+
+/** 隱藏平台的裝飾（世界座標）。 */
+export function hiddenLedgeDecor(h: Pick<HiddenArea, 'pos' | 'half' | 'room'>, index: number): DecorItem {
+  return { kind: 'hiddenLedge', params: { half: h.half }, pos: [...h.pos], seed: 700 + index, room: h.room };
 }
 
 function roomCenter(r: PlacedRoom): [number, number] {

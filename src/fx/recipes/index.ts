@@ -5,8 +5,9 @@ import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
+import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
 
-export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES];
+export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES, ...LESSON_RECIPES];

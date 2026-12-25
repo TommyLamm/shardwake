@@ -1,6 +1,7 @@
 // 訓練場（約 160 × 160 m，地面頂面 y = 0，-Z 為北）。所有數值都是 LevelData。
-// M1-09：套用正式材質（world/MaterialDefs.ts：各分區不同底色與發光主色），加上邊緣發光條（無碰撞，見 buildGlowStrips）
-// 與中文全息看板（含中央廣場的方向指示）。
+// M1-09：套用正式材質與中文看板（含中央廣場的方向指示）。
+// M7-13「守陵者的試煉場」：各分區改成石材（trial*），邊緣收黃銅；石門、刻線、靶場的黃銅線、斷牆冠與識別教學的石台是裝飾
+// （TrainingDressing.ts，沒有碰撞）。這裡的幾何、碰撞、區域與檢查點不變。
 //
 // 分區（x 由西到東、z 由北到南）：
 //   靶場          x[-80,-46]  射擊線 z = 40，10／25／50／75 m 標線，北端擋牆
@@ -27,6 +28,7 @@ import type {
 } from '@/world/LevelData';
 import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { DataLevel } from '@/world/Level';
+import { trainingDecor } from '@/world/levels/TrainingDressing';
 import { halfPipe } from '@/world/LevelShapes';
 import { BOSS_ARENA, BOSS_CHECKPOINT, BOSS_ZONE, bossArenaLabels, bossArenaPrimitives } from '@/world/levels/BossArena';
 
@@ -221,19 +223,19 @@ function buildPrimitives(): LevelPrimitive[] {
     floor('floor-spawn', 'spawn', -22, 20, 40, 80),
     floor('floor-slide', 'slide', -22, 20, -80, 40),
     floor('floor-climb', 'climb', 20, 80, 50, 80),
-    floor('floor-platform', 'platform', 20, 80, 24, 50),
-    floor('floor-arena', 'arena', 20, 80, -34, 24),
-    floor('floor-tower', 'tower', 20, 80, -80, -34),
+    floor('floor-platform', 'trialPlatform', 20, 80, 24, 50),
+    floor('floor-arena', 'trialArena', 20, 80, -34, 24),
+    floor('floor-tower', 'trialTower', 20, 80, -80, -34),
   );
   // 外牆（高 12 m，可跑牆、可抓鉤）。
   P.push(
-    boxMinMax('wall-north', 'wall', [-82, -1, -82], [82, 12, -80]),
-    boxMinMax('wall-south', 'wall', [-82, -1, 80], [82, 12, 82]),
-    boxMinMax('wall-west', 'wall', [-82, -1, -80], [-80, 12, 80]),
+    boxMinMax('wall-north', 'trialWall', [-82, -1, -82], [82, 12, -80]),
+    boxMinMax('wall-south', 'trialWall', [-82, -1, 80], [82, 12, 82]),
+    boxMinMax('wall-west', 'trialWall', [-82, -1, -80], [-80, 12, 80]),
     // 東牆在高塔區留一個通往 Boss 競技場的開口（M3-04：z[-66,-58]、高 7 m，上方門楣）。
-    boxMinMax('wall-east', 'wall', [80, -1, BOSS_ARENA.entranceZ[1]], [82, 12, 80]),
-    boxMinMax('wall-east-n', 'wall', [80, -1, -80], [82, 12, BOSS_ARENA.entranceZ[0]]),
-    boxMinMax('wall-east-lintel', 'wall', [80, 7, BOSS_ARENA.entranceZ[0]], [82, 12, BOSS_ARENA.entranceZ[1]]),
+    boxMinMax('wall-east', 'trialWall', [80, -1, BOSS_ARENA.entranceZ[1]], [82, 12, 80]),
+    boxMinMax('wall-east-n', 'trialWall', [80, -1, -80], [82, 12, BOSS_ARENA.entranceZ[0]]),
+    boxMinMax('wall-east-lintel', 'trialWall', [80, 7, BOSS_ARENA.entranceZ[0]], [82, 12, BOSS_ARENA.entranceZ[1]]),
   );
   // 深坑內壁（往下 24 m，看得出深度；無底）。
   P.push(
@@ -257,9 +259,9 @@ function buildPrimitives(): LevelPrimitive[] {
   // ── 靶場 ──
   const fz = RANGE_FIRING_LINE_Z;
   P.push(
-    boxMinMax('range-line-fire', 'marker', [-78, 0, fz - 0.2], [-50, 0.03, fz + 0.2], { noCollide: true }),
+    boxMinMax('range-line-fire', 'trimBrass', [-78, 0, fz - 0.2], [-50, 0.03, fz + 0.2], { noCollide: true }),
     ...RANGE_DISTANCES.map((d) =>
-      boxMinMax(`range-line-${d}`, 'marker', [-78, 0, fz - d - 0.15], [-50, 0.03, fz - d + 0.15], { noCollide: true }),
+      boxMinMax(`range-line-${d}`, 'trimBrass', [-78, 0, fz - d - 0.15], [-50, 0.03, fz - d + 0.15], { noCollide: true }),
     ),
   );
   P.push(
@@ -310,32 +312,32 @@ function buildPrimitives(): LevelPrimitive[] {
   });
 
   // ── 浮台群（頂面 y = 3，厚 1 m）──
-  P.push({ id: 'platform-ramp', type: 'ramp', material: 'platform', pos: [26.5, 0, 40], size: [5, PLATFORM_TOP, 8] });
-  P.push(boxMinMax('platform-start', 'platform', [24, PLATFORM_TOP - 1, 30], [29, PLATFORM_TOP, 36]));
+  P.push({ id: 'platform-ramp', type: 'ramp', material: 'trialPlatform', pos: [26.5, 0, 40], size: [5, PLATFORM_TOP, 8] });
+  P.push(boxMinMax('platform-start', 'trialPlatform', [24, PLATFORM_TOP - 1, 30], [29, PLATFORM_TOP, 36]));
   let x = 29;
   PLATFORM_GAPS.forEach((gap, i) => {
     x += gap;
-    P.push(boxMinMax(`platform-${i + 1}`, 'platform', [x, PLATFORM_TOP - 1, 30], [x + 3, PLATFORM_TOP, 36]));
+    P.push(boxMinMax(`platform-${i + 1}`, 'trialPlatform', [x, PLATFORM_TOP - 1, 30], [x + 3, PLATFORM_TOP, 36]));
     x += 3;
   });
 
   // ── 無人機戰區：低掩體、柱子、高牆 ──
-  ARENA_COVERS.forEach(([cx, cz, yaw], i) => P.push(block(`arena-cover-${i}`, 'cover', cx, cz, [4, 1.2, 1], yaw)));
+  ARENA_COVERS.forEach(([cx, cz, yaw], i) => P.push(block(`arena-cover-${i}`, 'trialCover', cx, cz, [4, 1.2, 1], yaw)));
   P.push(
-    pillar('arena-pillar-0', 'cover', 46, -16, 2.4, 5),
-    pillar('arena-pillar-1', 'cover', 58, 6, 2.4, 5),
-    pillar('arena-pillar-2', 'cover', 34, -4, 2.4, 5),
-    pillar('arena-pillar-3', 'cover', 70, 6, 2.4, 5),
-    block('arena-wall-0', 'cover', 52, -30, [10, 4, 1]),
-    block('arena-wall-1', 'cover', 40, 18, [1, 4, 8]),
+    pillar('arena-pillar-0', 'trialCover', 46, -16, 2.4, 5),
+    pillar('arena-pillar-1', 'trialCover', 58, 6, 2.4, 5),
+    pillar('arena-pillar-2', 'trialCover', 34, -4, 2.4, 5),
+    pillar('arena-pillar-3', 'trialCover', 70, 6, 2.4, 5),
+    block('arena-wall-0', 'trialCover', 52, -30, [10, 4, 1]),
+    block('arena-wall-1', 'trialCover', 40, 18, [1, 4, 8]),
   );
   // AI 測試區的跳台（M3-01）。
   const ledge = AI_TEST_AREA.ledge;
-  P.push(boxMinMax('ai-ledge', 'cover', [ledge.min[0], 0, ledge.min[1]], [ledge.max[0], ledge.height, ledge.max[1]]));
+  P.push(boxMinMax('ai-ledge', 'trialCover', [ledge.min[0], 0, ledge.min[1]], [ledge.max[0], ledge.height, ledge.max[1]]));
 
   // ── 高塔（6 × 6 m）與抓鉤練習 ──
   TOWERS.forEach(([tx, tz, h]) => {
-    P.push(block(`tower-${h}`, 'tower', tx, tz, [6, h, 6]));
+    P.push(block(`tower-${h}`, 'trialTower', tx, tz, [6, h, 6]));
     // 塔頂抓鉤柱。
     P.push(pillar(`tower-${h}-anchor`, 'grapple', tx, tz, 0.8, 2.5, h));
   });
@@ -351,15 +353,14 @@ function buildPrimitives(): LevelPrimitive[] {
   return P;
 }
 
-/** 無碰撞的發光條（軸對齊）。 */
+/** 無碰撞的收邊條（軸對齊）。 */
 function strip(id: string, material: LevelMaterialId, min: Vec3Tuple, max: Vec3Tuple): LevelPrimitive {
   return boxMinMax(id, material, min, max, { noCollide: true });
 }
 
 /**
- * 邊緣發光條（M1-09，全部 noCollide，不影響移動與抓鉤判定）：
- * 外牆頂與牆腳（青）、跑牆長廊與 Z 字牆板（洋紅）、滑鏟坡兩側與坡頂（青）、半管邊緣（青）、
- * 攀爬牆頂緣（橘，可攀的邊緣）、浮台前後緣（洋紅）、高塔四角（青）、出生平台外緣（青）、戰區掩體頂（橘）。
+ * 邊緣的黃銅收邊（M1-09 的發光條，M6-03、M7-13 改成黃銅；全部 noCollide，不影響移動與抓鉤判定）：
+ * 外牆頂與牆腳、跑牆長廊與 Z 字牆板、滑鏟坡、半管、攀爬牆頂緣、浮台、高塔四角、出生平台、跳台與掩體頂。
  */
 function buildGlowStrips(): LevelPrimitive[] {
   const P: LevelPrimitive[] = [];
@@ -424,7 +425,7 @@ function buildGlowStrips(): LevelPrimitive[] {
   // 攀爬測試牆：南側（面向出生點）的頂緣，標出可攀的邊緣。
   CLIMB_WALL_HEIGHTS.forEach((h, i) => {
     const cx = 30 + i * 10;
-    P.push(strip(`glow-climb-${h}`, 'glowOrange', [cx - 3, h - 0.1, 63], [cx + 3, h + 0.01, 63 + t]));
+    P.push(strip(`glow-climb-${h}`, 'trimBrass', [cx - 3, h - 0.1, 63], [cx + 3, h + 0.01, 63 + t]));
   });
   // 浮台：南北兩側的上緣。
   const plat = (id: string, x0: number, x1: number): void => {
@@ -440,7 +441,7 @@ function buildGlowStrips(): LevelPrimitive[] {
     plat(`platform-${i + 1}`, px, px + 3);
     px += 3;
   });
-  // 高塔四角的垂直發光條。
+  // 高塔四角的垂直收邊。
   for (const [tx, tz, h] of TOWERS) {
     for (const [cx, cz] of [
       [-1, -1],
@@ -460,18 +461,18 @@ function buildGlowStrips(): LevelPrimitive[] {
     strip('glow-spawn-w', 'trimBrass', [-6 - t, 0.22, 56], [-6, 0.31, 68]),
     strip('glow-spawn-e', 'trimBrass', [6, 0.22, 56], [6 + t, 0.31, 68]),
   );
-  // AI 測試區跳台的頂緣（橘）：南、西兩側有跳躍連結。
+  // AI 測試區跳台的頂緣：南、西兩側有跳躍連結。
   const ledge = AI_TEST_AREA.ledge;
   P.push(
-    strip('glow-ai-ledge-s', 'glowOrange', [ledge.min[0], ledge.height - 0.1, ledge.max[1]], [ledge.max[0], ledge.height + 0.01, ledge.max[1] + t]),
-    strip('glow-ai-ledge-w', 'glowOrange', [ledge.min[0] - t, ledge.height - 0.1, ledge.min[1]], [ledge.min[0], ledge.height + 0.01, ledge.max[1]]),
+    strip('glow-ai-ledge-s', 'trimBrass', [ledge.min[0], ledge.height - 0.1, ledge.max[1]], [ledge.max[0], ledge.height + 0.01, ledge.max[1] + t]),
+    strip('glow-ai-ledge-w', 'trimBrass', [ledge.min[0] - t, ledge.height - 0.1, ledge.min[1]], [ledge.min[0], ledge.height + 0.01, ledge.max[1]]),
   );
   // 戰區掩體頂緣（與掩體同旋轉）。
   ARENA_COVERS.forEach(([cx, cz, yaw], i) => {
     P.push({
       id: `glow-cover-${i}`,
       type: 'box',
-      material: 'glowOrange',
+      material: 'trimBrass',
       pos: [cx, 1.2 - 0.03, cz],
       size: [4.04, 0.08, 1.04],
       ...(yaw ? { rot: [0, yaw, 0] as Vec3Tuple } : {}),
@@ -490,11 +491,12 @@ function buildLabels(): LevelLabel[] {
     ...RANGE_DISTANCES.map(
       (d): LevelLabel => ({ text: `${d} m`, pos: [-75, 1.4, fz - d], yaw: 0, height: 0.8, color: 0xe8b070 }),
     ),
-    { text: '跑牆長廊', sub: '長 40 m・高 6 m', pos: [-34, 8, 31], yaw: 0, height: 1.2 },
+    { text: '跑牆長廊', sub: '長 40 m・高 6 m', pos: [-34, 10.4, 31], yaw: 0, height: 1.2 },
     { text: 'Z 字牆板', sub: '下方深坑：掉落會回到檢查點', pos: [-34, 8, -16], yaw: 0, height: 1.2 },
-    { text: '滑鏟長坡', sub: '15°・40 m', pos: [SLIDE_SLOPE.x, 4.5, -3], yaw: 0, height: 1.1 },
+    { text: '滑鏟長坡', sub: '15°・40 m', pos: [SLIDE_SLOPE.x, 9, -5.5], yaw: 0, height: 1.1 },
     { text: '半管', sub: '半徑 5 m', pos: [9, 8, -3], yaw: 0, height: 1.1 },
     { text: '攀爬測試牆', pos: [50, 7.5, 62], yaw: 0, height: 1.2 },
+    { text: '識別教學', sub: '走近看說明', pos: [-15.9, 3.2, 62], yaw: 90, height: 0.45 },
     { text: '測試寶箱', sub: '按 E 開啟・20 秒後重置', pos: [15, 3.2, 62], yaw: -90, height: 0.45 },
     ...CLIMB_WALL_HEIGHTS.map(
       (h, i): LevelLabel => ({ text: `${h.toFixed(1)} m`, pos: [30 + i * 10, h + 0.9, 63.2], yaw: 0, height: 0.7 }),
@@ -519,7 +521,7 @@ function buildLabels(): LevelLabel[] {
     [32, -50, TOWER_HEIGHTS[0]],
     [50, -62, TOWER_HEIGHTS[1]],
     [68, -48, TOWER_HEIGHTS[2]],
-  ] as const).forEach(([tx, tz, h]) => L.push({ text: `${h} m`, pos: [tx, 3, tz + 3.1], yaw: 0, height: 0.9 }));
+  ] as const).forEach(([tx, tz, h]) => L.push({ text: `${h} m`, pos: [tx, 8.6, tz + 3.1], yaw: 0, height: 0.9 }));
   return L;
 }
 
@@ -614,6 +616,7 @@ export function createTrainingGroundData(): LevelData {
     zones: TRAINING_ZONES,
     labels: buildLabels(),
     navLinks: AI_LEDGE_LINKS,
+    decor: trainingDecor(),
   };
 }
 

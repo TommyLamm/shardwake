@@ -103,17 +103,17 @@ export interface DecorGlow {
   max: [number, number, number];
 }
 
-export function decorGlows(data: Pick<LevelData, 'decor' | 'biome'>, quality: RuinQuality = RUIN_QUALITY): DecorGlow[] {
+export function decorGlows(data: Pick<LevelData, 'decor' | 'biome'>, quality: RuinQuality = RUIN_QUALITY, slots: readonly RuinSlot[] = ['molten']): DecorGlow[] {
   const out: DecorGlow[] = [];
   const m = new THREE.Matrix4();
   for (const d of data.decor ?? []) {
     if (d.far) continue;
-    const part = ruinPiece(d, quality, data.biome).parts.find((p) => p.slot === 'molten');
-    if (!part || part.position.length === 0) continue;
+    const parts = ruinPiece(d, quality, data.biome).parts.filter((p) => slots.includes(p.slot) && p.position.length > 0);
+    if (parts.length === 0) continue;
     decorMatrix(d, m);
     // 依三角形所在的 6 m 格子分開：一件構件可能在好幾個地方發光（四面的爐門、整條熔流）。
     const cells = new Map<string, DecorGlow>();
-    for (let t = 0; t < part.index.length; t += 3) {
+    for (const part of parts) for (let t = 0; t < part.index.length; t += 3) {
       let key = '';
       for (let k = 0; k < 3; k++) {
         const i = part.index[t + k]! * 3;
@@ -217,7 +217,7 @@ export class RuinDecor {
         for (const part of piece.parts) {
           const id = slots[merged[part.slot] ?? part.slot];
           // 發光的燈不受光、面數少，一律合併（不必多一個實例化的著色器程式）。
-          if (list.length >= instanceMin && part.slot !== 'lamp') {
+          if (list.length >= instanceMin && part.slot !== 'lamp' && !theme.merged) {
             const mesh = new THREE.InstancedMesh(this.geometry([{ part, matrix: IDENTITY, sway }]), this.visuals.material(id, this.data.id), list.length);
             list.forEach((d, i) => mesh.setMatrixAt(i, decorMatrix(d)));
             mesh.instanceMatrix.needsUpdate = true;
@@ -259,9 +259,12 @@ export class RuinDecor {
         group.rotation.set(THREE.MathUtils.degToRad(r.tilt), THREE.MathUtils.degToRad(r.yaw), 0, 'YXZ');
         const piece = ruinPiece({ kind: 'spinRing', params: { radius: R * r.r, width: R * r.w } }, RUIN_QUALITY, this.data.biome);
         stats.triangles += piece.triangles;
-        for (const part of piece.parts) {
-          const id = theme.slots[part.slot];
-          const mesh = new THREE.Mesh(this.geometry([{ part, matrix: IDENTITY, sway: 0 }]), this.visuals.material(id, this.data.id));
+        const batch = (part: (typeof piece.parts)[number]): Batch => ({ part, matrix: IDENTITY, sway: 0 });
+        // 低畫質的合併場景（錨點站）：一圈只畫一次，全部用黃銅。
+        const single = theme.merged && RUIN_QUALITY.detail === 0;
+        for (const parts of single ? [piece.parts] : piece.parts.map((x) => [x])) {
+          const id = theme.slots[single ? 'brass' : parts[0]!.slot];
+          const mesh = new THREE.Mesh(this.geometry(parts.map(batch)), this.visuals.material(id, this.data.id));
           mesh.name = `level:${this.data.id}:decor:${id}:spin`;
           mesh.receiveShadow = this.visuals.shadowFlags?.(id).receive ?? false;
           group.add(mesh);
