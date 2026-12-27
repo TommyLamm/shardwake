@@ -10,6 +10,7 @@ import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
+import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
 import { FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER_ID } from '@/boss/gatekeeper';
 import { ELEMENTS, LAYERS } from '@/combat/DamagePipeline';
@@ -149,7 +150,7 @@ export function bossResponse(a: Readonly<{ id: string; kind: BossAttackKind }>):
 }
 
 /** 外觀已經重做的 Boss：預警一律訊號紅的邊加屬性填色，不再使用資料裡的 color（那個只剩 HUD 的警告文字在用）。 */
-const REBUILT_BOSSES: ReadonlyMap<string, string> = new Map([[GATEKEEPER_ID, 'M7-15'], [FROST_VEIN_ID, 'M7-16']]);
+const REBUILT_BOSSES: ReadonlyMap<string, string> = new Map([[GATEKEEPER_ID, 'M7-15'], [FROST_VEIN_ID, 'M7-16'], [CAST_COLOSSUS_ID, 'M7-16']]);
 
 function bossBindings(bosses: readonly BossDef[]): FxBinding[] {
   return bosses.flatMap((b) =>

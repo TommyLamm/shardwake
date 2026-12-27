@@ -446,7 +446,7 @@ export abstract class StageBody implements BossBody, BossRigEvents {
     const awake = r.state === 'idle' ? 0 : r.state === 'intro' ? smooth(0.3, 1, t) : gone ? 1 - smooth(0.4, 1.6, t) : 1;
     this.live += ((r.attack !== null ? 1 : 0) - this.live) * Math.min(1, dt * 4);
     const fade = 1 - this.titanShow;
-    T.setLook(r.wounds + (gone ? 1 : 0), this.petrify, Math.min(1, L.mute + L.muteAttack * this.live + fade), L.asleep + (1 - L.asleep) * Math.max(awake, 0.35), L.eye * b * awake * this.eyeLevel() * (1 - fade), L.crack * b * (1 - this.petrify) * (1 - fade), L.dial * b * (0.35 + 0.65 * awake) * (1 - fade));
+    T.setLook(r.wounds + (gone ? 1 : 0), this.petrify, Math.min(1, L.mute + L.muteAttack * this.live + fade), L.asleep + (1 - L.asleep) * Math.max(awake, 0.35), L.eye * (L.eyeCalm + (1 - L.eyeCalm) * this.live) * b * awake * this.eyeLevel() * (1 - fade), L.crack * b * (1 - this.petrify) * (1 - fade), L.dial * b * (0.35 + 0.65 * awake) * (1 - fade));
     // 低畫質：只有靜態剪影（姿勢只在換階段時改變，不每畫面算）。
     if (still) {
       const key = r.phase * 8 + (r.state === 'dead' ? 1 : r.state === 'idle' ? 2 : 0) + (T.lostArm ? 4 : 0);

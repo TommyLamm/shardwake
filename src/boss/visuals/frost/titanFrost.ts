@@ -282,6 +282,8 @@ export const FROST_TITAN: TitanSpec = {
   mesh: frostMesh,
   joints: FROST_JOINTS,
   dialColor: [0.42, 0.82, 1],
+  // 冰藍。
+  crackColor: [0.2, 0.45, 0.62],
   capsules: [
     { bone: 'head', a: [0, 28, -42], b: [0, 34, -38.5], r: 6 },
     { bone: 'chest', a: [-15, 21, -55], b: [15, 21, -55], r: 11 },

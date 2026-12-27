@@ -105,6 +105,18 @@ export class BossRig {
       kind = 'icefall';
       stage = s.icefall.stage;
       k = s.icefall.warnProgress;
+    } else if (s.pour.busy) {
+      kind = 'pourLanes';
+      stage = s.pour.stage === 'warn' ? 'warn' : 'active';
+      k = stage === 'warn' ? Math.min(1, s.pour.time / Math.max(0.05, s.pour.attack!.warn)) : 1;
+    } else if (s.hammer.busy) {
+      kind = 'hammerfall';
+      stage = s.hammer.stage === 'warn' ? 'warn' : 'active';
+      k = s.hammer.warnProgress;
+    } else if (s.burst.busy) {
+      kind = 'heatBurst';
+      stage = s.burst.stage === 'warn' ? 'warn' : 'active';
+      k = s.burst.warnProgress;
     }
     const fresh = kind !== null && (kind !== this.attack || (stage !== this.attackStage) || k < this.attackProgress - 0.5);
     this.attack = kind;

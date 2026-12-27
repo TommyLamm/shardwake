@@ -734,23 +734,34 @@ function buildRelicHeart(m: RuinMesh, _p: { size: number }, c: RuinContext): voi
   lathe(m, 'ice', [[0.78, 0], [0.7, 0.14], [0.3, 0.26]], 9, { frame: { ...IDENTITY, z: [0, 0, 0.5] }, crease: 10 });
 }
 
-/** 斷錘頭：裂開的方形錘頭與折斷的柄。 */
+/** 斷錘頭與爐柵面具的殘片：鍛者的錘（一端方、一端漸尖，兩道銅箍、一塊字板）斷了柄，斜靠著機體臉上的那片爐柵（和 M7-16 的鑄核巨像同一套造型）。 */
 function buildRelicHammer(m: RuinMesh, _p: { size: number }, c: RuinContext): void {
-  const f = frame([0, 0.62, 0], 16, 0, -11);
-  boxOf(m, 'steel', [-0.82, -0.36, -0.33], [-0.07, 0.38, 0.33], { bevel: 0.07, frame: f });
-  boxOf(m, 'steel', [0.05, -0.38, -0.33], [0.8, 0.34, 0.33], { bevel: 0.07, frame: { ...f, o: [0.05, 0.6, 0.02] } });
-  // 裂縫裡的餘熱。
-  boxOf(m, 'molten', [-0.09, -0.3, -0.27], [0.08, 0.3, 0.27], { bevel: 0, frame: f });
-  for (const x of [-0.7, 0.68]) boxOf(m, 'brass', [x - 0.05, -0.42, -0.36], [x + 0.05, 0.42, 0.36], { bevel: 0.015, frame: f });
-  // 折斷的柄。
-  const g = frameAlongUp(f);
-  lathe(m, 'ice', [[0.12, 0.2], [0.11, 0.9], [0.1, 1.04]], 8, { frame: g });
-  for (let i = 0; i < 4; i++) lathe(m, 'ice', [[0.045, 0], [0.004, 0.2 + 0.07 * (i % 3)]], 4, { frame: { ...g, o: at(g, Math.cos(i * 1.57) * 0.05, 1.0, Math.sin(i * 1.57) * 0.05) }, capB: false });
-  for (const y of [0.42, 0.52]) lathe(m, 'brass', [[0.13, y], [0.14, y + 0.03], [0.13, y + 0.06]], 8, { frame: g, capA: false, capB: false });
-  for (let i = 0; i < 5; i++) rock(m, 'steel', [lerp(-0.6, 0.7, i / 4), 0, 0.3 - 0.08 * (i % 2)], [0.09, 0.05, 0.08], c.rng);
-  for (const x of [-0.45, 0.45]) boxOf(m, 'stone', [x - 0.16, 0, -0.3], [x + 0.16, 0.24, 0.24], { bevel: 0.03 });
+  const f = frame([-0.02, 0.62, 0.1], 14, 0, -9);
+  // 八角的截面沿 x 排：左邊漸尖、右邊方頭。
+  const sq = (x: number, r: number): V3[] => ([[1, 0.74], [0.74, 1], [-0.74, 1], [-1, 0.74], [-1, -0.74], [-0.74, -1], [0.74, -1], [1, -0.74]] as const).map(([y, z]) => at(f, x, y * r, z * r));
+  loft(m, 'steel', ([[-0.94, 0.09], [-0.72, 0.23], [-0.36, 0.29], [-0.32, 0.35], [0.32, 0.35], [0.36, 0.3], [0.6, 0.36], [0.76, 0.36], [0.82, 0.3]] as const).map(([x, r]) => sq(x, r)), { crease: 28 });
+  for (const x of [-0.58, 0.44]) loft(m, 'brass', [x, x + 0.1].map((q) => sq(q, x < 0 ? 0.3 : 0.37)), { crease: 30 });
+  // 字板的位置：一塊銅砧。
+  for (const [w, y0, y1] of [[0.4, 0.06, 0.16], [0.16, -0.08, 0.06], [0.3, -0.16, -0.08]] as const) plainBox(m, 'brass', [-w / 2, y0, 0.34], [w / 2, y1, 0.366], f, ['-z']);
+  // 方頭面上的餘熱。
+  for (const y of [-0.15, 0, 0.15]) m.group('molten', () => m.quad(at(f, 0.823, y - 0.018, 0.2), at(f, 0.823, y - 0.018, -0.2), at(f, 0.823, y + 0.018, -0.2), at(f, 0.823, y + 0.018, 0.2)), { solid: false });
+  // 折斷的柄：往上，斷口參差。
+  lathe(m, 'ice', [[0.09, 0.3], [0.085, 0.7], [0.08, 0.84]], 8, { frame: f });
+  for (let i = 0; i < 3; i++) lathe(m, 'ice', [[0.036, 0], [0.004, 0.14 + 0.06 * (i % 3)]], 4, { frame: { ...f, o: at(f, Math.cos(i * 1.57) * 0.04, 0.82, Math.sin(i * 1.57) * 0.04) }, capB: false });
+  lathe(m, 'brass', [[0.1, 0.4], [0.12, 0.45], [0.1, 0.53]], 8, { frame: f, capA: false, capB: false });
+  // 後面立著的爐柵：外框、直條，右上角熔掉了一塊。
+  const g = frame([-0.06, 0.24, -0.42], 0, -9, 4);
+  boxOf(m, 'steel', [-0.72, 0, -0.05], [0.72, 0.13, 0.05], { bevel: 0.02, frame: g });
+  boxOf(m, 'steel', [-0.72, 0.13, -0.05], [-0.6, 1.86, 0.05], { bevel: 0.02, frame: g });
+  boxOf(m, 'steel', [0.6, 0.13, -0.05], [0.72, 1.1, 0.05], { bevel: 0.02, frame: g });
+  boxOf(m, 'steel', [-0.72, 1.74, -0.05], [0.16, 1.86, 0.05], { bevel: 0.02, frame: g });
+  for (const [x, h] of [[-0.4, 1.76], [-0.18, 1.76], [0.04, 1.64], [0.26, 1.4], [0.46, 1.16]] as const) boxOf(m, 'steel', [x - 0.035, 0.12, -0.03], [x + 0.035, h, 0.03], { bevel: 0, frame: g });
+  plainBox(m, 'brass', [-0.6, 1.02, -0.04], [0.6, 1.1, 0.04], g);
+  // 熔掉的角往下滴的一道。
+  for (const [x, y, h] of [[0.26, 1.4, 0.2], [0.46, 1.16, 0.12]] as const) lathe(m, 'molten', [[0.015, 0], [0.045, h * 0.7], [0.035, h]], 5, { frame: { ...g, o: at(g, x, y - h + 0.03, 0.035) }, crease: 30 });
+  for (let i = 0; i < 2; i++) rock(m, 'steel', [lerp(-0.62, 0.72, i), 0, 0.42 - 0.08 * i], [0.09, 0.05, 0.08], c.rng);
+  for (const x of [-0.42, 0.46]) boxOf(m, 'stone', [x - 0.16, 0, -0.5], [x + 0.16, 0.24, 0.34], { bevel: 0.03 });
 }
-const frameAlongUp = (f: Frame): Frame => ({ ...f, o: at(f, -0.36, 0.1, 0) });
 
 /** 樹心種子：裂開發芽的大種子，根抓著石台。 */
 function buildRelicSeed(m: RuinMesh, _p: { size: number }, c: RuinContext): void {
@@ -816,7 +827,7 @@ export const STATION: readonly RuinDef[] = [
   defineRuin<KidDrawingParams>({ kind: 'kidDrawing', label: '小孩的畫', group: 'wall', limit: cap(1400), defaults: { who: 0, width: 0.9 }, variants: [{ label: '持環者', params: {} }, { label: '沉眠者', params: { who: 1 } }, { label: '鍛者', params: { who: 2 } }, { label: '育者', params: { who: 3 } }], bounds: (p) => ({ min: [-p.width * 0.65, -p.width * 0.78, 0], max: [p.width * 0.65, p.width * 0.78, 0.06] }), build: buildKidDrawing }),
   defineRuin<{ size: number }>({ kind: 'relicRing', label: '紀念物・守門者的冠頂碎瓣', group: 'repair', limit: cap(1100), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.05, 0.75] }), build: buildRelicRing }),
   defineRuin<{ size: number }>({ kind: 'relicHeart', label: '紀念物・閉眼的面具', group: 'repair', limit: cap(700), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.1, 0.75] }), build: buildRelicHeart }),
-  defineRuin<{ size: number }>({ kind: 'relicHammer', label: '紀念物・斷錘頭', group: 'repair', limit: cap(800), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.2, 0.75] }), build: buildRelicHammer }),
+  defineRuin<{ size: number }>({ kind: 'relicHammer', label: '紀念物・斷錘與爐柵', group: 'repair', limit: cap(800), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.05, 0, -0.75], max: [1.05, 2.2, 0.75] }), build: buildRelicHammer }),
   defineRuin<{ size: number }>({ kind: 'relicSeed', label: '紀念物・樹心種子', group: 'repair', limit: cap(900), defaults: { size: 1 }, variants: [{ label: '壁龕', params: {} }], bounds: () => ({ min: [-1.1, 0, -0.75], max: [1.1, 2.3, 0.75] }), build: buildRelicSeed }),
   defineRuin<TerminalCaseParams>({ kind: 'terminalCase', label: '終端', group: 'repair', limit: cap(620), defaults: { height: 1.25 }, variants: [{ label: '終端', params: {} }], bounds: (p) => ({ min: [-0.45, 0, -0.3], max: [0.45, p.height + 0.05, 0.3] }), build: buildTerminalCase }),
 ];

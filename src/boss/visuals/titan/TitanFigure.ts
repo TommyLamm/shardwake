@@ -50,6 +50,8 @@ export interface TitanSpec {
   capsules: readonly TitanCapsule[];
   /** 星盤（dial）刻度光的顏色；省略 = 和眼縫相同的紅。 */
   dialColor?: readonly [number, number, number];
+  /** 受傷裂縫的光：石色或屬性色的暗光，不用訊號紅（那是「危險」），也不用弱點的亮琥珀。 */
+  crackColor: readonly [number, number, number];
   /** 整尊的範圍（視錐剔除）：中心與半徑。 */
   bounds: { center: P3; radius: number };
 }
@@ -63,7 +65,9 @@ export const TITAN_LOOK = {
   asleep: 0.62,
   /** 眼縫、裂縫、星盤刻度的亮度（Bloom 閾值的倍數）。 */
   eye: 2.4,
-  crack: 1.5,
+  /** 沒有攻擊時眼縫的亮度剩幾成：只有預警與生效才亮成訊號紅。 */
+  eyeCalm: 0.22,
+  crack: 1.05,
   dial: 0.85,
 };
 
@@ -114,6 +118,7 @@ export class TitanFigure {
       uLive: { value: this.live },
       uLiveColor: { value: this.liveColor },
       uDialColor: { value: spec.dialColor ? new THREE.Color(...spec.dialColor) : this.liveColor },
+      uCrackColor: { value: new THREE.Color(...spec.crackColor) },
       // 神軀在牆外不遠處：不沉進雲海。
       uSea: { value: new THREE.Vector4(-999, 1, 0, 0) },
     };

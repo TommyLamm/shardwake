@@ -289,6 +289,8 @@ export const GATE_TITAN: TitanSpec = {
   id: 'gatekeeper',
   mesh: gateMesh,
   joints: GATE_JOINTS,
+  // 暗黃銅。
+  crackColor: [0.5, 0.36, 0.17],
   capsules: [
     { bone: 'head', a: [0, 32, -47], b: [0, 37, -47], r: 6 },
     { bone: 'chest', a: [-18, 23, -56], b: [18, 23, -56], r: 11 },

@@ -3,7 +3,10 @@
 //   arenaPylon 跑牆柱的外衣：柱腳、柱頂線腳，兩個大面刻滿航跡（凸出 ≤ 0.03 m，跑牆的面保持平整）
 //   arenaArm   從牆角伸出來、用手掌托住高台的石臂（掌心貼著平台底）
 //   arenaIce   同一個位置，換成從深坑凍上來、在平台底下撐開的冰柱（M7-16，霜脈）
+//   arenaChain 同一個位置，換成從牆角吊住平台的鎖鏈與鐵架（M7-16，鑄核巨像）
 // arenaFloor 的 ice 與 arenaPylon 的 casket 是霜脈的版本：星圖封在冰下、跑牆柱是直立的石棺。
+// arenaFloor 的 iron 與 arenaPylon 的 anvil 是鑄核巨像的版本：和澆道對齊的鑄鐵地面、跑牆柱是立起來的鐵砧。
+import { chainLinks } from '@/world/ruins/altar';
 import { arm, type Detail } from '@/world/ruins/figure';
 import { defineRuin, type RuinContext } from '@/world/ruins/kit';
 import { RAD, TAU, boxOf, circle, clamp, frame, frameAlong, lathe, lerp, loft, tube, toFrame, type Frame, type RuinMesh, type RuinSlot, type V3 } from '@/world/ruins/mesh';
@@ -45,9 +48,10 @@ function star(m: RuinMesh, slot: RuinSlot, o: V3, r: number, y: number, spin: nu
   }, { solid: false });
 }
 
-export type ArenaFloorParams = { /** 方形場地的半邊長、圓形星圖的半徑。 */ half: number; radius: number; /** 兩條標線的半徑。 */ line1: number; line2: number; /** 畫星座（false = 只有圓環與方位線）。 */ stars: boolean; /** 封在冰下：刻線換成霜，表面有結冰的斑塊與裂紋。 */ ice: boolean };
+export type ArenaFloorParams = { /** 方形場地的半邊長、圓形星圖的半徑。 */ half: number; radius: number; /** 兩條標線的半徑。 */ line1: number; line2: number; /** 畫星座（false = 只有圓環與方位線）。 */ stars: boolean; /** 封在冰下：刻線換成霜，表面有結冰的斑塊與裂紋。 */ ice: boolean; /** 改成鑄鐵地面（buildIronFloor）。 */ iron: boolean };
 
 function buildArenaFloor(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void {
+  if (p.iron) return buildIronFloor(m, p, c);
   const { rng } = c;
   const [R, a, b] = [p.radius, p.line1, p.line2];
   const [Y0, Y1, Y2] = [0.008, 0.016, 0.024];
@@ -123,6 +127,72 @@ function buildArenaFloor(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void
   if (p.ice) iceSheets(m, p, c, Y2 + 0.004);
 }
 
+/** 鑄鐵地面：6 m 一塊的鐵板（和澆道對齊），兩個方向的導槽在每條澆道的正中央，交會處是接熔流的淺盆。平常是暗的，不像預警。 */
+function buildIronFloor(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void {
+  const { rng } = c;
+  const [Y0, Y1, Y2] = [0.008, 0.016, 0.024];
+  const S = 6;
+  const h = p.half;
+  const rect = (slot: RuinSlot, x0: number, z0: number, x1: number, z1: number, y: number): void => {
+    const [a, b, e, f] = [clamp(x0, -h, h), clamp(z0, -h, h), clamp(x1, -h, h), clamp(z1, -h, h)];
+    if (e - a > 0.02 && f - b > 0.02) m.group(slot, () => m.quad([a, y, b], [a, y, f], [e, y, f], [e, y, b]), { solid: false });
+  };
+  const n = Math.ceil(h / S);
+  // 導槽：兩個方向都有（澆道可能沿任一個方向）；槽邊一道薄鐵。
+  for (let k = -n; k < n; k++) {
+    const o = (k + 0.5) * S;
+    for (const [w, slot, y] of [[0.44, 'inlay', Y0], [0.26, 'slag', Y1]] as const) {
+      rect(slot, o - w, -h, o + w, h, y);
+      rect(slot, -h, o - w, h, o + w, y);
+    }
+  }
+  for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+    const [ox, oz] = [(i + 0.5) * S, (j + 0.5) * S];
+    // 四塊鐵板圍著交會的淺盆；中央留給砧紋。
+    const mid = Math.hypot(ox, oz) < 5;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const [a, b] = [ox + sx * 1.72, oz + sz * 1.72];
+      const core = (((i * 2 + (sx > 0 ? 1 : 0)) + (j * 2 + (sz > 0 ? 1 : 0)) * 3) % 5 + 5) % 5 === 0;
+      rect(core ? 'core' : 'inlay', a - 1.12, b - 1.12, a + 1.12, b + 1.12, Y0);
+      if (mid || c.detail === 0) continue;
+      if (rng.chance(0.16)) {
+        // 鑄模留下的刻線：一組平行的短線。
+        const flip = rng.chance(0.5);
+        for (let q = -1; q <= 1; q++) floorLine(m, 'steel', flip ? [a - 0.75, 0, b + q * 0.42] : [a + q * 0.42, 0, b - 0.75], flip ? [a + 0.75, 0, b + q * 0.42] : [a + q * 0.42, 0, b + 0.75], 0.05, Y1);
+      } else rect('brass', a + sx * 0.82 - 0.07, b + sz * 0.82 - 0.07, a + sx * 0.82 + 0.07, b + sz * 0.82 + 0.07, Y1);
+    }
+    const at = Math.min(h - 0.1, Math.max(Math.abs(ox), Math.abs(oz)) + 0.9) <= Math.max(Math.abs(ox), Math.abs(oz));
+    if (mid || at) continue;
+    const sides = c.detail === 0 ? 6 : 12;
+    const disc = (slot: RuinSlot, r0: number, r1: number, y: number): void => m.group(slot, () => {
+      for (let k = 0; k < sides; k++) {
+        const P = (r: number, q: number): V3 => [ox + Math.sin((q / sides) * TAU) * r, y, oz + Math.cos((q / sides) * TAU) * r];
+        if (r0 === 0) m.tri([ox, y, oz], P(r1, k), P(r1, k + 1));
+        else m.quad(P(r0, k), P(r1, k), P(r1, k + 1), P(r0, k + 1));
+      }
+    }, { solid: false });
+    disc('slag', 0, 0.62, Y1 + 0.004);
+    if ((i + j) % 2 === 0) disc('brass', 0.62, 0.72, Y2);
+  }
+  // 板縫：每條澆道的邊界一道細銅線，安全的道在哪裡平常就看得出來。
+  for (let k = -n + 1; k < n; k++) {
+    rect('brass', k * S - 0.045, -h, k * S + 0.045, h, Y1);
+    rect('brass', -h, k * S - 0.045, h, k * S + 0.045, Y1);
+  }
+  // 中央：砧面，一圈鋸齒圍著四角星。
+  const step = c.detail === 0 ? 0.3 : 0.12;
+  arcZone(m, 'inlay', 0, 4.4, Y1 + 0.002, 0, TAU, step);
+  arcZone(m, 'inlay', 3.6, 4.4, Y2, 0, TAU, step);
+  arcZone(m, 'brass', 4.4, 4.52, Y2 + 0.004, 0, TAU, step);
+  arcZone(m, 'brass', 3.5, 3.6, Y2 + 0.004, 0, TAU, step);
+  const teeth = c.detail === 0 ? 16 : 32;
+  m.group('brass', () => {
+    for (let k = 0; k < teeth; k++) m.tri(polar(3.68, (k / teeth) * TAU, Y2 + 0.004), polar(4.26, ((k + 0.5) / teeth) * TAU, Y2 + 0.004), polar(3.68, ((k + 1) / teeth) * TAU, Y2 + 0.004));
+  }, { solid: false });
+  star(m, 'core', [0, 0, 0], 3.1, Y2, 0, 4);
+  star(m, 'brass', [0, 0, 0], 1.9, Y2 + 0.005, TAU / 8, 4);
+}
+
 /** 地面上一片一片不規則的薄冰：靠近邊緣較大、標線附近不放（分區要看得清楚）；冰裡有往外裂的細紋。 */
 function iceSheets(m: RuinMesh, p: ArenaFloorParams, c: RuinContext, y: number): void {
   const { rng } = c;
@@ -147,7 +217,7 @@ function iceSheets(m: RuinMesh, p: ArenaFloorParams, c: RuinContext, y: number):
   }
 }
 
-export type ArenaPylonParams = { width: number; height: number; depth: number; /** trail 航跡碑／casket 直立的石棺。 */ style: string };
+export type ArenaPylonParams = { width: number; height: number; depth: number; /** trail 航跡碑／casket 直立的石棺／anvil 立起來的鐵砧。 */ style: string };
 
 function buildArenaPylon(m: RuinMesh, p: ArenaPylonParams, c: RuinContext): void {
   const { rng } = c;
@@ -164,6 +234,10 @@ function buildArenaPylon(m: RuinMesh, p: ArenaPylonParams, c: RuinContext): void
     m.group('inlay', () => m.quad(at(x0, y0, 0.006), at(x1, y0, 0.006), at(x1, y1, 0.006), at(x0, y1, 0.006)), { solid: false });
     if (p.style === 'casket') {
       casketFace(m, f, x1, y0, y1, c, s);
+      continue;
+    }
+    if (p.style === 'anvil') {
+      anvilFace(m, f, x1, y0, y1, c, s);
       continue;
     }
     // 航跡：圍著角落一顆星的軌道，切齊面板；每一面的星在不同角落。
@@ -228,6 +302,37 @@ function casketFace(m: RuinMesh, f: Frame, w: number, y0: number, y1: number, c:
   }
   for (const u of [-1, 1]) bandPanel(m, { ...f, o: toFrame(f, u * (w - 0.42), y0 + H * 0.2, 0.012) }, 0.5, H * 0.3, (c.seed + s + u + 6) % 6);
   closedEye(m, { ...f, o: toFrame(f, 0, y1 - 0.24, 0.006) }, 1.5, 0.024);
+}
+
+/** 鐵砧的一面：立起來的砧（寬面、窄腰、寬腳），中間一把往下的錘，下緣一排鋸齒。全部凸出 ≤ 0.03 m（這一面要能跑牆）。 */
+function anvilFace(m: RuinMesh, f: Frame, w: number, y0: number, y1: number, c: RuinContext, s: number): void {
+  const H = y1 - y0;
+  // 砧的輪廓：一側伸出尖角。
+  const horn = s > 0 ? 1 : -1;
+  const plan = (e: number): [number, number][] => [[w * 0.72 - e, y0 + e], [w * 0.72 - e, y0 + H * 0.12 - e * 0.4], [w * 0.36 - e, y0 + H * 0.26], [w * 0.36 - e, y0 + H * 0.56], [w * 0.8 - e, y0 + H * 0.7], [w * 0.8 - e, y1 - H * 0.08 - e], [-w * 0.8 + e, y1 - H * 0.08 - e], [-w * 0.8 + e, y0 + H * 0.7], [-w * 0.36 + e, y0 + H * 0.56], [-w * 0.36 + e, y0 + H * 0.26], [-w * 0.72 + e, y0 + H * 0.12 - e * 0.4], [-w * 0.72 + e, y0 + e]];
+  // 凹的輪廓拆成三塊凸的：腳、腰、面。
+  const parts = (e: number): [number, number][][] => {
+    const q = plan(e);
+    return [[q[0]!, q[1]!, q[10]!, q[11]!], [q[1]!, q[2]!, q[9]!, q[10]!], [q[2]!, q[3]!, q[8]!, q[9]!], [q[3]!, q[4]!, q[7]!, q[8]!], [q[4]!, q[5]!, q[6]!, q[7]!]];
+  };
+  for (const q of parts(0)) flat(m, 'brass', q, 0.01, undefined, f);
+  for (const q of parts(0.09)) flat(m, 'steel', q, 0.014, undefined, f);
+  const tip: [number, number][] = [[horn * w * 0.8, y1 - H * 0.1], [horn * w * 0.8, y1 - H * 0.24], [horn * w * 0.99, y1 - H * 0.11]];
+  flat(m, 'steel', horn > 0 ? [tip[0]!, tip[1]!, tip[2]!] : [tip[2]!, tip[1]!, tip[0]!], 0.012, undefined, f);
+  // 錘：頭在腰上、柄往上。
+  const box = (slot: RuinSlot, x0: number, a: number, x1: number, b: number, z: number): void => flat(m, slot, [[x1, a], [x1, b], [x0, b], [x0, a]], z, undefined, f);
+  box('brass', -0.09, y0 + H * 0.44, 0.09, y1 - H * 0.14, 0.02);
+  box('slag', -w * 0.5, y0 + H * 0.62, w * 0.5, y0 + H * 0.78, 0.022);
+  for (const x of [-w * 0.42, w * 0.34]) box('brass', x, y0 + H * 0.61, x + w * 0.08, y0 + H * 0.79, 0.026);
+  // 腰上的爐口：一格一格的暗縫。
+  for (let i = 0; i < 4; i++) box('slag', -w * 0.24, y0 + H * (0.3 + i * 0.055), w * 0.24, y0 + H * (0.325 + i * 0.055), 0.02);
+  // 下緣的鋸齒與兩側的字帶。
+  const n = c.detail === 0 ? 6 : 12;
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [lerp(-w, w, i / n), lerp(-w, w, (i + 1) / n)];
+    flat(m, 'brass', [[b, y0 + 0.04], [(a + b) / 2, y0 + 0.34], [a, y0 + 0.04]], 0.02, undefined, f);
+  }
+  for (const u of [-1, 1]) bandPanel(m, { ...f, o: toFrame(f, u * (w - 0.5), y0 + H * 0.42, 0.012) }, 0.5, H * 0.3, (c.seed + s + u + 6) % 6);
 }
 
 export type ArenaArmParams = { /** 牆角到手腕的水平距離、手長（m）。 */ reach: number; hand: number; /** 拇指在哪一側。 */ left: boolean };
@@ -297,21 +402,52 @@ function buildArenaIce(m: RuinMesh, p: ArenaIceParams, c: RuinContext): void {
   }
 }
 
+export type ArenaChainParams = { /** 牆角到平台內側角附近的水平距離（平台中心 = reach + 3.3）。 */ reach: number };
+
+/** 原點 = 牆角、高度 = 平台底；+z 指向平台中心。牆角的托架拉出三條鎖鏈，吊著平台底下的鐵架；一根斜撐從坑壁頂著。 */
+function buildArenaChain(m: RuinMesh, p: ArenaChainParams, c: RuinContext): void {
+  const R = p.reach;
+  const d = c.detail;
+  const mid = R + 3.3;
+  // 平台底下的十字鐵架，四端是包住平台角的鉤。
+  boxOf(m, 'steel', [-4.4, -0.42, mid - 0.26], [4.4, -0.03, mid + 0.26], { bevel: 0.05 });
+  boxOf(m, 'steel', [-0.26, -0.46, mid - 4.4], [0.26, -0.05, mid + 4.4], { bevel: 0.05 });
+  lathe(m, 'brass', [[0.5, -0.86], [0.86, -0.66], [0.86, -0.46], [0.5, -0.1]], d === 0 ? 8 : 12, { frame: frame([0, 0, mid]), crease: 30, capB: false });
+  const ends: readonly V3[] = [[0, 0, mid - 4.42], [4.42, 0, mid], [-4.42, 0, mid]];
+  for (const e of ends) boxOf(m, 'brass', [e[0] - 0.24, -0.5, e[2] - 0.24], [e[0] + 0.24, 0.16, e[2] + 0.24], { bevel: 0.05 });
+  // 牆上的托架：兩面牆各一塊鐵板，夾著轉角。
+  const anchors: readonly V3[] = [[0, 3.9, 0.75], [3.1, 3.6, 3.3], [-3.1, 3.6, 3.3]];
+  for (const [i, a] of anchors.entries()) {
+    const yaw = i === 0 ? 0 : i === 1 ? -45 : 45;
+    boxOf(m, 'steel', [-0.62, -0.75, -0.45], [0.62, 0.75, 0.05], { bevel: 0.06, frame: frame(a, yaw) });
+    lathe(m, 'brass', [[0.42, 0], [0.42, 0.14], [0.2, 0.3]], d === 0 ? 6 : 10, { frame: { ...frame(a, yaw), y: frame(a, yaw).z, z: [0, -1, 0] }, capA: false });
+    chainLinks(m, [a[0], a[1], a[2] + 0.2], [ends[i]![0], 0.08, ends[i]![2]], 0.72, 0.5, 'steel', d);
+  }
+  // 斜撐：從坑壁頂住鐵架的中心。
+  const foot: V3 = [0, -6.2, -0.2];
+  tube(m, 'steel', [foot, [0, -3.4, mid * 0.5], [0, -0.62, mid]], (t) => 0.62 - 0.26 * t, d === 0 ? 5 : 8, { crease: 50 });
+  for (const t of [0.24, 0.55, 0.8]) {
+    const q: V3 = [0, lerp(foot[1], -0.62, t), lerp(foot[2], mid, t)];
+    const g = frameAlong(q, [0, -0.62, mid]);
+    lathe(m, 'brass', [[0.6, -0.16], [0.68, -0.1], [0.68, 0.1], [0.6, 0.16]], d === 0 ? 6 : 10, { frame: g, crease: 35 });
+  }
+}
+
 export const ARENA = [
   defineRuin<ArenaFloorParams>({
     kind: 'arenaFloor', label: '競技場星圖', group: 'ground', limit: () => 9000,
-    defaults: { half: 23.2, radius: 23.6, line1: 10, line2: 17, stars: true, ice: false },
+    defaults: { half: 23.2, radius: 23.6, line1: 10, line2: 17, stars: true, ice: false, iron: false },
     ranges: { half: [12, 40, 0.2], radius: [12, 40, 0.2], line1: [5, 20, 0.5], line2: [8, 30, 0.5] },
-    variants: [{ label: '星圖', params: {} }, { label: '只有圓環', params: { stars: false } }, { label: '封在冰下', params: { stars: false, ice: true } }],
+    variants: [{ label: '星圖', params: {} }, { label: '只有圓環', params: { stars: false } }, { label: '封在冰下', params: { stars: false, ice: true } }, { label: '鑄鐵地面', params: { iron: true } }],
     bounds: (p) => ({ min: [-p.radius, 0, -p.radius], max: [p.radius, 0.05, p.radius] }),
     build: buildArenaFloor,
   }),
   defineRuin<ArenaPylonParams>({
     kind: 'arenaPylon', label: '航跡碑', group: 'wall', limit: () => 4200,
     defaults: { width: 7, height: 10, depth: 2, style: 'trail' },
-    options: { style: ['trail', 'casket'] },
+    options: { style: ['trail', 'casket', 'anvil'] },
     ranges: { width: [4, 12, 0.5], height: [6, 16, 0.5], depth: [1, 4, 0.1] },
-    variants: [{ label: '航跡碑', params: {} }, { label: '直立石棺', params: { style: 'casket' } }],
+    variants: [{ label: '航跡碑', params: {} }, { label: '直立石棺', params: { style: 'casket' } }, { label: '立起來的鐵砧', params: { style: 'anvil' } }],
     bounds: (p) => ({ min: [-p.width / 2 - 0.2, 0, -p.depth / 2 - 0.2], max: [p.width / 2 + 0.2, p.height, p.depth / 2 + 0.2] }),
     build: buildArenaPylon,
   }),
@@ -330,5 +466,13 @@ export const ARENA = [
     variants: [{ label: '冰柱', params: {} }],
     bounds: (p) => ({ min: [-p.spread * 0.6, -9, -2], max: [p.spread * 0.6, 0.4, p.reach + p.spread * 1.15] }),
     build: buildArenaIce,
+  }),
+  defineRuin<ArenaChainParams>({
+    kind: 'arenaChain', label: '吊住高台的鎖鏈', group: 'colossus', limit: () => 4200,
+    defaults: { reach: 12 },
+    ranges: { reach: [6, 20, 0.5] },
+    variants: [{ label: '鎖鏈', params: {} }],
+    bounds: (p) => ({ min: [-4.8, -7, -1], max: [4.8, 5, p.reach + 8] }),
+    build: buildArenaChain,
   }),
 ];

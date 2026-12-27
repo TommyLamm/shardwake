@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BossSystem } from '@/boss/BossSystem';
 import { BOSS_BODIES, BossVisuals } from '@/boss/BossVisuals';
-import { CAST_COLOSSUS } from '@/boss/castColossus';
+import { SPROUT_MIND } from '@/boss/sproutMind';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import type { BossDef } from '@/boss/BossDef';
 import { CORE_GUARD, SPIKE_HEIGHT } from '@/boss/visuals/LightConstruct';
@@ -60,7 +60,7 @@ describe('外觀不碰玩法', () => {
     const r = rig();
     expect(Object.keys(BOSS_BODIES)).toContain(GATEKEEPER.id);
     expect(r.vis.root.getObjectByName('boss:tower')).toBeDefined();
-    r.sys.setDef(CAST_COLOSSUS);
+    r.sys.setDef(SPROUT_MIND);
     r.vis.render(1, 0, DT);
     expect(r.vis.root.getObjectByName('boss:tower')).toBeUndefined();
     r.sys.setDef(GATEKEEPER);

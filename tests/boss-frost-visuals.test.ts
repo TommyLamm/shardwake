@@ -209,7 +209,7 @@ describe('霜脈：看得清楚', () => {
     r.vis.dispose();
   });
 
-  it('平常是淡冰藍，出招才轉紅；狂暴也只帶一點', () => {
+  it('平常是淡冰藍；只有散射整排轉紅，其他攻擊的冰針只是變亮', () => {
     const r = rig();
     r.phase(0);
     const [crown, row] = r.body().poses;
@@ -220,10 +220,20 @@ describe('霜脈：看得清楚', () => {
       calm = Math.min(calm, row.alpha);
     });
     expect(hot).toBeLessThan(0.02);
-    r.sys.startAttack(attack('frostRing'));
-    r.run(attack('frostRing').warn * 0.9);
+    for (const id of ['frostRing', 'permafrost', 'icefall']) {
+      r.sys.startAttack(attack(id));
+      let [peak, seen] = [0, 0];
+      r.run(attack(id).warn * 0.9, () => {
+        peak = Math.max(peak, row.hot, crown.hot);
+        seen = Math.max(seen, row.alpha);
+      });
+      expect(peak, id).toBeLessThanOrEqual(0.2);
+      expect(seen, id).toBeGreaterThan(calm * 1.8);
+      r.run(9);
+    }
+    r.sys.startAttack(attack('shardVolley'));
+    r.run(attack('shardVolley').warn * 0.9);
     expect(row.hot).toBeGreaterThan(0.6);
-    expect(row.alpha).toBeGreaterThan(calm * 2);
     expect(FROST_STAGE.rageHot).toBeLessThanOrEqual(0.12);
     r.vis.dispose();
   });

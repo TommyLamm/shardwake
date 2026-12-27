@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bossForBiome } from '@/boss/bosses';
 import { CAST_COLOSSUS } from '@/boss/castColossus';
+import { SPROUT_MIND } from '@/boss/sproutMind';
 import { BossSystem } from '@/boss/BossSystem';
 import { BossVisuals } from '@/boss/BossVisuals';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
@@ -217,8 +218,8 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
   };
 
   it('換階段與死亡時機體不再閃爍；關閉設定後還原', () => {
-    // 舊外觀的 Boss（M7-16 重做）；守門者與霜脈在 tests/boss-visuals.test.ts、tests/boss-frost-visuals.test.ts。
-    const r = bossRig(CAST_COLOSSUS);
+    // 舊外觀的 Boss（M7-16 第 3 段重做）；其他三個在 tests/boss-visuals.test.ts、tests/boss-frost-visuals.test.ts、tests/boss-cast-visuals.test.ts。
+    const r = bossRig(SPROUT_MIND);
     const vis = new BossVisuals(r.boss, { glowScale: 1 });
     const glow = (vis as unknown as { body: { matGlow: THREE.MeshBasicMaterial } }).body.matGlow;
     r.boss.start();
@@ -238,48 +239,57 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
     vis.dispose();
   });
 
-  it('澆道預警最後不閃爍（底色仍隨進度變實）', () => {
-    const r = bossRig(CAST_COLOSSUS);
-    const vis = new BossVisuals(r.boss, { glowScale: 1 });
-    r.boss.start();
-    r.run(r.boss.def.intro.duration + 0.1);
-    const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'pourLanes')!;
-    r.boss.startAttack(a);
-    r.run(a.warn * 0.9);
-    const mats = (vis as unknown as { body: { cast: { fill: THREE.MeshBasicMaterial[] } } }).body.cast.fill;
-    const sample = (time: number): number => {
-      (r.boss as { now: number }).now = time;
-      vis.render(1, time, 0);
-      return Math.max(...mats.map((m) => m.opacity));
+  it('澆道預警最後不變亮（熔流仍隨進度漲滿）', () => {
+    const lanes = (reduceFlash: boolean): { bright: number; fill: number } => {
+      const r = bossRig(CAST_COLOSSUS);
+      const vis = new BossVisuals(r.boss, { glowScale: 1 }, { settings: () => ({ quality: 'high', reduceMotion: false, reduceFlash }) });
+      r.boss.start();
+      r.run(r.boss.def.intro.duration + 0.1);
+      const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'pourLanes')!;
+      r.boss.startAttack(a);
+      const v: number[] = [];
+      const fill: number[] = [];
+      for (let i = 0; i < 18; i++) {
+        r.run(a.warn / 20);
+        vis.render(1, i, DT);
+        const u = (vis.root.getObjectByName('boss:light:forge') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms;
+        const p = u.uParam!.value as THREE.Vector4;
+        const lane = (u.uItem!.value as THREE.Vector4[])[1]!;
+        v.push(Math.max(p.x, p.y));
+        fill.push(Math.max(lane.y, lane.w));
+      }
+      vis.dispose();
+      return { bright: Math.max(...v) - Math.min(...v), fill: Math.max(...fill) - Math.min(...fill) };
     };
-    expect(swing(sample)).toBeGreaterThan(0.1);
-    overrides.apply(flashOverrides());
-    expect(swing(sample)).toBeLessThan(1e-6);
-    vis.dispose();
+    expect(lanes(false).bright).toBeGreaterThan(0.1);
+    expect(lanes(true).bright).toBeLessThan(1e-6);
+    expect(lanes(true).fill).toBeGreaterThan(0.6);
   });
 });
 
 describe('減少閃光涵蓋爐心爆燃', () => {
-  it('擴散光球填滿畫面時的不透明度降低', () => {
-    const overrides = new ConfigOverrides();
-    const r = bossRig(CAST_COLOSSUS);
-    const vis = new BossVisuals(r.boss, { glowScale: 1 });
-    r.boss.start();
-    r.run(r.boss.def.intro.duration + 0.1);
-    const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'heatBurst')!;
-    r.boss.startAttack(a);
-    r.run(a.warn + 0.05);
-    const mat = (vis as unknown as { body: { cast: { burstMat: THREE.MeshBasicMaterial } } }).body.cast.burstMat;
-    vis.render(1, 10, 0);
-    const full = mat.opacity;
-    expect(r.boss.burst.stage).toBe('active');
-    expect(full).toBeGreaterThan(0.3);
-    overrides.apply(flashOverrides());
-    vis.render(1, 10, 0);
-    overrides.restore();
-    expect(mat.opacity).toBeLessThan(full * 0.5);
-    expect(mat.opacity).toBeGreaterThan(0.05);
-    vis.dispose();
+  it('放出的瞬間地面的閃光降低；柱影安全區不受影響', () => {
+    const blaze = (reduceFlash: boolean): { flash: number; shade: number[] } => {
+      const r = bossRig(CAST_COLOSSUS);
+      const vis = new BossVisuals(r.boss, { glowScale: 1 }, { settings: () => ({ quality: 'high', reduceMotion: false, reduceFlash }) });
+      r.boss.start();
+      r.run(r.boss.def.intro.duration + 0.1);
+      const a = CAST_COLOSSUS.attacks.find((x) => x.kind === 'heatBurst')!;
+      r.boss.startAttack(a);
+      r.run(a.warn + 0.05);
+      vis.render(1, 10, DT);
+      expect(r.boss.burst.stage).toBe('active');
+      const u = (vis.root.getObjectByName('boss:light:forge') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms;
+      const out = { flash: (u.uParam!.value as THREE.Vector4).y, shade: (u.uItem!.value as THREE.Vector4[]).slice(0, 4).flatMap((x) => x.toArray()) };
+      vis.dispose();
+      return out;
+    };
+    const [full, calm] = [blaze(false), blaze(true)];
+    // 平常看得出放出的瞬間（CAST_STAGE.blazeFlash，放出後 0.05 秒）。
+    expect(full.flash).toBeGreaterThan(0.25);
+    expect(calm.flash).toBeLessThan(full.flash * 0.5);
+    expect(calm.flash).toBeGreaterThan(0.05);
+    expect(calm.shade).toEqual(full.shade);
   });
 });
 

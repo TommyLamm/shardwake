@@ -44,6 +44,8 @@ export const FROST_STAGE = {
   rowAlpha: 0.34,
   attackAlpha: 0.95,
   rageHot: 0.1,
+  /** 不是散射時（插地、放平、升起）的熱度上限：只有真的會射過來的那一排才整排轉紅。 */
+  poseHot: 0.04,
   /** 神軀 → 核心的冷光脈。 */
   veinAlpha: 0.3,
   /** 呼吸的週期（秒）；吐氣時牆頂流下寒霧（攻擊中改播較淡的 boss.frost.breathThin）。 */
@@ -234,8 +236,8 @@ export class FrostBody extends StageBody {
     g.spread += open * 0.35;
     g.stretch *= 1 - open * 0.3;
     if (r.attack && r.state === 'fight') {
-      // 預警時整頂冠跟著收緊、透出一點紅。
-      if (warn) g.hot = Math.max(g.hot, 0.35 * p);
+      // 預警時整頂冠跟著收緊。
+      if (warn) g.hot = Math.max(g.hot, F.poseHot * p);
       if (r.attack === 'icefall') g.stretch *= warn ? 1 + 0.25 * p : 1.1;
       if (r.attack === 'arcZones') g.tilt += warn ? 0.9 * p : 0.9;
     }
@@ -260,19 +262,19 @@ export class FrostBody extends StageBody {
         const f = sys.rings;
         g.spread = 1 + (f.innerRadius / FROST_NEEDLES[ROW]!.radius - 1) * k;
         g.lift = -(r.pos.y - f.origin.y - 1.3) * k;
-        g.hot = Math.max(g.hot, warn ? 0.8 * k : 0.4);
+        g.hot = Math.max(g.hot, F.poseHot * k);
         g.alpha = F.attackAlpha * (warn ? 1 : 0.6);
       } else if (r.attack === 'arcZones') {
         g.tilt = 7 * k;
         g.spread = 1 + 0.35 * k;
         g.lift = -1.4 * k;
-        g.hot = Math.max(g.hot, 0.45 * k);
+        g.hot = Math.max(g.hot, F.poseHot * k);
         g.alpha = F.attackAlpha * 0.8;
       } else if (r.attack === 'icefall') {
         g.lift = 3.2 * k;
         g.spread = 1 - 0.3 * k;
         g.stretch = 1 + 0.4 * k;
-        g.hot = Math.max(g.hot, 0.45 * k);
+        g.hot = Math.max(g.hot, F.poseHot * k);
         g.alpha = F.attackAlpha * 0.8;
       }
     }

@@ -325,6 +325,8 @@ const FRAGMENT_GLOW = /* glsl */ `
   } else if ( wMat == ${WARDEN_MAT.ember} ) {
     float wE = swNoise( vSwPos * 14.0 + vec3( 0.0, - uWTime.x * 0.9, 0.0 ) );
     wGlow = uWEmber * ( 0.35 + 0.75 * wE ) * ( 1.0 + wW ) * min( 1.0, vWD.x );
+    // 鑄核巨像的爐火（metalness = 1）：偏熔金，和柵後的眼（訊號紅）分得開。
+    if ( vWC.x > 0.9 ) wGlow *= vec3( 0.8, 1.75, 0.6 );
   } else if ( wMat == ${WARDEN_MAT.weak} ) {
     wGlow = uWWeak * ( 0.86 + 0.14 * sin( 6.2831853 * uWTime.x ) ) * vWD.x;
     // Boss 的晶核（metalness = 1）：切面有明暗，看得出是切割過的晶體而不是一顆光球。
