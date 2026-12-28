@@ -215,6 +215,7 @@ export class PostFX implements GameSystem {
   flare: LensFlareEffect | null = null;
   /** 世界效果（M7-03）；沒有註冊時為 null。 */
   world: WorldEffects | null = null;
+  private readonly mainScene: THREE.Scene;
   private vfx: WorldVfx | null = null;
   private vfxPass: Pass | null = null;
   private profileTimer: GpuTimer | null = null;
@@ -239,6 +240,7 @@ export class PostFX implements GameSystem {
     const halfFloatOk = r.extensions.has('EXT_color_buffer_half_float') || r.extensions.has('EXT_color_buffer_float');
     this.frameBufferType = halfFloatOk ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this.composer = new EffectComposer(r, { frameBufferType: this.frameBufferType, multisampling: 0, stencilBuffer: false });
+    this.mainScene = options.scene;
     this.renderPass = new RenderPass(options.scene, options.camera);
     this.composer.addPass(this.renderPass);
     this.probe = new LuminanceProbePass();
@@ -489,7 +491,12 @@ export class PostFX implements GameSystem {
 
   /** 推進色差包絡（模擬 dt）並畫一個畫面。 */
   draw(dt: number): void {
-    if (this.vfxPass) this.vfxPass.enabled = !this.world?.active && this.vfx!.active;
+    if (this.vfxPass) {
+      const flat = !this.world?.active;
+      const { width, height } = this.composer.inputBuffer;
+      this.vfx!.lend?.(flat ? this.mainScene : null, width, height);
+      this.vfxPass.enabled = flat && this.vfx!.active;
+    }
     this.aberration.advance(dt);
     const a = this.aberrationEnabled ? this.aberration.value * this.config.aberrationMax : 0;
     this.caOffset.set(a, a);

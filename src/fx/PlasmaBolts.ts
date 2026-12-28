@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { FX_LOOK_UNIFORMS, GLSL_BILLBOARD_SIDE, GLSL_FX_RIM, InstancedAttributes, createQuadGeometry, writeColor } from '@/fx/instanced';
 import type { Vec3Like } from '@/physics/Physics';
 
+/** 敵方彈體在畫面上最窄幾個畫素（M7-19）。 */
+export const BOLT_MIN_PIXELS = 4.5;
+
 const vertexShader = /* glsl */ `
 attribute vec3 aHead;
 attribute vec3 aTail;
@@ -16,12 +19,18 @@ flat varying float vStyle;
 flat varying float vSeed;
 varying float vNear;
 varying vec3 vColor;
+uniform float uPixel;
 ${GLSL_BILLBOARD_SIDE}
 void main() {
   vec3 d = aHead - aTail;
   float len = length(d);
   vec3 axis = len > 1e-4 ? d / len : vec3(0.0, 0.0, -1.0);
   float r = aParams.x;
+  // 敵方的彈體（尖刺、花粉球）在畫面上至少這麼寬：遠處的也看得到（判定不變）。
+  if (aParams.y > 0.5 && aParams.y < 2.5) {
+    float depth = -(viewMatrix * vec4(aHead, 1.0)).z;
+    r = max(r, max(depth, 0.0) * uPixel / projectionMatrix[1][1] * ${(BOLT_MIN_PIXELS / 1.24).toFixed(3)});
+  }
   float s = mix(-r, len + r, position.x);
   vec3 p = aTail + axis * s;
   vec3 side = billboardSide(axis, p);
@@ -107,6 +116,11 @@ void main() {
     float black = inner > 0.0 ? 1.0 - smoothstep(inner - aa, inner + aa, x) : 0.0;
     float glow_ = exp(-pow(x / max(hw * 1.5, r * 0.18), 2.0)) * (s > 0.0 ? front : back) * 0.5 * (1.0 - body) * (1.0 - smoothstep(r * 0.6, r * 0.98, x));
     vec3 col = mix(vColor * 0.34, vec3(0.012, 0.002, 0.004), black * body);
+    // 遠處只剩幾個畫素時，外面一圈深色：飛過敵人身上、紅色的燈火前面仍然分得開。
+    float far_ = smoothstep(0.12, 0.3, aa / max(hw, 1e-4));
+    float ring = (1.0 - body) * (1.0 - smoothstep(hw + aa * 1.2, hw + aa * 2.6, x)) * (s > 0.0 ? step(0.02, front) : step(0.35, back)) * far_ * 0.75;
+    col = mix(col, vec3(0.012, 0.002, 0.004), step(glow_, ring) * (1.0 - body));
+    glow_ = max(glow_, ring);
     gl_FragColor = vec4(col, max(body, glow_) * vNear);
     return;
   }
@@ -133,6 +147,8 @@ export const BOLT_CORE = 0.62;
 
 /** 流紋的時鐘（所有投射物共用；WeaponFx 推進）。 */
 export const BOLT_TIME = { value: 0 };
+/** 一個畫素佔畫面高度的比例 × 2（VfxSystem 每畫面更新）。 */
+export const BOLT_PIXEL = { value: 2 / 1080 };
 
 const _c = new THREE.Color();
 
@@ -156,7 +172,7 @@ export class PlasmaBolts {
       name: 'fx:bolts',
       vertexShader,
       fragmentShader,
-      uniforms: { uTime: BOLT_TIME, ...FX_LOOK_UNIFORMS },
+      uniforms: { uTime: BOLT_TIME, uPixel: BOLT_PIXEL, ...FX_LOOK_UNIFORMS },
       blending: THREE.NormalBlending,
       transparent: true,
       depthWrite: false,

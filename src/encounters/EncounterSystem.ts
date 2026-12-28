@@ -12,7 +12,7 @@ import { difficultyTier } from '@/ai/difficulty';
 import type { EnemyDef } from '@/ai/EnemyDef';
 import { enemyDefById } from '@/ai/enemies/roster';
 import type { EnemyManager } from '@/ai/EnemyManager';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
@@ -99,7 +99,6 @@ export class EncounterSystem implements GameSystem {
   private readonly balls = new Map<number, RAPIER.Ball>();
   private readonly snapTmp = v3();
   private readonly top = v3();
-  private readonly mid = v3();
   private readonly ground = v3();
   private readonly evIntensity: GameEvents['encounter:intensity'] = { intensity: 0, pressure: 0, cap: 0, phase: 'idle' };
   private readonly evWarn: GameEvents['encounter:spawnWarn'] = { method: 'warp', defId: '', elite: false, duration: 0, position: v3() };
@@ -342,39 +341,29 @@ export class EncounterSystem implements GameSystem {
     }
   }
 
-  /** 生成預警的外觀（EnemyManager 的預警層）：傳送閃光 = 地面圈 + 光球 + 升起的光柱；空投艙 = 地面圈 + 從天而降的光束。 */
-  private readonly drawWarnings = (tg: TelegraphVisuals, time: number): void => {
+  /** 生成預警的外觀（EnemyManager 的預警層；M7-19）：收攏的召喚圈加一道遠處也看得到的光柱。不會傷人，所以不用訊號紅。 */
+  private readonly drawWarnings = (tg: ThreatSystem): void => {
     const r = this.rules;
     for (const p of this.pending) {
-      const prog = 1 - Math.max(0, p.t) / Math.max(0.05, p.duration);
+      const warn = Math.max(0.05, p.duration);
+      const elapsed = warn - Math.max(0, p.t);
+      const prog = Math.min(1, elapsed / warn);
       // M7-14：從石板升起（飛行：從傳送環落下）的石像，預警結束時剛好站好。
       this.options.manager.visuals?.rise(p.def, p.pos, prog, Math.min(3, p.spawn.plan.elite?.length ?? 0));
-      const color = p.method === 'pod' ? r.podColor : r.warpColor;
       const g = this.ground;
       g.x = p.pos.x;
       g.y = p.floorY;
       g.z = p.pos.z;
-      const radius = Math.max(r.markerRadius, p.def.movement.radius * 1.6) * (p.spawn.plan.elite ? 1.3 : 1);
-      tg.ground(g, radius, prog, color, time);
-      if (p.method === 'pod') {
-        const t = this.top;
-        t.x = p.pos.x;
-        t.y = p.pos.y + r.podHeight * (1 - prog * 0.85);
-        t.z = p.pos.z;
-        tg.laser(t, p.pos, prog, prog > 0.7, color, time, r.beamWidthMult);
-      } else {
-        // 傳送閃光：光球 + 從地面升起的光柱（遠處也看得到）。
-        const c = this.mid;
-        c.x = p.pos.x;
-        c.y = p.def.locomotion === 'flying' ? p.pos.y : p.pos.y + p.def.movement.centerY;
-        c.z = p.pos.z;
-        tg.charge(c, prog, color, time, 2.2 + p.def.movement.radius);
-        const t = this.top;
-        t.x = p.pos.x;
-        t.y = Math.max(c.y, p.floorY + r.warpColumnHeight * (0.35 + 0.65 * prog));
-        t.z = p.pos.z;
-        tg.laser(g, t, prog, prog > 0.7, color, time, r.beamWidthMult);
-      }
+      tg.summon(g, Math.max(r.markerRadius, p.def.movement.radius * 1.6) * (p.spawn.plan.elite ? 1.3 : 1), elapsed, warn);
+      const t = this.top;
+      t.x = p.pos.x;
+      t.z = p.pos.z;
+      // 傳送：光柱從地面升起；空投：從天上降下來。
+      t.y = p.method === 'pod' ? p.pos.y + r.podHeight * (1 - prog * 0.85) : Math.max(p.pos.y, p.floorY + r.warpColumnHeight * (0.35 + 0.65 * prog));
+      const d = tg.beam(p.method === 'pod' ? t : g, p.method === 'pod' ? g : t, r.beamWidth, 'column');
+      d.role = 'kinetic';
+      d.fill = prog;
+      d.frame = 0.8;
     }
   };
 

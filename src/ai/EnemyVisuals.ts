@@ -24,7 +24,7 @@ import { type DeathCause, type DeathStyle } from '@/ai/deathCause';
 import { FlyingLocomotion } from '@/ai/locomotion';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
-import { TelegraphVisuals } from '@/ai/Telegraphs';
+import { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import type { Vec3Like } from '@/physics/Physics';
 import { STATUS_CONFIG, type TargetStatus } from '@/combat/StatusEffects';
@@ -476,7 +476,7 @@ void main() {
 export class EnemyVisuals {
   readonly root = new THREE.Group();
   readonly bolts: PlasmaBolts;
-  readonly telegraphs: TelegraphVisuals;
+  readonly telegraphs: ThreatSystem;
   readonly lit: THREE.MeshStandardMaterial;
   readonly depth: THREE.MeshDepthMaterial;
   /** 護盾泡泡、碎石與外甲碎片。 */
@@ -526,7 +526,7 @@ export class EnemyVisuals {
     this.bolts = new PlasmaBolts(boltCapacity);
     this.bolts.mesh.name = 'enemy:bolts';
     this.root.add(this.bolts.mesh);
-    this.telegraphs = new TelegraphVisuals();
+    this.telegraphs = new ThreatSystem();
     this.root.add(this.telegraphs.mesh);
     // 護盾泡泡。
     const sphere = new THREE.SphereGeometry(1, 24, 16);

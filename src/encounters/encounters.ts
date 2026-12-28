@@ -173,13 +173,11 @@ export interface SpawnRules {
   maxWarnings: number;
   visibleFallbackTime: number;
   visibleMinDistance: number;
-  /** 空投艙光束的高度、傳送光柱的高度（m）與預警外觀的顏色、地面圈半徑（m）。 */
+  /** 空投艙光束的高度、傳送光柱的高度（m）與地面圈半徑（m）。 */
   podHeight: number;
   warpColumnHeight: number;
-  /** 光束與光柱的寬度倍率（× 預警外觀的雷射寬度）。 */
-  beamWidthMult: number;
-  warpColor: number;
-  podColor: number;
+  /** 光柱的寬度（m）。 */
+  beamWidth: number;
   markerRadius: number;
 }
 
@@ -195,8 +193,6 @@ export const SPAWN_RULES: SpawnRules = {
   visibleMinDistance: 18,
   podHeight: 32,
   warpColumnHeight: 7,
-  beamWidthMult: 4,
-  warpColor: 0xb46cff,
-  podColor: 0x3fe6ff,
+  beamWidth: 0.3,
   markerRadius: 1.3,
 };

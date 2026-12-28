@@ -52,6 +52,7 @@ export interface BossSetupOptions {
   /** 和敵人共用的受光材質與狀態貼圖、特效配方、鏡頭位置、畫質與無障礙設定（M7-15）。 */
   share?: BossVisualsOptions['share'];
   play?: BossVisualsOptions['play'];
+  overlay?: BossVisualsOptions['overlay'];
   viewer?: BossVisualsOptions['viewer'];
   settings?: BossVisualsOptions['settings'];
   absent?: () => boolean;
@@ -176,6 +177,7 @@ export function setupBoss(o: BossSetupOptions) {
     ...(o.vista ? { vista: o.vista } : {}),
     ...(o.bloomThreshold ? { bloomThreshold: o.bloomThreshold } : {}),
     ...(o.share ? { share: o.share } : {}),
+    ...(o.overlay ? { overlay: o.overlay } : {}),
     ...(o.play ? { play: o.play } : {}),
     ...(o.viewer ? { viewer: o.viewer } : {}),
     ...(o.settings ? { settings: o.settings } : {}),
@@ -188,7 +190,7 @@ export function setupBoss(o: BossSetupOptions) {
     },
   });
   o.scene.add(visuals.root);
-  o.manager.telegraphHooks.push((tg, time, alpha) => visuals.telegraph(tg, time, alpha));
+  o.manager.telegraphHooks.push((tg) => visuals.telegraph(tg));
   o.game.addSystem({
     name: 'bossVisuals',
     order: SystemOrder.fx,

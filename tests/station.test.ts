@@ -209,12 +209,23 @@ describe('守陵者的試煉場', () => {
     const weak = TRAINING_LESSONS[2].pos;
     Object.assign(player, { x: weak[0] + 1, z: weak[2] });
     for (let i = 0; i < 5; i++) lessons.update(0.1);
-    expect(played.sort()).toEqual(['demo.glyphRing', 'lesson.threat']);
+    expect(played.sort()).toEqual(['demo.glyphRing']);
+    // 敵方危險圈是真正的預警（M7-19）：位置、半徑與倒數交給預警系統。
+    const at = TRAINING_LESSONS.find((l) => l.role === 'threat')!.pos;
+    const rings: [number, number, number][] = [];
+    const sink = { ground: (c: { x: number; z: number }, r: number, elapsed: number, warn: number) => void rings.push([Math.hypot(c.x - at[0], c.z - at[2]), r, elapsed / warn]) };
+    lessons.telegraph(sink);
+    expect(rings).toHaveLength(1);
+    expect(rings[0]![0]).toBeCloseTo(0, 6);
+    expect(rings[0]![1]).toBe(TRAINING_LESSON_CONFIG.radius);
+    expect(rings[0]![2]).toBeGreaterThan(0);
     for (const id of played) expect(VFX_RECIPES.some((r) => r.id === id)).toBe(true);
     expect(messages).toEqual([lessonText('weak')]);
     active = false;
     lessons.update(0.1);
-    expect([lessons.visible, stop.mock.calls.length]).toEqual([false, 2]);
+    expect([lessons.visible, stop.mock.calls.length]).toEqual([false, 1]);
+    lessons.telegraph(sink);
+    expect(rings).toHaveLength(1);
     expect(TRAINING_LESSON_CONFIG.hideDistance).toBeGreaterThan(TRAINING_LESSON_CONFIG.showDistance);
     lessons.dispose();
   });

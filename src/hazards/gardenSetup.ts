@@ -7,6 +7,7 @@ import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type Game } from '@/core/Game';
 import type { DebugPanel } from '@/debug/DebugPanel';
+import { drawMover, drawVine } from '@/fx/threat/adapters/hazards';
 import type { GardenHazardSource } from '@/hazards/gardenHazards';
 import { BUD_CONFIG, BUD_PANEL, GardenHazardVisuals, SPORE_VISUAL_PANEL } from '@/hazards/GardenHazardVisuals';
 import { MOVER_PANEL, MoverSystem } from '@/hazards/MoverSystem';
@@ -91,7 +92,12 @@ export function setupGardenHazards(o: GardenHazardOptions): GardenHazards {
   o.game.addSystem(spores);
   let clock = 0;
   o.game.addSystem({ name: 'garden-visuals', order: SystemOrder.world + 7, update: (dt, frame) => visuals.update(frame.alpha, (clock += dt), dt, o.player.enabled ? o.player.position : null) });
-  o.telegraphHooks.push((tg, time) => spores.telegraph(tg, time));
+  o.telegraphHooks.push((tg, _time, alpha) => {
+    spores.telegraph(tg);
+    const p = o.player.position;
+    if (vines.config.enabled) for (const v of vines.vines) if (Math.hypot(v.pos[0] - p.x, v.pos[2] - p.z) < tg.style.hazardRange) drawVine(tg, v);
+    for (const m of movers.movers) if (Math.hypot(m.current.x - p.x, m.current.z - p.z) < tg.style.hazardRange) drawMover(tg, m, movers.clock, alpha);
+  });
   o.panel.bindConfig('穹頂花園/彈射藤蔓', vines.config, VINE_PANEL, { expanded: false });
   o.panel.bindConfig('穹頂花園/花苞外觀', BUD_CONFIG, BUD_PANEL, { expanded: false });
   o.panel.bindConfig('穹頂花園/孢子霧', spores.config, SPORE_PANEL, { expanded: false });

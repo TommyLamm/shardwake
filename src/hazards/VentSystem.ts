@@ -1,12 +1,14 @@
-// 液氮噴口（M5-04a）：固定週期「靜止 → 預警 → 噴發」。預警時地面（或噴流路徑）出現冰藍色標記，時間足夠用走的離開；噴發時只傷害玩家
+// 液氮噴口（M5-04a）：固定週期「靜止 → 預警 → 噴發」。預警時地面（或噴流路徑）出現斷續的紅色範圍（M7-19），時間足夠用走的離開；噴發時只傷害玩家
 // （每 tick 一次，Dash 的無敵照常生效）。每個噴口的階段只由系統時鐘與 phase 決定，不用亂數；timeScale 讓時間緩流一起減慢。
 import type { DamageInfo, Damageable } from '@/combat/Damage';
 import { createDamageInfo } from '@/combat/Damage';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { ParamSpec } from '@/debug/DebugPanel';
+import { drawVent } from '@/fx/threat/adapters/hazards';
+import { STANDING } from '@/fx/threat/footprints';
+import type { ThreatSink } from '@/fx/threat/ThreatSystem';
 import { ventDistance, type VentMarker } from '@/hazards/roomHazards';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -21,13 +23,12 @@ export interface VentConfig {
   damage: number;
   /** 畫面與音效：只處理這個距離內的噴口（m）。 */
   range: number;
-  color: number;
 }
 
 /** 最短預警（s；與 Boss 攻擊相同的標準）。 */
 export const VENT_MIN_WARN = 0.6;
 
-export const VENT_CONFIG: VentConfig = { enabled: true, idle: 3, warn: 1.1, active: 1.4, tick: 0.35, damage: 8, range: 45, color: 0x8fe4ff };
+export const VENT_CONFIG: VentConfig = { enabled: true, idle: 3, warn: 1.1, active: 1.4, tick: 0.35, damage: 8, range: 45 };
 
 export const VENT_PANEL: Partial<Record<keyof VentConfig, ParamSpec>> = {
   enabled: { label: '啟用' },
@@ -37,7 +38,6 @@ export const VENT_PANEL: Partial<Record<keyof VentConfig, ParamSpec>> = {
   tick: { label: '傷害間隔 s', min: 0.05, max: 2, step: 0.05 },
   damage: { label: '每次傷害', min: 0, max: 100, step: 1 },
   range: { label: '顯示距離 m', min: 10, max: 150, step: 5 },
-  color: { label: '顏色', params: { view: 'color' } },
 };
 
 export type VentStage = 'idle' | 'warn' | 'active';
@@ -112,7 +112,8 @@ export class VentSystem implements GameSystem {
   private vents: VentRuntime[] = [];
   private readonly info: DamageInfo = createDamageInfo();
   private readonly a: Vec3Like = { x: 0, y: 0, z: 0 };
-  private readonly b: Vec3Like = { x: 0, y: 0, z: 0 };
+  /** 範圍以站著的身材算（蹲下時判定只會更小）。 */
+  private readonly body = { radius: STANDING.radius, height: STANDING.height };
   private readonly feet: Vec3Like = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly o: VentSystemOptions) {
@@ -204,29 +205,12 @@ export class VentSystem implements GameSystem {
     this.o.bus?.emit('combat:damage', i);
   }
 
-  /** 畫預警與噴流（EnemyManager.telegraphHooks；共用敵人預警的 InstancedMesh）。 */
-  telegraph(tg: Pick<TelegraphVisuals, 'ground' | 'laser' | 'charge'>, time: number): void {
+  /** 畫預警與噴發中的範圍（EnemyManager.telegraphHooks；形狀由 fx/threat 依判定算）。 */
+  telegraph(tg: Pick<ThreatSink, 'ground' | 'charge' | 'add' | 'floor'>, _time?: number): void {
     if (!this.config.enabled) return;
-    const color = this.config.color;
-    for (const v of this.vents) {
-      const s = v.state;
-      if (s.stage === 'idle' || !this.near(v.marker)) continue;
-      const m = v.marker;
-      const a = this.mouth(m, this.a);
-      const b = this.b;
-      b.x = a.x + m.dir[0] * m.length;
-      b.y = a.y + m.dir[1] * m.length;
-      b.z = a.z + m.dir[2] * m.length;
-      if (s.stage === 'warn') {
-        // 往上的噴口：地面圈；水平的噴口：噴嘴蓄力光 + 路徑線。
-        if (m.dir[1] > 0.5) tg.ground(a, m.radius, s.progress, color, time);
-        else tg.laser(a, b, s.progress, false, color, time, 1);
-        tg.charge(a, s.progress, color, time, 1);
-      } else {
-        // 噴流本體是特效工具箱的錐形冰霧（VentVisuals）；這裡只留一條貫穿全長的亮芯，低畫質或特效滿載時也看得到範圍。
-        tg.laser(a, b, 1, true, color, time, 0.6);
-        if (m.dir[1] > 0.5) tg.ground(a, m.radius, 1, color, time);
-      }
-    }
+    const body = this.o.getPlayer() ?? STANDING;
+    this.body.radius = body.radius;
+    const warn = Math.max(VENT_MIN_WARN, this.config.warn);
+    for (const v of this.vents) if (v.state.stage !== 'idle' && this.near(v.marker)) drawVent(tg, v.marker, v.state, this.config, warn, this.body);
   }
 }

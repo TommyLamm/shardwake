@@ -68,6 +68,8 @@ export interface Settings extends AccessibilitySettings {
   chromaticAberration: boolean;
   /** 命中標記（M1-12）。 */
   hitMarkers: boolean;
+  /** 畫面外預警：看不到的攻擊快打到自己時，畫面邊緣的紅色三角（M7-19）。 */
+  threatIndicators: boolean;
   /** 浮動傷害數字（M1-12）。 */
   damageNumbers: boolean;
   /** 合併傷害數字：同一目標短時間內的傷害累加成一個數字（M1-12）。 */
@@ -130,6 +132,7 @@ export const SETTINGS_SCHEMA = {
   speedLines: { type: 'boolean', default: true, label: '速度線' },
   chromaticAberration: { type: 'boolean', default: true, label: '畫面色差' },
   hitMarkers: { type: 'boolean', default: true, label: '命中標記' },
+  threatIndicators: { type: 'boolean', default: true, label: '畫面外預警' },
   damageNumbers: { type: 'boolean', default: true, label: '傷害數字' },
   damageNumberMerge: { type: 'boolean', default: true, label: '合併傷害數字' },
   trainingDrones: { type: 'boolean', default: true, label: '訓練無人機' },

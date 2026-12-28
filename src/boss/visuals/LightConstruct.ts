@@ -4,14 +4,14 @@
 // 形狀照視覺語言（fx/language/VisualLanguage.ts）：
 //   波牆 = 跳過：往外擴散的低牆，上緣亮線就是判定高度，半徑與厚度直接用 RingWaveField
 //   換位 = 扇區畫滿，安全區只有象牙白虛線（FLOOR_STYLE.ice）
-//   召喚 = 直立的門：第一個畫面就是完整的門框，和投射物的蓄力光不會混淆
+//   召喚 = 直立的門：第一個畫面就是完整的門框，和投射物的蓄力光不會混淆；不會傷人，所以是骨白、沒有朝內的尖齒（M7-19）
 //   光牆 = 跳過：低牆、上緣亮線就是判定高度、牆面朝上的箭紋；長度、厚度、高度直接用 LaserWallField 的判定值
 //   扇區 = 離地：貼地的網格加朝上的短刺；範圍直接用 ArcPattern 的極座標
 //   澆道 = 換位：整條道畫滿、熔流由中央的溝往兩側漲，漲到邊就是生效；安全的道只有象牙白虛線（道寬與節拍直接用 PourField）
 //   爆燃 = 躲到掩體後：照得到的地面發熱，柱子後的扇形是暗的、鑲象牙白虛線（柱子的輪廓點由呼叫端用判定的爐心位置算）
 //   根列 = 換位：和澆道同一個畫法，中間換成從中線往兩側裂開的地縫，裂到邊就是竄出（RootLaneField）
 //   花區 = 走進空隙：花瓣長到外緣就是綻放，外緣 = 判定半徑；圈外一道象牙白虛線（BloomField）
-//   落點圓 = 離開：圓形、外緣一圈朝外的箭齒；半徑 = 爆炸半徑
+//   落點圓 = 離開：圓形、外緣一圈朝外的箭齒；半徑 = 爆炸半徑 + 玩家的半徑（腳底站在圈裡就會被打到）；最先落地的框較粗，其餘較暗
 // 敵方的邊一律訊號紅加黑邊（fxRim）；屬性色（電弧紫）只在邊框以內。環只是演出：弱點方向會讓開，不透明度有上限（CORE_GUARD）。
 // 位置都在 uniform 裡，每畫面不配置記憶體、不改頂點緩衝。
 import * as THREE from 'three';
@@ -50,7 +50,13 @@ export const BLAZE_MARGIN = 0.12;
 /** 晶核周圍（視線離晶核幾公尺以內）光構的不透明度上限：準星對著晶核時，環不會蓋住它。 */
 export const CORE_GUARD = { inner: 1.5, outer: 2.8, cap: 0.12 } as const;
 
-export const BEAM_STYLE = { chain: 0, guide: 1, ray: 2, vein: 3, iron: 4 } as const;
+export const BEAM_STYLE = { chain: 0, guide: 1, ray: 2, vein: 3, iron: 4, call: 5 } as const;
+/** 判定是「玩家的膠囊碰到」的圓（冰柱、鍛擊、花、飛彈落點）：畫面往外多畫一個玩家半徑（m），腳底站在圈裡 = 會被打到。 */
+export const HIT_PAD = 0.35;
+/** 訊號紅的亮度倍率（uThreat = 剛好會泛光的亮度）。 */
+export const THREAT_LEVEL = 0.15;
+/** 後面才生效的落點圓調暗多少。 */
+export const LATER_DIM = 0.55;
 
 const VS = /* glsl */ `
 uniform int uMode;
@@ -110,9 +116,13 @@ void main() {
   } else if ( uMode == ${LIGHT_MODE.spot} ) {
     vec4 q = uItem[ int( aIdx + 0.5 ) ];
     vI = uItemB[ int( aIdx + 0.5 ) ];
-    vP = position * q.w;
+    float R = q.w + ${HIT_PAD.toFixed(2)};
+    vP = position * R;
     w = vec4( q.xyz + vec3( vP.x, 0.0, vP.y ), 1.0 );
-    vI.z = q.w;
+    // 亮度併進不透明度；x 的整數部分 = 是不是最先落地的那一個。
+    vI.y *= 1.0 - vI.z;
+    vI.x = min( vI.x, 0.999 ) + ( vI.z > 0.0 ? 0.0 : 1.0 );
+    vI.z = R;
   } else if ( uMode == ${LIGHT_MODE.beam} ) {
     vec4 a = uItem[ int( aIdx + 0.5 ) ];
     vec4 b = uItemB[ int( aIdx + 0.5 ) ];
@@ -190,7 +200,7 @@ void main() {
     // 花：uItem／uItemB = (x, z, 長大 0–1、綻放後 0–1（−1 = 還沒）)；uParam.x = 半徑；uFloor.y = 地板。
     int n = int( aIdx + 0.5 );
     vec4 q = n < ${MAX_BEAM} ? uItem[ n ] : uItemB[ n - ${MAX_BEAM} ];
-    vP = position * ( uParam.x + 0.8 );
+    vP = position * ( uParam.x + 0.85 );
     vI = vec4( q.z, q.w, q.x, 0.0 );
     w = vec4( q.x + vP.x, uFloor.y, q.y + vP.y, 1.0 );
     if ( q.z < 0.0 ) w.xyz = vec3( 0.0, - 1e4, 0.0 );
@@ -218,9 +228,12 @@ uniform vec4 uItem[ ${MAX_BEAM} ];
 uniform vec4 uParam;
 uniform vec4 uFloor;
 uniform vec3 uThreat;
+// 太亮的紅會被色調映射洗成粉紅、分不出是不是敵方：壓到仍然飽和的亮度（M7-19）。
+#define THREAT ( uThreat * ${THREAT_LEVEL.toFixed(2)} )
 uniform vec3 uFill;
 uniform vec3 uWeakC;
 uniform vec3 uSafe;
+uniform vec3 uCalm;
 uniform vec4 uCore;
 varying vec3 vP;
 varying vec3 vW;
@@ -265,13 +278,15 @@ void main() {
     float broken = step( uFloor.z, hash21( vec2( floor( t * 24.0 ), 7.0 ) ) );
     float core = max( max( outer, inner * 0.7 ), max( tick * 0.85, blk * 0.8 ) ) * gap * broken;
     float al = uParam.y * guard();
-    o = fxRim( uThreat * uParam.w, core * al, min( 1.0, core * 1.3 ) * al );
+    o = fxRim( THREAT * uParam.w, core * al, min( 1.0, core * 1.3 ) * al );
   } else if ( uMode == ${LIGHT_MODE.wall} ) {
     // 光牆：uParam = 內半徑、高、厚、預警進度（1 = 作用中，> 1 = 淡出）；uCore.w = 時間語法的亮度。
     float y = vP.y;
     float h = uParam.y;
     float px = fwidth( y ) + 1e-4;
-    float top = 1.0 - smoothstep( 0.05, 0.07 + px, h - y );
+    // 上緣亮線 = 要跳過的高度，遠處至少約 3 像素。
+    float tw = max( 0.075, 2.0 * px );
+    float top = 1.0 - smoothstep( tw, tw + 0.02 + px, h - y );
     float low = 1.0 - smoothstep( 0.03, 0.05 + px, y );
     float ends = band( vP.x, vI.x, 0.1 ) + band( vP.x, uParam.x, 0.1 );
     float q = min( uParam.w, 1.0 );
@@ -281,12 +296,12 @@ void main() {
     float v = y / h + u * 0.85;
     float arrow = step( u, 0.34 ) * step( 0.5, fract( v * 1.6 - uTime * 0.9 ) );
     float tick = band( fract( vP.x + 0.5 ), 0.5, 0.05 ) * step( y, 0.18 );
-    float body = uParam.w < 1.0 ? mix( 0.12, 0.4, lit ) : 0.62;
+    float body = uParam.w < 1.0 ? mix( 0.12, 0.72, lit ) : 0.95;
     if ( abs( vN2.y ) > 0.5 ) { top = smoothstep( 0.3, 0.36, abs( vP.z ) ); arrow = 0.0; low = 0.0; tick = 0.0; }
     float line = clamp( max( top, max( max( low * 0.7, ends ), tick ) ), 0.0, 1.0 );
-    float core = clamp( max( line, body * 0.3 + arrow * mix( 0.1, 0.42, lit ) ), 0.0, 1.0 );
+    float core = clamp( max( line, body * 1.02 + arrow * mix( 0.1, 0.42, lit ) ), 0.0, 1.0 );
     float f = uParam.w > 1.0 ? max( 0.0, 2.0 - uParam.w ) : 1.0;
-    o = fxRim( uThreat * ( 0.3 + 0.7 * line ) * uCore.w, core * f, min( 1.0, body + 0.25 ) * f );
+    o = fxRim( THREAT * ( 0.24 + 0.3 * arrow * lit + 0.76 * line + 0.6 * top ) * max( uCore.w, 2.4 * top ), core * f, min( 1.0, body + 0.3 ) * f );
   } else if ( uMode == ${LIGHT_MODE.floor} ) {
     // 扇區：uItem = (r0, r1, a0, a1)；uParam = 階段、進度、亮度。
     vec2 d = vW.xz - uFloor.xz;
@@ -300,6 +315,8 @@ void main() {
     for ( int i = 0; i < ${MAX_ZONE}; i ++ ) {
       vec4 z = uItem[ i ];
       if ( z.y <= 0.0 ) break;
+      // 震波：外緣是膠囊碰到就中（內緣是腳底站回圈內）。
+      if ( uParam.w > 1.5 ) z.y += ${HIT_PAD.toFixed(2)};
       float full = step( 6.28, z.w - z.z );
       float aa = a;
       if ( aa < z.z - 1e-4 ) aa += TAU;
@@ -322,7 +339,7 @@ void main() {
     float ice = uParam.w;
     if ( uParam.x < - 0.5 ) {
       // 下一段的提示：只有外緣淡淡一條線。
-      o = fxRim( uThreat * uParam.z, inside * ( 1.0 - smoothstep( 0.07, 0.07 + fwidth( r ), edge ) ), 0.0 );
+      o = fxRim( THREAT * uParam.z, inside * ( 1.0 - smoothstep( 0.07, 0.07 + fwidth( r ), edge ) ), 0.0 );
       gl_FragColor = o;
       return;
     }
@@ -330,18 +347,20 @@ void main() {
     // 主地板的外緣也是邊。
     vec2 rim = uFloor.w - abs( d );
     edge = min( edge, min( rim.x, rim.y ) );
-    float fr = 1.0 - smoothstep( 0.2, 0.2 + fwidth( r ) + fwidth( edge ), edge );
-    float black = 1.0 - smoothstep( 0.45, 0.6, edge );
+    // 遠處至少約 3 px；紅線內側留一段乾淨的黑，不混進電弧的紫。
+    float lw = max( 0.2, 2.4 * fwidth( edge ) );
+    float fr = 1.0 - smoothstep( lw, lw + fwidth( r ) + fwidth( edge ), edge );
+    float black = 1.0 - smoothstep( lw * 2.25, lw * 3.0, edge );
     float g = max( band( fract( d.x / 1.5 ), 0.5, 0.045 ), band( fract( d.y / 1.5 ), 0.5, 0.045 ) );
     float teeth = step( edge - 0.2, 0.55 * abs( fract( ( r + a * 6.0 ) * 0.8 ) - 0.5 ) * 2.0 ) * step( 0.2, edge );
-    float n1 = vnoise( vW.xz * 0.6 + uTime * 1.3 );
-    float n2 = vnoise( vW.xz * 1.3 - uTime * 1.7 );
-    float bolt = 1.0 - smoothstep( 0.0, 0.07, abs( n1 - n2 ) );
     float live = step( 0.5, uParam.x ) * ( uParam.x > 1.5 ? 1.0 - uParam.y : 1.0 );
+    // 電流只有放電時才看得到：預警期間不算噪聲（整片地板都是這個著色器）。
+    float bolt = live > 0.0 ? 1.0 - smoothstep( 0.0, 0.07, abs( vnoise( vW.xz * 0.6 + uTime * 1.3 ) - vnoise( vW.xz * 1.3 - uTime * 1.7 ) ) ) : 0.0;
     float warn = 1.0 - step( 0.5, uParam.x );
     float body = warn * ( 0.05 + 0.12 * fill + g * ( 0.2 + 0.4 * fill ) ) + live * ( 0.16 + 0.45 * g + 0.8 * bolt * fxFlicker( 0.7 + 0.3 * sin( uTime * 31.0 + r ) ) );
+    body *= smoothstep( lw * 1.4, lw * 3.0, edge );
     float show = max( warn, live );
-    vec3 col = mix( uFill * ( 0.16 + 0.4 * g + 0.9 * bolt * live ), uThreat * 0.8, max( fr, teeth * 0.9 ) ) * uParam.z;
+    vec3 col = mix( uFill * ( 0.16 + 0.4 * g + 0.9 * bolt * live ), THREAT * 0.6, max( fr, teeth * 0.9 ) ) * uParam.z;
     o = fxRim( col, clamp( max( max( fr, teeth * 0.7 ), body ), 0.0, 1.0 ) * show, max( black * 0.8, 0.42 * ( warn * fill + live ) ) * show );
     if ( inside < 0.5 ) {
       // 安全區：貼著邊界的象牙白虛線，裡面保持乾燥（什麼都不畫）。
@@ -351,9 +370,9 @@ void main() {
     } else if ( ice > 1.5 ) {
       // 震波要掃過的地面：石板從內往外一格一格變紅，填滿 = 掃過。
       float hotp = max( fill * warn, live );
-      float seam = max( g, 1.0 - smoothstep( 0.0, 0.05, abs( n1 - 0.5 ) ) );
+      float seam = max( g, 1.0 - smoothstep( 0.0, 0.05, abs( vnoise( vW.xz * 0.6 + uTime * 1.3 ) - 0.5 ) ) );
       float ln = max( fr, teeth * 0.85 );
-      o = fxRim( mix( uFill * ( 0.05 + 0.34 * seam ) * ( 0.35 + 0.65 * hotp ), uThreat * 0.65, ln ) * uParam.z, clamp( max( ln, 0.1 + 0.42 * hotp + 0.25 * seam * hotp ), 0.0, 1.0 ) * show, max( black * 0.8, 0.3 + 0.2 * hotp ) * show );
+      o = fxRim( mix( uFill * ( 0.05 + 0.34 * seam ) * ( 0.35 + 0.65 * hotp ), THREAT * 0.65, ln ) * uParam.z, clamp( max( ln, 0.1 + 0.42 * hotp + 0.25 * seam * hotp ), 0.0, 1.0 ) * show, max( black * 0.8, 0.3 + 0.2 * hotp ) * show );
     } else if ( ice > 0.5 ) {
       // 結冰：從邊緣往內長，長滿 = 生效。冰面的裂紋是兩層雜訊的交線。
       float reach = warn > 0.5 ? uParam.y * 13.5 : 99.0;
@@ -366,29 +385,40 @@ void main() {
       vec3 ic = uFill * ( 0.16 + 0.12 * cell + 0.3 * crack + 0.5 * front_ + 0.12 * live );
       float ia = iced * ( 0.42 + 0.16 * cell + 0.3 * crack + 0.3 * front_ + 0.2 * live );
       float ln = max( fr, teeth * 0.85 );
-      o = fxRim( mix( ic, uThreat * 0.85, ln ) * uParam.z, clamp( max( ln, ia ), 0.0, 1.0 ) * show, max( black * 0.8, 0.16 ) * show );
+      o = fxRim( mix( ic, THREAT * 0.85, ln ) * uParam.z, clamp( max( ln, ia ), 0.0, 1.0 ) * show, max( black * 0.8, 0.16 ) * show );
     }
   } else if ( uMode == ${LIGHT_MODE.spike} ) {
     float y = clamp( vP.y, 0.0, 1.0 );
-    o = fxRim( mix( uFill, uThreat, 1.0 - y ) * uParam.z, 0.95, 1.0 );
+    o = fxRim( mix( uFill, THREAT, 1.0 - y ) * uParam.z, 0.95, 1.0 );
   } else if ( uMode == ${LIGHT_MODE.spot} ) {
     // 落點圓：vI = 進度、不透明度、半徑、鎖定。
     float R = vI.z;
     float r = length( vP.xy );
     if ( ( vI.y <= 0.0 && vI.w <= 0.0 ) || r > R ) discard;
+    float first = step( 1.0, vI.x );
+    float k_ = fract( vI.x );
     float a = atan( vP.y, vP.x );
     float px = fwidth( r );
-    float fr = 1.0 - smoothstep( 0.1, 0.1 + px, R - r );
+    // 最先落地的框較粗；遠處至少約 3 像素。
+    float fw = max( mix( 0.09, 0.17, first ), 2.2 * px );
+    float fr = 1.0 - smoothstep( fw, fw + px, R - r );
     float k = fract( a / TAU * 12.0 ) - 0.5;
     // 箭齒尖端朝外、剛好碰到邊。
     float arrow = step( abs( k ) * 1.5, ( R - r ) * 1.1 ) * step( R - 0.62, r ) * step( ( R - r ) * 1.1 - 0.34, abs( k ) * 1.5 );
-    float fill = 1.0 - smoothstep( vI.x * R - px, vI.x * R + px, r );
+    float fill = 1.0 - smoothstep( k_ * R - px, k_ * R + px, r );
+    float lead = fill * smoothstep( k_ * R - 0.1 - px, k_ * R - 0.1, r );
     // 大的圓（鍛擊）填滿的部分以深色為主，看得到地面。
-    float big = smoothstep( 2.4, 3.4, R );
-    float core = max( max( fr, arrow ), fill * mix( 0.22, 0.075, big ) );
+    float big = smoothstep( 2.75, 3.75, R );
     // 影子（vI.w）：比紅圈早出現，越接近落地越小越黑。
-    float shade = vI.w * ( 1.0 - smoothstep( 0.15, 1.0, r / ( R * ( 1.15 - 0.5 * vI.x ) ) ) ) * ( 0.55 + 0.35 * vI.x );
-    o = fxRim( uThreat, core * vI.y, max( max( 0.5 * ( 1.0 - smoothstep( 0.6, 0.9, R - r ) ), mix( 0.25, 0.42, big ) * fill ) * vI.y, shade ) );
+    float shade = vI.w * ( 1.0 - smoothstep( 0.15, 1.0, r / ( R * ( 1.15 - 0.5 * k_ ) ) ) ) * ( 0.55 + 0.35 * k_ );
+    // 由下往上疊：深色墊底與黑色齒帶、暗紅的填滿、亮的外框與前緣。
+    float dark = max( shade, uRim * vI.y * max( 0.8 * ( 1.0 - smoothstep( 0.6, 0.72, R - r ) ), 0.22 ) );
+    float body = fill * mix( 0.4, 0.22, big ) * vI.y;
+    float line = max( max( fr, arrow ), lead * 0.85 ) * vI.y;
+    vec4 c = vec4( uRimColor * dark, dark );
+    c = vec4( THREAT * 0.55 * body, body ) + c * ( 1.0 - body );
+    c = vec4( THREAT * line, line ) + c * ( 1.0 - line );
+    o = vec4( c.rgb / max( c.a, 1e-3 ), c.a );
   } else if ( uMode == ${LIGHT_MODE.beam} ) {
     // vP = (公尺, −1–1, 全長)；vI = 樣式、進度、亮度、相位。
     float s = abs( vP.y );
@@ -404,13 +434,19 @@ void main() {
       float link = mix( 1.0 - smoothstep( 0.2, 0.28 + fw, abs( d - 0.82 ) ), ( 1.0 - smoothstep( 0.16, 0.24 + fw, s ) ) * step( abs( e.x ), 0.95 ), odd );
       float run = pow( 0.5 + 0.5 * sin( vP.x * 0.35 - uTime * 3.2 + vI.w ), 6.0 );
       float ends = smoothstep( 0.0, 4.0, vP.x ) * smoothstep( 0.0, 3.0, vP.z - vP.x );
-      o = fxRim( uThreat * vI.z * ( 0.7 + 1.3 * run ), link * al * ends * guard(), 0.35 * link * al * ends * guard() );
+      o = fxRim( THREAT * vI.z * ( 0.7 + 1.3 * run ), link * al * ends * guard(), 0.35 * link * al * ends * guard() );
     } else if ( vI.x < 1.5 ) {
       // 導引線：琥珀色虛線，往晶核流。
       float c = fract( vP.x / 1.4 - uTime * 0.8 );
       float dash = step( s, 0.85 * ( 1.0 - c / 0.5 ) ) * step( c, 0.5 );
       float ends = smoothstep( 3.0, 7.0, vP.x ) * smoothstep( 2.0, 4.0, vP.z - vP.x );
       o = vec4( uWeakC * vI.z, dash * al * ends );
+    } else if ( vI.x > 4.5 ) {
+      // 召喚：骨白的虛線，一節一節往門走（不會傷人，不是瞄準線）。
+      float c = fract( vP.x / 1.1 - uTime * 1.6 );
+      float bead = 1.0 - smoothstep( 0.55, 0.8, length( vec2( ( c - 0.5 ) * 2.4, s ) ) );
+      float run = step( vP.x / vP.z, vI.y );
+      o = fxRim( uCalm * vI.z, bead * al * run, bead * 0.4 * al * run );
     } else if ( vI.x > 3.5 ) {
       // 鐵鏈：深色的鏈環、邊緣一點熔金；繃緊時（進度）越來越亮。
       float c = vP.x / 1.7;
@@ -429,7 +465,7 @@ void main() {
     } else {
       float line = 1.0 - smoothstep( 0.25, 1.0, s );
       float run = step( vP.x / vP.z, vI.y );
-      o = fxRim( uThreat * vI.z, line * al * run, step( s, 0.95 ) * 0.5 * al * run );
+      o = fxRim( THREAT * vI.z, line * al * run, step( s, 0.95 ) * 0.5 * al * run );
     }
   } else if ( uMode == ${LIGHT_MODE.mist} ) {
     vec2 q = vW.xz * 0.22 + vec2( uTime * 0.05, - uTime * 0.035 ) * ( 1.0 + vI.x ) + vI.x * 7.3;
@@ -483,7 +519,7 @@ void main() {
       }
       line = max( max( top, low * 0.8 ), line * 0.75 );
       if ( vN2.x > 1.5 && vN2.x < 2.5 ) { line = smoothstep( 0.55, 0.8, abs( vP.z + 1.0 ) ); core = 0.25; }
-      vec3 col = mix( uFill * ( 0.18 + 0.4 * y / h ), uThreat, line );
+      vec3 col = mix( uFill * ( 0.18 + 0.4 * y / h ), THREAT, line );
       o = fxRim( col * uParam.w, max( line, core * 0.8 ) * al, 0.6 * al );
     }
   } else if ( uMode == ${LIGHT_MODE.needle} ) {
@@ -498,7 +534,7 @@ void main() {
     vec3 cold = uFill * ( 0.1 + 0.22 * facet + 0.24 * edge );
     float a = uParam.y * guard();
     float body = mix( 0.4 + 0.4 * edge + 0.14 * facet, 0.35 + 0.65 * max( edge, tip ), hot );
-    o = fxRim( mix( cold, uThreat * ( 0.45 + 0.75 * max( edge, tip ) ), hot ), body * a, hot * a );
+    o = fxRim( mix( cold, THREAT * ( 0.45 + 0.75 * max( edge, tip ) ), hot ), body * a, hot * a );
   } else if ( uMode == ${LIGHT_MODE.forge} && abs( uParam.w - 1.0 ) > 0.5 ) {
     // 澆道、根列：uFloor = 地板 (minX, minZ, maxX, maxZ)；uItem0 = (道寬, 道數, 沿哪個軸)；uItem1 = 偶數道、奇數道的 (狀態, 進度)；uParam.xy = 兩組的亮度。
     bool ax = uItem[ 0 ].z < 0.5;
@@ -535,7 +571,7 @@ void main() {
         float tipr = inr * smoothstep( w2 - 0.32, w2 - 0.06, dc ) * step( st.x, 1.5 );
         float fade = st.x < 1.5 ? 1.0 : 1.0 - 0.7 * st.y;
         vec3 rc = uFill * ( 0.02 + 0.1 * twig * inr + 0.13 * trunk + 0.2 * tipr );
-        o = fxRim( mix( rc, uThreat * 0.65, ln ) * br, max( ln, max( trunk * 0.6, inr * ( 0.44 + 0.2 * twig + 0.2 * tipr ) ) ) * fade, max( 0.4 * inr, 0.3 * ln ) * fade );
+        o = fxRim( mix( rc, THREAT * 0.65, ln ) * br, max( ln, max( trunk * 0.6, inr * ( 0.44 + 0.2 * twig + 0.2 * tipr ) ) ) * fade, max( 0.4 * inr, 0.3 * ln ) * fade );
         gl_FragColor = o;
         return;
       }
@@ -548,14 +584,14 @@ void main() {
         float in_ = 1.0 - smoothstep( w_ - 0.04, w_ + px, dc );
         float front_ = in_ * smoothstep( w_ - 0.3, w_ - 0.05, dc );
         vec3 col = uFill * ( 0.05 + 0.24 * vein + 0.6 * front_ );
-        o = fxRim( mix( col, uThreat * 0.65, ln ) * br, max( ln, in_ * ( 0.5 + 0.25 * vein + 0.25 * front_ ) ), 0.42 );
+        o = fxRim( mix( col, THREAT * 0.65, ln ) * br, max( ln, in_ * ( 0.5 + 0.25 * vein + 0.25 * front_ ) ), 0.42 );
       } else {
         // 澆注中：整條道都是熔流，漂著黑色的渣殼。
         float n2 = vnoise( vec2( c * 0.55 + 7.0, s * 0.2 - uTime * 0.9 ) );
         float crust = smoothstep( 0.46, 0.6, n2 );
         vec3 col = uFill * mix( 0.13 + 0.3 * vein, 0.02 + 0.16 * vein, crust );
         float cool = 1.0 - 0.45 * smoothstep( 0.75, 1.0, st.y );
-        o = fxRim( mix( col, uThreat * 0.5, ln ) * br * cool, 0.96, 0.96 );
+        o = fxRim( mix( col, THREAT * 0.5, ln ) * br * cool, 0.96, 0.96 );
       }
     }
   } else if ( uMode == ${LIGHT_MODE.forge} ) {
@@ -590,7 +626,7 @@ void main() {
       float front_ = in_ * smoothstep( reach - 1.4, reach, r ) * ( 1.0 - act );
       float ray = smoothstep( 0.52, 0.8, vnoise( vec2( a * 9.0 + 40.0, r * 0.16 - uTime * 1.5 ) ) );
       vec3 col = uFill * ( 0.05 + 0.2 * ray * ( 0.3 + 0.7 * in_ ) + 0.05 * in_ + 0.5 * front_ + uParam.y * ( 0.5 + 0.3 * ray ) );
-      o = fxRim( mix( col, uThreat * 0.65, ln ) * uParam.x, max( ln, 0.14 + 0.2 * in_ + 0.3 * ray * in_ + 0.5 * front_ + 0.6 * uParam.y ), max( ln * 0.6, 0.3 * in_ ) );
+      o = fxRim( mix( col, THREAT * 0.65, ln ) * uParam.x, max( ln, 0.14 + 0.2 * in_ + 0.3 * ray * in_ + 0.5 * front_ + 0.6 * uParam.y ), max( ln * 0.6, 0.3 * in_ ) );
     }
   } else if ( uMode == ${LIGHT_MODE.hand} ) {
     // 巨手：每一節是一片削角的甲片（線框、中線、很淡的填色），節與節之間留一條縫；靠近鏡頭淡掉。uParam = 倍率、不透明度、熱度、亮度。
@@ -612,12 +648,12 @@ void main() {
     float run = pow( 0.5 + 0.5 * sin( vP.x * 1.3 - uTime * 2.6 + vI.y ), 6.0 );
     float near = smoothstep( 4.0, 8.5, length( vW - cameraPosition ) );
     float al = uParam.y * near * guard();
-    vec3 col = mix( uFill * ( 0.7 + 0.6 * run ), uThreat, uParam.z ) * uParam.w;
+    vec3 col = mix( uFill * ( 0.7 + 0.6 * run ), THREAT, uParam.z ) * uParam.w;
     float core = max( line, max( mid * 0.55, 0.1 ) );
     o = fxRim( col, core * al, max( line * 0.3, 0.45 * uParam.z ) * al );
   } else if ( uMode == ${LIGHT_MODE.flower} ) {
     // 花：六片花瓣從花心往外長，長到外緣就是綻放；綻放後整圈亮一下、很快淡掉。
-    float R = uParam.x;
+    float R = uParam.x + ${HIT_PAD.toFixed(2)};
     float r = length( vP.xy );
     float a = atan( vP.y, vP.x );
     float px = fwidth( r );
@@ -625,7 +661,7 @@ void main() {
     float fade = hot > 0.5 ? 1.0 - vI.y : smoothstep( 0.0, 0.06, vI.x );
     if ( r > R ) {
       float dash = step( 0.4, fract( a / TAU * 16.0 ) );
-      float od = r - R;
+      float od = r - uParam.x;
       o = fxRim( uSafe * 0.7, band( od, ${FLOWER_SAFE}, 0.14 ) * dash * fade, band( od, ${FLOWER_SAFE}, 0.32 ) * dash * 0.75 * fade );
     } else {
       float e = R - r;
@@ -638,24 +674,29 @@ void main() {
       float lip = petal * smoothstep( tip - 0.34, tip - 0.06, r );
       float rib = petal * ( 1.0 - smoothstep( 0.03, 0.05 + px, u * r * 0.52 ) );
       vec3 fc = uFill * ( 0.03 + 0.05 * petal * ( r / R ) + 0.17 * lip + 0.1 * rib + 0.12 * hot );
-      o = fxRim( mix( fc, uThreat * 0.8, ln ) * uParam.y, max( ln, petal * ( 0.4 + 0.3 * lip + 0.25 * rib ) + 0.06 ) * fade, max( 0.3 * petal, 0.3 * ln ) * fade );
+      // 最後兩成：花瓣的尖端轉紅。綻放（造成傷害）的瞬間：整圈訊號紅、一道環由內往外衝到邊，和還在長的花完全不同。
+      float late = ( 1.0 - hot ) * smoothstep( 0.8, 0.95, vI.x );
+      fc = mix( fc, THREAT * 0.55, max( late * lip, hot * ( 0.55 + 0.45 * petal ) ) );
+      float shock_ = hot * ( 1.0 - smoothstep( 0.0, 0.3, abs( r - R * min( 1.0, 0.35 + vI.y * 1.6 ) ) ) );
+      fc += THREAT * 0.5 * shock_;
+      o = fxRim( mix( fc, THREAT * 0.8, ln ) * uParam.y, max( ln, max( petal * ( 0.4 + 0.3 * lip + 0.25 * rib ) + 0.06, hot * 0.62 ) ) * fade, max( max( 0.3 * petal, 0.3 * ln ), hot * 0.4 ) * fade );
     }
   } else if ( uMode == ${LIGHT_MODE.mark} ) {
-    // 召喚的門：六角的棺形門框，朝內的尖齒；門從中央往兩側打開，裡面是紅光與一道眼縫。
+    // 召喚的門：六角的棺形門框；門從中央往兩側打開，裡面是冷光與一道眼縫。不會傷人：骨白，沒有尖齒。
     vec2 p = vP.xy;
     float wy = p.y > 0.75 ? mix( 1.0, 0.6, ( p.y - 0.75 ) / 1.1 ) : mix( 0.5, 1.0, ( p.y + 1.85 ) / 2.6 );
     float e = min( ( wy - abs( p.x ) ) * 0.92, 1.85 - abs( p.y ) );
     if ( e < 0.0 ) discard;
     float px = fwidth( p.y ) + 1e-4;
     float fr = 1.0 - smoothstep( 0.09, 0.1 + px, e );
-    float tooth = step( e - 0.09, 0.16 * ( 1.0 - abs( fract( ( p.y + sign( p.x ) * 0.01 ) * 2.2 ) - 0.5 ) * 2.0 ) );
+    float inner = band( e, 0.2, 0.035 );
     float gapw = wy * ( 0.05 + 0.72 * vI.y );
     float open_ = 1.0 - smoothstep( gapw - 0.03, gapw + px, abs( p.x ) );
     float lip = band( abs( p.x ), gapw, 0.06 );
     float eye = open_ * step( abs( p.y - 0.5 ), 0.1 * ( 1.0 - abs( p.x ) / max( gapw, 0.05 ) ) + 0.02 );
     float ray = 0.5 + 0.5 * vnoise( vec2( p.x * 6.0, p.y * 1.3 - uTime * 2.0 ) );
-    float core = max( max( fr, tooth * 0.9 ), max( lip * 0.8, max( open_ * 0.2 * ray, eye ) ) );
-    o = fxRim( uThreat * ( 0.62 + 0.6 * eye ), core * vI.x, 0.9 * vI.x );
+    float core = max( max( fr, inner * 0.8 ), max( lip * 0.8, max( open_ * 0.2 * ray, eye ) ) );
+    o = fxRim( uCalm * ( 0.55 + 0.5 * eye ), core * vI.x, 0.9 * vI.x );
   } else {
     // 閘門：斜格石欄的光、中央敵方的尖齒輪與眼縫；uParam = 寬、高、不透明度。
     vec2 p = ( vP.xy ) * uParam.xy;
@@ -673,7 +714,7 @@ void main() {
     float slit = step( abs( c.y ), 0.09 * ( 1.0 - abs( c.x ) / 0.75 ) + 0.02 ) * step( abs( c.x ), 0.75 );
     float core = max( frame, mix( max( lat * 0.55, node * 0.8 ), max( sign_, slit ), disc ) );
     float scan = 0.8 + 0.2 * sin( p.y * 5.0 - uTime * 2.5 );
-    o = fxRim( uThreat, core * scan * uParam.z, max( core, 0.35 + 0.35 * disc ) * uParam.z );
+    o = fxRim( THREAT, core * scan * uParam.z, max( core, 0.35 + 0.35 * disc ) * uParam.z );
   }
   gl_FragColor = o;
 }
@@ -685,6 +726,7 @@ const shared = {
   uFill: { value: new THREE.Color() },
   uWeakC: { value: new THREE.Color() },
   uSafe: { value: new THREE.Color() },
+  uCalm: { value: new THREE.Color() },
 };
 
 const items = (n = MAX_BEAM): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
@@ -726,6 +768,7 @@ export function tintLight(glowScale: number, fill: CombatRole = 'arc'): void {
   tint(shared.uFill, fill, glowScale);
   tint(shared.uWeakC, 'weak', glowScale);
   tint(shared.uSafe, 'aegis', glowScale);
+  tint(shared.uCalm, 'kinetic', glowScale);
 }
 
 /** 光構共用的時間（死亡演出會停住）。 */
@@ -883,6 +926,8 @@ const L = (m: LightMesh, k: string): THREE.Vector4[] => m.material.uniforms[k]!.
 export class LightConstruct {
   readonly root = new THREE.Group();
   readonly rings: LightMesh[];
+  /** 會傷到玩家的那幾個（可以整組移到特效之上，見 BossVisualsOptions.overlay）。 */
+  readonly danger = new THREE.Group();
   readonly walls = lightMesh('boss:light:walls', repeated(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0), MAX_WALL), LIGHT_MODE.wall, 30);
   readonly floor = lightMesh('boss:light:floor', repeated(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), 1), LIGHT_MODE.floor, 28);
   readonly spikes = lightMesh('boss:light:spikes', spikeGeometry(), LIGHT_MODE.spike, 29);
@@ -923,7 +968,15 @@ export class LightConstruct {
     this.forge = extra.forge || extra.grove ? lightMesh(extra.grove ? 'boss:rootLanes' : 'boss:light:forge', repeated(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), 1), LIGHT_MODE.forge, 28) : null;
     this.hands = extra.forge ? [0, 1].map((i) => lightMesh(`boss:light:hand-${i}`, handGeometry(), LIGHT_MODE.hand, 26)) : [];
     this.flowers = extra.grove ? lightMesh('boss:light:flowers', repeated(new THREE.PlaneGeometry(2, 2), MAX_FLOWER), LIGHT_MODE.flower, 29) : null;
-    this.root.add(...this.all());
+    const danger = this.dangers();
+    this.danger.name = 'boss:light:danger';
+    this.danger.add(...danger);
+    this.root.add(...this.all().filter((m) => !danger.includes(m)), this.danger);
+  }
+
+  /** 會傷到玩家的場地攻擊。 */
+  private dangers(): LightMesh[] {
+    return [this.walls, this.floor, this.spots, ...(this.waves ? [this.waves] : []), ...(this.forge ? [this.forge] : []), ...(this.flowers ? [this.flowers] : [])];
   }
 
   private all(): LightMesh[] {
@@ -1015,10 +1068,11 @@ export class LightConstruct {
     const m = this.floor;
     m.visible = true;
     // 場地中切出這個環：四邊形剛好蓋住環，超出地板的部分不畫。
-    const x0 = Math.max(clip.min[0], at.x - r1);
-    const x1 = Math.min(clip.max[0], at.x + r1);
-    const z0 = Math.max(clip.min[1], at.z - r1);
-    const z1 = Math.min(clip.max[1], at.z + r1);
+    const R = r1 + HIT_PAD;
+    const x0 = Math.max(clip.min[0], at.x - R);
+    const x1 = Math.min(clip.max[0], at.x + R);
+    const z0 = Math.max(clip.min[1], at.z - R);
+    const z1 = Math.min(clip.max[1], at.z + R);
     m.position.set((x0 + x1) / 2, at.y + 0.035, (z0 + z1) / 2);
     m.scale.set(Math.max(0.01, x1 - x0), 1, Math.max(0.01, z1 - z0));
     const list = L(m, 'uItem');
@@ -1153,12 +1207,12 @@ export class LightConstruct {
     }
   }
 
-  /** 落點圓（每畫面加）。progress = 填滿的比例；shadow = 影子的濃度（從天上掉下來的東西）。 */
-  spot(x: number, y: number, z: number, radius: number, progress: number, alpha: number, shadow = 0): void {
+  /** 落點圓（每畫面加）。progress = 填滿的比例；shadow = 影子的濃度（從天上掉下來的東西）；later = 後面還有更先落地的（調暗）。 */
+  spot(x: number, y: number, z: number, radius: number, progress: number, alpha: number, shadow = 0, later = false): void {
     if (this.spotCount >= MAX_SPOT) return;
     const i = this.spotCount++;
     L(this.spots, 'uItem')[i]!.set(x, y, z, radius);
-    L(this.spots, 'uItemB')[i]!.set(progress, alpha, 0, shadow);
+    L(this.spots, 'uItemB')[i]!.set(progress, alpha, later ? LATER_DIM : 0, shadow);
   }
 
   /** 光束（每畫面加）：style = BEAM_STYLE；reach = 畫到全長的幾成。 */
@@ -1180,6 +1234,7 @@ export class LightConstruct {
   }
 
   dispose(): void {
+    this.danger.removeFromParent();
     for (const m of this.all()) {
       m.geometry.dispose();
       m.material.dispose();

@@ -4,7 +4,7 @@
 //   機體 石墨／深灰（受光亮度遠低於 Bloom 閾值的 70%），飾條 中灰；在白牆與天空前剪影清楚。
 //   眼縫與縫隙一律是敵方訊號色、弱點一律是琥珀色菱形（M7-14，fx/language/VisualLanguage；跟著色盲模式換），種類靠輪廓與眼縫的形狀分辨；
 //   發光強度由 warden/WardenShader 依 calibratedGlow 定標（≥ 閾值 2 倍）。
-//   預警：飽和色加深色核心或描邊（TelegraphVisuals），與該敵人的眼睛同色系，地面範圍有清楚的外圈。
+//   預警：一律黑芯加訊號紅外緣（fx/threat，M7-19），不跟著敵人的顏色走；資料裡的 telegraph.color 只剩識別用。
 import type { BrainDef, HitboxDef, MovementDef, PartAnim, PartMaterial, PartShape, PerceptionDef, Vec3T, VisualPart } from '@/ai/EnemyDef';
 
 export const BODY_GRAPHITE = 0x23272e;

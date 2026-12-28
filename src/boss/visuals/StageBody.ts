@@ -7,7 +7,8 @@
 //   召喚       = 直立的門（LightConstruct.mark），從第一個畫面就和投射物的蓄力光不同
 // 只讀玩法狀態；每畫面不配置記憶體。子類別的欄位在 super() 之後才建立，所以建構時只呼叫 stagePose()。
 import * as THREE from 'three';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import { BossThreats } from '@/fx/threat/adapters/boss';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { EnemyVisualDef, PartAnim } from '@/ai/EnemyDef';
 import { WardenRows, wardenDepthMaterial } from '@/ai/warden/WardenShader';
 import type { WardenLevel } from '@/ai/warden/WardenMesh';
@@ -151,6 +152,7 @@ export abstract class StageBody implements BossBody, BossRigEvents {
       this.petalQ0.push(r);
     }
     this.root.add(this.tower.mesh, this.light.root, this.titan.root);
+    this.o.overlay?.(this.light.danger);
     this.placeArena();
     this.poseTitan(0, true);
   }
@@ -395,7 +397,7 @@ export abstract class StageBody implements BossBody, BossRigEvents {
       const k = clamp01(sm.time / Math.max(0.05, sm.attack.warn));
       for (const at of sm.points) {
         L.mark(at, k, 1);
-        if (this.titan.root.visible && this.summonFrom(at, this.v)) L.beam(BEAM_STYLE.ray, this.v, at, 0.12, 0.6, 0.6, 0, smooth(0.05, 0.6, k));
+        if (this.titan.root.visible && this.summonFrom(at, this.v)) L.beam(BEAM_STYLE.call, this.v, at, 0.26, 0.8, 0.5, 0, smooth(0.05, 0.6, k));
       }
     } else if (this.warming) L.mark(r.pos, 0.5, 0.5);
     const open = this.warming ? 1 : r.core === 'opening' ? 0.6 : smooth(0.1, 0.6, r.open);
@@ -481,10 +483,12 @@ export abstract class StageBody implements BossBody, BossRigEvents {
     return this.titanShow >= 1 ? this.titan.raycast(from, dir, max, normal) : null;
   }
 
-  /** 和敵人的預警同一個 draw call：投射物的蓄力、晶核打開。 */
-  telegraph(tg: TelegraphVisuals, time: number, _alpha: number): void {
+  /** 和敵人的預警同一個 draw call：投射物的蓄力、晶核打開；場地型攻擊的倒數與畫面外提示（adapters/boss.ts）。 */
+  telegraph(tg: ThreatSystem): void {
     const r = this.rig;
+    if (tg.playerFeet) this.threats.edges(tg, this.sys.arenaGeometry, tg.playerFeet);
     if (!r.inPlay) return;
+    this.threats.draw(tg, this.sys);
     const pr = this.sys.projectile;
     if (pr && !pr.firing) {
       const prog = clamp01(pr.time / Math.max(0.05, pr.attack.warn));
@@ -494,18 +498,23 @@ export abstract class StageBody implements BossBody, BossRigEvents {
         this.p.x = r.pos.x + this.v.x * 3;
         this.p.y = r.pos.y + 0.4 + this.v.y * 3;
         this.p.z = r.pos.z + this.v.z * 3;
-        tg.charge(this.p, prog, roleHex('threat'), time, 1.7);
-      } else this.missileCharge(tg, prog, time);
+        {
+          const t = tg.charge(this.p, prog, 'threat', 2.2);
+          t.offscreen = t.targeted = true;
+          t.remaining = Math.max(0, pr.attack.warn - pr.time);
+        }
+      } else this.missileCharge(tg, prog);
     }
     if (r.core === 'opening') {
       const c = this.sys.boss.phase.coreCycle;
       this.p.x = r.pos.x;
       this.p.y = r.pos.y + BOSS_SHAPE.rimY + 0.8;
       this.p.z = r.pos.z;
-      tg.charge(this.p, c ? clamp01(this.sys.boss.coreTime / Math.max(0.05, c.opening)) : 1, roleHex('weak'), time, 2.2);
+      tg.charge(this.p, c ? clamp01(this.sys.boss.coreTime / Math.max(0.05, c.opening)) : 1, 'weak', 2.8);
     }
   }
-  protected missileCharge(_tg: TelegraphVisuals, _prog: number, _time: number): void {}
+  private readonly threats = new BossThreats();
+  protected missileCharge(_tg: ThreatSystem, _prog: number): void {}
 
   // ── 預熱 ───────────────────────────────────────────────
 

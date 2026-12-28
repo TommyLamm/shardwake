@@ -465,6 +465,22 @@ body {
   top: 50%;
 }
 
+.sw-threatdir {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 畫面外的威脅（M7-19）：三角在畫面邊緣 = 快要發生；.sw-dmgdir 的弧在準星周圍 = 已經發生。 */
+.sw-threatdir > canvas {
+  position: absolute;
+  inset: auto;
+  left: 50%;
+  top: 50%;
+}
+
 .sw-dmgdir {
   --sw-dd-r: 180px;
   --sw-dd-th: 7px;
@@ -688,6 +704,7 @@ body {
 }
 
 .sw-cover-mode .sw-dmgfx,
+.sw-cover-mode .sw-threatdir,
 .sw-cover-mode .sw-dmgnums,
 .sw-cover-mode .sw-hint,
 .sw-cover-mode .sw-fps,

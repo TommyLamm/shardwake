@@ -1,7 +1,7 @@
 // Boss 外觀的介面（M7-15）：每個 Boss 一個 BossBody，由 BossVisuals 依目前的 Boss 建立、換掉。
 // 外觀只讀玩法狀態（BossSystem／Boss），不改任何玩法數值、不抽遊戲亂數。
 import type * as THREE from 'three';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { BossSystem } from '@/boss/BossSystem';
 import type { BossVisualStyle } from '@/boss/visuals/style';
 import type { WardenShare } from '@/boss/visuals/WardenPuppet';
@@ -25,6 +25,8 @@ export interface BossVisualsOptions {
   bloomThreshold?: () => number;
   /** 和敵人共用的受光材質、陰影材質與狀態貼圖（EnemyVisuals；省略 = 自己一份，測試用）。 */
   share?: WardenShare;
+  /** 會傷到玩家的光構改掛到這裡（main：特效場景的最上層，玩家的爆炸不會蓋住；省略 = 留在自己的群組，測試用）。 */
+  overlay?: (danger: THREE.Object3D) => void;
   /** 播放特效配方（fx/recipes/boss.ts）。 */
   play?: (id: string, pos: Readonly<Vec3Like>, opts?: Readonly<{ scale?: number; warn?: number; normal?: Readonly<Vec3Like> }>) => void;
   /** 鏡頭震動（point = null：全場）。 */
@@ -52,7 +54,7 @@ export interface BossBody {
   litMaterials(): THREE.MeshStandardMaterial[];
   render(alpha: number, time: number, dt: number): void;
   /** 掛在 EnemyManager.telegraphHooks 的預警外觀（與敵人的預警同一個 draw call）。 */
-  telegraph(tg: TelegraphVisuals, time: number, alpha: number): void;
+  telegraph(tg: ThreatSystem): void;
   /** 競技場換了（任務地圖的競技場可能旋轉 90° 的倍數）。 */
   syncArena(): void;
   /** 載入時把模型與特效放在 at 畫一次；之後 endWarmup。 */

@@ -7,7 +7,7 @@
 //   visuals/sprout/         萌芽主機（M7-16）
 // 只建立目前這個 Boss 的外觀；換 Boss（載入關卡）時重建；換畫質時等戰鬥結束再重建；沒有 Boss 的關卡（錨點站）全部釋放。
 import * as THREE from 'three';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { BossSystem } from '@/boss/BossSystem';
 import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
 import { FROST_VEIN_ID } from '@/boss/frostVein';
@@ -130,6 +130,11 @@ export class BossVisuals {
   }
 
   render(alpha: number, time: number, dt: number): void {
+    // 預熱途中開戰（剛切換畫質）：立刻結束預熱，不然全部的危險圖形會一直亮著，看起來像有攻擊（M7-19）。
+    if (this.warming && this.sys.active) {
+      this.warming = false;
+      this.body.endWarmup();
+    }
     this.sync();
     if (this.sys.arenaVersion !== this.arenaVersion) this.syncArena();
     tintLight(this.glow.glowScale, this.body.fill);
@@ -139,8 +144,8 @@ export class BossVisuals {
     this.mist.render(this.options.viewer?.(), this.warming);
   }
 
-  telegraph(tg: TelegraphVisuals, time: number, alpha: number): void {
-    this.body.telegraph(tg, time, alpha);
+  telegraph(tg: ThreatSystem): void {
+    this.body.telegraph(tg);
   }
 
   private readonly warmAt = { x: 0, y: 0, z: 0 };

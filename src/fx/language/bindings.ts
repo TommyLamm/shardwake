@@ -5,7 +5,7 @@
 // 清單由 unconvertedBindings() 算出，不另外維護。資料表新增攻擊而這裡沒有對應時，validateVisualLanguage 會報錯。
 //
 // 這個檔案匯入許多遊戲模組，只給測試、展示台與文件用；遊戲程式引用 VisualLanguage.ts，不要匯入這裡（會循環相依）。
-import type { AttackDef, AttackKind, EnemyDef } from '@/ai/EnemyDef';
+import type { EnemyDef } from '@/ai/EnemyDef';
 import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
@@ -14,7 +14,6 @@ import { FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER_ID } from '@/boss/gatekeeper';
 import { ELEMENTS, LAYERS } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
-import { SPAWN_RULES } from '@/encounters/encounters';
 import { TERMINAL_COLORS } from '@/encounters/Terminals';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
@@ -25,7 +24,6 @@ import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
 import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
 import { LAYER_RECIPES } from '@/fx/recipes/layers';
-import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
@@ -33,10 +31,8 @@ import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
+import { enemyElement, enemyResponse } from '@/fx/threat/responses';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
-import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
-import { SPORE_CONFIG } from '@/hazards/SporeSystem';
-import { VENT_CONFIG } from '@/hazards/VentSystem';
 import { MISSION_COLORS } from '@/missions/flow/MissionVisuals';
 import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import { LEVEL_MATERIALS } from '@/world/MaterialDefs';
@@ -76,35 +72,17 @@ const hex = (c: string): number => Number.parseInt(c.slice(1), 16);
 
 // ── 敵人攻擊 ─────────────────────────────────────────────
 
-/** 由攻擊種類推導應對形狀（M7-19 的 EnemyDef.telegraph.shape 省略時沿用這張表）。 */
-export const ENEMY_RESPONSE: Readonly<Record<AttackKind, ResponseId>> = {
-  projectile: 'lane',
-  slam: 'leave',
-  leap: 'leave',
-  lob: 'leave',
-  dive: 'lane',
-  ward: 'focus',
-  deploy: 'focus',
-};
-
-/** 攻擊的應對形狀：雷射瞄準 = 斷視線；跳得過而且是重擊的震地 = 跳過；其餘依種類。 */
-export function enemyResponse(a: Readonly<AttackDef>): ResponseId {
-  if (a.telegraph?.kind === 'laser') return 'sight';
-  if (a.kind === 'slam' && a.dropsShield) return 'jump';
-  return ENEMY_RESPONSE[a.kind];
-}
-
-/** 變體的屬性；沒列出的都是動能（沒有元素）。 */
-const ENEMY_ELEMENT: Readonly<Record<string, ElementRole>> = { frostMite: 'cryo', frostSentinel: 'cryo', slagHound: 'thermal', slagBulwark: 'thermal' };
+export { enemyResponse } from '@/fx/threat/responses';
 
 function enemyBindings(defs: readonly EnemyDef[]): FxBinding[] {
   return defs.flatMap((d) => {
-    const role = ENEMY_ELEMENT[d.id] ?? 'kinetic';
+    const role = enemyElement(d.id);
     return d.attacks.map<FxBinding>((a) => ({
       id: `enemy.${d.id}.${a.id}`,
       group: 'enemyAttack',
       name: `${d.name}・${a.name}`,
-      current: a.telegraph?.color ?? d.visual.boltColor ?? roleHex('threat'),
+      // 預警與彈體都由 ThreatSystem、PlasmaBolts 用角色色畫；資料裡的 color 只剩識別用。
+      current: roleHex('threat'),
       owner: 'enemy',
       role,
       priority: 'P0',
@@ -204,24 +182,26 @@ export function fxBindings(): FxBinding[] {
   const hz = (id: string, name: string, current: number, role: CombatRole, response: ResponseId): FxBinding => ({ id: `hazard.${id}`, group: 'hazard', name, current, owner: 'environment', role, priority: 'P0', response, plan: 'M7-19' });
   const field = (id: string, name: string, current: number, role: CombatRole): FxBinding => ({ id: `hazard.${id}`, group: 'hazard', name, current, owner: 'neutral', role, priority: 'P1', response: null, plan: 'M7-19' });
   out.push(
-    hz('molten', '熔融地面', LEVEL_MATERIALS.glowMolten.color, 'thermal', 'air'),
-    hz('press', '液壓機', PRESS_CONFIG.color, 'kinetic', 'leave'),
-    hz('vent', '液氮噴口', VENT_CONFIG.color, 'cryo', 'lane'),
-    hz('spore', '孢子霧', SPORE_CONFIG.color, 'corrosive', 'leave'),
+    hz('molten', '熔融地面', roleHex('threat'), 'thermal', 'air'),
+    hz('press', '液壓機', roleHex('threat'), 'kinetic', 'leave'),
+    hz('vent', '液氮噴口', roleHex('threat'), 'cryo', 'lane'),
+    hz('spore', '孢子霧', roleHex('threat'), 'corrosive', 'leave'),
     { ...hz('barrier', 'Boss 場閘門', roleHex('threat'), 'kinetic', 'leave'), plan: 'M7-15' },
-    field('belt', '輸送帶', LEVEL_MATERIALS.trimBrass.color, 'kinetic'),
-    field('ice', '結冰地面', LEVEL_MATERIALS.coolIce.color, 'cryo'),
-    field('vine', '彈射藤蔓', LEVEL_MATERIALS.lampCool.color, 'interact'),
-    field('mover', '移動平台', LEVEL_MATERIALS.interactLine.color, 'interact'),
+    // 輸送帶的方向齒與冰面的鑲邊用材質本身（沒有訊號色），只登記屬性。
+    field('belt', '輸送帶', roleHex('kinetic'), 'kinetic'),
+    field('ice', '結冰地面', roleHex('cryo'), 'cryo'),
+    field('vine', '彈射藤蔓', roleHex('interact'), 'interact'),
+    field('mover', '移動平台', roleHex('interact'), 'interact'),
   );
 
   for (const a of Object.values(ELITE_AFFIXES)) {
     const [role, response] = ELITE_LANGUAGE[a.id];
     out.push({ id: `elite.${a.id}`, group: 'elite', name: `精英・${a.name}`, current: a.color, owner: 'enemy', role, priority: response ? 'P0' : 'P1', response, plan: 'M7-20' });
   }
+  // 生成預警：召喚不會傷人，不用訊號紅。
   out.push(
-    { id: 'encounter.warp', group: 'encounter', name: '地面敵人傳送', current: SPAWN_RULES.warpColor, owner: 'enemy', role: 'kinetic', priority: 'P0', response: 'focus', plan: 'M7-19' },
-    { id: 'encounter.pod', group: 'encounter', name: '空投生成', current: SPAWN_RULES.podColor, owner: 'enemy', role: 'kinetic', priority: 'P0', response: 'focus', plan: 'M7-19' },
+    { id: 'encounter.warp', group: 'encounter', name: '地面敵人傳送', current: roleHex('kinetic'), owner: 'neutral', role: 'kinetic', priority: 'P1', response: null, plan: 'M7-19' },
+    { id: 'encounter.pod', group: 'encounter', name: '空投生成', current: roleHex('kinetic'), owner: 'neutral', role: 'kinetic', priority: 'P1', response: null, plan: 'M7-19' },
   );
 
   // 己方武器（M7-18）：彈道的芯是動能的象牙白，外緣淡金或元素色；電漿彈與它的爆炸是己方能量。
@@ -245,16 +225,14 @@ export function fxBindings(): FxBinding[] {
   const main = new Set(out.map((b) => b.id));
   for (const r of [...GRENADE_RECIPES, ...OVERDRIVE_RECIPES])
     if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-07' });
-  // 冷卻核心噴口的冰霧與空氣（M7-10）：主項目 hazard.vent 仍由 M7-19 統一轉換，這裡只登記配方。噴流的邊框是環境的訊號紅，填色是冷凍。
+  // 冷卻核心噴口的冰霧與空氣（M7-10）：主項目 hazard.vent 的預警由 fx/threat 畫，這裡只登記配方。噴流的邊框是環境的訊號紅，填色是冷凍。
   for (const r of [...VENT_RECIPES, ...COLD_AIR_RECIPES]) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: r.owner === 'environment' ? 'lane' : null, plan: 'M7-10' });
-  // 熔爐工區的餘燼、黑煙與鍛錘的塵（M7-11）：都是中性的裝飾；主項目 hazard.press、hazard.molten 仍由 M7-19 統一轉換。
+  // 熔爐工區的餘燼、黑煙與鍛錘的塵（M7-11）：都是中性的裝飾；主項目 hazard.press、hazard.molten 由 fx/threat 畫。
   for (const r of HEAT_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-11' });
-  // 聖林的花粉、飛蟲與濕霧，花苞甩出的花粉（M7-12）：都是中性的裝飾；主項目 field.vine、hazard.spore 由 M7-19 統一轉換。
+  // 聖林的花粉、飛蟲與濕霧，花苞甩出的花粉（M7-12）：都是中性的裝飾；主項目 field.vine、hazard.spore 由 fx/threat 畫。
   for (const r of GARDEN_AIR_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: targetColor({ owner: r.owner, role: r.element }), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-12' });
-  // 識別教學的危險圈（M7-13）：只展示、不傷人；M7-19 做好正式的危險圈後換掉。
-  for (const r of LESSON_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: 'leave', plan: 'M7-13' });
-  // 守陵者的登場（M7-14）：地面的紅色裂紋與傳送環；預警圈與光柱（encounter.warp／pod）仍由 M7-19 轉換。
-  for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
+  // 守陵者的登場（M7-14；M7-19 改成骨白）：不會傷人，所以和生成預警（encounter.warp／pod）一樣算中性。
+  for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: 'neutral', role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
   // 守門者的演出（M7-15）：登場、轉階段、受傷與死亡；沒有判定。
   for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: r.id.startsWith('boss.gate.') ? 'M7-15' : 'M7-16' });
   // 防禦層、元素與擊殺（M7-17）：主項目 layer.*、element.* 在上面，其餘是同一套的命中、觸發、殘留與八種擊殺。

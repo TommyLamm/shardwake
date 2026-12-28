@@ -98,6 +98,19 @@ describe('外觀不碰玩法', () => {
     r.vis.dispose();
   });
 
+  it('預熱途中開戰：沒有出招的危險圖形不會留在畫面上（M7-19）', () => {
+    const r = rig();
+    const walls = (): boolean => r.vis.root.getObjectByName('boss:light:walls')!.visible;
+    r.vis.warmup({ x: CX, y: 2, z: CZ });
+    expect(walls()).toBe(true);
+    r.sys.start();
+    r.run(0.1);
+    expect(walls()).toBe(false);
+    expect(r.vis.root.getObjectByName('boss:light:floor')!.visible).toBe(false);
+    expect(r.vis.root.getObjectByName('boss:light:spots')!.visible).toBe(false);
+    r.vis.dispose();
+  });
+
   it('戰鬥中換畫質只換石塔的網格', () => {
     const r = rig();
     r.sys.start();

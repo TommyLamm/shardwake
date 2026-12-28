@@ -1,12 +1,13 @@
 // 孢子霧（M5-04c）：站在霧裡逐漸累積，累積滿才開始受傷，離開後消退。累積時腳邊出現進度圈（和敵人的地面預警同一種語言）。
 // 霧只傷害玩家；時間緩流（timeScale）讓累積與消退一起變慢。外觀（貼地的低矮薄霧，不遮預警）在 GardenHazardVisuals.ts。
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { DamageInfo, Damageable } from '@/combat/Damage';
 import { createDamageInfo } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { ParamSpec } from '@/debug/DebugPanel';
+import { drawExposure, drawSpore } from '@/fx/threat/adapters/hazards';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import type { SporeCloud } from '@/hazards/gardenHazards';
 import type { Vec3Like } from '@/physics/Physics';
 
@@ -18,10 +19,9 @@ export interface SporeConfig {
   /** 累積滿之後的傷害間隔（s）與每次傷害。 */
   tick: number;
   damage: number;
-  color: number;
 }
 
-export const SPORE_CONFIG: SporeConfig = { enabled: true, fill: 2.6, decay: 1.8, tick: 0.5, damage: 7, color: 0xffb83a };
+export const SPORE_CONFIG: SporeConfig = { enabled: true, fill: 2.6, decay: 1.8, tick: 0.5, damage: 7 };
 
 export const SPORE_PANEL: Partial<Record<keyof SporeConfig, ParamSpec>> = {
   enabled: { label: '啟用' },
@@ -29,7 +29,6 @@ export const SPORE_PANEL: Partial<Record<keyof SporeConfig, ParamSpec>> = {
   decay: { label: '消退時間 s', min: 0.2, max: 10, step: 0.1 },
   tick: { label: '傷害間隔 s', min: 0.1, max: 2, step: 0.05 },
   damage: { label: '每次傷害', min: 0, max: 100, step: 1 },
-  color: { label: '提示顏色', params: { view: 'color' } },
 };
 
 export interface SporePlayer {
@@ -142,8 +141,10 @@ export class SporeSystem implements GameSystem {
     this.o.bus?.emit('combat:damage', i);
   }
 
-  /** 累積進度圈（腳邊；和敵人預警共用 InstancedMesh）。 */
-  telegraph(tg: Pick<TelegraphVisuals, 'ground'>, time: number): void {
-    if (this.exposure > 0.02) tg.ground(this.at, 0.75, this.exposure, this.config.color, time);
+  /** 霧的邊線與腳邊的累積進度圈（EnemyManager.telegraphHooks）。 */
+  telegraph(tg: ThreatSystem): void {
+    if (!this.config.enabled) return;
+    for (const c of this.clouds) drawSpore(tg, c, this.inside && Math.hypot(this.at.x - c.pos[0], this.at.z - c.pos[2]) < c.radius);
+    if (this.exposure > 0.02) drawExposure(tg, this.at, this.exposure, Math.max(0.05, this.config.fill));
   }
 }

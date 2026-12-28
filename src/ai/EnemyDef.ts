@@ -11,6 +11,7 @@
 // M3-02 擴充：跳撲（leap）、拋射（lob：手雷、火箭）、俯衝（dive）、支援能力（ward 護盾、deploy 砲台）；正面能量盾（frontShield）、
 // 固定式（stationary）、壽命（lifetime）、掉落機率（lootChance）；決策的追擊（chase）、繞飛（orbitStep）、射擊後換位、保持距離（kiteDistance）。
 import type { HitZone } from '@/combat/Damage';
+import type { ResponseId } from '@/fx/language/VisualLanguage';
 import type { DropSource } from '@/loot/LootTables';
 
 export type Vec3T = [number, number, number];
@@ -102,8 +103,10 @@ export interface TelegraphDef {
   duration: number;
   /** 雷射：出手前這段時間停止追蹤（鎖定，s），讓玩家有機會閃開。 */
   lockTime: number;
-  /** 預警顏色（飽和色；深色核心與描邊由預警元件加上）。 */
+  /** 攻擊的識別色（圖鑑與投射物的資料用）。預警一律是黑芯加訊號紅，不讀這個值（M7-19）。 */
   color: number;
+  /** 應對形狀（省略 = 由攻擊種類推導，見 fx/threat/responses.ts）。 */
+  shape?: ResponseId;
   /** 預警開始的音效 id（M3-02；省略 = 依種類：蓄力 enemy.charge、其他 enemy.warn）。 */
   sound?: string;
 }
@@ -285,7 +288,7 @@ export interface EnemyVisualDef {
   plateFinish?: readonly [number, number];
   /** 正面能量盾的顏色（shield 材質；省略 = 盾的角色色）。 */
   shieldColor?: number;
-  /** 沒有預警的投射物、護盾光束的顏色（省略 = 敵方訊號色；M7-19 會統一）。 */
+  /** 沒有預警的投射物、護盾光束的顏色（省略 = 敵方訊號色）。 */
   boltColor?: number;
   /** 蓄力時紅色縫隙集中的地方（武器、撲擊的嘴；省略 = 正前方）。 */
   focus?: Vec3T;

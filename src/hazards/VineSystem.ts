@@ -44,7 +44,8 @@ export class VineSystem implements GameSystem {
   readonly stats = { launches: 0 };
   /** 最近一次彈射的墊子。 */
   last: VineMarker | null = null;
-  private vines: readonly VineMarker[] = [];
+  /** 目前關卡的彈射墊（用 setVines 換）。 */
+  vines: readonly VineMarker[] = [];
   private rearm = 0;
   private readonly v: Vec3Like = { x: 0, y: 0, z: 0 };
 

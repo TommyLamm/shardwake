@@ -141,7 +141,7 @@ export class DistortionField {
   }
 
   /**
-   * 註冊敵方預警的網格（實例化四邊形，頂點著色器要輸出 vUv 與 vParams，例如 ai/Telegraphs.ts）：
+   * 註冊敵方預警的網格（實例化四邊形，頂點著色器要輸出 vUv 與 vParams，例如 fx/threat/ThreatShapes.ts）：
    * 用同一份幾何與頂點著色器另畫一次到遮罩通道。
    */
   protect(source: THREE.Mesh): void {
@@ -150,6 +150,7 @@ export class DistortionField {
       name: 'fx:distortionMask',
       vertexShader: src.vertexShader,
       fragmentShader: MASK_FRAGMENT,
+      uniforms: src.uniforms,
       side: THREE.DoubleSide,
       depthTest: false,
       depthWrite: false,

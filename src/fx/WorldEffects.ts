@@ -49,6 +49,8 @@ export interface WorldEffectsOptions {
 /** 在世界效果裡畫的特效（M7-06）：有半解析度深度之後、反射與扭曲之前。 */
 export interface WorldVfx {
   readonly active: boolean;
+  /** 畫主場景之前呼叫：沒有別的特效時，敵方預警併入主場景（main = null 時不併）。 */
+  lend?(main: THREE.Scene | null, width?: number, height?: number): void;
   draw(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, linear: THREE.Texture | null): void;
 }
 

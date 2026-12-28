@@ -27,11 +27,12 @@ import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import type { DropSource } from '@/loot/LootTables';
 import { difficultyTier } from '@/ai/difficulty';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
 import { BOLT_CORE, BOLT_STYLE, HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
 import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
 import { roleHex } from '@/fx/language/VisualLanguage';
+import { EnemyThreats } from '@/fx/threat/adapters/enemies';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import { QueryMask } from '@/physics/groups';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 
@@ -69,7 +70,7 @@ export interface EnemyLootContext {
 }
 
 /** 額外的預警外觀（每畫面在敵人的預警之後呼叫；遭遇戰的生成預警）。 */
-export type TelegraphHook = (tg: TelegraphVisuals, time: number, alpha: number) => void;
+export type TelegraphHook = (tg: ThreatSystem, time: number, alpha: number) => void;
 
 export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   readonly name = 'enemies';
@@ -726,11 +727,6 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   private readonly addShell = (s: Shell): void => {
     this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, BOLT_STYLE.pollen);
   };
-  /** 拋射物：落點標記（地面預警）。 */
-  private readonly addShellMarker = (s: Shell): void => {
-    this.options.visuals!.telegraphs.ground(s.landing, s.radius, this.ordnance.progress(s), s.color, this.time);
-  };
-
   private renderAlpha = 0;
   /** 投射物外觀（固定的函式，畫面迴圈不配置閉包）。 */
   private readonly addBolt = (b: HostileBolt): void => {
@@ -742,73 +738,19 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     const s = this.boltStyle.get(b.weaponId);
     this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, (s?.trail ?? 1.6) * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, BOLT_STYLE.dart);
   };
-  private readonly tA = v3();
-  private readonly tB = v3();
+  private readonly threats = new EnemyThreats();
 
   private renderTelegraphs(alpha: number): void {
-    const vis = this.options.visuals!;
-    const tg = vis.telegraphs;
-    tg.begin();
+    const tg = this.options.visuals!.telegraphs;
+    tg.physics = this.physics;
+    tg.begin(this.time, this.player);
+    this.threats.draw(tg, this, alpha);
     for (const e of this.enemies) {
-      const r = e.attacks;
-      if (r.phase !== 'windup' || !r.current?.telegraph || !e.alive) continue;
-      const t = r.current.telegraph;
-      const prog = r.windupProgress;
-      if (t.kind === 'ground') tg.ground(r.origin, r.current.radius, prog, t.color, this.time);
-      else {
-        // 槍口跟著插值後的位置。
-        const lp = e.loco.previous;
-        const p = e.loco.position;
-        const base = this.tB;
-        base.x = lp.x + (p.x - lp.x) * alpha;
-        base.y = lp.y + (p.y - lp.y) * alpha;
-        base.z = lp.z + (p.z - lp.z) * alpha;
-        const m = e.localToWorld(r.current.muzzle, this.tA, e.yaw, base);
-        if (t.kind === 'charge') tg.charge(m, prog, t.color, this.time, Math.max(0.6, r.current.projectileRadius * 3));
-        else {
-          // 雷射：槍口 → 瞄準點延伸到第一個世界表面。
-          const end = this.tmp;
-          const d = this.losDir;
-          d.x = r.aim.x - m.x;
-          d.y = r.aim.y - m.y;
-          d.z = r.aim.z - m.z;
-          const l = Math.hypot(d.x, d.y, d.z) || 1;
-          const range = vis.telegraphs.style.laserRange;
-          const hit = this.physics?.raycast(m, d, range, QueryMask.world) ?? null;
-          const dist = hit ? hit.distance : range;
-          end.x = m.x + (d.x / l) * dist;
-          end.y = m.y + (d.y / l) * dist;
-          end.z = m.z + (d.z / l) * dist;
-          tg.laser(m, end, prog, r.locked, t.color, this.time);
-        }
-      }
-    }
-    this.ordnance.pool.forEachActive(this.addShellMarker);
-    // 精英的傳送預警（M3-03）：起點蓄力光 + 落點地面標記。
-    for (const e of this.enemies) {
-      const el = e.elite;
-      if (!el || !e.alive || el.blink !== 'warn') continue;
-      const prog = 1 - Math.max(0, el.blinkTimer) / Math.max(0.1, el.config.blink.warnTime);
-      const color = ELITE_AFFIXES.blink.color;
-      tg.charge(e.getCenter(this.tA), prog, color, this.time, 1.6 * e.sizeScale);
-      tg.ground(el.blinkTarget, Math.max(0.9, e.def.movement.radius * 1.6), prog, color, this.time);
+      if (!e.alive) continue;
+      if (e.elite?.blink === 'warn') this.threats.blink(tg, e);
+      if (e.wardList.length > 0) this.threats.ward(tg, e);
     }
     for (const hook of this.telegraphHooks) hook(tg, this.time, alpha);
-    // 織網者的護盾光束：預警中（進度）與施放後短暫（鎖定樣式）。
-    for (const e of this.enemies) {
-      if (!e.alive || e.wardList.length === 0) continue;
-      const r = e.attacks;
-      const casting = r.phase === 'windup' && r.current?.kind === 'ward';
-      if (!casting && !(e.wardFlash > 0)) continue;
-      const a = casting ? r.current! : null;
-      const color = a?.telegraph?.color ?? e.def.visual.boltColor ?? roleHex('threat');
-      const m = e.getCenter(this.tA);
-      for (const o of e.wardList) {
-        if (!o.alive) continue;
-        const c = o.getCenter(this.tB);
-        tg.laser(m, c, casting ? r.windupProgress : 1, !casting, color, this.time);
-      }
-    }
     tg.end();
   }
 

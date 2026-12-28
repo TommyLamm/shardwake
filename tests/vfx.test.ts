@@ -48,6 +48,41 @@ const run = (vfx: VfxSystem, seconds: number): void => {
 };
 const total = (vfx: VfxSystem): number => Object.values(vfx.usage()).reduce((a, b) => a + b, 0);
 
+describe('敵方預警掛在哪個場景（M7-19）', () => {
+  const setup = () => {
+    const vfx = system();
+    const main = new THREE.Scene();
+    const threats = new THREE.Mesh();
+    const danger = new THREE.Group().add(new THREE.Mesh());
+    vfx.adopt(threats);
+    vfx.overlay(danger);
+    return { vfx, main, threats, danger };
+  };
+
+  it('沒有特效時併入主場景，有特效時回到特效場景的最上層', () => {
+    const { vfx, main, threats, danger } = setup();
+    expect(vfx.active).toBe(true);
+    vfx.lend(main, 1920, 1080);
+    expect([threats.parent, danger.parent, vfx.active]).toEqual([main, main, false]);
+    vfx.play('test.one', { pos: { x: 0, y: 0, z: 0 }, radius: 3 });
+    vfx.lend(main, 1920, 1080);
+    expect([threats.parent, danger.parent, vfx.active]).toEqual([vfx.scene, vfx.scene, true]);
+    // Boss 的危險圖形在所有特效之上、小兵的預警之下。
+    const top = Math.max(...vfx.scene.children.filter((m) => m.name.startsWith('vfx:')).map((m) => m.renderOrder));
+    expect(danger.children[0]!.renderOrder).toBeGreaterThan(top);
+    expect(danger.children[0]!.renderOrder).toBeLessThan(threats.renderOrder);
+  });
+
+  it('有世界效果（高畫質）時不併入；被移走的外觀不再畫', () => {
+    const { vfx, main, threats, danger } = setup();
+    vfx.lend(null);
+    expect(threats.parent).toBe(vfx.scene);
+    danger.removeFromParent();
+    vfx.lend(main, 1920, 1080);
+    expect(danger.parent).toBeNull();
+  });
+});
+
 describe('配方驗證', () => {
   it('全部配方合格，id 不重複，而且登記在對照表', () => {
     expect(VFX_RECIPES.flatMap((r) => validateRecipe(r))).toEqual([]);

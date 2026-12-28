@@ -102,6 +102,7 @@ import { bindPresentationPanel } from '@/weapons/ViewmodelPanel';
 import { Crosshair, crosshairStyleFor, effectiveSpreadDeg, type CrosshairInput } from '@/ui/Crosshair';
 import { DamageNumbers } from '@/ui/DamageNumbers';
 import { DamageOverlay } from '@/ui/DamageOverlay';
+import { ThreatIndicators } from '@/ui/ThreatIndicators';
 import { warmupHudEffects } from '@/ui/hudWarmup';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { damageIndicatorAngle, hitTrauma } from '@/ui/feedbackMath';
@@ -974,6 +975,13 @@ async function boot(ui: BootUi): Promise<void> {
     screen: feedback.screen,
   });
   game.addSystem(damageOverlay);
+  const threatIndicators = new ThreatIndicators({
+    container: app,
+    getIndicators: () => enemyVisuals.telegraphs.indicators,
+    getSize: () => viewport,
+    isEnabled: () => settings.get('threatIndicators') && player.enabled && health.alive && game.mode === 'playing',
+  });
+  game.addSystem(threatIndicators);
   // HUD 元件：只讀狀態（PlayerHealth、player.abilities、WeaponManager），值改變時才寫 DOM。
   hud.add(new VitalsWidget({ getHealth: () => health.state, config: HUD_CONFIG.vitals }));
   hud.add(
@@ -1147,6 +1155,7 @@ async function boot(ui: BootUi): Promise<void> {
     vista,
     bloomThreshold: () => postfx.config.bloomThreshold,
     share: enemyVisuals,
+    overlay: (g) => vfxSystem.overlay(g),
     play: (id, pos, opts) => void vfxSystem.play(id, { pos, ...opts }),
     viewer: () => camera.position,
     absent: () => currentDataLevel()?.data.id === HUB_ID,
@@ -1392,9 +1401,13 @@ async function boot(ui: BootUi): Promise<void> {
   game.addSystem(renderFx);
   // 扭曲（M7-03）：持續中的來源，以及不受扭曲影響的敵方預警。
   bindDistortionSources(renderFx.world.distortionField, { camera, molten: () => forgeHazards.moltenZones });
+  // 預警的材質和特效工具箱共用深度、鏡頭與角色色（M7-19）；要在遮罩與第一次編譯之前接好。
+  vfxSystem.share(enemyVisuals.telegraphs.gfx.material);
   renderFx.world.protect(enemyVisuals.telegraphs.mesh);
   // 敵方預警和特效畫在同一個場景：一定蓋在自己的煙與光上面（M7-06）。
   vfxSystem.adopt(enemyVisuals.telegraphs.mesh);
+  enemyVisuals.telegraphs.camera = camera;
+  enemyVisuals.telegraphs.getDetail = () => vfxSystem.quality !== 'low';
   game.addSystem({
     name: 'materials',
     order: SystemOrder.fx,
@@ -2239,6 +2252,7 @@ async function boot(ui: BootUi): Promise<void> {
     player: () => player.position,
     message: (text) => hudMessages.push(text, { key: 'lesson', duration: 5 }),
   });
+  enemies.telegraphHooks.push((tg) => lessons.telegraph(tg));
   game.addSystem({ name: 'lessons', order: SystemOrder.ui, update: (_dt, frame) => lessons.update(frame.realDt) });
   const vendorScreen = menu.register(
     new VendorScreen({
@@ -2861,7 +2875,8 @@ async function boot(ui: BootUi): Promise<void> {
   const hudReady = async (): Promise<void> => {
     if (coverMode) return;
     damageOverlay.prepare();
-    const ms = await warmupHudEffects({ container: app, hud: hud.root, damage: damageOverlay.root });
+    threatIndicators.prepare();
+    const ms = await warmupHudEffects({ container: app, hud: hud.root, damage: damageOverlay.root, threats: threatIndicators.root });
     console.info(`[shardwake] HUD 特效預熱：${ms.toFixed(0)} ms`);
   };
   await Promise.all([

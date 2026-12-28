@@ -63,7 +63,7 @@ export function setupHazards(o: HazardSetupOptions): { ice: IceField; vents: Ven
   const visuals = new VentVisuals(vents, { material: (id, owner) => o.materials.material(id, owner), release: (owner) => void o.materials.releaseOwner(owner), play: (id, p) => o.vfx.play(id, p) });
   o.scene.add(visuals.root);
   o.game.addSystem({ name: 'ventVisuals', order: 905, render: () => visuals.render() });
-  o.telegraphHooks.push((tg, time) => vents.telegraph(tg, time));
+  o.telegraphHooks.push((tg) => vents.telegraph(tg));
   o.panel.bindConfig('冷卻核心/結冰地面', ice.config, ICE_PANEL, { expanded: false });
   o.panel.bindConfig('冷卻核心/液氮噴口', vents.config, VENT_PANEL, { expanded: false });
   return { ice, vents };

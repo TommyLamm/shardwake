@@ -6,7 +6,7 @@
 //   死亡 3.5    0–0.9 環依序停住、0.9–1.3 靜止（只停特效的時間）、1.3–2.1 石塔塌縮成一點、2.1 象牙白光環、神軀低頭；1.6 起化為石頭，之後一直停在那裡
 // 只讀玩法狀態；亂數用自己的雜湊。每畫面不配置記憶體。
 import * as THREE from 'three';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import { buildWarden, wardenBufferGeometry } from '@/ai/warden/WardenMesh';
 import type { BossAttackKind } from '@/boss/BossDef';
 import type { BossSystem } from '@/boss/BossSystem';
@@ -422,14 +422,14 @@ export class GatekeeperBody extends StageBody {
   }
 
   /** 飛彈：六顆小行星在環上亮起。 */
-  protected override missileCharge(tg: TelegraphVisuals, prog: number, time: number): void {
+  protected override missileCharge(tg: ThreatSystem, prog: number): void {
     for (let i = 0; i < 6; i++) {
       const a = this.angle[0]! + (i / 6) * Math.PI * 2;
       this.v2.set(Math.cos(a) * 4.3, Math.sin(a) * 4.3, 0).applyQuaternion(this.ringQ[0]!).add(this.ringAt[0]!);
       this.p.x = this.v2.x;
       this.p.y = this.v2.y;
       this.p.z = this.v2.z;
-      tg.charge(this.p, prog, roleHex('threat'), time, 0.8);
+      tg.charge(this.p, prog, 'threat', 1);
     }
   }
 

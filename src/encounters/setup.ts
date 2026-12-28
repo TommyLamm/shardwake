@@ -234,7 +234,7 @@ export function setupEncounters(o: EncounterSetupOptions) {
     visibleMinDistance: { label: '可見生成的最短距離 m', min: 3, max: 80, step: 1 },
     podHeight: { label: '空投艙光束高度 m', min: 5, max: 80, step: 1 },
     warpColumnHeight: { label: '傳送光柱高度 m', min: 1, max: 30, step: 0.5 },
-    beamWidthMult: { label: '光束寬度倍率', min: 1, max: 12, step: 0.5 },
+    beamWidth: { label: '光柱寬度 m', min: 0.05, max: 1, step: 0.05 },
     markerRadius: { label: '地面圈半徑 m', min: 0.3, max: 5, step: 0.05 },
   });
   for (const e of ENCOUNTERS) {

@@ -352,6 +352,9 @@ export class FrostBody extends StageBody {
     const a = f.attack;
     let n = 0;
     if (a && f.stage !== 'idle') {
+      // 最先落地的一根亮、框較粗，其餘較暗：重疊的圈一看就知道先躲哪一個。
+      let first = Infinity;
+      for (const d of f.drops) if (!d.landed) first = Math.min(first, d.left);
       for (const d of f.drops) {
         const k = clamp01(1 - d.left / Math.max(0.05, a.fallTime));
         if (d.landed) {
@@ -361,7 +364,7 @@ export class FrostBody extends StageBody {
           }
           continue;
         }
-        this.light.spot(d.pos.x, d.pos.y + 0.05, d.pos.z, a.radius, k, smooth(0.05, 0.22, k), smooth(0, 0.12, k));
+        this.light.spot(d.pos.x, d.pos.y + 0.05, d.pos.z, a.radius, k, smooth(0.05, 0.22, k), smooth(0, 0.12, k), d.left > first + 0.02);
         if (n >= ICICLE_CAP) continue;
         // 離落點的高度：越接近落地越快。
         const y = FROST_STAGE.fallFrom * (1 - k * k);

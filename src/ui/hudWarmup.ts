@@ -45,6 +45,8 @@ export interface HudWarmupOptions {
   hud: HTMLElement;
   /** 受擊畫面回饋（閃光、方向弧、低生命暗角、護盾破裂）。 */
   damage: HTMLElement;
+  /** 畫面外的威脅（三角）。 */
+  threats: HTMLElement;
 }
 
 /** 在載入畫面上層以看不見的不透明度畫一次 HUD 特效；回傳花費時間（ms）。 */
@@ -52,6 +54,14 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
   const t0 = performance.now();
   const damage = o.damage.cloneNode(true) as HTMLElement;
   reveal(damage, INVISIBLE);
+  // 三角的 Canvas 複製出來是空的，內容要另外帶過去。
+  const threats = o.threats.cloneNode(true) as HTMLElement;
+  reveal(threats, INVISIBLE);
+  const from = o.threats.querySelectorAll('canvas');
+  threats.querySelectorAll('canvas').forEach((c, i) => {
+    c.getContext('2d')?.drawImage(from[i]!, 0, 0);
+    c.style.transform = `translate(-50%, -50%) translate(${(i - 1.5) * 180}px, 120px) rotate(${i * 0.7}rad) scale(${1 + i * 0.2})`;
+  });
   const arcs = damage.querySelectorAll<HTMLElement>('.sw-dmgdir > i');
   const hud = o.hud.cloneNode(true) as HTMLElement;
   // 訊息列在標題畫面是空的，先畫一次提示底板和文字。
@@ -90,7 +100,7 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
     return e;
   });
   // z-index 高於載入畫面（90）：被完全遮住的內容合成器不會畫。
-  const host = h('div', { attrs: { 'aria-hidden': 'true', inert: '' } }, [damage, hud, ...markers, ...numbers]);
+  const host = h('div', { attrs: { 'aria-hidden': 'true', inert: '' } }, [damage, threats, hud, ...markers, ...numbers]);
   host.style.cssText = 'position:absolute;inset:0;z-index:91;overflow:hidden;pointer-events:none;contain:strict';
   o.container.appendChild(host);
   try {

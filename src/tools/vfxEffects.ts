@@ -16,7 +16,6 @@ import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
 import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
 import { LAYER_RECIPES } from '@/fx/recipes/layers';
-import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
@@ -776,7 +775,7 @@ const LIVE = new Set([...ELEMENT_IDS.flatMap((id) => [`element.${id}`, `element.
 
 function parts(): StageEffect[] {
   const main = new Set([...Object.keys(GRENADE_TYPES).map((id) => `grenade.${id}`), ...Object.keys(OVERDRIVE_TYPES).map((id) => `overdrive.${id}`)]);
-  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...LESSON_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 2)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3)), ...[...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES].filter((r) => !LIVE.has(r.id)).map((r) => recipeEffect(r, 1.4, 'part', 1.6, /ground|scar/.test(r.id) ? 0 : 1.3)), ...IMPACT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1)), ...MOVEMENT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1))];
+  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3)), ...[...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES].filter((r) => !LIVE.has(r.id)).map((r) => recipeEffect(r, 1.4, 'part', 1.6, /ground|scar/.test(r.id) ? 0 : 1.3)), ...IMPACT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1)), ...MOVEMENT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1))];
 }
 
 /** 完整的節目表。依場地排序，同一個場地只載入一次。 */

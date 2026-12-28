@@ -49,6 +49,9 @@ export function heatColor(h: number, out: THREE.Color): THREE.Color {
   return out.setRGB(0.012 + 1.9 * h ** 1.5, 0.01 + 0.62 * h ** 2.6, 0.009 + 0.16 * h ** 5);
 }
 
+/** 錘面最熱時的比例（M7-19）：停在橘紅；再熱會被色調映射洗成一片粉白，搶走地面的預警。 */
+const FACE_PEAK = 0.58;
+
 interface PressParts {
   /** 跟著錘頭移動的群組（原點 = 錘頭的底面）。 */
   head: THREE.Group;
@@ -189,7 +192,7 @@ export class ForgeHazardVisuals {
       const r = s.presses[i]!;
       const p = this.presses[i]!;
       p.head.position.y = r.prevBottom + (r.bottom - r.prevBottom) * alpha;
-      heatColor(s.press.enabled ? faceHeat(r.state) : 0.12, p.face.color);
+      heatColor(s.press.enabled ? faceHeat(r.state) * FACE_PEAK : 0.12, p.face.color);
       const mark = s.press.enabled && !r.blocked ? markHeat(r.state) : 0;
       p.mark.visible = mark > 0.02;
       heatColor(mark * 0.8, p.markMaterial.color);

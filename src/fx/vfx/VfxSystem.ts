@@ -14,6 +14,7 @@ import type { DistortionField } from '@/fx/Distortion';
 import type { FxLightPool, FxLightPriority } from '@/fx/FxLightPool';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { COLOR_ROLE_IDS, COMBAT_ROLE_IDS, createTimeState, MATTER, MATTER_IDS, PRIORITIES, ROLE_PALETTE, roleColor, threatEnvelope, type CombatRole, type PriorityId } from '@/fx/language/VisualLanguage';
+import { BOLT_PIXEL } from '@/fx/PlasmaBolts';
 import type { Sparks, SparkSpawn } from '@/fx/Sparks';
 import { HANDLE_TEXELS, HOLD_FADE, SHARED_LOOK } from '@/fx/vfx/glsl';
 import { layerRole, spawnLayer, type SpawnContext, type VfxPools } from '@/fx/vfx/spawn';
@@ -199,6 +200,12 @@ export class VfxSystem implements GameSystem {
   private readonly palette: THREE.Vector3[] = [];
   private paletteVersion = -1;
   private readonly adopted: THREE.Mesh[] = [];
+  private readonly overlays: THREE.Object3D[] = [];
+  /** 敵方預警現在掛在哪個場景（見 lend）。 */
+  private host: THREE.Scene;
+  private lent = false;
+  /** 共用 uniform 與混合狀態的外部材質（敵方預警，見 share）。 */
+  private readonly shared: THREE.ShaderMaterial[] = [];
   private readonly distorts: HeldDistort[] = [];
   private readonly lights: HeldLight[] = [];
   private readonly env = createTimeState();
@@ -214,6 +221,7 @@ export class VfxSystem implements GameSystem {
   private dirty = false;
 
   constructor(private readonly o: VfxSystemOptions) {
+    this.host = this.scene;
     this.style = o.style ?? VFX_STYLE;
     this.director = o.director ?? new VfxDirector();
     this.textures = new VfxTextures(o.textures);
@@ -799,14 +807,62 @@ export class VfxSystem implements GameSystem {
   adopt(mesh: THREE.Mesh): void {
     mesh.removeFromParent();
     mesh.renderOrder = TELEGRAPH_ORDER;
-    this.scene.add(mesh);
+    this.host.add(mesh);
     this.adopted.push(mesh);
+  }
+
+  /** 一組敵方危險（Boss 的場地攻擊，M7-19）改畫在所有特效之上，仍在小兵的預警之下；彼此的順序不變。 */
+  overlay(group: THREE.Object3D): void {
+    group.removeFromParent();
+    group.children.forEach((m) => {
+      m.renderOrder = TELEGRAPH_ORDER - 1 + m.renderOrder / 100;
+    });
+    this.host.add(group);
+    this.overlays.push(group);
+  }
+
+  /** 讓外部的材質使用這裡的深度、鏡頭與角色色（名稱相同的 uniform 換成同一個物件），混合與深度狀態也跟著切換。要在第一次編譯之前呼叫。 */
+  share(material: THREE.ShaderMaterial): void {
+    Object.assign(material.uniforms, this.uniforms);
+    material.blending = THREE.CustomBlending;
+    material.blendEquation = THREE.AddEquation;
+    material.blendSrc = THREE.OneFactor;
+    material.blendDst = THREE.OneMinusSrcAlphaFactor;
+    material.blendDstAlpha = THREE.OneFactor;
+    this.shared.push(material);
+    this.setDepthMode(this.uniforms.uDepthOn!.value === 1);
   }
 
   /** 這一畫面有沒有東西要畫。 */
   get active(): boolean {
+    if (this.lent) return false;
     for (const m of this.adopted) if (m.visible) return true;
-    return this.live.length > 0;
+    return this.live.length > 0 || this.danger;
+  }
+
+  private get danger(): boolean {
+    for (const g of this.overlays) for (const m of g.children) if (m.visible) return true;
+    return false;
+  }
+
+  /**
+   * 沒有深度貼圖（低、中畫質）而且沒有特效在播放時，敵方預警交給主場景一起畫：結果相同，省掉另一個 pass（M7-19）。
+   * 每畫面在畫主場景之前呼叫；main = null 表示一定要留在這裡（世界效果會處理）。
+   */
+  lend(main: THREE.Scene | null, width = 0, height = 0): void {
+    for (let i = this.overlays.length - 1; i >= 0; i--) {
+      // 重建外觀時整組被移走：不再管它。
+      if (this.overlays[i]!.parent !== this.host) this.overlays.splice(i, 1);
+    }
+    const lent = main !== null && this.live.length === 0;
+    const host = lent ? main : this.scene;
+    if (host !== this.host) {
+      for (const m of this.adopted) host.add(m);
+      for (const g of this.overlays) host.add(g);
+      this.host = host;
+    }
+    this.lent = lent;
+    if (lent) this.frame(width, height, null);
   }
 
   /** 低、中沒有深度貼圖：貼花改用深度測試的平面，緩衝的 alpha 不動。只改狀態，不重新編譯。 */
@@ -814,23 +870,33 @@ export class VfxSystem implements GameSystem {
     this.uniforms.uDepthOn!.value = on ? 1 : 0;
     this.pools.ring.material.depthTest = !on;
     for (const p of Object.values(this.pools) as VfxPool[]) p.material.blendSrcAlpha = on ? THREE.OneFactor : THREE.ZeroFactor;
+    for (const m of this.shared) {
+      // 有深度貼圖：地面是投影盒的背面，只留下「場景在盒子裡或前面」的像素，其他由硬體剔除；直立的形狀把深度推到最遠，自己淡出。
+      m.depthFunc = on ? THREE.GreaterEqualDepth : THREE.LessEqualDepth;
+      m.blendSrcAlpha = on ? THREE.OneFactor : THREE.ZeroFactor;
+    }
   }
 
   /** 畫進 target（主場景的緩衝，保留顏色與深度）；linear = 半解析度線性深度（沒有時為 null）。 */
   draw(renderer: Draws, target: THREE.WebGLRenderTarget, linear: THREE.Texture | null): void {
-    const { camera } = this.o;
+    this.frame(target.width, target.height, linear);
+    // 有 Boss 的危險圖形時碎石不寫深度：不然擋在前面的飛石會把光牆、澆道挖掉。
+    this.pools.shard.material.depthWrite = !this.danger;
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.o.camera);
+    this.uniforms.tLinear!.value = null;
+  }
+
+  private frame(width: number, height: number, linear: THREE.Texture | null): void {
     const u = this.uniforms;
     if ((u.uDepthOn!.value === 1) !== (linear !== null)) this.setDepthMode(linear !== null);
     u.tLinear!.value = linear;
-    const { width, height } = target;
     (u.uRes!.value as THREE.Vector4).set(width, height, 1 / width, 1 / height);
     u.uPixel!.value = 1 / height;
-    const e = camera.projectionMatrix.elements;
+    BOLT_PIXEL.value = 2 / height;
+    const e = this.o.camera.projectionMatrix.elements;
     (u.uProjInv!.value as THREE.Vector2).set(1 / e[0]!, 1 / e[5]!);
     this.updateLook();
-    renderer.setRenderTarget(target);
-    renderer.render(this.scene, camera);
-    u.tLinear!.value = null;
   }
 
   private updateLook(): void {

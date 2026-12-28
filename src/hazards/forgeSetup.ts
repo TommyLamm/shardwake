@@ -60,7 +60,7 @@ export function setupForgeHazards(o: ForgeHazardSetupOptions): ForgeHazards {
   sync();
   o.game.addSystem(sys);
   o.game.addSystem({ name: 'forgeHazardVisuals', order: 905, render: (alpha, frame) => visuals.render(alpha, frame.dt) });
-  o.telegraphHooks.push((tg, time) => sys.telegraph(tg, time));
+  o.telegraphHooks.push((tg) => sys.telegraph(tg));
   o.panel.bindConfig('熔爐工區/熔融地面', sys.molten, MOLTEN_PANEL, { expanded: false });
   o.panel.bindConfig('熔爐工區/輸送帶', sys.belt, BELT_PANEL, { expanded: false });
   o.panel.bindConfig('熔爐工區/液壓機', sys.press, PRESS_PANEL, { expanded: false });

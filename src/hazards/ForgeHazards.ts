@@ -5,13 +5,14 @@
 //             膠囊不會與壓板重疊，所以不會把人擠進牆或地板，隨時走得出去。
 // 階段只由系統時鐘與 phase 決定，不用亂數；timeScale 讓時間緩流一起減慢。機關只傷害玩家。
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { DamageInfo, Damageable } from '@/combat/Damage';
 import { createDamageInfo } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { ParamSpec } from '@/debug/DebugPanel';
+import { drawEdges, drawPress, moltenEdges, type HazardEdge } from '@/fx/threat/adapters/hazards';
+import type { ThreatSystem } from '@/fx/threat/ThreatSystem';
 import { MAX_BELT_SPEED, type BeltZone, type ForgeHazardSource, type MoltenZone, type PressMarker } from '@/hazards/forgeMarkers';
 import type { Physics, Vec3Like } from '@/physics/Physics';
 import { COLLISION_PRESETS } from '@/physics/groups';
@@ -48,14 +49,13 @@ export interface PressConfig {
   headGap: number;
   /** 畫面與音效：只處理這個距離內的液壓機（m）。 */
   range: number;
-  color: number;
 }
 
 export const PRESS_MIN_WARN = 0.6;
 
 export const MOLTEN_CONFIG: MoltenConfig = { enabled: true, grace: 0.15, tick: 0.4, damage: 9, below: 0.3, above: 0.3 };
 export const BELT_CONFIG: BeltConfig = { enabled: true, speedMult: 1, below: 0.3, above: 0.3 };
-export const PRESS_CONFIG: PressConfig = { enabled: true, idle: 2.4, warn: 1.1, slam: 0.16, hold: 0.7, rise: 1.1, damage: 38, headGap: 0.06, range: 45, color: 0xff3528 };
+export const PRESS_CONFIG: PressConfig = { enabled: true, idle: 2.4, warn: 1.1, slam: 0.16, hold: 0.7, rise: 1.1, damage: 38, headGap: 0.06, range: 45 };
 
 export const MOLTEN_PANEL: Partial<Record<keyof MoltenConfig, ParamSpec>> = {
   enabled: { label: '啟用' },
@@ -81,7 +81,6 @@ export const PRESS_PANEL: Partial<Record<keyof PressConfig, ParamSpec>> = {
   damage: { label: '傷害', min: 0, max: 200, step: 1 },
   headGap: { label: '頭頂間隙 m', min: 0.02, max: 0.5, step: 0.01 },
   range: { label: '顯示距離 m', min: 10, max: 150, step: 5 },
-  color: { label: '預警顏色', params: { view: 'color' } },
 };
 
 export type PressStage = 'idle' | 'warn' | 'slam' | 'hold' | 'rise';
@@ -176,6 +175,8 @@ export class ForgeHazards implements GameSystem {
   moltenZones: readonly MoltenZone[] = [];
   belts: readonly BeltZone[] = [];
   presses: PressRuntime[] = [];
+  /** 熔融與安全地面的交界（預警的邊線）。 */
+  private edges: readonly HazardEdge[] = [];
   /** 站在熔融上的時間（s；0 = 沒踩到）。 */
   contact = 0;
   readonly stats = { moltenHits: 0, pressHits: 0 };
@@ -203,6 +204,7 @@ export class ForgeHazards implements GameSystem {
     this.tickTimer = 0;
     this.version++;
     this.moltenZones = d.moltenZones ?? [];
+    this.edges = moltenEdges(this.moltenZones);
     this.belts = d.belts ?? [];
     this.presses = (d.presses ?? []).map((marker) => {
       const bottom = marker.pos[1] + marker.size[1];
@@ -382,20 +384,14 @@ export class ForgeHazards implements GameSystem {
     }
   }
 
-  /** 畫液壓機的預警（EnemyManager.telegraphHooks）：地面範圍圈（蓋住整個壓板）與壓板底的蓄力光。 */
-  telegraph(tg: Pick<TelegraphVisuals, 'ground' | 'charge'>, time: number): void {
-    if (!this.press.enabled || this.presses.length === 0) return;
+  /** 液壓機的方框與熔融的邊線（EnemyManager.telegraphHooks）。 */
+  telegraph(tg: ThreatSystem): void {
     const p = this.o.getPlayer();
-    for (const r of this.presses) {
-      if (r.state.stage !== 'warn' && r.state.stage !== 'slam') continue;
-      const m = r.marker;
-      if (p && !this.near(m, p.feet)) continue;
-      const k = r.state.stage === 'warn' ? r.state.progress : 1;
-      const a = this.at(m);
-      tg.ground(a, Math.hypot(m.size[0], m.size[2]) / 2, k, this.press.color, time);
-      a.y = r.bottom - 0.15;
-      tg.charge(a, k, this.press.color, time, 1);
+    if (this.press.enabled) {
+      const warn = Math.max(PRESS_MIN_WARN, this.press.warn);
+      for (const r of this.presses) if ((r.state.stage === 'warn' || r.state.stage === 'slam' || r.state.stage === 'hold') && (!p || this.near(r.marker, p.feet))) drawPress(tg, r, this.press, warn, PRESS_FLOOR_GAP);
     }
+    if (p && this.molten.enabled) drawEdges(tg, this.edges, p.feet, this.contact > 0 ? 1 : 0);
   }
 
   dispose(): void {

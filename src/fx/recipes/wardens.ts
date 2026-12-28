@@ -1,12 +1,12 @@
-// 守陵者的登場（M7-14）：地面敵人從石板裡升起——地面裂開、縫裡透出紅光、站定時揚起一圈塵；飛行敵人從頭上的傳送環落下。
-// 只是登場的裝飾，沒有判定（P1）；預兆的秒數由呼叫端帶入 encounter:spawnWarn 的時間。原本的生成預警圈與光柱仍由 Telegraphs 畫，M7-19 統一轉換。
+// 守陵者的登場（M7-14）：地面敵人從石板裡升起——地面裂開、縫裡透出骨白的光、站定時揚起一圈塵；飛行敵人從頭上的傳送環落下。
+// 只是登場的裝飾，沒有判定（P1）；預兆的秒數由呼叫端帶入 encounter:spawnWarn 的時間。範圍圈與光柱由 encounters/EncounterSystem.ts 交給 fx/threat 畫；登場不會傷人，所以都不用訊號紅（M7-19）。
 // 晶紋環是己方的形狀（VisualLanguage），所以敵方的「字形」用發光的裂紋，不用 glyph。石像本身由 ai/EnemyVisuals.ts 的 rise() 畫。
 import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
 
 /** 傳送環在落點上方的高度（m；EnemyVisuals 的飛行敵人從這裡落下）。 */
 export const DESCEND_HEIGHT = 2.6;
 
-const BASE = { owner: 'enemy', element: 'threat', priority: 'P1', merge: false, radius: 1 } as const;
+const BASE = { owner: 'enemy', element: 'kinetic', priority: 'P1', merge: false, radius: 1 } as const;
 
 export const WARDEN_RECIPES: readonly VfxRecipe[] = [
   {
@@ -15,7 +15,6 @@ export const WARDEN_RECIPES: readonly VfxRecipe[] = [
       omen: {
         layers: [
           { ground: 'crack', r: [0.35, 1], grow: 0.7, glow: 1.5, life: 'hold' },
-          { ring: 'line', r: [0.3, 0.92], grow: 0.7, width: 0.07, glow: 1.3, life: 'hold' },
           { flipbook: 'smoke', matter: 'dust', count: 5, size: [0.2, 0.55], area: [0.2, 0.7], height: [0, 0.1], rise: 0.35, out: 0.3, at: 0.35, life: 0.9, alpha: 0.3, secondary: true, min: 'medium' },
         ],
       },
