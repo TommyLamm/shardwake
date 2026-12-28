@@ -55,21 +55,7 @@ function buildArenaFloor(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void
   const { rng } = c;
   const [R, a, b] = [p.radius, p.line1, p.line2];
   const [Y0, Y1, Y2] = [0.008, 0.016, 0.024];
-  if (c.biome === 'domeGarden') {
-    // 星圖上穿過的根，最高 4 cm，不改地面與碰撞。
-    for (let i = 0; i < 9; i++) {
-      const a0 = i * TAU / 9;
-      const pt = (r: number, a: number): V3 => [r * Math.cos(a), 0.034, r * Math.sin(a)];
-      const chain = Array.from({ length: 10 }, (_, j) => pt(4 + j * 2, a0 + Math.sin(i * 4 + j * 0.9) * 0.09));
-      m.group('bark', () => {
-        for (let j = 1; j < chain.length; j++) {
-          const a = chain[j - 1]!, b = chain[j]!;
-          const edge = (p: V3, w: number): V3 => [p[0] - Math.sin(a0) * w, p[1], p[2] + Math.cos(a0) * w];
-          m.quad(a, edge(a, j * 0.036), edge(b, (j + 1) * 0.036), b);
-        }
-      }, { solid: false });
-    }
-  }
+  if (c.biome === 'domeGarden') floorRoots(m, p, c);
   const line: RuinSlot = p.ice ? 'ice' : 'brass';
   const step = c.detail === 0 ? 0.16 : 0.075;
   const w = 0.55;
@@ -232,11 +218,144 @@ function iceSheets(m: RuinMesh, p: ArenaFloorParams, c: RuinContext, y: number):
   }
 }
 
+/** 穿破星圖的根（樹心的地面）：由四周往中央爬，兩側是撐裂的深縫與翹起的碎石；最高 4 cm，不改地面與碰撞。 */
+function floorRoots(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void {
+  const Y = [0.027, 0.03, 0.04] as const;
+  const inside = (v: V3): V3 => [clamp(v[0], -p.half + 0.1, p.half - 0.1), v[1], clamp(v[2], -p.half + 0.1, p.half - 0.1)];
+  /** 一條根：中線 + 半寬。 */
+  const vine = (path: readonly V3[], w0: number, w1: number): void => {
+    const at = (i: number, side: number, y: number): V3 => {
+      const [a, b] = [path[Math.max(0, i - 1)]!, path[Math.min(path.length - 1, i + 1)]!];
+      const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+      return inside([path[i]![0] - ((b[2] - a[2]) / l) * side, y, path[i]![2] + ((b[0] - a[0]) / l) * side]);
+    };
+    const w = (i: number): number => lerp(w0, w1, i / (path.length - 1));
+    // 深縫：比根寬，邊緣一格寬一格窄。
+    m.group('shade', () => {
+      for (let i = 1; i < path.length; i++) {
+        const g = (k: number): number => w(k) * (k % 3 === 1 ? 1.75 : 1.4) + 0.05;
+        m.quad(at(i - 1, g(i - 1), Y[0]), at(i, g(i), Y[0]), at(i, -g(i), Y[0]), at(i - 1, -g(i - 1), Y[0]));
+      }
+    }, { solid: false });
+    m.group('bark', () => {
+      for (let i = 1; i < path.length; i++) for (const s of [1, -1]) {
+        const q = [at(i - 1, s * w(i - 1), Y[1]), at(i, s * w(i), Y[1]), at(i, 0, Y[2]), at(i - 1, 0, Y[2])] as const;
+        if (s > 0) m.quad(...q);
+        else m.quad(q[3], q[2], q[1], q[0]);
+      }
+    }, { solid: false });
+  };
+  const n = c.detail === 0 ? 5 : 7;
+  for (let i = 0; i < n; i++) {
+    const a0 = ((i + 0.35 * Math.sin(i * 5.1)) * TAU) / n;
+    const steps = c.detail === 0 ? 10 : 26;
+    // 由坑緣（方形的邊）往中央彎過來，停在中央星盤外。
+    const edge = (p.half - 0.2) / Math.max(Math.abs(Math.sin(a0)), Math.abs(Math.cos(a0)));
+    const path = Array.from({ length: steps + 1 }, (_, k): V3 => {
+      const t = k / steps;
+      const r = lerp(edge, 3.6 + (i % 3) * 2.4, t);
+      const a = a0 + 0.5 * t * (i % 2 ? 1 : -1) + 0.08 * Math.sin(t * 17 + i * 2);
+      return [Math.sin(a) * r, 0, Math.cos(a) * r];
+    });
+    vine(path, 0.42, 0.07);
+    if (c.detail === 0) continue;
+    // 兩條分岔。
+    for (const [from, side] of [[6, 1], [13, -1]] as const) {
+      const o = path[from]!;
+      const d = Math.atan2(path[from + 1]![0] - o[0], path[from + 1]![2] - o[2]) + side * 0.75;
+      vine(Array.from({ length: 7 }, (_, k): V3 => {
+        const e = d + side * 0.09 * k + 0.2 * Math.sin(k * 1.9 + i);
+        return [o[0] + Math.sin(e) * k * 0.72, 0, o[2] + Math.cos(e) * k * 0.72];
+      }), 0.2, 0.03);
+    }
+    // 被撐起的石板碎角。
+    m.group('stone', () => {
+      for (let k = 2; k < steps - 1; k += 2) {
+        const [o, q] = [path[k]!, path[k + 1]!];
+        const l = Math.hypot(q[0] - o[0], q[2] - o[2]) || 1;
+        const [ux, uz] = [(q[0] - o[0]) / l, (q[2] - o[2]) / l];
+        const s = k % 4 ? 1 : -1;
+        const e = lerp(0.95, 0.3, k / steps);
+        const P = (along: number, off: number, y: number): V3 => inside([o[0] + ux * along - uz * off * s, y, o[2] + uz * along + ux * off * s]);
+        const t = [P(0, e, 0.039), P(0.7, e * 1.1, 0.036), P(0.35, e + 0.6, 0.026)] as const;
+        if (s > 0) m.tri(t[0], t[2], t[1]);
+        else m.tri(t[0], t[1], t[2]);
+      }
+    }, { solid: false });
+  }
+}
+
+/** 老樹樁的一面：整面都是直裂的樹皮，凸出 ≤ 0.03 m（這一面要能跑牆）；幾道苔與一個樹洞。 */
+function stumpFace(m: RuinMesh, at: (x: number, y: number, z: number) => V3, W: number, y0: number, y1: number, c: RuinContext, s: number): void {
+  const n = c.detail === 0 ? 9 : 17;
+  const rows = c.detail === 0 ? 3 : 7;
+  const X = (i: number, j: number): number => (i <= 0 ? -W : i >= n ? W : lerp(-W, W, i / n) + 0.13 * Math.sin(i * 2.7 + j * 1.15 + s));
+  const Yr = (j: number): number => lerp(y0, y1, j / rows);
+  // 樹洞：深色的長橢圓，周圍的樹皮往外繞。
+  const hole = { x: s * W * 0.42, y: lerp(y0, y1, 0.62) };
+  m.group('shade', () => m.quad(at(-W, y0, 0.004), at(W, y0, 0.004), at(W, y1, 0.004), at(-W, y1, 0.004)), { solid: false });
+  m.group('bark', () => {
+    for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
+      const g = 0.045 + 0.03 * Math.sin(i * 3.1 + j);
+      const [a, b, d, e] = [X(i, j) + g, X(i + 1, j) - g, X(i + 1, j + 1) - g, X(i, j + 1) + g];
+      // 樹皮一塊一塊，上下也有裂口。
+      const cut = (i * 3 + j) % 4 === 0 ? 0.09 : 0;
+      const z = i % 2 ? 0.026 : 0.018;
+      m.quad(at(a, Yr(j) + cut, z), at(b, Yr(j) + cut, z), at(d, Yr(j + 1), z), at(e, Yr(j + 1), z));
+    }
+  }, { solid: false });
+  const sides = c.detail === 0 ? 8 : 16;
+  const ring = (slot: RuinSlot, k: number, z: number): void => m.group(slot, () => {
+    for (let i = 0; i < sides; i++) {
+      const P = (q: number): V3 => at(hole.x + Math.cos((q / sides) * TAU) * 0.55 * k, hole.y + Math.sin((q / sides) * TAU) * 0.95 * k, z);
+      m.tri(at(hole.x, hole.y, z), P(i), P(i + 1));
+    }
+  }, { solid: false });
+  ring('bark', 1.35, 0.028);
+  ring('shade', 1, 0.0295);
+  // 苔：從腳下往上爬。
+  if (c.detail > 0) m.group('leaf', () => {
+    for (let i = 0; i < 6; i++) {
+      const x = lerp(-W + 0.4, W - 0.8, i / 5) + 0.3 * Math.sin(i * 4 + s);
+      const h = 0.7 + 1.5 * Math.abs(Math.sin(i * 1.9 + s));
+      m.tri(at(x - 0.4, y0, 0.03), at(x + 0.45, y0, 0.03), at(x + 0.1, y0 + h, 0.03));
+    }
+  }, { solid: false });
+}
+
+/** 樹樁的切面：一圈一圈的年輪（貼在柱頂，不改高度）。 */
+function stumpRings(m: RuinMesh, W: number, D: number, H: number, c: RuinContext): void {
+  const sides = c.detail === 0 ? 16 : 32;
+  for (const [i, k] of [0.97, 0.8, 0.62, 0.44, 0.26, 0.1].entries()) m.group(i % 2 ? 'stone' : 'bark', () => {
+    // 圓角的長方形，越往中心越圓。
+    const P = (q: number): V3 => {
+      const a = (q / sides) * TAU;
+      const e = 0.45 + 0.4 * (1 - k);
+      return [Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** e * W * k, H + 0.006 + i * 0.003, Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** e * D * k];
+    };
+    for (let q = 0; q < sides; q++) m.tri([0, H + 0.006 + i * 0.003, 0], P(q + 1), P(q));
+  }, { solid: false });
+}
+
 export type ArenaPylonParams = { width: number; height: number; depth: number; /** trail 航跡碑／casket 直立的石棺／anvil 立起來的鐵砧。 */ style: string };
 
 function buildArenaPylon(m: RuinMesh, p: ArenaPylonParams, c: RuinContext): void {
   const { rng } = c;
   const [W, H, D] = [p.width / 2, p.height, p.depth / 2];
+  if (p.style === 'stump') {
+    // 樹樁：根部往外張，頂上收一圈樹皮；整根都是木頭，沒有石框。
+    rectMoulding(m, 'bark', W, D, [[0.19, 0], [0.17, 0.16], [0.1, 0.4], [0.05, 0.62], [0, 0.8]], { chamfer: 0.05 });
+    rectMoulding(m, 'bark', W, D, [[0, H - 0.5], [0.08, H - 0.4], [0.12, H - 0.18], [0.07, H - 0.03], [-0.02, H - 0.01]], { chamfer: 0.05 });
+    for (const s of [1, -1]) {
+      const f: Frame = frame([0, 0, s * D], s > 0 ? 0 : 180);
+      const g: Frame = frame([s * W, 0, 0], s * 90);
+      stumpFace(m, (x, y, z) => toFrame(f, x, y, z), W, 0.72, H - 0.45, c, s);
+      m.group('bark', () => m.quad(toFrame(g, -D, 0.72, 0.012), toFrame(g, D, 0.72, 0.012), toFrame(g, D, H - 0.45, 0.012), toFrame(g, -D, H - 0.45, 0.012)), { solid: false });
+    }
+    stumpRings(m, W, D, H, c);
+    m.solid([-W, 0, -D], [W, H, D]);
+    return;
+  }
   rectMoulding(m, 'stone', W, D, [[0.17, 0], [0.17, 0.44], [0.13, 0.52], [0.07, 0.56], [0.05, 0.72], [0, 0.76]], { chamfer: 0.05 });
   rectMoulding(m, 'stone', W, D, [[0, H - 1.16], [0.05, H - 1.12], [0.05, H - 0.62], [0.09, H - 0.56], [0.17, H - 0.34], [0.17, H - 0.12], [-0.02, H - 0.01]], { chamfer: 0.05 });
   for (const s of [1, -1]) {
@@ -247,18 +366,6 @@ function buildArenaPylon(m: RuinMesh, p: ArenaPylonParams, c: RuinContext): void
     for (const u of [-1, 1]) boxOf(m, 'stone', [u > 0 ? W - 0.34 : -W, 0.76, 0], [u > 0 ? W : -W + 0.34, H - 1.16, 0.05], { bevel: 0.02, skip: ['-z', '-y', '+y'], frame: f });
     const [x0, x1, y0, y1] = [-W + 0.44, W - 0.44, 0.86, H - 1.26];
     m.group('inlay', () => m.quad(at(x0, y0, 0.006), at(x1, y0, 0.006), at(x1, y1, 0.006), at(x0, y1, 0.006)), { solid: false });
-    if (p.style === 'stump') {
-      // 把樹皮刻在平面上，保留跑牆面。
-      for (let i = 0; i < 7; i++) {
-        const x = lerp(x0, x1, (i + 0.5) / 7);
-        const mid = x + 0.09 * Math.sin(5 * i);
-        m.group(i % 2 ? 'bark' : 'stone', () => {
-          m.quad(at(x - 0.06, y0, 0.02), at(x + 0.06, y0, 0.02), at(mid + 0.12, H / 2, 0.02), at(mid - 0.12, H / 2, 0.02));
-          m.quad(at(mid - 0.12, H / 2, 0.02), at(mid + 0.12, H / 2, 0.02), at(x + 0.035, y1, 0.02), at(x - 0.035, y1, 0.02));
-        }, { solid: false });
-      }
-      continue;
-    }
     if (p.style === 'casket') {
       casketFace(m, f, x1, y0, y1, c, s);
       continue;
@@ -474,8 +581,8 @@ export const ARENA = [
     defaults: { width: 7, height: 10, depth: 2, style: 'trail' },
     options: { style: ['trail', 'casket', 'anvil', 'stump'] },
     ranges: { width: [4, 12, 0.5], height: [6, 16, 0.5], depth: [1, 4, 0.1] },
-    variants: [{ label: '航跡碑', params: {} }, { label: '直立石棺', params: { style: 'casket' } }, { label: '立起來的鐵砧', params: { style: 'anvil' } }],
-    bounds: (p) => ({ min: [-p.width / 2 - 0.2, 0, -p.depth / 2 - 0.2], max: [p.width / 2 + 0.2, p.height, p.depth / 2 + 0.2] }),
+    variants: [{ label: '航跡碑', params: {} }, { label: '直立石棺', params: { style: 'casket' } }, { label: '立起來的鐵砧', params: { style: 'anvil' } }, { label: '老樹樁', params: { style: 'stump' } }],
+    bounds: (p) => ({ min: [-p.width / 2 - 0.2, 0, -p.depth / 2 - 0.2], max: [p.width / 2 + 0.2, p.height + (p.style === 'stump' ? 0.03 : 0), p.depth / 2 + 0.2] }),
     build: buildArenaPylon,
   }),
   defineRuin<ArenaArmParams>({

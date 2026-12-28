@@ -84,7 +84,7 @@
 | [M7-13](docs/plans/M7-13-hub-and-training.md) | 錨點站與訓練場 | M7-09 | 完成（互動點盲測 5／5；錨點站中畫質比 m7-base 慢 14%，未達 10% 的目標；氣氛、三種時段與真人遊玩未驗證） |
 | [M7-14](docs/plans/M7-14-warden-machines.md) | 監序機群：守陵者造型 | M7-06 | 完成（剪影測驗 32／32；剪影亮度差 16 處中有 3 處用舊算法未達 90%；造型待使用者看過，真人遊玩未驗證） |
 | [M7-15](docs/plans/M7-15-boss-framework-gatekeeper.md) | Boss 外觀架構、競技場與守門者 ★ | M7-08、M7-14 | 完成（高畫質達標；中畫質比改動前慢 8–15%、低慢 4–5%，未達標；預警盲測 10／12，躲法 12／12；守門者待使用者看過、神軀擋子彈待確認） |
-| [M7-16](docs/plans/M7-16-three-bosses.md) | 霜脈、鑄核巨像、萌芽主機 | M7-15 | 第三段已實作，首次輸入已改善，首殺長幀與真人驗收待處理 |
+| [M7-16](docs/plans/M7-16-three-bosses.md) | 霜脈、鑄核巨像、萌芽主機 | M7-15 | 完成（三個 Boss 照規格做完；躲法盲測：霜脈 10／10、鑄核巨像 10／12（鍛擊複查 2／2），萌芽主機 9／9；首殺與首次按鍵的長幀、中低畫質和 m7-base 的差距留給 M7-22；造型待使用者看過，真人遊玩未驗證） |
 | [發布前 A](docs/plans/v1-preflight-A-performance.md) | 中低畫質效能與載入 | M7-16 第 2 段 | [冷啟動達標](docs/plans/v1-preflight-startup.md)，[低／中 9／20 超標，開箱改善，首殺、受擊、切槍仍有長幀](docs/plans/v1-preflight-render.md) |
 | [發布前 B](docs/plans/v1-preflight-B-mission-items.md) | 任務進度與物品保護 | 發布前 A | 修正完成，部分實機流程待驗 |
 | [發布前 C](docs/plans/v1-preflight-C-combat-rewards.md) | Boss 戰鬥與任務獎勵 | 發布前 B | 修正完成，保留高空打擊規則，部分實機流程待驗 |

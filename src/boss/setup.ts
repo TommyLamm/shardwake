@@ -10,6 +10,7 @@ import { BossVisuals, BOSS_VISUAL_PANEL, type BossVisualsOptions, type GlowScale
 import { rollBossLoot } from '@/boss/balance';
 import { HIGH_GROUND_TIP, HighGroundTip } from '@/boss/highGroundTip';
 import { BossRecords } from '@/boss/records';
+import { BIOME_BOSSES } from '@/boss/bosses';
 import { CAST_COLOSSUS } from '@/boss/castColossus';
 import { FROST_VEIN, FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER } from '@/boss/gatekeeper';
@@ -168,8 +169,9 @@ export function setupBoss(o: BossSetupOptions) {
   });
 
   // ── 外觀 ──
-  // 散射的彈體（M7-16）：外觀重做過的 Boss 用黑芯紅緣的尖刺，最寬處 = 判定的直徑。
-  for (const d of [GATEKEEPER, FROST_VEIN, CAST_COLOSSUS]) for (const a of d.attacks) if (a.kind === 'volley') o.manager.registerDart(`${d.id}:${a.id}`, a.radius);
+  // 散射的彈體（M7-16）：黑芯紅緣，最寬處 = 判定的直徑。
+  // 萌芽主機的是圓的花粉球（慢，所以殘影短），其餘是尖刺。
+  for (const d of Object.values(BIOME_BOSSES)) for (const a of d.attacks) if (a.kind === 'volley') o.manager.registerDart(`${d.id}:${a.id}`, a.radius, d.id === SPROUT_MIND_ID);
   const visuals = new BossVisuals(system, o.glow, {
     ...(o.vista ? { vista: o.vista } : {}),
     ...(o.bloomThreshold ? { bloomThreshold: o.bloomThreshold } : {}),

@@ -46,18 +46,24 @@ function face(): VisualPart[] {
   return parts;
 }
 
+/** 一片花瓣的外框（斜面寬 1.9 m、高 −0.55 到 1.42 m）。 */
+const BRACT: readonly (readonly [number, number])[] = [[0, -0.52], [0.56, -0.38], [0.86, 0.1], [0.8, 0.66], [0.48, 1.12], [0, 1.4], [-0.48, 1.12], [-0.8, 0.66], [-0.86, 0.1], [-0.56, -0.38]];
+/** 三層的顏色（外 → 內）；枯落的果瓣用同一組。 */
+export const BRACT_COLORS = [0xb3c492, 0xcf8a92, 0x99405f] as const;
+
 function parts(): VisualPart[] {
   const out: VisualPart[] = [];
-  // 每次脫落四片。外層是淺綠苞片，剝開才露出深紫的內層。
+  // 花苞：四個斜面各疊三層花瓣，一次脫落同一層的四片；外層淺、越裡面越深，最後露出暗紅的花托。
   for (let layer = 0; layer < 3; layer++) {
     for (const a of [45, 135, 225, 315]) {
-      out.push(turned(plate([[-0.77, -0.24], [0, -0.42], [0.77, -0.24], [0.63, 0.06], [0, 0.45], [-0.63, 0.06]],
-        [0, -0.22 + layer * 0.59, -FLAT - 0.035], 'plate', 'bob', { ...shell, color: [0x77925c, 0x96b278, 0xbace88][layer]! }), a));
+      const k = 1 - layer * 0.07;
+      out.push(turned(plate(BRACT.map(([x, y]) => [x * k, 0.45 + (y - 0.45) * k]), [0, 0, -FLAT - 0.055 + layer * 0.034], 'plate', 'bob',
+        { thickness: 0.06, bevel: 0.02, color: BRACT_COLORS[layer]! }), a));
     }
   }
   out.push(
     lathe([[2.12, -0.59], [2.36, -0.48], [2.36, 1.34], [2.28, 1.42], [S.innerRadius, 1.42], [1.4, 0], [0.02, -0.4]],
-      [0, 0, 0], 'mask', 'bob', { sides: 8, flat: true, color: 0x61334c }),
+      [0, 0, 0], 'mask', 'bob', { sides: 8, flat: true, color: 0x4a2236 }),
     block([S.baseHalf[0] * 2, S.baseHalf[1] * 2, S.baseHalf[2] * 2], [0, S.baseY, 0], 'body', 'bob', { color: bark, bevel: 0.08 }),
     { shape: 'sphere', size: [1.6, 1.6, 1.6], offset: [0, S.keelY, 0], material: 'trim', anim: 'bob', ...skin },
     ...face(), ...face().map((p) => turned(p, 180)),

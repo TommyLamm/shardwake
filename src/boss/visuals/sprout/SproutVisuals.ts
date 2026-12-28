@@ -1,66 +1,26 @@
-// Boss「萌芽主機」的攻擊外觀（M5-04c）：根列的地面標記（一個平面、一個 draw call）、竄出的根刺（InstancedMesh）、綻放的花瓣（InstancedMesh），
-// 以及附在機體上的根與葉。花區的範圍圈與蓄力光沿用敵人的 TelegraphVisuals。BossVisuals 建立並呼叫 render／telegraph／dispose。
-import { capFog } from '@/world/Atmosphere';
+// 萌芽主機的立體部分（M5-04c、M7-16 改版）：根刺、花瓣、果瓣（枯落的苞片、裂開的果實、死亡時的種子）與機體上的根葉。
+// 地面的範圍（根列、花區的圓）由 LightConstruct 畫（roots、blooms），這裡只放會動的實體；每種一個 InstancedMesh、一個 draw call。
+// 位置都直接讀判定（RootLaneField、BloomField）或由編號算出來，不用亂數、每畫面不配置記憶體。
 import * as THREE from 'three';
-import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import type { BossSystem } from '@/boss/BossSystem';
-import { FX_LOOK_UNIFORMS, GLSL_FX_RIM } from '@/fx/instanced';
-import type { Vec3Like } from '@/physics/Physics';
-import { calibratedGlow } from '@/world/LookProfile';
+import { capFog } from '@/world/Atmosphere';
 
-const LANE_VS = /* glsl */ `
-varying vec2 vUvM;
-uniform vec2 uSize;
-void main() {
-  vUvM = uv * uSize;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
+const TAU = Math.PI * 2;
+const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+const hash = (n: number): number => {
+  const x = Math.sin(n * 127.1 + 11.7) * 43758.5453;
+  return x - Math.floor(x);
+};
 
-const LANE_FS = /* glsl */ `
-uniform vec3 uColor;
-uniform vec2 uSize;
-uniform float uLane;
-uniform float uAxis;
-uniform float uWarn;
-uniform float uProgress;
-uniform float uUp;
-uniform float uUpAlpha;
-uniform float uTime;
-varying vec2 vUvM;
-${GLSL_FX_RIM}
-void main() {
-  float c = uAxis < 0.5 ? vUvM.x : vUvM.y;
-  float l = uAxis < 0.5 ? vUvM.y : vUvM.x;
-  float lane = floor(c / uLane);
-  float par = mod(lane, 2.0);
-  float f = fract(c / uLane) * uLane;
-  float edge = 1.0 - smoothstep(0.06, 0.3, min(f, uLane - f));
-  float core = 0.0;
-  if (abs(par - uWarn) < 0.5) {
-    // 預警：外框、往中線收攏的填色（收攏到中線 = 竄出）、沿列方向移動的人字紋；最後 20% 閃爍。
-    float d = abs(f / uLane - 0.5) * 2.0;
-    float fill = step(1.0 - uProgress, d);
-    float chev = step(0.62, fract(l * 0.4 + d * 0.5 - uTime * 1.1));
-    float blink = uProgress > 0.8 ? fxFlicker(0.6 + 0.4 * sin(uTime * 36.0)) : 1.0;
-    core = clamp(edge * 0.95 + (fill * 0.2 + chev * 0.14 * uProgress) * blink, 0.0, 1.0);
-  }
-  if (abs(par - uUp) < 0.5) core = max(core, uUpAlpha * (0.45 + edge * 0.5));
-  // 象牙白虛線指向安全列中心，避開相鄰危險列的外框。
-  if (uWarn >= 0.0 && abs(par - uWarn) > 0.5 && abs(par - uUp) > 0.5) {
-    float dash = step(0.36, fract(l * 0.55)) * (1.0 - smoothstep(0.045, 0.105, abs(f - uLane * 0.5)));
-    if (dash > 0.0) { gl_FragColor = vec4(1.0, 0.94, 0.76, dash * 0.84); return; }
-  }
-  if (core < 0.02) discard;
-  gl_FragColor = fxRim(uColor, core, min(1.0, core + 0.2));
-}
-`;
-
-const ROOTS = 260;
-const PETALS = 64;
+/** 根刺的數量（高、極致／中／低）。 */
+export const ROOT_COUNT = { ultra: 384, high: 384, medium: 300, low: 240 } as const;
+export const PETALS = 64;
+export const HUSKS = 64;
+/** 預警到幾成時尖端先露出來，露到多高（m）。 */
+export const ROOT_TIP = { from: 0.42, height: 0.4 };
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
-/** 附在機體上的根與葉（本地座標；避開杯口上方與左右發射器）。由 BossVisuals 合併成一個網格。 */
+/** 附在機體上的根與葉（本地座標；避開杯口上方與左右發射器）。合併成一個網格。 */
 export function sproutGrowth(): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
@@ -70,7 +30,7 @@ export function sproutGrowth(): THREE.BufferGeometry[] {
     out.push(g);
   };
   for (let i = 0; i < 14; i++) {
-    const a = ((i + 0.5) / 14) * Math.PI * 2;
+    const a = ((i + 0.5) / 14) * TAU;
     const c = Math.cos(a);
     const s = Math.sin(a);
     // 垂下的根：兩節，往外再往下。
@@ -83,173 +43,208 @@ export function sproutGrowth(): THREE.BufferGeometry[] {
   return out;
 }
 
+/** 彎曲的根刺：五邊、三節，高 1、底半徑 0.24，尖端偏一點。 */
+function thorn(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.0001, 0.24, 1, 5, 3, true).translate(0, 0.5, 0);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    p.setX(i, p.getX(i) * (1 - 0.25 * Math.sin(y * Math.PI)) + 0.22 * y * y);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 一朵花：六片往外張開的花瓣，尖端在半徑 1、中段鼓起；頂點色由花心往尖端變亮。 */
+function flower(): THREE.BufferGeometry {
+  const v: number[] = [];
+  const c: number[] = [];
+  const put = (r: number, a: number, y: number, k: number): void => {
+    v.push(Math.cos(a) * r, y, Math.sin(a) * r);
+    c.push(k, k, k);
+  };
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    for (const s of [-1, 1]) {
+      // 基部 → 中段 → 尖端；中線比兩側低，像一道溝。
+      const [B, M, E, T] = [[0.08, a, 0.02, 0.35], [0.5, a, 0.05, 0.6], [0.6, a + s * 0.42, 0.13, 0.78], [1, a, 0.3, 1]] as const;
+      for (const [r, w, y, k] of s > 0 ? [B, E, M, M, E, T] : [B, M, E, M, T, E]) put(r, w, y, k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  return g;
+}
+
+/** 果瓣：從基部（原點）往 +y 長 1、往 +z 鼓起，寬 1；苞片、果實與種子共用。 */
+function husk(): THREE.BufferGeometry {
+  const v: number[] = [];
+  const N = 4;
+  const at = (i: number, s: number): readonly [number, number, number] => {
+    const y = i / N;
+    const w = 0.5 * Math.sin(Math.PI * (0.06 + 0.94 * y)) ** 0.8;
+    return [s * w, y, Math.sin(Math.PI * y) * (s === 0 ? 1 : 0.8)];
+  };
+  for (let i = 0; i < N; i++) for (const s of [-1, 1]) {
+    const [a, b, c, d] = [at(i, 0), at(i, s), at(i + 1, s), at(i + 1, 0)];
+    for (const q of s > 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c]) v.push(...q);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 export class SproutVisuals {
   readonly root = new THREE.Group();
-  private readonly lanes: THREE.Mesh;
-  private readonly laneMat: THREE.ShaderMaterial;
-  private readonly roots: THREE.InstancedMesh;
-  private readonly petals: THREE.InstancedMesh;
-  private readonly petalMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:petals', side: THREE.DoubleSide }));
+  readonly roots: THREE.InstancedMesh;
+  readonly petals: THREE.InstancedMesh;
+  readonly husks: THREE.InstancedMesh;
+  readonly huskMat = new THREE.MeshStandardMaterial({ name: 'boss:husk', roughness: 0.8, side: THREE.DoubleSide });
+  private readonly petalMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:petals', side: THREE.DoubleSide, vertexColors: true }));
   private readonly m = new THREE.Matrix4();
   private readonly p = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
   private readonly s = new THREE.Vector3();
   private readonly e = new THREE.Euler();
-  private readonly tmp: Vec3Like = { x: 0, y: 0, z: 0 };
+  private readonly c = new THREE.Color();
+  private readonly c2 = new THREE.Color();
+  private huskCount = 0;
 
-  /** rootMaterial：機體飾條的受光材質（根刺共用，不新增著色器變體以外的材質）。 */
+  /** rootMaterial：機體的樹皮（根刺共用）；count：根刺最多幾根（依畫質）。 */
   constructor(
     private readonly sys: BossSystem,
     rootMaterial: THREE.Material,
+    private readonly count: number,
   ) {
     this.root.name = 'boss:sprout';
-    const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    // uv 對齊世界座標：u = +x、v = +z。
-    const uv = pg.getAttribute('uv') as THREE.BufferAttribute;
-    const pos = pg.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) + 0.5, pos.getZ(i) + 0.5);
-    this.laneMat = new THREE.ShaderMaterial({
-      name: 'boss:rootLanes',
-      vertexShader: LANE_VS,
-      fragmentShader: LANE_FS,
-      uniforms: {
-        ...FX_LOOK_UNIFORMS,
-        uColor: { value: new THREE.Color() },
-        uSize: { value: new THREE.Vector2(1, 1) },
-        uLane: { value: 4 },
-        uAxis: { value: 0 },
-        uWarn: { value: -1 },
-        uProgress: { value: 0 },
-        uUp: { value: -1 },
-        uUpAlpha: { value: 0 },
-        uTime: { value: 0 },
-      },
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.lanes = new THREE.Mesh(pg, this.laneMat);
-    this.lanes.name = 'boss:rootLanes';
-    this.lanes.renderOrder = 4;
-    this.lanes.visible = false;
-    this.roots = new THREE.InstancedMesh(new THREE.ConeGeometry(0.24, 1, 6).translate(0, 0.5, 0), rootMaterial, ROOTS);
+    this.roots = new THREE.InstancedMesh(thorn(), rootMaterial, count);
     this.roots.name = 'boss:roots';
-    // 花瓣：6 片往外斜的三角葉，合成一個幾何。
-    const v: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const w = 0.42;
-      v.push(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12, Math.cos(a - w) * 0.6, 0.16, Math.sin(a - w) * 0.6, Math.cos(a) * 1, 0.3, Math.sin(a));
-      v.push(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12, Math.cos(a) * 1, 0.3, Math.sin(a), Math.cos(a + w) * 0.6, 0.16, Math.sin(a + w) * 0.6);
-    }
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    this.petals = new THREE.InstancedMesh(fg, this.petalMat, PETALS);
+    this.petals = new THREE.InstancedMesh(flower(), this.petalMat, PETALS);
     this.petals.name = 'boss:petals';
-    for (const mesh of [this.roots, this.petals]) {
+    this.husks = new THREE.InstancedMesh(husk(), this.huskMat, HUSKS);
+    this.husks.name = 'boss:husks';
+    this.husks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(HUSKS * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
+    for (const mesh of [this.roots, this.petals, this.husks]) {
       mesh.count = 0;
       mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(mesh);
     }
-    this.root.add(this.lanes, this.roots, this.petals);
   }
 
-  /** warming：載入時預熱著色器（三個網格各畫一次）。 */
-  render(time: number, glowScale: number, warming: boolean): void {
-    this.renderLanes(time, glowScale, warming);
-    this.renderBlooms(glowScale, warming);
+  /** 每畫面開始：清掉果瓣。 */
+  begin(): void {
+    this.huskCount = 0;
   }
 
-  private renderLanes(time: number, gs: number, warming: boolean): void {
+  /** 每畫面結束；warming = 載入時預熱（三個網格各畫一次）。 */
+  end(glowScale: number, warming: boolean): void {
+    this.thorns(warming);
+    this.blooms(glowScale, warming);
+    if (warming && this.huskCount === 0) this.husk(this.p.set(0, 0, 0), this.q.identity(), 0.1, 0.1, 0.1, 0xffffff);
+    this.husks.count = this.huskCount;
+    this.husks.visible = this.huskCount > 0;
+    if (this.huskCount > 0) {
+      this.husks.instanceMatrix.needsUpdate = true;
+      this.husks.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  /** 加一片果瓣：基部的位置、朝向、寬、長、鼓起多少；顏色由 from 往 to 變（k）。 */
+  husk(at: Readonly<THREE.Vector3>, q: Readonly<THREE.Quaternion>, w: number, len: number, bulge: number, from: number, to = from, k = 0): void {
+    if (this.huskCount >= HUSKS || w <= 0) return;
+    const i = this.huskCount++;
+    this.husks.setMatrixAt(i, this.m.compose(at, q, this.s.set(w, len, bulge)));
+    this.c.setHex(from);
+    if (k > 0) {
+      this.c.lerp(this.c2.setHex(to), k);
+    }
+    this.husks.setColorAt(i, this.c);
+  }
+
+  /** 根刺：竄出的列整排頂到判定的高度；預警的列後半段先露出尖端。位置依列與編號固定，每拍換一組。 */
+  private thorns(warming: boolean): void {
     const f = this.sys.sprout.roots;
     const a = f.attack;
     const fl = f.floor ?? this.sys.arcs.floor;
-    this.lanes.visible = (f.busy && a !== null) || warming;
-    if (this.lanes.visible) {
-      const w = fl.max[0] - fl.min[0];
-      const d = fl.max[1] - fl.min[1];
-      this.lanes.position.set((fl.min[0] + fl.max[0]) / 2, fl.y + 0.036, (fl.min[1] + fl.max[1]) / 2);
-      this.lanes.scale.set(w, 1, d);
-      const u = this.laneMat.uniforms;
-      const color = a?.color ?? 0xff5a30;
-      (u.uColor!.value as THREE.Color).setHex(color).multiplyScalar(calibratedGlow(color, 1.8) * gs);
-      (u.uSize!.value as THREE.Vector2).set(w, d);
-      u.uLane!.value = a?.laneWidth ?? 4;
-      u.uAxis!.value = f.axis;
-      u.uWarn!.value = f.warnParity;
-      u.uProgress!.value = f.warnProgress;
-      u.uUp!.value = f.upParity;
-      u.uUpAlpha!.value = a && f.upTime >= 0 ? 1 - f.upTime / Math.max(0.05, a.linger) : 0;
-      u.uTime!.value = time;
-    }
-    // 根刺：竄出時依列與拍子固定的位置排一次，之後只改高度。
-    const up = f.upTime;
-    const on = (a !== null && up >= 0) || warming;
-    this.roots.visible = on;
-    if (!on) {
-      this.roots.count = 0;
-      return;
-    }
-    const lane = a?.laneWidth ?? 4;
-    const linger = a?.linger ?? 0.3;
-    const h = (a?.height ?? 2) * (warming ? 1 : Math.min(1, up / 0.05) * Math.min(1, (linger - up) / 0.12 + 0.05));
-    const n = f.laneCount;
-    const len = fl.max[1 - f.axis]! - fl.min[1 - f.axis]!;
-    const laneTotal = Math.max(1, Math.ceil((n - Math.max(0, f.upParity)) / 2));
-    const per = Math.max(1, Math.floor(ROOTS / laneTotal));
     let k = 0;
-    for (let i = Math.max(0, f.upParity); i < n && k < ROOTS; i += 2) {
-      for (let j = 0; j < per && k < ROOTS; j++, k++) {
-        const hash = Math.abs(Math.sin((i * 31.7 + j * 12.9 + f.beat * 5.3) * 43.7));
-        const c = fl.min[f.axis]! + (i + 0.18 + 0.64 * ((j % 3) / 2) + (hash - 0.5) * 0.12) * lane;
-        const t = fl.min[1 - f.axis]! + ((j + 0.5) / per) * len;
-        this.p.set(f.axis === 0 ? c : t, fl.y - 0.02, f.axis === 0 ? t : c);
-        this.q.setFromEuler(this.e.set((hash - 0.5) * 0.5, hash * 6.28, (0.5 - hash) * 0.4));
-        const s = 0.8 + hash * 0.7;
-        this.roots.setMatrixAt(k, this.m.compose(this.p, this.q, this.s.set(s, h * (0.6 + hash * 0.4), s)));
-      }
-    }
-    if (k === 0) this.roots.setMatrixAt(k++, HIDDEN);
+    if (a && f.busy) {
+      const up = f.upTime;
+      if (up >= 0) k = this.row(k, f.upParity, f.beat, a.height * Math.min(1, up / 0.05) * Math.min(1, Math.max(0, a.linger - up) / 0.12 + 0.05));
+      const tip = clamp01((f.warnProgress - ROOT_TIP.from) / (1 - ROOT_TIP.from));
+      if (f.warnParity >= 0 && tip > 0) k = this.row(k, f.warnParity, f.beat + 1, ROOT_TIP.height * tip);
+    } else if (warming) this.roots.setMatrixAt(k++, this.m.makeTranslation(fl.min[0], fl.y, fl.min[1]));
     this.roots.count = k;
-    this.roots.instanceMatrix.needsUpdate = true;
+    this.roots.visible = k > 0;
+    if (k > 0) this.roots.instanceMatrix.needsUpdate = true;
   }
 
-  private renderBlooms(gs: number, warming: boolean): void {
+  /** 一組（奇或偶）的列；回傳用到第幾根。 */
+  private row(from: number, parity: number, beat: number, height: number): number {
+    const f = this.sys.sprout.roots;
+    const fl = f.floor!;
+    const lane = f.attack!.laneWidth;
+    const n = f.laneCount;
+    const len = fl.max[1 - f.axis]! - fl.min[1 - f.axis]!;
+    const per = Math.max(1, Math.floor(this.count / 2 / Math.max(1, Math.ceil((n - parity) / 2))));
+    let k = from;
+    for (let i = parity; i < n; i += 2) {
+      for (let j = 0; j < per && k < this.count; j++, k++) {
+        const h = hash(i * 31 + j * 7 + beat * 53);
+        const c = fl.min[f.axis]! + (i + 0.14 + 0.72 * ((j % 4) / 3) + (h - 0.5) * 0.12) * lane;
+        const t = fl.min[1 - f.axis]! + ((j + 0.5) / per) * len;
+        this.p.set(f.axis === 0 ? c : t, fl.y - 0.02, f.axis === 0 ? t : c);
+        this.q.setFromEuler(this.e.set((h - 0.5) * 0.4, h * TAU, (0.5 - h) * 0.3));
+        const s = 0.8 + h * 0.7;
+        this.roots.setMatrixAt(k, this.m.compose(this.p, this.q, this.s.set(s, height * (0.62 + h * 0.38), s)));
+      }
+    }
+    if (k === from) this.roots.setMatrixAt(k++, HIDDEN);
+    return k;
+  }
+
+  /** 花：登場的嫩葉、花區的花瓣、死亡時的白花（後兩者共用一份網格，演出期間沒有任何判定）。 */
+  private blooms(gs: number, warming: boolean): void {
     const f = this.sys.sprout.bloom;
     const a = f.attack;
-    const color = a?.color ?? 0xc78cff;
-    this.petalMat.color.setHex(color).multiplyScalar(calibratedGlow(color, 1.6) * gs);
-    let k = 0;
     const boss = this.sys.boss;
+    let k = 0;
     if (boss.state === 'dying' || boss.state === 'intro') {
-      // 只在無攻擊判定的演出期間重用花區網格。避開外圈的深坑。
       const dying = boss.state === 'dying';
       const { center, floorY } = this.sys.arenaGeometry;
-      this.petalMat.color.setHex(dying ? 0xfff8df : 0x9dda7c).multiplyScalar(gs);
+      this.petalMat.color.setHex(dying ? 0xf3ead2 : 0x86b85e).multiplyScalar((dying ? 0.86 : 0.7) * gs);
       for (let i = 0; i < PETALS; i++) {
         const d = Math.sqrt(i / PETALS);
-        const t = boss.stateTime - (i === 0 ? 0 : 0.5 + d * 1.1);
+        // 第一片在正中央；0.5 秒後整座場地幾乎同時長出來，由中央往外差 0.4 秒。
+        const t = boss.stateTime - (i === 0 ? 0 : 0.5 + d * 0.4);
         if (t <= 0) continue;
-        const scale = Math.min(1, t * 2.5) * (dying ? 1 : Math.min(1, Math.max(0, 3 - boss.stateTime)));
+        const grow = 1 - (1 - Math.min(1, t * 1.8)) ** 3;
+        const size = grow * (dying ? 1 : 1 - clamp01((boss.stateTime - 3.1) / 0.8));
         const angle = i * 2.39996;
-        this.p.set(center[0] + Math.cos(angle) * d * 13, floorY + 0.04, center[1] + Math.sin(angle) * d * 13);
+        // 圓往方形撐開，鋪到地板的邊；不進深坑。
+        const x = Math.cos(angle);
+        const z = Math.sin(angle);
+        const reach = (d * 21.5) / Math.max(Math.abs(x), Math.abs(z), 0.76);
+        const h = hash(i);
+        this.p.set(center[0] + x * reach, floorY + 0.03, center[1] + z * reach);
         this.q.setFromEuler(this.e.set(0, angle, 0));
-        const radius = scale * (0.6 + 0.17 * Math.sin(i * 17));
-        this.petals.setMatrixAt(k++, this.m.compose(this.p, this.q, this.s.set(radius, scale * (dying ? 0.8 : 2), radius)));
+        const r = size * (0.5 + 0.55 * h) * (i === 0 ? 1.3 : 1);
+        this.petals.setMatrixAt(k++, this.m.compose(this.p, this.q, this.s.set(r, size * (dying ? 0.95 : 1.6 + 1.6 * h), r)));
       }
     } else if (a) {
+      this.petalMat.color.setHex(0xa85a78).multiplyScalar(0.62 * gs);
       for (const b of f.blooms) {
         if (k >= PETALS) break;
-        // 花瓣的尖端在爆發前抵達判定半徑，配合地面預警圈。
+        // 花瓣的尖端在爆發的瞬間抵達判定半徑；綻放時往上翻起來，再收回。
         const g = 1 - b.left / Math.max(0.05, a.grow);
         const r = b.burst ? a.radius : 0.25 + (a.radius - 0.25) * g;
-        const y = b.burst ? 1.4 * (1 - Math.min(1, b.age / 0.35)) : 0.9 * (1.3 - g);
-        this.p.set(b.pos.x, b.pos.y + 0.06, b.pos.z);
-        this.q.setFromEuler(this.e.set(0, b.pos.x + g * 0.8, 0));
-        this.petals.setMatrixAt(k++, this.m.compose(this.p, this.q, this.s.set(r, Math.max(0.05, y * 2), r)));
+        const y = b.burst ? 4.5 * Math.sin(Math.PI * clamp01(b.age / 0.35)) : 1.6 * (1.25 - g);
+        this.p.set(b.pos.x, b.pos.y + 0.05, b.pos.z);
+        this.q.setFromEuler(this.e.set(0, b.pos.x, 0));
+        this.petals.setMatrixAt(k++, this.m.compose(this.p, this.q, this.s.set(r, Math.max(0.1, y), r)));
       }
     }
     if (warming && k === 0) this.petals.setMatrixAt(k++, this.m.makeTranslation(0, 0, 0));
@@ -258,27 +253,12 @@ export class SproutVisuals {
     if (k > 0) this.petals.instanceMatrix.needsUpdate = true;
   }
 
-  /** 蓄力光與花區的範圍圈（和敵人預警同一個 draw call）。base：機體目前的位置。 */
-  telegraph(tg: TelegraphVisuals, time: number, base: Readonly<Vec3Like>): void {
-    const { roots, bloom } = this.sys.sprout;
-    const t = this.tmp;
-    t.x = base.x;
-    t.y = base.y - 2.2;
-    t.z = base.z;
-    if (roots.attack && roots.stage === 'warn') tg.charge(t, roots.warnProgress, roots.attack.color, time, 2.6);
-    const a = bloom.attack;
-    if (!a) return;
-    if (bloom.stage === 'warn') tg.charge(t, bloom.warnProgress, a.color, time, 2.6);
-    for (const b of bloom.blooms) if (!b.burst) tg.ground(b.pos, a.radius, 1 - b.left / Math.max(0.05, a.grow), a.color, time);
-  }
-
   dispose(): void {
-    this.lanes.geometry.dispose();
-    this.roots.geometry.dispose();
-    this.petals.geometry.dispose();
-    this.roots.dispose();
-    this.petals.dispose();
-    this.laneMat.dispose();
+    for (const mesh of [this.roots, this.petals, this.husks]) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
     this.petalMat.dispose();
+    this.huskMat.dispose();
   }
 }

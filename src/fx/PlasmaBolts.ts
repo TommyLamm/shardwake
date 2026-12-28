@@ -7,7 +7,7 @@ import type { Vec3Like } from '@/physics/Physics';
 const vertexShader = /* glsl */ `
 attribute vec3 aHead;
 attribute vec3 aTail;
-attribute vec4 aParams; // 發光半徑、樣式（0 電漿球、1 黑芯的尖刺）、-、-
+attribute vec4 aParams; // 發光半徑、樣式（0 電漿球、1 黑芯的尖刺、2 花粉球）、-、-
 attribute vec3 aColor;
 varying vec2 vSeg; // 沿線（m，0 = 尾端）、橫向（m）
 varying float vLen;
@@ -42,6 +42,23 @@ varying vec3 vColor;
 ${GLSL_FX_RIM}
 void main() {
   float r = max(vR, 1e-4);
+  if (vStyle > 1.5) {
+    // 花粉球（萌芽主機）：黑芯、亮的外緣，最寬處 = 判定的直徑（r 的 0.62）；外面一圈淡淡的絨毛，殘影很短。
+    vec2 q = vec2(vSeg.x - vLen, vSeg.y);
+    float d = length(q);
+    float hw = r * 0.62;
+    float aa = fwidth(vSeg.y) + 1e-4;
+    float body = 1.0 - smoothstep(hw - aa, hw + aa, d);
+    // 黑芯邊緣有八個圓突，像花粉粒。
+    float a = atan(q.y, q.x);
+    float black = 1.0 - smoothstep(-aa, aa, d - hw * (0.6 + 0.07 * cos(a * 8.0)));
+    float hair = smoothstep(0.25, 0.9, cos(a * 18.0 + 0.6 * sin(a * 5.0))) * (1.0 - smoothstep(hw, r * 0.98, d)) * 0.34;
+    float along = clamp(vSeg.x / max(vLen, 1e-4), 0.0, 1.0);
+    float trail = step(vSeg.x, vLen) * (1.0 - smoothstep(hw * along * 0.5, hw * along * 0.8 + aa, abs(vSeg.y))) * along * along * 0.3;
+    float line = max(body * (1.0 - black), max(hair, trail) * (1.0 - body));
+    gl_FragColor = fxRim(vColor * line * 1.2, line, max(body, max(hair, trail) * 0.6));
+    return;
+  }
   if (vStyle > 0.5) {
     // 尖刺（Boss 的散射）：黑芯、亮的外緣，頭端比球心往前半徑，尾端收細。碰撞仍是球：最寬處在球心。
     float s = vSeg.x - vLen;
@@ -73,6 +90,10 @@ void main() {
 
 /** 敵方投射物的拖尾倍率（1 = 平常）：時間緩流時加長，像凍住的殘影，看得到彈道（M7-07）。 */
 export const HOSTILE_BOLT_LOOK = { trail: 1 };
+
+/** 投射物的畫法；dart 與 pollen 的最寬處 = 發光半徑的 0.62 倍（BOLT_CORE）。 */
+export const BOLT_STYLE = { plasma: 0, dart: 1, pollen: 2 } as const;
+export const BOLT_CORE = 0.62;
 
 const _c = new THREE.Color();
 
@@ -115,7 +136,7 @@ export class PlasmaBolts {
 
   /**
    * 加入一顆投射物（插值係數 alpha）；回傳是否寫入（滿了忽略）。
-   * dart = 黑芯的尖刺（Boss 的散射）；shift × shiftWeight 是畫面上的位移（投射物從眼睛射出，剛發射時把外觀往槍口偏，飛遠後歸零）。
+   * style = BOLT_STYLE（dart 黑芯的尖刺、pollen 圓的花粉球：Boss 的散射）；shift × shiftWeight 是畫面上的位移（投射物從眼睛射出，剛發射時把外觀往槍口偏，飛遠後歸零）。
    */
   add(
     src: BoltSource,
@@ -126,7 +147,7 @@ export class PlasmaBolts {
     intensity: number,
     shift: Readonly<Vec3Like> | null = null,
     shiftWeight = 0,
-    dart = false,
+    style: number = BOLT_STYLE.plasma,
   ): boolean {
     if (this.count >= this.capacity) return false;
     const i = this.count++;
@@ -152,7 +173,7 @@ export class PlasmaBolts {
     tail[i * 3 + 1] = hy - (v.y / sp) * len;
     tail[i * 3 + 2] = hz - (v.z / sp) * len;
     par[i * 4] = radius;
-    par[i * 4 + 1] = dart ? 1 : 0;
+    par[i * 4 + 1] = style;
     _c.set(color);
     writeColor(col, i * 3, _c, intensity);
     this.attrs.touch(i);

@@ -9,23 +9,30 @@
 //   扇區 = 離地：貼地的網格加朝上的短刺；範圍直接用 ArcPattern 的極座標
 //   澆道 = 換位：整條道畫滿、熔流由中央的溝往兩側漲，漲到邊就是生效；安全的道只有象牙白虛線（道寬與節拍直接用 PourField）
 //   爆燃 = 躲到掩體後：照得到的地面發熱，柱子後的扇形是暗的、鑲象牙白虛線（柱子的輪廓點由呼叫端用判定的爐心位置算）
+//   根列 = 換位：和澆道同一個畫法，中間換成從中線往兩側裂開的地縫，裂到邊就是竄出（RootLaneField）
+//   花區 = 走進空隙：花瓣長到外緣就是綻放，外緣 = 判定半徑；圈外一道象牙白虛線（BloomField）
 //   落點圓 = 離開：圓形、外緣一圈朝外的箭齒；半徑 = 爆炸半徑
 // 敵方的邊一律訊號紅加黑邊（fxRim）；屬性色（電弧紫）只在邊框以內。環只是演出：弱點方向會讓開，不透明度有上限（CORE_GUARD）。
 // 位置都在 uniform 裡，每畫面不配置記憶體、不改頂點緩衝。
 import * as THREE from 'three';
 import type { RingWaveField } from '@/boss/frostHazards';
 import type { BurstField, LaneView, PourField } from '@/boss/castHazards';
+import type { BloomField, RootLaneField } from '@/boss/sproutHazards';
 import type { ArcField, ArcFloor, LaserWallField } from '@/boss/hazards';
 import { FX_LOOK_UNIFORMS, GLSL_FX_RIM } from '@/fx/instanced';
 import { roleHex, type CombatRole } from '@/fx/language/VisualLanguage';
 import { calibratedGlow } from '@/world/LookProfile';
 
-export const LIGHT_MODE = { ring: 0, wall: 1, floor: 2, spike: 3, spot: 4, beam: 5, gate: 6, mist: 7, wave: 8, needle: 9, mark: 10, forge: 11, hand: 12 } as const;
+export const LIGHT_MODE = { ring: 0, wall: 1, floor: 2, spike: 3, spot: 4, beam: 5, gate: 6, mist: 7, wave: 8, needle: 9, mark: 10, forge: 11, hand: 12, flower: 13 } as const;
 export const MAX_WALL = 6;
 export const MAX_SPOT = 10;
 export const MAX_BEAM = 14;
 export const MAX_WAVE = 5;
 export const MAX_MARK = 4;
+/** 花：一批最多 14 朵（狂暴），前一批綻放的瞬間下一批已經長出來。 */
+export const MAX_FLOWER = MAX_BEAM * 2;
+/** 花的外緣往外多遠是象牙白虛線（m；花與花至少隔 1.4 m，不會畫進隔壁）。 */
+export const FLOWER_SAFE = 0.42;
 /** 波牆前方先結霜的地面（m）。 */
 export const WAVE_FROST = 1;
 const MAX_ZONE = 4;
@@ -34,8 +41,8 @@ export const SPIKE_HEIGHT = 0.4;
 const SPIKE_GRID = 30;
 /** 地面扇區的畫法：arc 電弧（離地）、ice 結冰（換位：安全區有象牙白虛線）。 */
 export const FLOOR_STYLE = { arc: 0, ice: 1, quake: 2 } as const;
-/** 熔爐地面的畫法：pour 澆道、blaze 爆燃。 */
-export const FORGE_STYLE = { pour: 0, blaze: 1 } as const;
+/** 整片地面的畫法：pour 澆道、blaze 爆燃、root 根列。 */
+export const FORGE_STYLE = { pour: 0, blaze: 1, root: 2 } as const;
 /** 光構巨手：21 個關節（手腕、五指各四個），23 段。 */
 export const HAND_JOINTS = 21;
 /** 爆燃安全區往內縮多少（m）：畫面只會比判定小，站在虛線裡一定安全。 */
@@ -179,6 +186,14 @@ void main() {
     vP = vec3( mix( - wid * 0.5, len + wid * 0.5, position.x ), position.y * wid * 0.5, len );
     vI = vec4( wid * 0.5, aIdx, 0.0, 0.0 );
     vN2 = vec3( step( normal.x, 0.5 ), 0.0, 0.0 );
+  } else if ( uMode == ${LIGHT_MODE.flower} ) {
+    // 花：uItem／uItemB = (x, z, 長大 0–1、綻放後 0–1（−1 = 還沒）)；uParam.x = 半徑；uFloor.y = 地板。
+    int n = int( aIdx + 0.5 );
+    vec4 q = n < ${MAX_BEAM} ? uItem[ n ] : uItemB[ n - ${MAX_BEAM} ];
+    vP = position * ( uParam.x + 0.8 );
+    vI = vec4( q.z, q.w, q.x, 0.0 );
+    w = vec4( q.x + vP.x, uFloor.y, q.y + vP.y, 1.0 );
+    if ( q.z < 0.0 ) w.xyz = vec3( 0.0, - 1e4, 0.0 );
   } else if ( uMode == ${LIGHT_MODE.mark} ) {
     // 召喚的門：直立、只繞 y 軸面向鏡頭。uItem = 位置、不透明度；uItemB.x = 進度。
     vec4 q = uItem[ int( aIdx + 0.5 ) ];
@@ -484,8 +499,8 @@ void main() {
     float a = uParam.y * guard();
     float body = mix( 0.4 + 0.4 * edge + 0.14 * facet, 0.35 + 0.65 * max( edge, tip ), hot );
     o = fxRim( mix( cold, uThreat * ( 0.45 + 0.75 * max( edge, tip ) ), hot ), body * a, hot * a );
-  } else if ( uMode == ${LIGHT_MODE.forge} && uParam.w < 0.5 ) {
-    // 澆道：uFloor = 地板 (minX, minZ, maxX, maxZ)；uItem0 = (道寬, 道數, 沿哪個軸)；uItem1 = 偶數道、奇數道的 (狀態, 進度)；uParam.xy = 兩組的亮度。
+  } else if ( uMode == ${LIGHT_MODE.forge} && abs( uParam.w - 1.0 ) > 0.5 ) {
+    // 澆道、根列：uFloor = 地板 (minX, minZ, maxX, maxZ)；uItem0 = (道寬, 道數, 沿哪個軸)；uItem1 = 偶數道、奇數道的 (狀態, 進度)；uParam.xy = 兩組的亮度。
     bool ax = uItem[ 0 ].z < 0.5;
     float c = ax ? vW.x - uFloor.x : vW.z - uFloor.y;
     float s = ax ? vW.z - uFloor.y : vW.x - uFloor.x;
@@ -509,6 +524,21 @@ void main() {
       float ln = max( fr, teeth * 0.9 );
       float half_ = lw * 0.5;
       float dc = half_ - e;
+      if ( uParam.w > 1.5 ) {
+        // 根列：中線一道彎曲的地縫，旁枝往兩側裂；裂到邊就是竄出。
+        float mid = abs( u - lw * 0.5 - ( vnoise( vec2( s * 0.55, k * 3.1 ) ) - 0.5 ) * 1.1 );
+        float grow = st.x < 1.5 ? st.y : 1.0;
+        float trunk = 1.0 - smoothstep( 0.05 + 0.1 * grow, 0.09 + 0.12 * grow, mid );
+        float twig = 1.0 - smoothstep( 0.015, 0.05, abs( vnoise( vW.xz * 0.95 + 5.0 ) - 0.5 ) );
+        float w2 = 0.1 + grow * ( half_ - 0.1 );
+        float inr = 1.0 - smoothstep( w2 - 0.05, w2 + px, dc );
+        float tipr = inr * smoothstep( w2 - 0.32, w2 - 0.06, dc ) * step( st.x, 1.5 );
+        float fade = st.x < 1.5 ? 1.0 : 1.0 - 0.7 * st.y;
+        vec3 rc = uFill * ( 0.02 + 0.1 * twig * inr + 0.13 * trunk + 0.2 * tipr );
+        o = fxRim( mix( rc, uThreat * 0.65, ln ) * br, max( ln, max( trunk * 0.6, inr * ( 0.44 + 0.2 * twig + 0.2 * tipr ) ) ) * fade, max( 0.4 * inr, 0.3 * ln ) * fade );
+        gl_FragColor = o;
+        return;
+      }
       // 往下流的紋路（從高的一端往低的一端）。
       float n1 = vnoise( vec2( c * 1.1, s * 0.34 - uTime * 1.6 ) );
       float vein = 1.0 - smoothstep( 0.0, 0.13, abs( n1 - 0.5 ) );
@@ -585,6 +615,31 @@ void main() {
     vec3 col = mix( uFill * ( 0.7 + 0.6 * run ), uThreat, uParam.z ) * uParam.w;
     float core = max( line, max( mid * 0.55, 0.1 ) );
     o = fxRim( col, core * al, max( line * 0.3, 0.45 * uParam.z ) * al );
+  } else if ( uMode == ${LIGHT_MODE.flower} ) {
+    // 花：六片花瓣從花心往外長，長到外緣就是綻放；綻放後整圈亮一下、很快淡掉。
+    float R = uParam.x;
+    float r = length( vP.xy );
+    float a = atan( vP.y, vP.x );
+    float px = fwidth( r );
+    float hot = step( 0.0, vI.y );
+    float fade = hot > 0.5 ? 1.0 - vI.y : smoothstep( 0.0, 0.06, vI.x );
+    if ( r > R ) {
+      float dash = step( 0.4, fract( a / TAU * 16.0 ) );
+      float od = r - R;
+      o = fxRim( uSafe * 0.7, band( od, ${FLOWER_SAFE}, 0.14 ) * dash * fade, band( od, ${FLOWER_SAFE}, 0.32 ) * dash * 0.75 * fade );
+    } else {
+      float e = R - r;
+      float fr = 1.0 - smoothstep( 0.15, 0.15 + px, e );
+      float teeth = step( 0.15, e ) * step( e - 0.15, 0.42 * ( 1.0 - abs( fract( a / TAU * 24.0 ) - 0.5 ) * 2.0 ) );
+      float ln = max( fr, teeth * 0.9 );
+      float u = abs( fract( ( a + vI.z ) / TAU * 6.0 + 0.5 ) - 0.5 ) * 2.0;
+      float tip = R * ( 1.0 - 0.42 * pow( u, 1.6 ) ) * mix( 0.12 + 0.88 * vI.x, 1.0, hot );
+      float petal = 1.0 - smoothstep( tip - 0.03, tip + px, r );
+      float lip = petal * smoothstep( tip - 0.34, tip - 0.06, r );
+      float rib = petal * ( 1.0 - smoothstep( 0.03, 0.05 + px, u * r * 0.52 ) );
+      vec3 fc = uFill * ( 0.03 + 0.05 * petal * ( r / R ) + 0.17 * lip + 0.1 * rib + 0.12 * hot );
+      o = fxRim( mix( fc, uThreat * 0.8, ln ) * uParam.y, max( ln, petal * ( 0.4 + 0.3 * lip + 0.25 * rib ) + 0.06 ) * fade, max( 0.3 * petal, 0.3 * ln ) * fade );
+    }
   } else if ( uMode == ${LIGHT_MODE.mark} ) {
     // 召喚的門：六角的棺形門框，朝內的尖齒；門從中央往兩側打開，裡面是紅光與一道眼縫。
     vec2 p = vP.xy;
@@ -654,7 +709,7 @@ export function lightMaterial(mode: number): THREE.ShaderMaterial {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    polygonOffset: mode === LIGHT_MODE.floor || mode === LIGHT_MODE.forge || mode === LIGHT_MODE.spot || mode === LIGHT_MODE.wave,
+    polygonOffset: mode === LIGHT_MODE.floor || mode === LIGHT_MODE.forge || mode === LIGHT_MODE.spot || mode === LIGHT_MODE.wave || mode === LIGHT_MODE.flower,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
@@ -838,16 +893,17 @@ export class LightConstruct {
   /** 晶針與波牆：有用到的 Boss 才建立。 */
   readonly needles: LightMesh[];
   readonly waves: LightMesh | null;
-  /** 熔爐的地面（澆道、爆燃）與兩隻巨手。 */
+  /** 整片地面（熔爐的澆道與爆燃、花園的根列）、兩隻巨手、花區。 */
   readonly forge: LightMesh | null;
   readonly hands: LightMesh[];
+  readonly flowers: LightMesh | null;
   private spotCount = 0;
   private beamCount = 0;
   private markCount = 0;
 
   constructor(
     readonly looks: readonly RingLook[],
-    readonly extra: { readonly needles?: readonly NeedleLook[]; readonly waves?: boolean; readonly forge?: boolean } = {},
+    readonly extra: { readonly needles?: readonly NeedleLook[]; readonly waves?: boolean; readonly forge?: boolean; readonly grove?: boolean } = {},
   ) {
     this.root.name = 'boss:light';
     this.rings = looks.map((r, i) => {
@@ -864,13 +920,14 @@ export class LightConstruct {
       return m;
     });
     this.waves = extra.waves ? lightMesh('boss:light:waves', waveGeometry(), LIGHT_MODE.wave, 30) : null;
-    this.forge = extra.forge ? lightMesh('boss:light:forge', repeated(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), 1), LIGHT_MODE.forge, 28) : null;
+    this.forge = extra.forge || extra.grove ? lightMesh(extra.grove ? 'boss:rootLanes' : 'boss:light:forge', repeated(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), 1), LIGHT_MODE.forge, 28) : null;
     this.hands = extra.forge ? [0, 1].map((i) => lightMesh(`boss:light:hand-${i}`, handGeometry(), LIGHT_MODE.hand, 26)) : [];
+    this.flowers = extra.grove ? lightMesh('boss:light:flowers', repeated(new THREE.PlaneGeometry(2, 2), MAX_FLOWER), LIGHT_MODE.flower, 29) : null;
     this.root.add(...this.all());
   }
 
   private all(): LightMesh[] {
-    return [...this.rings, ...this.needles, ...(this.waves ? [this.waves] : []), ...(this.forge ? [this.forge] : []), ...this.hands, this.walls, this.floor, this.spikes, this.spots, this.beams, this.marks];
+    return [...this.rings, ...this.needles, ...(this.waves ? [this.waves] : []), ...(this.forge ? [this.forge] : []), ...(this.flowers ? [this.flowers] : []), ...this.hands, this.walls, this.floor, this.spikes, this.spots, this.beams, this.marks];
   }
 
   /** 每畫面開始：清掉落點圓與光束。core = 晶核位置（讓開用）。 */
@@ -989,6 +1046,44 @@ export class LightConstruct {
     V(m, 'uParam').set(brightEven, brightOdd, 0, FORGE_STYLE.pour);
   }
   private readonly laneView: LaneView = { mode: 'off', progress: 0 };
+
+  /** 根列：和澆道同一個畫法，列寬、軸、兩組列的狀態直接讀判定（生效 = 根還在地面上）。 */
+  roots(f: Readonly<RootLaneField>, brightEven: number, brightOdd: number): void {
+    const m = this.forge!;
+    const r = f.floor;
+    m.visible = f.busy && r !== null;
+    if (!m.visible) return;
+    const a = f.attack!;
+    this.forgeQuad(r!);
+    const it = L(m, 'uItem');
+    it[0]!.set(a.laneWidth, f.laneCount, f.axis, 0);
+    const w = f.warnParity;
+    const u = f.upParity;
+    const kw = f.warnProgress;
+    const ku = Math.max(0, f.upTime) / Math.max(0.05, a.linger);
+    it[1]!.set(u === 0 ? 2 : w === 0 ? 1 : 0, u === 0 ? ku : kw, u === 1 ? 2 : w === 1 ? 1 : 0, u === 1 ? ku : kw);
+    V(m, 'uFloor').set(r!.min[0], r!.min[1], r!.max[0], r!.max[1]);
+    V(m, 'uParam').set(brightEven, brightOdd, 0, FORGE_STYLE.root);
+  }
+
+  /** 花區：每朵花的位置、長大的比例、綻放後的時間直接讀判定；花瓣長到外緣 = 綻放。 */
+  blooms(f: Readonly<BloomField>, fadeTime: number, bright: number): void {
+    const m = this.flowers!;
+    const a = f.attack;
+    const n = a ? Math.min(MAX_FLOWER, f.blooms.length) : 0;
+    m.visible = n > 0;
+    if (!a || n === 0) return;
+    const p = L(m, 'uItem');
+    const q = L(m, 'uItemB');
+    for (let i = 0; i < MAX_FLOWER; i++) {
+      const v = i < MAX_BEAM ? p[i]! : q[i - MAX_BEAM]!;
+      const b = i < n ? f.blooms[i]! : null;
+      if (b) v.set(b.pos.x, b.pos.z, b.burst ? 1 : 1 - b.left / Math.max(0.05, a.grow), b.burst ? Math.min(1, b.age / fadeTime) : -1);
+      else v.set(0, 0, -1, -1);
+    }
+    V(m, 'uFloor').y = f.blooms[0]!.pos.y + 0.035;
+    V(m, 'uParam').set(a.radius, bright, 0, 0);
+  }
 
   /** 爆燃：shade = 每根柱子的兩個輪廓點（相對爐心；見 blazeShade）。flash = 放出瞬間的亮度。 */
   blaze(f: Readonly<BurstField>, floor: Readonly<ArcFloor>, shade: readonly THREE.Vector4[], bright: number, flash: number): void {

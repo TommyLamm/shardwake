@@ -8,8 +8,37 @@ export const BOSS_RECIPES: readonly VfxRecipe[] = [
   {
     ...BASE, id: 'boss.sprout.shed', name: '萌芽主機・苞片剝落', radius: 2.4,
     phases: { burst: { layers: [
-      { shard: 'stone', count: 9, sizeM: [0.12, 0.36], reach: [0.4, 1.1], area: [0.2, 0.75], pitch: [20, 65], life: 1.2 },
-      { flipbook: 'smoke', matter: 'dust', count: 6, size: [0.15, 0.4], area: [0.2, 0.7], height: [0, 0.15], rise: 0.35, out: 0.35, rush: 0.25, life: 1.2, alpha: 0.18 },
+      { shard: 'stone', count: 6, sizeM: [0.1, 0.26], reach: [0.4, 1.1], area: [0.7, 0.95], pitch: [5, 45], life: 1.2 },
+      { flipbook: 'smoke', matter: 'pollen', count: 8, size: [0.15, 0.4], area: [0.4, 0.9], height: [0, 0.3], rise: 0.25, out: 0.35, rush: 0.25, life: 1.4, alpha: 0.2 },
+    ] } },
+  },
+  {
+    // 花苞頂開地面：石板的碎塊與土，光很少。
+    ...BASE, id: 'boss.sprout.rise', name: '萌芽主機・破土', radius: 9,
+    phases: { burst: { layers: [
+      { ground: 'crack', r: 0.7, glow: 0.7, life: 2.2, role: 'corrosive' },
+      { shard: 'stone', count: 20, sizeM: [0.14, 0.6], reach: [0.3, 1], area: [0.05, 0.3], pitch: [30, 75], life: 1.7 },
+      { flipbook: 'smoke', matter: 'dust', count: 12, size: [0.16, 0.42], area: [0.1, 0.4], height: [0, 0.1], rise: 0.2, out: 0.5, rush: 0.45, life: 1.8, alpha: 0.32 },
+      { ground: 'dust', r: [0.2, 1], grow: 0.8, alpha: 0.45, life: 1.8 },
+    ] } },
+  },
+  {
+    // 果實裂開：預警時花粉往果實收攏，裂開的瞬間撒出來。
+    ...BASE, id: 'boss.sprout.pod', name: '萌芽主機・果實裂開', radius: 1.6, warn: 1.2,
+    phases: {
+      omen: { layers: [{ flipbook: 'smoke', matter: 'pollen', count: 4, size: [0.2, 0.45], area: [0.2, 0.6], rise: 0.2, life: 1.1, alpha: 0.16 }] },
+      burst: { layers: [
+        { shard: 'stone', count: 9, sizeM: [0.12, 0.34], reach: [0.7, 1.9], area: [0.1, 0.4], pitch: [-10, 50], life: 1 },
+        { flipbook: 'smoke', matter: 'pollen', count: 9, size: [0.4, 0.9], area: [0, 0.5], out: 0.7, rush: 0.3, life: 1, alpha: 0.32 },
+      ] },
+    },
+  },
+  {
+    // 花謝：花心最後一口花粉往上散；種子由 SproutBody 畫。
+    ...BASE, owner: 'neutral', element: 'aegis', id: 'boss.sprout.seeds', name: '萌芽主機・種子散開', radius: 5,
+    phases: { burst: { layers: [
+      { ring: 'line', r: [0.2, 1], grow: 0.9, width: 0.16, glow: 0.8, facing: 'air', life: 1.1 },
+      { flipbook: 'smoke', matter: 'pollen', count: 12, size: [0.2, 0.5], area: [0.1, 0.5], height: [0, 0.3], rise: 0.6, out: 0.5, rush: 0.8, life: 2.2, alpha: 0.24 },
     ] } },
   },
   {

@@ -28,7 +28,7 @@ import type { DropSource } from '@/loot/LootTables';
 import { difficultyTier } from '@/ai/difficulty';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
-import { HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
+import { BOLT_CORE, BOLT_STYLE, HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
 import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
 import { roleHex } from '@/fx/language/VisualLanguage';
 import { QueryMask } from '@/physics/groups';
@@ -268,11 +268,11 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     return this.byId.get(id) ?? null;
   }
 
-  /** Boss 的散射（weaponId = `${Boss id}:${攻擊 id}`）：黑芯紅緣的尖刺，四個 Boss 相同；radius = 判定半徑（m）。 */
-  registerDart(weaponId: string, radius: number): void {
-    this.darts.set(weaponId, radius);
+  /** Boss 的散射（weaponId = `${Boss id}:${攻擊 id}`）：四個 Boss 都是黑芯紅緣，最寬處 = 判定的直徑；pollen = 圓的花粉球（殘影短），否則是尖刺。radius = 判定半徑（m）。 */
+  registerDart(weaponId: string, radius: number, pollen = false): void {
+    this.darts.set(weaponId, { radius: radius / BOLT_CORE, trail: pollen ? 0.7 : 2.6, style: pollen ? BOLT_STYLE.pollen : BOLT_STYLE.dart });
   }
-  private readonly darts = new Map<string, number>();
+  private readonly darts = new Map<string, { readonly radius: number; readonly trail: number; readonly style: number }>();
 
   private registerBoltStyle(def: EnemyDef): void {
     for (const a of def.attacks) {
@@ -731,7 +731,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   private readonly addBolt = (b: HostileBolt): void => {
     const dart = this.darts.get(b.weaponId);
     if (dart !== undefined) {
-      this.options.visuals!.bolts.add(b, this.renderAlpha, dart / 0.62, 2.6 * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, true);
+      this.options.visuals!.bolts.add(b, this.renderAlpha, dart.radius, dart.trail * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, dart.style);
       return;
     }
     const s = this.boltStyle.get(b.weaponId);
