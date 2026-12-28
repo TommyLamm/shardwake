@@ -192,6 +192,8 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
     collectRadius: { label: '收下距離', min: 0.1, max: 3, step: 0.05 },
     pickupDelay: { label: '可吸附延遲', min: 0, max: 3, step: 0.05 },
     orbHeal: { label: '修復球回復', min: 0, max: 200, step: 1 },
+    revealDelay: { label: '擊殺後幾秒顯示', min: 0, max: 1, step: 0.01, description: '只有外觀' },
+    revealTime: { label: '長出時間 s', min: 0.01, max: 1, step: 0.01 },
     weaponPickupDelay: { label: '武器可拾取延遲', min: 0, max: 3, step: 0.05 },
   });
   const beam = LOOT_BEAM_CONFIG;

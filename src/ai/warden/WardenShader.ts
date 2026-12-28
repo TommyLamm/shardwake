@@ -5,6 +5,8 @@
 // 受光部分沿用 world/SurfaceShader.ts（物件投影、霧量上限、世界效果的遮罩），這裡只在它後面再接一段：
 //   外甲與機體的底色、頂點遮蔽、深色描邊；眼縫（由中央往外張開）、縫隙（蓄力往武器集中）、弱點（1 Hz 呼吸）、爐火；
 //   精英面具的金色裂紋、低血量燒焦的布、從石板升起時的石化；細節切換與消失用抖動丟像素。
+// 元素與死亡（M7-17）：狀態貼圖最後兩格是「燃燒、腐蝕、寒氣與凍結、電擊」與「命中點、冰殼厚度或死法」。沒有狀態時整段跳過；
+//   燒黑與紅熱、蝕孔與往下流的酸液、霜、表面跳電、冰殼（同一份網格往外推，不多一個 draw call）；死法：燒成灰、負片、融化、冰塊。
 // 全部是同一支程式（所有敵人、變體、碎片），陰影另有一支。眼縫、弱點的顏色每次換色盲模式時從 VisualLanguage 更新。
 import * as THREE from 'three';
 import { ROLE_PALETTE, roleHex } from '@/fx/language/VisualLanguage';
@@ -54,6 +56,11 @@ export function setWardenTone(profileId: string): void {
   tone = WARDEN_TONES[profileId.split(':')[0]!] ?? PLAIN;
 }
 
+/** 死法（寫進狀態貼圖；一般、弱點、近戰的外觀不變，只有骨頭的動作不同）。 */
+export const DEATH_LOOK = { none: 0, thermal: 1, arc: 2, corrosive: 3, cryo: 4 } as const;
+/** 冰殼往外推多少（m）。 */
+export const ICE_SHELL = 0.06;
+
 export const WARDEN_UNIFORMS = {
   uRows: { value: null as THREE.DataTexture | null },
   /** 時間、閃爍開關、布的風、細部雜訊開關（低畫質 = 0）。 */
@@ -61,6 +68,8 @@ export const WARDEN_UNIFORMS = {
   uWEye: { value: new THREE.Color() },
   uWWeak: { value: new THREE.Color() },
   uWEmber: { value: new THREE.Color() },
+  /** 元素的發光（熱能、電弧、腐蝕、冷凍）。 */
+  uWFx: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] },
   /** 縫隙平常亮度、眼縫平常張開、眼縫平常亮度、遮蔽最暗。 */
   uWLook: { value: new THREE.Vector4() },
   /** 描邊、上緣亮邊、外甲明度、機體明度。 */
@@ -85,6 +94,10 @@ export function updateWardenUniforms(time: number, glowScale: number, eyeMin: nu
   const weak = roleHex('weak');
   u.uWEye.value.setHex(eye).multiplyScalar(calibratedGlow(eye, eyeMin) * glowScale);
   u.uWWeak.value.setHex(weak).multiplyScalar(calibratedGlow(weak, weakMin) * glowScale);
+  (['thermal', 'arc', 'corrosive', 'cryo'] as const).forEach((r, i) => {
+    const hex = roleHex(r);
+    u.uWFx.value[i]!.setHex(hex).multiplyScalar(calibratedGlow(hex, 1) * glowScale);
+  });
   u.uWEmber.value.setHex(EMBER).multiplyScalar(calibratedGlow(EMBER, 1.2) * 0.8 * glowScale);
 }
 
@@ -157,6 +170,14 @@ export class WardenRows {
   cloth(r: number, x: number, y: number, z: number, stiff: number): void {
     this.put(r, 3, x, y, z, stiff);
   }
+  /** 燃燒 0–1、腐蝕 0–1、寒氣 0–1（凍結 = 1 + 裂紋 0–1）、電擊 0–1（甲片鬆動時 + 2）。 */
+  status(r: number, burn: number, corrode: number, cold: number, shock: number): void {
+    this.put(r, 4, burn, corrode, cold, shock);
+  }
+  /** 活著：元素命中點（本地座標）、冰殼厚度 0–0.99。死亡：地面高度、身高、亂數、死法（DEATH_LOOK）+ 進度 0–0.99。 */
+  mark(r: number, x: number, y: number, z: number, w: number): void {
+    this.put(r, 5, x, y, z, w);
+  }
   private put(r: number, k: number, x: number, y: number, z: number, w: number): void {
     const o = (r * ROW_TEXELS + STATE_AT + k) * 4;
     const d = this.data;
@@ -181,10 +202,12 @@ export class WardenRows {
 const VERTEX_COMMON = /* glsl */ `
 attribute vec4 aPart;
 attribute vec4 aMask;
+attribute vec4 aOut;
 attribute vec2 aRow;
 uniform highp sampler2D uRows;
 uniform vec4 uWTime;
 vec4 wTexel( int c ) { return texelFetch( uRows, ivec2( c, int( aRow.x + 0.5 ) ), 0 ); }
+float wHash( vec3 p ) { return fract( sin( dot( floor( p * 40.0 + 0.5 ), vec3( 12.99, 78.23, 37.72 ) ) ) * 4375.85 ); }
 vec3 wTurn( vec4 q, vec3 v ) { return v + 2.0 * cross( q.xyz, cross( q.xyz, v ) + q.w * v ); }
 `;
 
@@ -200,7 +223,28 @@ const VERTEX_MOVE = /* glsl */ `
   bool wHide = wK > ${CROWN_KEY - 0.5} ? abs( wK - ${CROWN_KEY}.0 - wS2.z ) > 0.5 : wK > 0.5 && mod( floor( wS2.x / exp2( wK - 1.0 ) + 0.001 ), 2.0 ) > 0.5;
   if ( wHide ) transformed = vec3( 0.0 );
   if ( abs( aPart.y - ${WARDEN_MAT.plate}.0 ) < 0.5 ) transformed += normal * wS1.w * ( 0.5 + 0.5 * sin( uWTime.x * 90.0 + wK * 2.4 ) );
+  vec4 wS4 = wTexel( ${STATE_AT + 4} );
+  vec4 wS5 = wTexel( ${STATE_AT + 5} );
+  // 快要破的裝甲：甲片鬆開翹起，各晃各的。
+  if ( wS4.w > 1.5 && abs( aPart.y - ${WARDEN_MAT.plate}.0 ) < 0.5 ) transformed += normal * ( 0.03 + 0.018 * sin( uWTime.x * ( 9.0 + mod( wK, 5.0 ) ) + wK * 2.1 ) );
+  // 冰殼：整個外形往外推，厚薄不一（低面數的冰）。
+  if ( wS4.z > 1.0 ) transformed += aOut.xyz * ( ${ICE_SHELL.toFixed(3)} * ( 0.55 + 0.9 * wHash( position ) ) * min( 1.0, wS5.w < 1.0 ? wS5.w * 1.02 : 1.0 ) );
   transformed = wTurn( wQ, transformed * wT.w ) + wT.xyz;
+  if ( wS5.w >= 1.0 ) {
+    float wMode = floor( wS5.w );
+    float wP = wS5.w - wMode;
+    if ( wMode > 2.5 && wMode < 3.5 && abs( aPart.y - ${WARDEN_MAT.mask}.0 ) > 0.5 ) {
+      // 融化：由上往下垂落、攤平。
+      float wM = clamp( wP * 2.2 - 0.35 * wHash( vec3( transformed.xz * 0.12, 1.0 ) ), 0.0, 1.0 );
+      wM *= wM;
+      transformed.y = wS5.x + 0.02 + ( transformed.y - wS5.x ) * ( 1.0 - 0.97 * wM );
+      transformed.xz *= 1.0 + 0.55 * wM;
+    } else if ( wMode > 1.5 && wMode < 2.5 ) {
+      // 電弧：一層一層橫向錯開。
+      float wSl = floor( transformed.y * 9.0 );
+      transformed.x += ( wHash( vec3( wSl, floor( uWTime.x * 24.0 * uWTime.y ), 3.0 ) / 40.0 ) - 0.5 ) * 0.5 * wP;
+    }
+  }
   if ( abs( aPart.y - ${WARDEN_MAT.cloth}.0 ) < 0.5 && ! wHide ) {
     vec4 wS3 = wTexel( ${STATE_AT + 3} );
     float wW = aMask.x * uWTime.z;
@@ -221,6 +265,9 @@ varying vec4 vWB;
 flat varying vec4 vWC;
 flat varying vec4 vWD;
 flat varying vec4 vWE;
+flat varying vec4 vWS;
+flat varying vec4 vWH;
+varying vec3 vWL;
 `;
 
 const VERTEX_LOOK = /* glsl */ `
@@ -236,6 +283,8 @@ vWC = vec4( aMask.zw, aPart.y, aRow.y );
 vWD = wTexel( ${STATE_AT + 1} );
 vWE = wTexel( ${STATE_AT + 2} );
 vWTone = wTexel( ${STATE_AT} );
+vWS = wTexel( ${STATE_AT + 4} );
+vWH = wTexel( ${STATE_AT + 5} );
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -245,6 +294,10 @@ flat varying vec4 vWC;
 flat varying vec4 vWD;
 flat varying vec4 vWE;
 flat varying vec4 vWTone;
+flat varying vec4 vWS;
+flat varying vec4 vWH;
+varying vec3 vWL;
+uniform vec3 uWFx[ 4 ];
 uniform vec4 uWTime;
 uniform vec3 uWEye;
 uniform vec3 uWWeak;
@@ -258,7 +311,90 @@ float wBayer( vec2 p ) {
   return ( float( v ) + 0.5 ) / 16.0;
 }
 vec3 wGlow = vec3( 0.0 );
+vec3 wFxGlow = vec3( 0.0 );
+float wIce = 0.0;
 float wCrack = 0.0;
+`;
+
+/** 元素狀態與死法（只在有狀態時執行）。wD = 離命中點多遠：從命中的地方往外蔓延。 */
+const FRAGMENT_STATUS = /* glsl */ `
+  float wMode = vWH.w >= 1.0 ? floor( vWH.w ) : 0.0;
+  float wP = vWH.w - wMode;
+  float wN1 = swNoise( vWL * 5.0 + 3.0 );
+  float wN2 = swNoise( vWL * 13.0 + 11.0 );
+  float wD = wMode > 0.5 ? 0.0 : length( vWL - vWH.xyz );
+  if ( vWS.x > 0.0 ) {
+    // 熱能：燒黑，黑色的表面裡有紅熱的裂紋。
+    float wR = 0.2 + vWS.x * 1.7;
+    float wK = smoothstep( wR, wR * 0.35, wD + ( wN1 - 0.5 ) * 0.6 ) * min( 1.0, vWS.x * 4.0 );
+    wCol *= 1.0 - 0.8 * wK;
+    wFxGlow += uWFx[ 0 ] * wK * ( 0.008 + 0.75 * ( 1.0 - smoothstep( 0.0, 0.05, abs( wN2 - 0.5 ) ) ) * smoothstep( 0.4, 0.6, wN1 ) * ( 0.75 + 0.25 * sin( uWTime.x * 7.0 + vWL.y * 6.0 ) ) );
+  }
+  if ( vWS.y > 0.0 ) {
+    // 腐蝕：蝕孔越來越大、孔緣發亮，酸液順著表面往下流。
+    float wR = 0.2 + vWS.y * 1.7;
+    float wK = smoothstep( wR, wR * 0.35, wD + ( wN1 - 0.5 ) * 0.6 ) * min( 1.0, vWS.y * 4.0 );
+    float wO = 0.7 - 0.14 * vWS.y;
+    float wV = swNoise( vWL * 8.0 + 29.0 );
+    float wHole = smoothstep( wO, wO + 0.05, wV ) * wK;
+    float wEdge = smoothstep( wO - 0.05, wO, wV ) * ( 1.0 - smoothstep( wO, wO + 0.035, wV ) ) * wK;
+    float wRun = smoothstep( 0.6, 0.7, swNoise( vec3( vWL.x * 11.0, vWL.y * 1.7 + uWTime.x * 0.7, vWL.z * 11.0 ) ) ) * wK;
+    wCol = mix( wCol * mix( vec3( 1.0 ), vec3( 0.62, 0.7, 0.3 ), wK ), vec3( 0.014, 0.018, 0.006 ), max( wHole, wRun * 0.75 ) );
+    wFxGlow += uWFx[ 2 ] * ( wEdge * 0.6 + wRun * 0.22 * wN2 );
+  }
+  if ( vWS.z > 0.0 ) {
+    float wUp = inverseTransformDirection( normalize( vNormal ), viewMatrix ).y;
+    if ( vWS.z <= 1.0 ) {
+      // 寒氣：霜從命中處往外爬，朝上的面（肩頭）先白。
+      float wCov = smoothstep( 0.0, 0.16, vWS.z * 1.5 - wD * 0.55 - wN1 * 0.45 + wUp * 0.3 - 0.08 ) * min( 1.0, vWS.z * 5.0 );
+      wCol = mix( wCol, vec3( 0.62, 0.76, 0.86 ) * ( 0.75 + 0.5 * wN2 ), wCov * 0.9 );
+    } else {
+      // 冰殼：深藍的芯、淺色的稜面；裂紋隨剩餘時間變多。
+      wIce = wMat == ${WARDEN_MAT.weak} ? 0.0 : wMode > 0.5 ? 1.0 : smoothstep( 0.0, 0.6, vWH.w );
+      float wC = vWS.z - 1.0;
+      float wL1 = 1.0 - smoothstep( 0.0, 0.03 + 0.03 * wC, abs( swNoise( vWL * 3.4 + 51.0 ) - 0.5 ) );
+      float wL2 = 1.0 - smoothstep( 0.0, 0.05, abs( swNoise( vWL * 7.7 + 71.0 ) - 0.5 ) );
+      float wCr = max( wL1 * smoothstep( 0.05, 0.3, wC ), wL2 * smoothstep( 0.45, 0.95, wC ) );
+      vec3 wI = mix( vec3( 0.1, 0.27, 0.42 ), vec3( 0.55, 0.78, 0.9 ), clamp( 0.18 + 0.5 * wN1 + 0.35 * wUp, 0.0, 1.0 ) );
+      wCol = mix( wCol, mix( wI, vec3( 0.93, 0.97, 1.0 ), wCr ), wIce * 0.94 );
+      wFxGlow += uWFx[ 3 ] * wCr * 0.1 * wIce;
+    }
+  }
+  float wSh = vWS.w > 1.5 ? vWS.w - 2.0 : vWS.w;
+  if ( wSh > 0.0 ) {
+    // 電弧：折線在表面跳（每秒 14 次；減少閃光時固定），越來越密。
+    float wJ = floor( uWTime.x * 14.0 * uWTime.y );
+    float wLn = 1.0 - smoothstep( 0.0, 0.055, abs( swNoise( vWL * 6.0 + wJ * 3.7 ) - 0.5 ) );
+    float wG = smoothstep( 0.62 - 0.3 * wSh, 0.72 - 0.3 * wSh, swNoise( vWL * 2.6 + wJ * 5.3 ) );
+    wFxGlow += uWFx[ 1 ] * wLn * wG * ( uWTime.y < 1.0 ? 0.5 : 1.1 );
+  }
+  if ( wMode > 0.5 ) {
+    float wY = ( vWL.y - vWH.x ) / max( vWH.y, 0.1 );
+    if ( wMode < 1.5 ) {
+      // 燒成灰：由下往上變成灰，灰燼保持輪廓，之後從上面崩落。
+      float wF = wP * 5.2 - 0.15 + ( wN1 - 0.5 ) * 0.3;
+      float wA = smoothstep( wF + 0.02, wF - 0.05, wY );
+      wCol = mix( wCol, vec3( 0.06, 0.055, 0.05 ) * ( 0.5 + wN2 ), wA );
+      wFxGlow += uWFx[ 0 ] * ( smoothstep( 0.12, 0.0, abs( wY - wF ) ) + wA * 0.35 * smoothstep( 0.66, 0.75, wN2 ) * ( 1.0 - wP ) );
+      if ( wP > 0.34 && wN1 * 0.55 + wN2 * 0.15 + ( 1.0 - wY ) * 0.3 < ( wP - 0.34 ) * 1.75 ) discard;
+      if ( wMat == ${WARDEN_MAT.eye} || wMat == ${WARDEN_MAT.seam} ) wCol *= 1.0 - wA;
+    } else if ( wMode < 2.5 ) {
+      // 負片：亮處變黑、暗處發亮，閃一下就變成黑色剪影，一層層散掉。減少閃光時直接是剪影。
+      float wNeg = wP < 0.09 && uWTime.y >= 1.0 ? 1.0 : 0.0;
+      float wLum = clamp( dot( wCol, vec3( 0.2126, 0.7152, 0.0722 ) ) * 3.0, 0.0, 1.0 );
+      wFxGlow += uWFx[ 1 ] * wNeg * ( 1.0 - wLum ) * 0.9;
+      wCol = vec3( 0.012, 0.01, 0.018 );
+      float wJ = floor( uWTime.x * 14.0 * uWTime.y );
+      wFxGlow += uWFx[ 1 ] * ( 1.0 - wNeg ) * ( 1.0 - smoothstep( 0.0, 0.06, abs( swNoise( vWL * 6.0 + wJ * 3.7 ) - 0.5 ) ) ) * ( 1.0 - wP );
+      if ( wP > 0.09 && fract( vWL.y * 9.0 ) * 0.5 + wN1 * 0.6 < ( wP - 0.09 ) * 2.6 ) discard;
+    } else if ( wMode < 3.5 && wMat != ${WARDEN_MAT.mask} ) {
+      // 融化：深色的黏液、發亮的邊。
+      float wV = swNoise( vec3( vWL.x * 8.0, vWL.y * 2.0 + uWTime.x, vWL.z * 8.0 ) );
+      float wK = clamp( wP * 6.0, 0.0, 1.0 );
+      wCol = mix( wCol, vec3( 0.03, 0.04, 0.008 ), wK * 0.9 );
+      wFxGlow += uWFx[ 2 ] * wK * ( 1.0 - smoothstep( 0.0, 0.1, abs( wV - 0.55 ) ) ) * 0.6 * ( 1.0 - wP );
+    }
+  }
 `;
 
 /** 顏色：接在表面著色器算好的圖樣之後（圖樣是接近白的明暗，乘上自己的底色）。 */
@@ -295,11 +431,13 @@ int wMat = int( vWC.z + 0.5 );
   wCol *= wAo;
   // 從石板升起：還是一塊石頭。
   wCol = mix( wCol, vec3( 0.13, 0.125, 0.115 ) * ( 0.6 + 0.8 * wGrain ) * wAo, vWE.w );
+  if ( vWS.x + vWS.y + vWS.z + vWS.w > 0.002 || vWH.w >= 1.0 ) { ${FRAGMENT_STATUS} }
   diffuseColor.rgb = mix( wCol, vWTone.rgb, vWTone.a );
 }
 `;
 
 const FRAGMENT_FINISH = /* glsl */ `
+roughnessFactor = mix( roughnessFactor, 0.16, wIce );
 roughnessFactor = clamp( mix( roughnessFactor * vWA.a * 1.15, 0.9, vWE.w ), 0.08, 1.0 );
 metalnessFactor = metalnessFactor * vWC.x * ( 1.0 - vWE.w );
 if ( wMat == ${WARDEN_MAT.mask} ) metalnessFactor = max( metalnessFactor, wCrack * 0.8 );
@@ -321,7 +459,7 @@ const FRAGMENT_GLOW = /* glsl */ `
     float wFront = 1.0 - wW;
     float wBand = exp( - pow( abs( vWB.x - wFront ) * 5.0, 2.0 ) ) * smoothstep( 0.0, 0.08, wW );
     float wNear = ( 1.0 - smoothstep( 0.12, 0.45, vWB.x ) ) * wW;
-    wGlow = uWEye * ( uWLook.x * mix( 0.55, 1.0, vWD.y ) * ( 1.0 - 0.75 * wW ) + max( wBand, wNear ) ) * mix( 1.0, vWD.x, 0.5 ) * wFl;
+    wGlow = uWEye * ( uWLook.x * mix( 0.55, 1.0, vWD.y ) * ( 1.0 - 0.75 * wW ) + max( wBand, wNear ) ) * ( vWD.x < 0.001 ? 0.1 : mix( 1.0, vWD.x, 0.5 ) ) * wFl;
   } else if ( wMat == ${WARDEN_MAT.ember} ) {
     float wE = swNoise( vSwPos * 14.0 + vec3( 0.0, - uWTime.x * 0.9, 0.0 ) );
     wGlow = uWEmber * ( 0.35 + 0.75 * wE ) * ( 1.0 + wW ) * min( 1.0, vWD.x );
@@ -334,7 +472,9 @@ const FRAGMENT_GLOW = /* glsl */ `
   }
   wGlow *= wOn;
   if ( wMat >= ${WARDEN_MAT.eye} ) wGlow *= step( 0.001, vWD.x );
-  totalEmissiveRadiance += wGlow;
+  // 冰殼裡的眼縫變暗；弱點照常亮（凍結時打弱點有加成）。
+  if ( wMat != ${WARDEN_MAT.weak} ) wGlow *= 1.0 - 0.8 * wIce;
+  totalEmissiveRadiance += wGlow + wFxGlow;
 }
 `;
 
@@ -349,6 +489,8 @@ const FRAGMENT_EDGE = /* glsl */ `
   wLit *= mix( 0.45, 1.0, vWB.y ) * ( 1.0 - uWEdge.x * wE * ( 1.0 - 0.6 * wUp ) );
   wLit += diffuseColor.rgb * uWEdge.y * wE * wUp;
   if ( wMat == ${WARDEN_MAT.crystal} ) wLit += vWA.rgb * vWA.rgb * 0.35 * smoothstep( 0.8, 0.1, wNv ) * ( 1.0 - vWE.w );
+  // 冰殼：側面透出冷光，邊緣是亮的。
+  wLit += wIce * ( vec3( 0.05, 0.13, 0.2 ) + vec3( 0.32, 0.46, 0.55 ) * wE );
   // 黃銅與冰的反光不越過 Bloom 閾值的 70%（0.8 × 0.7），只有發光的部分會泛光。
   wLit *= min( 1.0, 0.55 / max( dot( wLit, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-4 ) );
   outgoingLight = wLit + totalEmissiveRadiance;
@@ -365,7 +507,7 @@ export function patchWardenShader(vertex: string, fragment: string): { vertex: s
   let v = vertex;
   v = put(v, 'void main() {', `${VERTEX_COMMON}${VERTEX_PARS}flat varying vec4 vWTone;\nvoid main() {`, 'vertex');
   v = put(v, '#include <defaultnormal_vertex>', `${VERTEX_LOOK}\n#include <defaultnormal_vertex>`, 'vertex');
-  v = put(v, '#include <project_vertex>', `${VERTEX_MOVE}\n#include <project_vertex>`, 'vertex');
+  v = put(v, '#include <project_vertex>', `${VERTEX_MOVE}\nvWL = transformed;\n#include <project_vertex>`, 'vertex');
   let f = fragment;
   f = put(f, 'void main() {', `${FRAGMENT_PARS}\nvoid main() {`, 'fragment');
   f = put(f, '#include <color_fragment>', `#include <color_fragment>\n${FRAGMENT_COLOR}`, 'fragment');
@@ -391,7 +533,7 @@ export function applyWardenShader(m: THREE.MeshStandardMaterial): void {
     shader.vertexShader = out.vertex;
     shader.fragmentShader = out.fragment;
   };
-  m.customProgramCacheKey = () => `${key.call(m)}|warden:v1`;
+  m.customProgramCacheKey = () => `${key.call(m)}|warden:v2`;
   m.needsUpdate = true;
 }
 
@@ -403,6 +545,6 @@ export function wardenDepthMaterial(): THREE.MeshDepthMaterial {
     Object.assign(shader.uniforms, WARDEN_UNIFORMS);
     shader.vertexShader = put(put(shader.vertexShader, 'void main() {', `${VERTEX_COMMON}\nvoid main() {`, 'depth'), '#include <project_vertex>', `${VERTEX_MOVE}\n#include <project_vertex>`, 'depth');
   };
-  m.customProgramCacheKey = () => 'warden-depth:v1';
+  m.customProgramCacheKey = () => 'warden-depth:v2';
   return m;
 }

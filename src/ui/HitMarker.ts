@@ -1,4 +1,5 @@
-// 命中標記（M1-12；M1-14 組合進 HUD）：畫面中心的 X。一般命中白色、爆頭黃色較大、擊殺紅色並短暫放大與輕微震動。
+// 命中標記（M1-12；M1-14 組合進 HUD）：畫面中心的標記。形狀先於顏色（M7-17）：一般 = 象牙白的四條斜線、
+// 弱點 = 琥珀色的菱形、擊殺 = 四條斜線加一圈往外擴的晶紋環（短暫放大與輕微震動）。
 // 由 `combat:hit`（每步彙總一次）觸發；新命中的優先度不低於目前顯示中的才會取代（擊殺不會被同時的一般命中蓋掉）。
 // DOM（CSS 變數），值改變時才寫入，不佔 draw call。設定「命中標記」可關閉。
 import type { EventBus } from '@/core/EventBus';
@@ -16,6 +17,26 @@ export interface HitMarkerOptions {
 
 const RANK: Record<MarkerKind, number> = { immune: 0, hit: 1, crit: 2, kill: 3 };
 
+/** 擊殺的晶紋環：八邊形刻環加四道短線（64 × 64 的座標）。 */
+const KILL_RING = 'M22 3h20M51 9l8 13M61 42l-10 13M42 61H22M13 55L3 42M3 22L13 9M32 1v7M63 32h-7M32 63v-7M1 32h7';
+const KILL_RING_PX = 160;
+
+/** 畫好擊殺環。只在建立與換色時畫；播放時只縮放圖層（用 SVG 的話每一格都要重新光柵化，第一次擊殺會多一個約 80 ms 的長幀）。 */
+function drawKillRing(canvas: HTMLCanvasElement, color: string): void {
+  canvas.width = canvas.height = KILL_RING_PX;
+  // 用軟體畫，不讓瀏覽器為這一次描邊編譯 GPU 管線。
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  ctx.scale(KILL_RING_PX / 64, KILL_RING_PX / 64);
+  const path = new Path2D(KILL_RING);
+  ctx.strokeStyle = 'rgb(0 0 0 / 70%)';
+  ctx.lineWidth = 5;
+  ctx.stroke(path);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.4;
+  ctx.stroke(path);
+}
+
 export class HitMarker implements GameSystem {
   readonly name = 'hitMarker';
   readonly order = SystemOrder.ui;
@@ -25,9 +46,11 @@ export class HitMarker implements GameSystem {
   age = Infinity;
   /** 累計觸發次數（除錯、測試）。 */
   readonly counts = { hit: 0, crit: 0, kill: 0, immune: 0 };
-  private readonly style: HitMarkerStyle = { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0 };
+  private readonly style: HitMarkerStyle = { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0, ring: 0 };
+  private readonly ring: HTMLCanvasElement;
+  private ringColor = '';
   private readonly off: (() => void)[];
-  private written = { o: -1, size: -1, color: '', sx: 0, sy: 0, th: -1, gap: -1 };
+  private written = { o: -1, size: -1, color: '', sx: 0, sy: 0, th: -1, gap: -1, kind: '', ring: -1 };
 
   constructor(private readonly options: HitMarkerOptions) {
     this.config = options.config ?? FEEDBACK_CONFIG.hitMarker;
@@ -39,6 +62,10 @@ export class HitMarker implements GameSystem {
       i.className = cls;
       root.appendChild(i);
     }
+    this.ring = document.createElement('canvas');
+    drawKillRing(this.ring, (this.ringColor = this.config.colorKill));
+    root.appendChild(this.ring);
+    root.dataset.kind = this.written.kind = 'hit';
     options.container.appendChild(root);
     this.root = root;
     this.off = [
@@ -75,6 +102,14 @@ export class HitMarker implements GameSystem {
       w.o = o;
     }
     if (!st.visible) return;
+    if (this.kind !== w.kind) {
+      this.root.dataset.kind = w.kind = this.kind;
+    }
+    if (st.ring > 0 && this.ringColor !== this.config.colorKill) drawKillRing(this.ring, (this.ringColor = this.config.colorKill));
+    if (st.ring > 0 && Math.abs(st.ring - w.ring) > 0.05) {
+      this.ring.style.transform = `translate(-50%, -50%) scale(${(st.ring / 32).toFixed(3)})`;
+      w.ring = st.ring;
+    }
     if (Math.abs(st.size - w.size) > 0.05) {
       s.setProperty('--sw-hm-len', `${st.size.toFixed(2)}px`);
       w.size = st.size;

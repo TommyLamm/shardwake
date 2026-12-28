@@ -7,7 +7,6 @@
 // 這個檔案匯入許多遊戲模組，只給測試、展示台與文件用；遊戲程式引用 VisualLanguage.ts，不要匯入這裡（會循環相依）。
 import type { AttackDef, AttackKind, EnemyDef } from '@/ai/EnemyDef';
 import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
-import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
 import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
@@ -20,7 +19,10 @@ import { TERMINAL_COLORS } from '@/encounters/Terminals';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
+import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { KILL_RECIPES } from '@/fx/recipes/kills';
+import { LAYER_RECIPES } from '@/fx/recipes/layers';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
@@ -194,7 +196,7 @@ export function fxBindings(): FxBinding[] {
   out.push(
     { id: 'weak.enemy', group: 'weak', name: '敵人弱點', current: roleHex('weak'), owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-14' },
     { id: 'weak.bossCore', group: 'weak', name: 'Boss 晶核', current: roleHex('weak'), owner: 'neutral', role: 'weak', priority: 'P1', response: null, plan: 'M7-15' },
-    { id: 'weak.ward', group: 'weak', name: '織網者給的護盾', current: ENEMY_VISUAL_STYLE.bubbleColor, owner: 'neutral', role: 'shield', priority: 'P1', response: null, plan: 'M7-17' },
+    { id: 'weak.ward', group: 'weak', name: '織網者給的護盾', current: roleHex('shield'), owner: 'neutral', role: 'shield', priority: 'P1', response: null, plan: 'M7-17' },
   );
 
   const hz = (id: string, name: string, current: number, role: CombatRole, response: ResponseId): FxBinding => ({ id: `hazard.${id}`, group: 'hazard', name, current, owner: 'environment', role, priority: 'P0', response, plan: 'M7-19' });
@@ -253,6 +255,8 @@ export function fxBindings(): FxBinding[] {
   for (const r of WARDEN_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-14' });
   // 守門者的演出（M7-15）：登場、轉階段、受傷與死亡；沒有判定。
   for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: r.id.startsWith('boss.gate.') ? 'M7-15' : 'M7-16' });
+  // 防禦層、元素與擊殺（M7-17）：主項目 layer.*、element.* 在上面，其餘是同一套的命中、觸發、殘留與八種擊殺。
+  for (const r of [...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES]) if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-17' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

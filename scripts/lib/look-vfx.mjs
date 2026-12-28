@@ -2,7 +2,7 @@
 // 每個特效三個檔案：<id>.jpg（欄 = 四個時間點、列 = 白石牆／暗鋼牆／天空）、<id>.gray.jpg（灰階）、<id>.cvd.jpg（白石牆背景的三種色盲模擬）。
 // 另外寫 index.json；全部拍完時檢查：每個特效都等得到開始條件與關鍵時刻、沒有主控台錯誤、存檔沒有任何變更（localStorage 前後相同）。
 // --layers（M7-06）：只拍圖層總覽（每種圖層的每種樣式各一格）→ layers.jpg。
-// --clear（M7-07）：遮擋量。八個技能爆發（或啟動）後 0.5 s，從 5、8、12 m 看爆炸中心，準星 6° 內特效的平均不透明度；超過 35% 時結束碼 1。
+// --clear（M7-07；M7-17 加入八種擊殺後 0.35 s）：遮擋量。八個技能爆發（或啟動）後 0.5 s，從 5、8、12 m 看爆炸中心，準星 6° 內特效的平均不透明度；超過 35% 時結束碼 1。
 // 用 --look 換色調檔時，檔名加上 .<色調檔>。畫面與拼圖都在頁面內完成（src/tools/vfxStage.ts 的 capture）。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -24,6 +24,8 @@ const CLEAR_SHOTS = [
   ['overdrive.overclock', '武器超頻', { from: 'start', t: 0.5 }],
   ['overdrive.orbital', '軌道・倒數', { from: 'start', t: 0.5 }],
   ['overdrive.orbital', '軌道・落完後', { from: 'start', t: 1.4 + 7 * 0.22 + 0.5 }],
+  // 八種擊殺後 0.35 s（M7-17）：看得到下一個敵人。
+  ...[['plain', '一般'], ['weak', '弱點'], ['thermal', '熱能'], ['arc', '電弧'], ['corrosive', '腐蝕'], ['cryo', '冷凍'], ['melee', '近戰'], ['over', '過度傷害']].map(([id, name]) => [`kill.${id}`, `擊殺・${name}`, { from: 'start', t: 0.35 }]),
 ];
 const STORAGE = `JSON.stringify(Object.entries(localStorage).sort())`;
 

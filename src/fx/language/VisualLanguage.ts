@@ -92,6 +92,16 @@ export function roleHex(role: CombatRole): number {
   return Number.parseInt(roleColor(role).slice(1), 16);
 }
 
+/** 文字用的顏色：太暗的角色色（青銅、護盾藍、電弧紫）往白色提亮到看得清楚（相對亮度 ≥ min），色相不變。 */
+export function inkColor(color: string, min = 0.34): string {
+  const c = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16) / 255);
+  const lin = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (k: number): number => c.reduce((s, v, i) => s + lin(v + (1 - v) * k) * [0.2126, 0.7152, 0.0722][i]!, 0);
+  let k = 0;
+  while (k < 1 && lum(k) < min) k += 0.02;
+  return `#${c.map((v) => Math.round((v + (1 - v) * Math.min(1, k)) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
 // ── 邊框（誰的）──────────────────────────────────────────
 
 export type Owner = 'enemy' | 'player' | 'environment' | 'neutral';

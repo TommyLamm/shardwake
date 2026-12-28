@@ -69,11 +69,11 @@ export interface FlipbookLayer extends LayerBase {
   loop?: boolean;
 }
 
-export const SHARD_STYLES = ['stone', 'metal', 'ice', 'crystal'] as const;
+export const SHARD_STYLES = ['stone', 'metal', 'ice', 'crystal', 'drop', 'hex'] as const;
 export type ShardStyle = (typeof SHARD_STYLES)[number];
 
 export interface ShardLayer extends LayerBase {
-  /** 有厚度的碎片：stone 石塊、metal 薄片、ice 冰柱、crystal 發光的碎晶。 */
+  /** 有厚度的碎片：stone 石塊、metal 薄片、ice 冰柱、crystal 發光的碎晶、drop 液滴（深色外緣、亮芯；glow 0 = 黑油）、hex 六角薄片（護盾的碎片）。 */
   shard: ShardStyle;
   count: number;
   /** 大小（m）。 */
@@ -88,6 +88,10 @@ export interface ShardLayer extends LayerBase {
   spike?: boolean;
   /** 不飛：由 reach 的距離沿弧線被吸進 pos（life = 一趟的秒數，循環到特效結束）。 */
   pull?: boolean;
+  /** 起飛的高度範圍（半徑的倍數；加在 pos 上）。 */
+  height?: Range;
+  /** 不飛：掛在離軸 reach 遠、height 高的地方，拉長後滴落到地面（life = 一輪的秒數，循環到特效結束；M7-17）。 */
+  drip?: boolean;
 }
 
 export const RIBBON_STYLES = ['bolt', 'streak', 'sweep', 'vine'] as const;
@@ -152,13 +156,14 @@ export interface BeamLayer extends LayerBase {
   grow?: number;
 }
 
-export const RING_STYLES = ['glyph', 'teeth', 'shock', 'dial', 'line', 'dash', 'lock', 'fuse'] as const;
+export const RING_STYLES = ['glyph', 'teeth', 'shock', 'dial', 'line', 'dash', 'lock', 'fuse', 'hex', 'ward'] as const;
 export type RingStyle = (typeof RING_STYLES)[number];
 
 export interface RingLayer extends LayerBase {
   /**
    * 環：glyph 己方的晶紋環、teeth 敵方的黑芯紅齒、shock 衝擊環、dial 刻度盤（隨進度點亮）、line 細線、
-   * dash 斷續的粗線（範圍內會傷到自己）、lock 菱形框（鎖定）、fuse 三段環（隨進度燒掉）。
+   * dash 斷續的粗線（範圍內會傷到自己）、lock 菱形框（鎖定）、fuse 三段環（隨進度燒掉）、
+   * hex 往外盪開的六角格（打在護盾上；width = 一格的大小）、ward 盾形的輪廓（擋下、免疫）。
    */
   ring: RingStyle;
   /** 外緣的半徑（1 = 判定範圍的邊緣）；兩個值 = 由前者長到後者。 */
@@ -168,7 +173,7 @@ export interface RingLayer extends LayerBase {
   width?: number;
   /** 邊框：不透明度跟著時間語法（預兆 0.1 s 內出現、作用結束立刻消失）。 */
   frame?: boolean;
-  /** 貼地（預設）、面向鏡頭，或懸空（垂直於特效的法線，不投影；字形環隨進度放大）。 */
+  /** 貼地（預設）、面向鏡頭，或懸空（垂直於特效的法線，不投影；字形環隨進度放大）。後兩種的高度用 pos 的 y。 */
   facing?: 'ground' | 'camera' | 'air';
   /** 內、外圈的轉速（弧度／秒）。 */
   spin?: Range;
@@ -343,7 +348,7 @@ export function compileRecipe(r: VfxRecipe, c: Readonly<VfxContext>): CompiledRe
       const base = 'count' in layer ? layer.count : kind === 'sparks' ? (layer as SparkLayer).sparks : 1;
       const count = 'count' in layer || kind === 'sparks' ? scaledCount(kind, base * (r.owner === 'player' ? (c.density ?? 1) : 1), c) : 1;
       const at = Math.max(0, layer.at ?? 0);
-      const loops = ('flipbook' in layer && (layer.loop ?? (layer.flipbook === 'flame' || layer.flipbook === 'mist'))) || ('shard' in layer && layer.pull === true);
+      const loops = ('flipbook' in layer && (layer.loop ?? (layer.flipbook === 'flame' || layer.flipbook === 'mist'))) || ('shard' in layer && (layer.pull === true || layer.drip === true));
       const flat = kind === 'ground' || (kind === 'ring' && (layer as RingLayer).facing !== 'camera');
       phases[p].push({ kind, layer, count, at, area: layerArea(kind, layer, count), flat, span: layer.life === 'hold' || loops ? Infinity : layer.life });
       if (p !== 'end' && p !== 'omen' && typeof layer.life === 'number') last = Math.max(last, (p === 'linger' ? lingerAt : 0) + at + layer.life);

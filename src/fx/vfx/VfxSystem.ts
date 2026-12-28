@@ -76,6 +76,11 @@ export class VfxHandle {
     if (this.alive) this.vfx.records[this.slot]!.progress = Math.min(1, Math.max(0, v));
   }
 
+  /** 火舌往哪裡拖（世界座標；每公尺高偏多少公尺）。跟著移動的目標每畫面設定。 */
+  setDrag(x: number, y: number, z: number): void {
+    if (this.alive) this.vfx.records[this.slot]!.drag.set(x, y, z);
+  }
+
   /** 進入結束階段；now = 立刻消失，不播放收尾。 */
   stop(now = false): void {
     if (this.alive) this.vfx.stopHandle(this.slot, now);
@@ -102,6 +107,7 @@ interface HandleRecord {
   quat: THREE.Quaternion;
   radius: number;
   progress: number;
+  drag: THREE.Vector3;
   /** 超支時殘留提早淡出（1 = 正常）。 */
   fade: number;
   sun: number;
@@ -389,6 +395,7 @@ export class VfxSystem implements GameSystem {
     h.next.omen = h.next.burst = h.next.linger = h.next.end = 0;
     h.radius = radius;
     h.progress = 0;
+    h.drag.set(0, 0, 0);
     h.fade = 1;
     h.target = o.target ?? null;
     h.offset.set(o.offset?.x ?? 0, o.offset?.y ?? 0, o.offset?.z ?? 0);
@@ -767,6 +774,7 @@ export class VfxSystem implements GameSystem {
     t[o + 17] = h.pos.y;
     t[o + 18] = h.progress;
     t[o + 19] = this.director.thin(h.priority);
+    h.drag.toArray(t, o + 20);
   }
 
   private updateLights(): void {
@@ -952,7 +960,7 @@ const EMPTY: CompiledRecipe = { recipe: null as unknown as VfxRecipe, phases: { 
 function createRecord(): HandleRecord {
   return {
     ...{ gen: 0, live: false, id: '', recipe: EMPTY, priority: 'P3' as PriorityId, world: false, age: 0, warn: 0, active: 0, duration: 0, stopAt: Infinity, lastEnd: 0 },
-    ...{ next: { omen: 0, burst: 0, linger: 0, end: 0 }, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), radius: 1, progress: 0, fade: 1, sun: 1 },
+    ...{ next: { omen: 0, burst: 0, linger: 0, end: 0 }, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), radius: 1, progress: 0, drag: new THREE.Vector3(), fade: 1, sun: 1 },
     ...{ target: null, offset: new THREE.Vector3(), rng: new Rng(0), variant: 0, links: 0, linkEnds: new Float32Array(MAX_LINKS * 3), lightKeys: [], started: 0 },
   };
 }

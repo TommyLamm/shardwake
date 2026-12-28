@@ -124,12 +124,12 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
     case 'shard': {
       const s = l as ShardLayer;
       const style = SHARD_STYLES.indexOf(s.shard);
-      const matter = s.shard === 'stone' ? 'stone' : s.shard === 'metal' ? 'metal' : 'ice';
+      const matter = s.shard === 'stone' ? 'stone' : s.shard === 'metal' ? 'metal' : s.shard === 'drop' ? 'soot' : 'ice';
       const b = c.pools.shard.bank(front);
       const pitch = s.pitch ?? [15, 65];
       const spin = rand() * TAU;
       for (let k = 0; k < cl.count; k++) {
-        const life = hold ? -1 : (l.life as number) * (0.7 + 0.3 * rand()) * (s.pull ? -1 : 1);
+        const life = hold ? -1 : (l.life as number) * (0.7 + 0.3 * rand()) * (s.pull || s.drip ? -1 : 1);
         // 尖柱依序長出，不是同時。
         const birth = c.birth + (s.spike ? 0.09 * rand() : 0);
         const i = add(c.pools.shard, life, birth);
@@ -140,21 +140,27 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
         const size = s.sizeM[0] + (s.sizeM[1] - s.sizeM[0]) * q * q;
         const reach = s.reach[0] + (s.reach[1] - s.reach[0]) * rand();
         const el = (pitch[0] + (pitch[1] - pitch[0]) * rand()) * DEG;
-        write(b, i, 'aC', role, matterIndex(matter), flags + (s.spike ? FLAG.a : 0) + (s.pull ? FLAG.b : 0), alpha);
+        write(b, i, 'aC', role, matterIndex(matter), flags + (s.spike ? FLAG.a : 0) + (s.pull ? FLAG.b : 0) + (s.drip ? FLAG.c : 0), alpha);
+        // 沒有設高度就不抽亂數：既有配方的碎片排列不變。
+        const up = s.height ? s.height[0] + (s.height[1] - s.height[0]) * rand() : 0;
         if (s.pull) {
           write(b, i, 'aA', style, size, reach, py);
           write(b, i, 'aB', a, 1.6 + 0.9 * rand(), rand(), glow);
           write(b, i, 'aD', px, 0, pz, 4 + 8 * rand());
+        } else if (s.drip) {
+          write(b, i, 'aA', style, size, reach, up);
+          write(b, i, 'aB', a, rand(), 0, glow);
+          write(b, i, 'aD', px, py, pz, 0);
         } else if (s.spike) {
           write(b, i, 'aA', style, size, 0, 0);
           write(b, i, 'aB', dx * Math.cos(el), Math.sin(el), dz * Math.cos(el), glow);
-          write(b, i, 'aD', px + dx * reach, py, pz + dz * reach, 0);
+          write(b, i, 'aD', px + dx * reach, py + up, pz + dz * reach, 0);
         } else {
           const v = Math.sqrt((reach * c.radius * SHARD_GRAVITY) / Math.max(0.3, Math.sin(2 * el)));
           write(b, i, 'aA', style, size, 0, c.bounce ? 1 : 0);
           write(b, i, 'aB', dx * Math.cos(el) * v, Math.sin(el) * v, dz * Math.cos(el) * v, glow);
           const from = s.area ? s.area[0] + (s.area[1] - s.area[0]) * rand() : 0.06;
-          write(b, i, 'aD', px + dx * from, s.area ? py : py + 0.05, pz + dz * from, (6 + 12 * rand()) * (rand() < 0.5 ? -1 : 1));
+          write(b, i, 'aD', px + dx * from, (s.area || s.height ? py : py + 0.05) + up, pz + dz * from, (6 + 12 * rand()) * (rand() < 0.5 ? -1 : 1));
         }
       }
       break;
@@ -211,7 +217,8 @@ export function spawnLayer(c: SpawnContext, cl: Readonly<CompiledLayer>): number
       const style = ring ? RING_STYLES.indexOf(ring.ring) : GROUND_BASE + GROUND_STYLES.indexOf((m as GroundLayer).ground);
       write(b, i, 'aA', style, r[0], r[1], m.grow ?? (r[0] === r[1] ? 0 : life > 0 ? life : 0.3));
       write(b, i, 'aB', ring?.width ?? 0.42, ring?.spin?.[0] ?? 0, ring?.spin?.[1] ?? 0, glow);
-      write(b, i, 'aC', role, -1, flags + (ring?.facing === 'camera' ? FLAG.a : ring?.facing === 'air' ? FLAG.c : 0) + (recipe.owner === 'environment' ? FLAG.b : 0), alpha);
+      const up = ring?.facing === 'camera' || ring?.facing === 'air' ? py : 0;
+      write(b, i, 'aC', role, up, flags + (ring?.facing === 'camera' ? FLAG.a : ring?.facing === 'air' ? FLAG.c : 0) + (recipe.owner === 'environment' ? FLAG.b : 0), alpha);
       const g = playerRing(c.variant);
       if (ring?.ring === 'dial') write(b, i, 'aD', ring.late ?? 1, 0, 0, 0);
       else write(b, i, 'aD', g[0]!.index, g[1]!.index, g[2]!.index, g[3]!.index);

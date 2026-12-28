@@ -293,6 +293,43 @@ body {
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 95%)) drop-shadow(0 0 1px rgb(0 0 0 / 80%));
 }
 
+/* 弱點（M7-17）：四條線圍成菱形，中間留準星。 */
+.sw-hitmarker[data-kind='crit'] > i {
+  left: calc(var(--sw-hm-len) / -2);
+  transform-origin: 50% 50%;
+}
+
+.sw-hitmarker[data-kind='crit'] > .sw-hm-a {
+  transform: rotate(45deg) translateX(calc(var(--sw-hm-len) / 2 + 2px)) rotate(90deg);
+}
+
+.sw-hitmarker[data-kind='crit'] > .sw-hm-b {
+  transform: rotate(135deg) translateX(calc(var(--sw-hm-len) / 2 + 2px)) rotate(90deg);
+}
+
+.sw-hitmarker[data-kind='crit'] > .sw-hm-c {
+  transform: rotate(225deg) translateX(calc(var(--sw-hm-len) / 2 + 2px)) rotate(90deg);
+}
+
+.sw-hitmarker[data-kind='crit'] > .sw-hm-d {
+  transform: rotate(315deg) translateX(calc(var(--sw-hm-len) / 2 + 2px)) rotate(90deg);
+}
+
+/* 擊殺的晶紋環（HitMarker 畫在 Canvas 上）：半徑 32 px 的八邊形刻環，由 transform 放大。 */
+#app .sw-hitmarker > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  visibility: hidden;
+  will-change: transform;
+}
+
+#app .sw-hitmarker[data-kind='kill'] > canvas {
+  visibility: visible;
+}
+
 .sw-hm-a {
   transform: rotate(45deg) translateX(var(--sw-hm-gap));
 }
@@ -339,6 +376,56 @@ body {
   will-change: transform, opacity;
 }
 
+/* 元素與防禦層的母題（M7-17）：數字左邊 8 px 的形狀，右邊往上的箭頭 = 相剋有效。用字的顏色。 */
+.sw-dmgnum > i,
+.sw-dmgnum > b {
+  display: none;
+  width: 8px;
+  height: 10px;
+  margin-right: 3px;
+  background: currentcolor;
+  clip-path: var(--sw-mark);
+}
+
+.sw-dmgnum[data-mark]:not([data-mark='']) > i,
+.sw-dmgnum[data-mark$=' up'] > b {
+  display: inline-block;
+}
+
+.sw-dmgnum > b {
+  height: 8px;
+  margin: 0 0 3px 3px;
+  clip-path: polygon(50% 0, 100% 55%, 68% 55%, 68% 100%, 32% 100%, 32% 55%, 0 55%);
+}
+
+.sw-dmgnum[data-mark^='thermal'] {
+  --sw-mark: polygon(48% 0, 62% 26%, 78% 18%, 100% 62%, 80% 100%, 20% 100%, 0 62%, 26% 40%);
+}
+
+.sw-dmgnum[data-mark^='arc'] {
+  --sw-mark: polygon(62% 0, 8% 58%, 44% 58%, 30% 100%, 94% 38%, 56% 38%, 86% 0);
+}
+
+.sw-dmgnum[data-mark^='corrosive'] {
+  --sw-mark: polygon(50% 0, 82% 46%, 90% 72%, 70% 96%, 50% 100%, 30% 96%, 10% 72%, 18% 46%);
+}
+
+.sw-dmgnum[data-mark^='cryo'] {
+  --sw-mark: polygon(34% 0, 60% 16%, 60% 44%, 78% 34%, 100% 48%, 100% 100%, 0 100%, 0 18%);
+}
+
+.sw-dmgnum[data-mark^='shield'] {
+  --sw-mark: polygon(50% 0, 100% 26%, 100% 74%, 50% 100%, 0 74%, 0 26%);
+}
+
+.sw-dmgnum[data-mark^='armor'] {
+  --sw-mark: polygon(0 12%, 100% 12%, 100% 60%, 50% 100%, 0 60%);
+}
+
+.sw-dmgnum[data-mark^='weak'] {
+  --sw-mark: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
 /* 受擊畫面回饋（M1-12）：方向指示、護盾破裂、受擊閃光、低生命暗角、死亡淡出。 */
 .sw-dmgfx {
   position: absolute;
@@ -363,12 +450,19 @@ body {
 }
 
 .sw-hitflash-shield {
-  --sw-flash-color: #5fd2ff;
+  --sw-flash-color: #2f7dff;
 }
 
 .sw-shieldbreak {
   width: 100%;
   height: 100%;
+}
+
+/* 護盾受擊（M7-17）：受擊方向的畫面邊緣一片六角漣漪，中心在邊緣上。 */
+.sw-shieldhit {
+  inset: auto;
+  left: 50%;
+  top: 50%;
 }
 
 .sw-dmgdir {

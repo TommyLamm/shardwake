@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DamageStatusView } from '@/combat/Damage';
 import type { DefensePools } from '@/combat/DamagePipeline';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import { PlasmaBolts } from '@/fx/PlasmaBolts';
 import { calibratedGlow } from '@/world/LookProfile';
 
@@ -68,11 +69,11 @@ export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
   boltIntensity: 2.4,
   boltGlowRadius: 0.42,
   boltTrail: 3.2,
-  shieldGlow: 0x4fa8ff,
-  shieldGlowIntensity: calibratedGlow(0x4fa8ff),
+  shieldGlow: roleHex('shield'),
+  shieldGlowIntensity: calibratedGlow(roleHex('shield')),
   armorColor: 0x9a7420,
-  armorGlow: 0xffc63a,
-  armorGlowIntensity: calibratedGlow(0xffc63a),
+  armorGlow: roleHex('armor'),
+  armorGlowIntensity: calibratedGlow(roleHex('armor')),
   hullGlow: 0xf2f7ff,
   hullGlowIntensity: calibratedGlow(0xf2f7ff),
   barBackColor: 0x10141c,

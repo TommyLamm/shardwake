@@ -31,7 +31,7 @@ export const CVD_PALETTES: Readonly<Record<CvdKind, CvdPalette>> = {
   tritan: {
     rarity: { common: '#eef2f6', uncommon: '#3fd6c0', rare: '#1f8fa8', epic: '#9a6a86', legendary: '#ff9aa8', prototype: '#ff3b4a' },
     state: { warn: '#ffdadd', danger: '#ff9698', good: '#5ff0dc', shield: '#52bfdf' },
-    hit: { hit: '#ffffff', crit: '#ff9aa8', kill: '#ff3b3b' },
+    hit: { hit: '#ffffff', crit: '#ff9aa8', kill: '#ff7a2a' },
   },
 };
 

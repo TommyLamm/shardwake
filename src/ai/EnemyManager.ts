@@ -6,6 +6,7 @@
 // M3-03：精英（生成選項 elite；elite:spawned／elite:affix 事件、死亡爆炸（拋射物的地面標記 + 引信）、分裂、反射護盾的反射傷害、
 // 傳送預警的外觀）、掉落帶難度與等級加成（精英固定用「精英」來源並可能多擲幾次）、id 查詢（get）、
 // 額外的預警外觀掛鉤（telegraphHooks：遭遇戰的生成預警）。
+import { deathCause, type DeathCause } from '@/ai/deathCause';
 import { AI_CONFIG, type AiConfig } from '@/ai/AiConfig';
 import { ATTACK_CONFIG, type AttackConfig, type AttackEnv } from '@/ai/attacks';
 import { Enemy, type EnemyPlayerView, type EnemySpawnOptions, type EnemyWorld } from '@/ai/Enemy';
@@ -137,6 +138,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   private readonly boltStyle = new Map<string, { color: number; radius: number; trail: number }>();
   private readonly losDir = v3();
   private readonly tmp = v3();
+  private readonly cause: DeathCause = { style: 'plain', over: false, dx: 0, dy: 0, dz: 0 };
   private readonly hearEye = v3();
   private readonly evSpawned: GameEvents['enemy:spawned'] = { id: '', defId: '', position: v3() };
   private readonly evKilled: GameEvents['enemy:killed'] = { id: '', defId: '', point: v3(), weaponId: '', isCrit: false, loot: null, byPlayer: true };
@@ -360,6 +362,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
   };
 
   onLayerBroken(e: Enemy, layer: DefenseLayer): void {
+    this.options.visuals?.breakLayer(e, layer);
     const ev = this.evBroken;
     ev.id = e.id;
     ev.layer = layer;
@@ -377,7 +380,8 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     if (byPlayer) this.stats.killed++;
     const bus = this.options.bus;
     const point = e.getCenter(this.tmp);
-    this.options.visuals?.shatter(e);
+    // 死因的外觀（M7-17）：元素、弱點、近戰與過度傷害。
+    this.options.visuals?.shatter(e, deathCause(info, e.lastHullHit, e.maxHull, e.frozen, this.cause));
     // 擊毀的同時：施放者的護盾消失、部署的砲台停機（先處理，事件順序：主人 → 砲台）。
     if (byPlayer) {
       const tk = this.evTargetKilled;

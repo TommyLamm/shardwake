@@ -10,7 +10,7 @@ import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { LOOT_BEAM_CONFIG } from '@/fx/LootBeam';
 import { CVD_ROLE_COLORS } from '@/fx/language/palettes';
-import { COLOR_ROLE_IDS, ROLE_PALETTE } from '@/fx/language/VisualLanguage';
+import { COLOR_ROLE_IDS, ROLE_PALETTE, inkColor } from '@/fx/language/VisualLanguage';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
 import { CVD_PALETTES } from '@/ui/a11y/colorBlind';
 import { applyFontScale } from '@/ui/a11y/fontScale';
@@ -70,9 +70,17 @@ export function flashOverrides(k = REDUCED_FLASH): Override[] {
   return out;
 }
 
+/** 減少動態（M7-17）：擊殺時的殘骸原地倒下、碎片少飛一點，擊殺標記的環不往外擴。 */
+export function motionOverrides(): Override[] {
+  const h = FEEDBACK_CONFIG.hitMarker;
+  return [ov(ENEMY_VISUAL_STYLE, 'deathForce', ENEMY_VISUAL_STYLE.deathForce * 0.35), ov(h, 'killRingFrom', h.killRingTo * 0.75), ov(h, 'killRingTo', h.killRingTo * 0.75), ov(h, 'killShake', 0)];
+}
+
 export function colorOverrides(mode: Settings['colorBlindMode']): Override[] {
   if (mode === 'off') return [];
   const p = CVD_PALETTES[mode];
+  const role = CVD_ROLE_COLORS[mode];
+  const n = FEEDBACK_CONFIG.numbers;
   return [
     ...RARITY_IDS.map((id) => ov(RARITIES[id], 'color', p.rarity[id])),
     ov(FEEDBACK_CONFIG.hitMarker, 'colorHit', p.hit.hit),
@@ -80,11 +88,17 @@ export function colorOverrides(mode: Settings['colorBlindMode']): Override[] {
     ov(FEEDBACK_CONFIG.hitMarker, 'colorKill', p.hit.kill),
     ov(FEEDBACK_CONFIG.numbers, 'colorCrit', p.hit.crit),
     ov(FEEDBACK_CONFIG.numbers, 'colorKill', p.hit.kill),
-    ov(FEEDBACK_CONFIG.numbers, 'colorShield', p.state.shield),
+    ov(n, 'colorShield', p.state.shield),
+    // 元素與裝甲的數字用同一組角色替換色（M7-17）。
+    ov(n, 'colorArmor', inkColor(role.armor)),
+    ov(n, 'colorArc', inkColor(role.arc)),
+    ov(n, 'colorThermal', inkColor(role.thermal)),
+    ov(n, 'colorCorrosive', inkColor(role.corrosive)),
+    ov(n, 'colorCryo', inkColor(role.cryo)),
     ov(FEEDBACK_CONFIG.indicator, 'color', p.state.danger),
     ov(FEEDBACK_CONFIG.screen, 'shieldColor', p.state.shield),
     // 戰鬥特效的角色色（M7-01；改用 roleColor() 的特效才會受影響）。
-    ...COLOR_ROLE_IDS.map((r) => ov(ROLE_PALETTE.colors, r, CVD_ROLE_COLORS[mode][r])),
+    ...COLOR_ROLE_IDS.map((r) => ov(ROLE_PALETTE.colors, r, role[r])),
   ];
 }
 
@@ -113,8 +127,10 @@ export interface AccessibilityVisualsOptions {
 export class AccessibilityVisuals {
   private readonly colors = new ConfigOverrides();
   private readonly flashes = new ConfigOverrides();
+  private readonly motions = new ConfigOverrides();
   private mode: Settings['colorBlindMode'] = 'off';
   private flash = false;
+  private motion = false;
   private touched = false;
 
   constructor(private readonly o: AccessibilityVisualsOptions) {}
@@ -128,10 +144,14 @@ export class AccessibilityVisuals {
       else delete root.dataset[name];
     };
     flag('swReduceMotion', s.reduceMotion);
-    if (s.reduceFlashes !== this.flash) {
+    if (s.reduceFlashes !== this.flash || s.reduceMotion !== this.motion) {
+      // 兩組都會改擊殺標記的震動：一起還原再套用，順序固定才不會留下對方改過的值。
+      this.motions.restore();
+      this.flashes.restore();
       this.flash = s.reduceFlashes;
+      this.motion = s.reduceMotion;
       if (this.flash) this.flashes.apply(flashOverrides());
-      else this.flashes.restore();
+      if (this.motion) this.motions.apply(motionOverrides());
     }
     flag('swReduceFlash', s.reduceFlashes);
 
@@ -171,6 +191,7 @@ export class AccessibilityVisuals {
 
   dispose(): void {
     this.colors.restore();
+    this.motions.restore();
     this.flashes.restore();
   }
 }

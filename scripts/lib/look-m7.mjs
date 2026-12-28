@@ -96,7 +96,7 @@ const PAGE = String.raw`(() => {
         for (const h of [hz.vents, hz.forge, hz.movers]) if (h && 'clock' in h) h.clock = 0;
       }
       const saved = { ...sw.ai.AI_CONFIG };
-      sw.enemies.clear(); sw.ballistics.clear(); sw.weaponFx.clear?.(); sw.statusFx.clear();
+      sw.enemies.clear(); sw.ballistics.clear(); sw.weaponFx.clear?.(); (sw.combatFx ?? sw.statusFx).clear();
       sw.settings.set('trainingDrones', false);
       sw.health.config.invulnerable = true;
       sw.game.loop.resetAccumulator();

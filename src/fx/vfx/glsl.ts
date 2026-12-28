@@ -6,12 +6,12 @@
 //   aB    圖層自己的參數；w = 發光（Bloom 閾值的倍數，0 = 不發光）
 //   aC    角色色編號、物質編號（−1 = 沒有）、旗標、不透明度
 //   aD    圖層自己的參數
-// 句柄（位置、旋轉、半徑、時間、邊框狀態）在一張 5 × 128 的浮點貼圖，所以移動一個特效只要改一列，不必改實例。
+// 句柄（位置、旋轉、半徑、時間、邊框狀態、拖曳的方向）在一張 6 × 128 的浮點貼圖，所以移動一個特效只要改一列，不必改實例。
 // 輸出一律預乘 alpha：rgb = 受光 × 覆蓋率 + 發光、a = 覆蓋率；發光可以在幾乎沒有覆蓋率的地方疊加。
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { VFX_HANDLES } from '@/fx/vfx/VfxConfig';
 
-export const HANDLE_TEXELS = 5;
+export const HANDLE_TEXELS = 6;
 
 export const FLAG = { frame: 1, guard: 2, secondary: 4, loop: 8, a: 16, b: 32, c: 64 } as const;
 
@@ -127,6 +127,15 @@ float sceneDepth( out vec3 n ) {
   float hi = max( max( a, b ), max( c, d ) );
   if ( hi < lo * 1.12 ) return 1.0 / mix( mix( 1.0 / a, 1.0 / b, f.x ), mix( 1.0 / c, 1.0 / d, f.x ), f.y );
   return f.x < 0.5 ? ( f.y < 0.5 ? a : c ) : ( f.y < 0.5 ? b : d );
+}
+// 到最近六角格邊界的距離（0 = 邊界）與格子編號。
+vec3 hexCell( vec2 p ) {
+  const vec2 s = vec2( 1.0, 1.7320508 );
+  vec4 c = floor( vec4( p, p - vec2( 0.5, 1.0 ) ) / s.xyxy ) + 0.5;
+  vec4 d = vec4( p - c.xy * s, p - ( c.zw + 0.5 ) * s );
+  vec4 r = dot( d.xy, d.xy ) < dot( d.zw, d.zw ) ? vec4( d.xy, c.xy ) : vec4( d.zw, c.zw + 0.5 );
+  vec2 q = abs( r.xy );
+  return vec3( 0.5 - max( dot( q, s * 0.5 ), q.x ), r.zw );
 }
 float viewDepth() { return 1.0 / gl_FragCoord.w; }
 /** 軟粒子：離場景表面多近就多淡；沒有深度貼圖時用離地高度。 */

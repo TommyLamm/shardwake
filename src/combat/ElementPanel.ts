@@ -7,13 +7,13 @@ import { DEFENSE_DUMMY_PANEL } from '@/combat/targets/TargetConfig';
 import type { TargetManager } from '@/combat/targets/TargetManager';
 import { SystemOrder, type GameSystem } from '@/core/Game';
 import type { DebugPanel } from '@/debug/DebugPanel';
-import { STATUS_FX_PANEL, type StatusFx } from '@/fx/StatusFx';
+import { COMBAT_FX_PANEL, type CombatFx } from '@/fx/CombatFx';
 
 export interface ElementPanelOptions {
   panel: DebugPanel;
   status: StatusEffects;
   targets: TargetManager;
-  fx?: StatusFx | null;
+  fx?: CombatFx | null;
   table?: LayerMultipliers;
 }
 
@@ -24,7 +24,7 @@ export function bindElementPanel(o: ElementPanelOptions): GameSystem {
   const table = o.table ?? LAYER_MULTIPLIERS;
   for (const type of DAMAGE_TYPES) panel.bindConfig(`戰鬥/元素/倍率：${TYPE_NAMES[type] ?? type}`, table[type], LAYER_ROW_PANEL);
   panel.bindConfig('戰鬥/元素/防禦層假人', targets.config.defense, DEFENSE_DUMMY_PANEL, { onChange: () => targets.applyConfig() });
-  if (o.fx) panel.bindConfig('戰鬥/元素/特效', o.fx.config, STATUS_FX_PANEL);
+  if (o.fx) panel.bindConfig('戰鬥/元素/特效', o.fx.config, COMBAT_FX_PANEL);
   const c = status.config;
   panel.bindConfig('戰鬥/狀態效果', c, STATUS_PANEL.root);
   panel.bindConfig('戰鬥/狀態效果/燃燒', c.burn, STATUS_PANEL.burn);

@@ -205,11 +205,12 @@ export class GroundVisuals {
     if (instance >= 0) this.batch.deleteInstance(instance);
   }
 
-  setWeaponTransform(instance: number, p: Readonly<Vec3Like>, q: Readonly<QuatLike>): void {
+  /** scale：剛掉落時由 0 長到 1（M7-17）。 */
+  setWeaponTransform(instance: number, p: Readonly<Vec3Like>, q: Readonly<QuatLike>, scale = 1): void {
     if (instance < 0) return;
     _p.set(p.x, p.y, p.z);
     _q.set(q.x, q.y, q.z, q.w);
-    _s.set(1, 1, 1);
+    _s.setScalar(scale);
     this.batch.setMatrixAt(instance, _m.compose(_p, _q, _s));
   }
 
@@ -248,7 +249,7 @@ export class GroundVisuals {
   }
 
   /** 拾取物的姿態：shape 決定芯的比例；phase 讓每個拾取物的浮動不同步。 */
-  setPickupTransform(i: number, p: Readonly<Vec3Like>, shape: PickupShape, time: number, phase: number): void {
+  setPickupTransform(i: number, p: Readonly<Vec3Like>, shape: PickupShape, time: number, phase: number, scale = 1): void {
     if (i < 0) return;
     const cfg = this.config;
     const bob = Math.sin((time * cfg.bobRate + phase) * Math.PI * 2) * cfg.bobHeight;
@@ -258,11 +259,11 @@ export class GroundVisuals {
     if (shape === 'ammo') _s.set(0.11, 0.17, 0.11);
     else if (shape === 'credits') _s.set(0.085, 0.11, 0.085);
     else _s.set(0.15, 0.15, 0.15);
-    this.pickupCore.setMatrixAt(i, _m.compose(_p, _q, _s));
+    this.pickupCore.setMatrixAt(i, _m.compose(_p, _q, _s.multiplyScalar(scale)));
     // 環框：繞芯傾斜轉動。
     _q.setFromEuler(_e.set(Math.PI / 2 + 0.35 * Math.sin(time * 1.3 + phase * 4), yaw * 0.6, 0));
     const r = shape === 'orb' ? 0.2 : shape === 'ammo' ? 0.17 : 0.13;
-    _s.set(r, r, r);
+    _s.setScalar(r * scale);
     this.pickupFrame.setMatrixAt(i, _m.compose(_p, _q, _s));
   }
 

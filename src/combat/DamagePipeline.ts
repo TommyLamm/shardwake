@@ -15,6 +15,7 @@ import {
   type ElementId,
 } from '@/combat/Damage';
 import type { ConfigSchema } from '@/debug/DebugPanel';
+import { roleColor, type CombatRole } from '@/fx/language/VisualLanguage';
 
 export { DEFENSE_LAYERS, ELEMENT_IDS };
 export type { DamageType, DefenseLayer, ElementId };
@@ -28,15 +29,26 @@ export interface ElementDef {
   /** 狀態效果名稱與一句話說明（物品說明文字用）。 */
   status: string;
   statusText: string;
-  /** 元素色（sRGB hex：傷害數字、特效、物品卡）。 */
-  color: string;
+  /** 元素色（sRGB hex：傷害數字、特效、物品卡）：讀 VisualLanguage 的角色色，色盲模式會跟著換。 */
+  readonly color: string;
 }
 
+/** 顏色讀角色色（每次讀取都是目前生效的顏色；M7-17）。 */
+const elementDef = (id: ElementId, name: string, status: string, statusText: string): ElementDef => ({
+  id,
+  name,
+  status,
+  statusText,
+  get color() {
+    return roleColor(id);
+  },
+});
+
 export const ELEMENTS: Record<ElementId, ElementDef> = {
-  arc: { id: 'arc', name: '電弧', status: '連鎖', statusText: '跳到附近的敵人', color: '#a58bff' },
-  thermal: { id: 'thermal', name: '熱能', status: '燃燒', statusText: '持續燃燒傷害', color: '#ff8a3a' },
-  corrosive: { id: 'corrosive', name: '腐蝕', status: '腐蝕', statusText: '持續傷害並削弱裝甲', color: '#a6e23a' },
-  cryo: { id: 'cryo', name: '冷凍', status: '緩速', statusText: '累積緩速，滿了就凍結', color: '#8ff0ff' },
+  arc: elementDef('arc', '電弧', '連鎖', '跳到附近的敵人'),
+  thermal: elementDef('thermal', '熱能', '燃燒', '持續燃燒傷害'),
+  corrosive: elementDef('corrosive', '腐蝕', '腐蝕', '持續傷害並削弱裝甲'),
+  cryo: elementDef('cryo', '冷凍', '緩速', '累積緩速，滿了就凍結'),
 };
 
 export function isElementId(x: unknown): x is ElementId {
@@ -46,14 +58,25 @@ export function isElementId(x: unknown): x is ElementId {
 export interface LayerDef {
   id: DefenseLayer;
   name: string;
-  /** 防禦層色（sRGB hex）：護盾藍、裝甲黃、機體白。 */
-  color: string;
+  /** 防禦層色（sRGB hex）：護盾藍、裝甲青銅、機體灰白；讀 VisualLanguage 的角色色。 */
+  readonly color: string;
 }
 
+/** 防禦層 → 角色色：機體沒有自己的角色，打在機體上就是動能的灰白。 */
+export const LAYER_ROLES: Readonly<Record<DefenseLayer, CombatRole>> = { shield: 'shield', armor: 'armor', hull: 'kinetic' };
+
+const layerDef = (id: DefenseLayer, name: string): LayerDef => ({
+  id,
+  name,
+  get color() {
+    return roleColor(LAYER_ROLES[id]);
+  },
+});
+
 export const LAYERS: Record<DefenseLayer, LayerDef> = {
-  shield: { id: 'shield', name: '護盾', color: '#4fa8ff' },
-  armor: { id: 'armor', name: '裝甲', color: '#ffc63a' },
-  hull: { id: 'hull', name: '機體', color: '#f2f7ff' },
+  shield: layerDef('shield', '護盾'),
+  armor: layerDef('armor', '裝甲'),
+  hull: layerDef('hull', '機體'),
 };
 
 /**

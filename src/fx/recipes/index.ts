@@ -3,13 +3,16 @@
 import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
+import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
 import { GARDEN_AIR_RECIPES } from '@/fx/recipes/gardenAir';
 import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
+import { KILL_RECIPES } from '@/fx/recipes/kills';
+import { LAYER_RECIPES } from '@/fx/recipes/layers';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
 
-export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES, ...LESSON_RECIPES, ...WARDEN_RECIPES, ...BOSS_RECIPES];
+export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES, ...LESSON_RECIPES, ...WARDEN_RECIPES, ...BOSS_RECIPES, ...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES];

@@ -16,11 +16,13 @@ export interface HitMarkerStyle {
   color: string;
   shakeX: number;
   shakeY: number;
+  /** 擊殺的晶紋環半徑（px）；其他種類是 0。 */
+  ring: number;
 }
 
 /** 命中標記在 age 秒時的樣式：出現時放大後回到 1，後半段淡出；擊殺另有衰減的震動。 */
 export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: number, out?: HitMarkerStyle): HitMarkerStyle {
-  const o = out ?? { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0 };
+  const o = out ?? { visible: false, opacity: 0, size: 0, scale: 1, color: '', shakeX: 0, shakeY: 0, ring: 0 };
   const dur = kind === 'kill' ? cfg.killDuration : kind === 'crit' ? cfg.critDuration : cfg.duration;
   const base = kind === 'kill' ? cfg.killSize : kind === 'crit' ? cfg.critSize : kind === 'immune' ? cfg.immuneSize : cfg.size;
   o.color = kind === 'kill' ? cfg.colorKill : kind === 'crit' ? cfg.colorCrit : kind === 'immune' ? cfg.colorImmune : cfg.colorHit;
@@ -31,6 +33,7 @@ export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: numb
     o.scale = 1;
     o.shakeX = 0;
     o.shakeY = 0;
+    o.ring = 0;
     return o;
   }
   const t = age / dur;
@@ -40,6 +43,7 @@ export function hitMarkerStyle(cfg: HitMarkerConfig, kind: MarkerKind, age: numb
   o.opacity = 1 - smoothstep(0.45, 1, t);
   o.size = base * o.scale;
   o.visible = true;
+  o.ring = kind === 'kill' ? base * (cfg.killRingFrom + (cfg.killRingTo - cfg.killRingFrom) * (1 - (1 - t) ** 3)) : 0;
   if (kind === 'kill' && cfg.killShake > 0) {
     const amp = cfg.killShake * (1 - t);
     const w = 2 * Math.PI * cfg.killShakeHz * age;
@@ -92,6 +96,8 @@ export interface DamageNumber {
   tint: NumberTint | null;
   /** 狀態傷害（持續傷害、電弧連鎖；字較小）。 */
   status: boolean;
+  /** 相剋：1 有效、−1 抗性、0 一般（M7-17）。累加時以最後一筆為準。 */
+  effect: number;
   amount: number;
   /** 錨點（世界座標）。 */
   x: number;
@@ -127,6 +133,7 @@ export class DamageNumberModel {
         kill: false,
         tint: null,
         status: false,
+        effect: 0,
         amount: 0,
         x: 0,
         y: 0,
@@ -160,6 +167,7 @@ export class DamageNumberModel {
     merge: boolean,
     tint: NumberTint | null = null,
     status = false,
+    effect = 0,
   ): DamageNumber {
     if (merge && cfg.mergeWindow > 0) {
       for (const it of this.items) {
@@ -173,6 +181,7 @@ export class DamageNumberModel {
           time - it.born < cfg.life + cfg.mergeWindow * 8
         ) {
           it.amount += amount;
+          it.effect = effect;
           it.lastAdd = time;
           it.bump = 1;
           it.kill = it.kill || kill;
@@ -197,6 +206,7 @@ export class DamageNumberModel {
     slot.kill = kill;
     slot.tint = tint;
     slot.status = status;
+    slot.effect = effect;
     slot.amount = amount;
     slot.x = x;
     slot.y = y;
@@ -263,9 +273,10 @@ export function damageNumberStyle(cfg: DamageNumberConfig, n: Readonly<DamageNum
   const crit = n.crit ? cfg.critScale : 1;
   const small = n.status && !n.kill ? cfg.statusScale : 1;
   const dist = distance > cfg.refDistance ? Math.max(cfg.minScale, cfg.refDistance / distance) : 1;
-  o.scale = appear * kind * crit * small * dist * (1 + cfg.mergeBump * n.bump);
+  const match = n.effect > 0 ? cfg.effectiveScale : n.effect < 0 ? cfg.resistScale : 1;
+  o.scale = appear * kind * crit * small * match * dist * (1 + cfg.mergeBump * n.bump);
   o.opacity = 1 - smoothstep(0.65, 1, fadeAge / life);
-  o.color = n.kill ? cfg.colorKill : n.tint ? tintColor(cfg, n.tint) : n.crit ? cfg.colorCrit : cfg.colorNormal;
+  o.color = n.kill ? cfg.colorKill : n.effect < 0 ? cfg.colorResist : n.tint ? tintColor(cfg, n.tint) : n.crit ? cfg.colorCrit : cfg.colorNormal;
   return o;
 }
 

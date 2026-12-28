@@ -81,11 +81,13 @@ import { MOVEMENT_CONFIG } from '@/player/MovementConfig';
 import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetManager';
 import { Ballistics } from '@/weapons/Ballistics';
 import { StatusEffects } from '@/combat/StatusEffects';
-import { StatusFx } from '@/fx/StatusFx';
+import { CombatFx } from '@/fx/CombatFx';
+import { AfflictionTint } from '@/weapons/afflictionTint';
 import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { AmmoPools } from '@/weapons/AmmoPools';
 import { TRAINING_LOOT_CONFIG, setupLoot } from '@/loot/LootSetup';
+import { LOOT_SPAWNER_CONFIG } from '@/loot/LootSpawner';
 import { SaveSystem } from '@/save/SaveSystem';
 import { saveNotice, setupSave } from '@/save/SaveBinding';
 import { bindWeaponPanel } from '@/weapons/WeaponPanel';
@@ -671,6 +673,9 @@ async function boot(ui: BootUi): Promise<void> {
   registerWarmup(viewmodel.factory.lowMaterial);
   // M4-01：槍模與地面槍模的近距離表面（拉絲、刮痕、刻字、滾花、依廠商的塗裝磨損）。
   viewmodel.factory.setSurfaceProvider(library);
+  // 中了元素傷害時槍身結霜、發紅（M7-17）：只改共用材質的顏色。
+  const affliction = new AfflictionTint(bus, viewmodel.factory.materials);
+  game.addSystem(affliction);
   game.addSystem(viewmodel);
   // 特效池：曳光、命中火花、彈孔、電漿球、爆炸與固定的世界點光源（建構時加入世界場景，載入預熱一起編譯）。
   const archetypeOf = (weaponId: string): string | undefined => weapons.slots.find((w) => w?.id === weaponId)?.def.archetype;
@@ -687,10 +692,6 @@ async function boot(ui: BootUi): Promise<void> {
   registerWarmup(weaponFx.root);
   game.addSystem(weaponFx);
   bus.on('level:unloaded', () => weaponFx.clear());
-  // 元素與狀態特效（M2-02）：自己的粒子與光束實例（與 WeaponFx 同一組著色器），加入預熱。
-  const statusFx = new StatusFx({ scene, bus, status: statusEffects, getQuality: () => settings.get('quality') });
-  registerWarmup(statusFx.root);
-  game.addSystem(statusFx);
   // 特效工具箱（M7-06）：依配方播放的特效；自己的場景（沒有燈光），在主場景之後、槍模之前畫。
   const vfxSystem = new VfxSystem({
     ...{ renderer, camera, textures: defaultJobs(), lights: renderFx.lights, distortion: renderFx.world.distortionField, sparks: weaponFx },
@@ -810,7 +811,7 @@ async function boot(ui: BootUi): Promise<void> {
   }
   const nav = new NavWorld();
   const flyGraph = new FlyGraph();
-  const enemyVisuals = new EnemyVisuals(library, undefined, 48, AI_CONFIG.boltCapacity);
+  const enemyVisuals = new EnemyVisuals(library, undefined, 64, AI_CONFIG.boltCapacity);
   enemyVisuals.setDetail(ENEMY_DETAIL[coverMode ? 'high' : settings.get('quality')]);
   for (const def of [...ALL_ENEMY_DEFS, ...TEST_ENEMIES]) enemyVisuals.register(def);
   // M4-01：敵人機體的表面（小鋼板、刮痕；物件座標投影，instanceColor 照常上色）。
@@ -832,11 +833,14 @@ async function boot(ui: BootUi): Promise<void> {
     // M3-03：掉落帶難度（稀有度權重）與難度的等級加成；精英固定用「精英」來源。
     onLoot: (source, at, ctx) => {
       if (benchmarking()) return;
-      loot.spawner.drop(source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus });
+      loot.spawner.drop(source, at, { difficulty: ctx.difficulty, level: TRAINING_LOOT_CONFIG.level + ctx.levelBonus }, LOOT_SPAWNER_CONFIG.revealDelay);
     },
     clearStatus: (t) => statusEffects.clearTarget(t),
     getCameraPosition: () => camera.position,
   });
+  // 命中、元素、防禦層與擊殺的特效（M7-17）：全部是特效工具箱的配方，不另外佔 draw call、不需要自己的預熱。
+  const combatFx = new CombatFx({ bus, vfx: vfxSystem, status: statusEffects, weaponFx, visuals: enemyVisuals, enemies, getCamera: () => camera.position, getSelf: () => health });
+  game.addSystem(combatFx);
   // M7-14：守陵者登場的特效（石像由 EnemyVisuals.rise 畫）；離開關卡時清掉倒塌中的殘骸與碎片。
   const riseAt = { x: 0, y: 0, z: 0 };
   bus.on('encounter:spawnWarn', (e) => {
@@ -1315,11 +1319,12 @@ async function boot(ui: BootUi): Promise<void> {
     if (e.shieldBroken) postfx.pulseAberration(c.shieldBreakAberration, c.shieldBreakAberrationTime);
     else if (e.healthDamage > 0) postfx.pulseAberration(Math.min(1, c.aberration + e.healthDamage * c.aberrationPerDamage), c.aberrationTime);
   });
-  // 擊殺特效：無人機爆炸（不留焦痕）、假人頭部火花。
+  // 擊殺特效：無人機碎開、假人頭部火花。
   const up = { x: 0, y: 1, z: 0 };
   bus.on('target:killed', (e) => {
     if (e.kind === 'drone' || e.kind === 'enemy') {
-      weaponFx.spawnExplosion(e.point, up, targets.config.drone.explosionRadius, { scorch: false });
+      // 敵人的擊殺依死因（CombatFx；M7-17）；訓練場的無人機沒有殘骸，用一般的那一種。
+      if (e.kind === 'drone') vfxSystem.play('kill.plain', { pos: e.point, scale: 1.1 });
       cameraRig.addTraumaAt(e.point, feedback.camera.droneKillTrauma, targets.config.drone.explosionRadius * 6);
     } else {
       weaponFx.spawnImpact(e.point, up, 'metal', { scale: 2.5, decal: false });
@@ -1488,7 +1493,7 @@ async function boot(ui: BootUi): Promise<void> {
   });
   game.addSystem(combatPanel);
   // 元素、防禦層與狀態效果（M2-02）。
-  game.addSystem(bindElementPanel({ panel, status: statusEffects, targets, fx: statusFx }));
+  game.addSystem(bindElementPanel({ panel, status: statusEffects, targets, fx: combatFx }));
   // ── 音效（M1-13）──────────────────────────────────────
   // AudioContext 在玩家第一次操作（點擊、按鍵）時才建立；Web Audio 不可用時以靜音進行。各系統只發事件，由 AudioEventBinder 轉成音效。
   const audio = new AudioEngine({ config: AUDIO_CONFIG });
@@ -2732,7 +2737,7 @@ async function boot(ui: BootUi): Promise<void> {
         ...{ health, targets, hitConfirm, hitMarker, damageNumbers, damageOverlay, combatPanel, feedback },
         support,
         accessibility,
-        ...{ statusEffects, statusFx, playerStats, gear: gearHandles },
+        ...{ statusEffects, combatFx, affliction, playerStats, gear: gearHandles },
         ...{ audio, audioEvents, audioTools: { renderStress, buildStressScenario }, music, renderMusic },
         ...{ hud, hudTimer, hudMessages, menu, menuActions, settingsScreen, controlsScreen, fullscreen },
         ...{ tools, errorScreen, frameGuard, save: saveSystem, savePage },
@@ -2871,7 +2876,7 @@ async function boot(ui: BootUi): Promise<void> {
     await vfx.startVfxStage(
       {
         ...{ container: app, game, bus, renderer, scene, camera, physics, postfx, player, input, actionBit: ACTION_BIT, health, hud, viewmodel, levels, look, library, sky, vista, warmup },
-        ...{ weapons, ballistics, weaponFx, statusFx, vfx: vfxSystem, settings, renderFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
+        ...{ weapons, ballistics, weaponFx, combatFx, vfx: vfxSystem, settings, renderFx, statusEffects, support, enemies, ai: { AI_CONFIG }, boss: bossHandles, encounters: encounterHandles },
         hazards: { vents: hazardHandles.vents, forge: forgeHazards, movers: gardenHazards.movers },
         loot,
       },

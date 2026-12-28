@@ -6,10 +6,14 @@ import type { Enemy } from '@/ai/Enemy';
 import { ALL_ENEMY_DEFS, enemyDefById } from '@/ai/enemies/roster';
 import type { BossAttackDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
-import { ELEMENTS, type DefenseLayer, type ElementId } from '@/combat/DamagePipeline';
+import { createDamageInfo } from '@/combat/Damage';
+import { ELEMENTS, ELEMENT_IDS, layerMultiplier, type DefenseLayer, type ElementId } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
 import type { FxBinding } from '@/fx/language/bindings';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
+import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
+import { KILL_RECIPES } from '@/fx/recipes/kills';
+import { LAYER_RECIPES } from '@/fx/recipes/layers';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
 import { BOSS_RECIPES } from '@/fx/recipes/boss';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
@@ -186,6 +190,47 @@ function overdrives(): StageEffect[] {
   });
 }
 
+/** 真的打一下：和子彈一樣走 applyDamage 與 combat:damage（at = 命中點的高度；melee 從側面揮過去）。 */
+function strike(p: VfxPort, e: Enemy, amount: number, o: { element?: ElementId | null; crit?: boolean; at?: number; melee?: boolean; kind?: 'status' } = {}): void {
+  if (!e.alive) return;
+  const { camera } = p;
+  const m = e.def.movement;
+  const c = e.getCenter({ x: 0, y: 0, z: 0 });
+  if (o.at !== undefined) c.y = e.loco.position.y + o.at;
+  // 朝著鏡頭的那一側，看得到命中的地方。
+  const l = Math.hypot(camera.position.x - c.x, camera.position.z - c.z) || 1;
+  const nx = (camera.position.x - c.x) / l;
+  const nz = (camera.position.z - c.z) / l;
+  const d = createDamageInfo();
+  d.amount = amount;
+  d.source = 'player';
+  d.weaponId = 'vfx';
+  d.target = e;
+  d.isCrit = o.crit === true;
+  d.zone = d.isCrit ? 'crit' : 'body';
+  d.kind = o.kind ?? (o.melee ? 'melee' : 'hitscan');
+  d.element = o.element ?? null;
+  Object.assign(d.point, { x: c.x + nx * m.radius * 0.8, y: c.y, z: c.z + nz * m.radius * 0.8 });
+  Object.assign(d.normal, { x: nx, y: 0, z: nz });
+  // 近戰沿畫面橫向揮，看得出往哪裡碎。
+  Object.assign(d.dir, o.melee ? { x: nz, y: 0, z: -nx } : { x: -nx, y: 0, z: -nz });
+  const out = e.applyDamage(d);
+  d.isKill = out.killed;
+  d.amount = out.amount ?? d.amount;
+  d.layer = out.layer ?? null;
+  p.bus.emit('combat:damage', d);
+}
+
+/** 展示用的敵人：指定護盾與裝甲（和難度加成的敵人相同的欄位）。 */
+function armored(p: VfxPort, id: string, x: number, z: number, shield: number, armor: number): Enemy | null {
+  const e = dummy(p, id, x, z);
+  if (e) {
+    e.defense.setMax(shield, armor);
+    e.hull = e.maxHull;
+  }
+  return e;
+}
+
 function elements(): StageEffect[] {
   return (Object.keys(ELEMENTS) as ElementId[]).map((id) => {
     let next = 0;
@@ -194,45 +239,131 @@ function elements(): StageEffect[] {
       name: `${ELEMENTS[id].name}（${ELEMENTS[id].status}）`,
       group: 'element',
       variant: 'base',
-      camera: cam(6, 1.8, 1.1),
+      camera: cam(4.6, 1.2, 1),
       setup(p) {
         next = 0;
         placePlayer(p, 0, 12);
-        dummy(p, 'sentinel', 0, 0);
-        dummy(p, 'sentinel', -3, -0.6);
-        dummy(p, 'sentinel', 3, -0.8);
+        for (const [x, z] of [[0, 0], [-2.6, -0.8], [2.6, -1]] as const) armored(p, 'sentinel', x, z, 0, 0);
       },
-      // 每 0.3 秒觸發一次，持續 1.5 秒（燃燒與腐蝕疊滿、冷凍凍結、電弧連鎖）。
+      // 每 0.3 秒打一下並觸發，持續 1.5 秒（燃燒與腐蝕疊滿、冷凍凍結、電弧連鎖）。
       each(p, t) {
-        if (t < next || t > 1.5) return;
-        next += 0.3;
         const target = p.enemies.enemies[0];
-        if (target?.alive) p.statusEffects.apply(target, id, 12, 1, 'player', 'vfx');
+        if (!target?.alive || t < next || t > 1.5) return;
+        next += 0.3;
+        strike(p, target, 1, { element: id, at: 1.25 });
+        if (t > 0.2) p.statusEffects.apply(target, id, 1, 1, 'player', 'vfx');
       },
-      shots: [s('第一次觸發', 'start', 0.08), s('疊加', 'start', 0.75), s('最強', 'start', 1.6), s('殘留', 'start', 3.4)],
+      shots: [s('命中', 'start', 0.1), s('觸發', 'start', 0.42), s('持續', 'start', 1.7), s('殘留', 'start', id === 'cryo' ? 3.6 : id === 'corrosive' ? 5.8 : id === 'thermal' ? 4.8 : 2.4)],
     } satisfies StageEffect;
   });
 }
 
 function layers(): StageEffect[] {
-  return (['shield', 'armor', 'hull'] as const satisfies readonly DefenseLayer[]).map((layer) => ({
-    id: `layer.${layer}`,
-    name: { shield: '護盾擊破', armor: '裝甲擊破', hull: '擊毀' }[layer],
-    group: 'layer',
-    variant: 'base',
-    camera: layer === 'hull' ? cam(7, 2.2, 1.2) : cam(4.5, 1.4, 1.1),
-    setup(p) {
-      placePlayer(p, 0, 12);
-      dummy(p, 'sentinel', 0, 0);
-    },
-    begin: once((p) => {
-      const e = p.enemies.enemies[0];
-      if (!e) return;
-      if (layer === 'hull') e.killSelf('vfx');
-      else p.statusFx.spawnBreak(layer, e.getCenter({ x: 0, y: 0, z: 0 }));
-    }),
-    shots: [s('爆發', 'start', 0.04), s('展開', 'start', 0.15), s('散落', 'start', 0.4), s('殘留', 'start', 1)],
-  }));
+  return (['shield', 'armor', 'hull'] as const satisfies readonly DefenseLayer[]).map((layer) => {
+    let next = 0;
+    let n = 0;
+    return {
+      id: `layer.${layer}`,
+      name: { shield: '護盾', armor: '裝甲', hull: '機體' }[layer],
+      group: 'layer',
+      variant: 'base',
+      camera: cam(4.2, 1, 1.05),
+      setup(p) {
+        next = 0.2;
+        n = 0;
+        placePlayer(p, 0, 12);
+        armored(p, 'sentinel', 0, 0, layer === 'shield' ? 100 : 0, layer === 'armor' ? 100 : 0);
+      },
+      // 打到剩 15%（快破），再打穿。
+      each(p, t) {
+        const e = p.enemies.enemies[0];
+        if (!e || t < next) return;
+        const step = [0.3, 0.3, 0.25, 0.6][n] ?? 0;
+        if (step === 0) return;
+        next += n === 2 ? 0.9 : 0.4;
+        n++;
+        strike(p, e, (layer === 'hull' ? e.maxHull * (n === 4 ? 2 : step) : step * 100) / (layer === 'armor' ? 0.8 : 1), { at: 0.9 + 0.25 * (n % 3) });
+      },
+      shots: [s('命中', 'start', 0.28), s('快破', 'start', 1.6), s(layer === 'hull' ? '擊毀' : '破裂', 'start', 1.98), s('之後', 'start', 2.4)],
+    } satisfies StageEffect;
+  });
+}
+
+/** 四種元素的命中：打在不抗性的那一層（電弧打護盾、腐蝕打裝甲，其他打機體），每 0.5 秒一下，不觸發狀態。 */
+function elementHits(): StageEffect[] {
+  return ELEMENT_IDS.map((id) => {
+    let next = 0;
+    return {
+      id: `element.${id}.hit`,
+      name: `${ELEMENTS[id].name}命中`,
+      group: 'part',
+      variant: 'base',
+      camera: cam(3.2, 0.5, 1.2),
+      setup(p) {
+        next = 0.2;
+        placePlayer(p, 0, 12);
+        armored(p, 'sentinel', 0, 0, id === 'arc' ? 100 : 0, id === 'corrosive' ? 100 : 0);
+      },
+      each(p, t) {
+        const e = p.enemies.enemies[0];
+        if (!e || t < next) return;
+        next += 0.5;
+        strike(p, e, 1, { element: id, at: 1.2 });
+      },
+      shots: [s('命中', 'start', 0.24), s('0.1 秒', 'start', 0.3), s('0.2 秒', 'start', 0.4), s('第二下', 'start', 0.76)],
+    } satisfies StageEffect;
+  });
+}
+
+/** 弱點與擋下（Boss 免疫、能量盾、反射共用）：每 0.4 秒打一下。 */
+function hits(): StageEffect[] {
+  return (['weak', 'block'] as const).map((kind) => {
+    let next = 0;
+    return {
+      id: `hit.${kind}`,
+      name: kind === 'weak' ? '弱點' : '擋下',
+      group: 'part',
+      variant: 'base',
+      camera: cam(4.2, 1, 1.05),
+      setup(p) {
+        next = 0.2;
+        placePlayer(p, 0, 12);
+        armored(p, 'sentinel', 0, 0, 0, 0);
+      },
+      each(p, t) {
+        const e = p.enemies.enemies[0];
+        if (!e || t < next) return;
+        next += 0.4;
+        strike(p, e, kind === 'weak' ? 0.5 : 0, { crit: kind === 'weak', at: kind === 'weak' ? 1.62 : 1.2 });
+      },
+      shots: [s('命中', 'start', 0.24), s('0.08 秒', 'start', 0.29), s('第二下', 'start', 0.66), s('之後', 'start', 0.85)],
+    } satisfies StageEffect;
+  });
+}
+
+/** 八種擊殺：真的打死一隻（過度傷害用一般武器打 2.5 倍機體）。 */
+function kills(): StageEffect[] {
+  return KILL_RECIPES.filter((r) => r.id !== 'kill.flash').map((r) => {
+    const style = r.id.slice(5);
+    const element = style in ELEMENTS ? (style as ElementId) : null;
+    return {
+      id: r.id,
+      name: r.name,
+      group: 'part',
+      variant: 'base',
+      camera: cam(5, 1.1, 0.95),
+      setup(p) {
+        placePlayer(p, 0, 12);
+        const e = armored(p, 'sentinel', 0, 0, 0, 0);
+        if (e && element) p.statusEffects.apply(e, element, 0.01, 1, 'player', 'vfx');
+      },
+      begin: once((p) => {
+        const e = p.enemies.enemies[0];
+        if (e) strike(p, e, style === 'over' ? e.maxHull * 2.5 : (e.hull * 1.02) / (element ? layerMultiplier(element, 'hull') : 1), { element, crit: style === 'weak', melee: style === 'melee', at: style === 'weak' ? 1.6 : 1.1 });
+      }),
+      shots: [s('擊殺', 'start', 0.05), s('0.18 秒', 'start', 0.18), s('0.35 秒', 'start', 0.35), s('0.7 秒', 'start', 0.7)],
+    } satisfies StageEffect;
+  });
 }
 
 function weak(): StageEffect[] {
@@ -607,7 +738,7 @@ function loot(): StageEffect[] {
 export const DEMO_RADIUS: Readonly<Record<string, number>> = { 'demo.shatter': 6, 'demo.mist': 6, 'demo.glyphRing': 4 };
 
 /** 由配方播放的特效：預兆 → 爆發 → 殘留 → 結束。持續型的在爆發後 hold 秒停止。 */
-export function recipeEffect(r: Readonly<VfxRecipe>, radius: number, group: StageEffect['group'], hold = 2.6): StageEffect {
+export function recipeEffect(r: Readonly<VfxRecipe>, radius: number, group: StageEffect['group'], hold = 2.6, rise = 0): StageEffect {
   const warn = r.warn ?? 0;
   const held = r.duration === 'hold';
   let handle: VfxHandle | null = null;
@@ -623,7 +754,7 @@ export function recipeEffect(r: Readonly<VfxRecipe>, radius: number, group: Stag
       placePlayer(p, 0, 16);
       for (const [x, z] of [[-0.55, -0.45], [0.62, -0.3]] as const) dummy(p, 'sentinel', x * radius, z * radius);
     },
-    begin: once((p) => void (handle = p.vfx.play(r.id, { pos: { x: 0, y: 0, z: 0 }, radius, ...(typeof r.radius === 'number' ? { scale: radius / r.radius } : {}), seed: 7 }))),
+    begin: once((p) => void (handle = p.vfx.play(r.id, { pos: { x: 0, y: rise, z: 0 }, radius, ...(typeof r.radius === 'number' ? { scale: radius / r.radius } : {}), seed: 7 }))),
     each(_p, t) {
       time = t;
       if (!held || !handle) return;
@@ -638,14 +769,17 @@ export function recipeEffect(r: Readonly<VfxRecipe>, radius: number, group: Stag
 const demos = (): StageEffect[] => DEMO_RECIPES.map((r) => recipeEffect(r, DEMO_RADIUS[r.id]!, 'demo'));
 
 /** 手雷與超載的陪襯（落點、引信、槍口環…；M7-07）、冷卻核心的噴口與空氣（M7-10）、熔爐工區的空氣與鍛錘的塵（M7-11）：單獨播放，方便調整；實際的樣子看主特效。 */
+/** 有自己的節目（真的打、真的觸發）的元素、防禦層與擊殺配方。 */
+const LIVE = new Set([...ELEMENT_IDS.flatMap((id) => [`element.${id}`, `element.${id}.hit`]), 'layer.shield', 'layer.armor', 'layer.hull', 'hit.weak', 'hit.block', ...KILL_RECIPES.map((r) => r.id).filter((id) => id !== 'kill.flash')]);
+
 function parts(): StageEffect[] {
   const main = new Set([...Object.keys(GRENADE_TYPES).map((id) => `grenade.${id}`), ...Object.keys(OVERDRIVE_TYPES).map((id) => `overdrive.${id}`)]);
-  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...LESSON_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 2)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3))];
+  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...LESSON_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 2)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3)), ...[...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES].filter((r) => !LIVE.has(r.id)).map((r) => recipeEffect(r, 1.4, 'part', 1.6, /ground|scar/.test(r.id) ? 0 : 1.3))];
 }
 
 /** 完整的節目表。依場地排序，同一個場地只載入一次。 */
 export function stageEffects(): StageEffect[] {
-  const list = [...grenades(), ...overdrives(), ...elements(), ...layers(), ...weak(), ...enemyAttacks(ALL_ENEMY_DEFS), ...elites(), ...encounterWarnings(), ...weapons(), ...objectives(), ...loot(), ...demos(), ...parts(), ...hazards(), ...bossAttacks()];
+  const list = [...grenades(), ...overdrives(), ...elements(), ...layers(), ...elementHits(), ...hits(), ...kills(), ...weak(), ...enemyAttacks(ALL_ENEMY_DEFS), ...elites(), ...encounterWarnings(), ...weapons(), ...objectives(), ...loot(), ...demos(), ...parts(), ...hazards(), ...bossAttacks()];
   const order = [...new Set(list.map((e) => e.variant))].sort((a, b) => rank(a) - rank(b));
   return list.sort((a, b) => order.indexOf(a.variant) - order.indexOf(b.variant));
 }

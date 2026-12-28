@@ -80,6 +80,9 @@ export interface LootSpawnerConfig {
   orbHeal: number;
   /** 地面武器生成後多久可以拾取（s）。 */
   weaponPickupDelay: number;
+  /** 擊殺的掉落物幾秒後才看得到、幾秒長到原大（M7-17；只有外觀，掉落、碰撞與撿取的時間不變）。 */
+  revealDelay: number;
+  revealTime: number;
 }
 
 export const LOOT_SPAWNER_CONFIG: LootSpawnerConfig = {
@@ -105,6 +108,8 @@ export const LOOT_SPAWNER_CONFIG: LootSpawnerConfig = {
   pickupDelay: 0.45,
   orbHeal: 35,
   weaponPickupDelay: 0.2,
+  revealDelay: 0.25,
+  revealTime: 0.1,
 };
 
 /** 地面物品。 */
@@ -125,6 +130,8 @@ export interface GroundItem {
   /** 光柱底部的高度（地面）。 */
   groundY: number;
   age: number;
+  /** 幾秒後才顯示（0 = 立刻）。 */
+  reveal: number;
   slowTime: number;
   respawned: boolean;
   body: RAPIER.RigidBody | null;
@@ -215,6 +222,7 @@ export class LootSpawner implements GameSystem {
   private nextId = 1;
   private time = 0;
   private beamTier = -1;
+  private reveal = 0;
   private readonly offReset: () => void;
   private readonly probe = new RAPIER.Ball(0.008);
 
@@ -267,7 +275,8 @@ export class LootSpawner implements GameSystem {
   // ── 掉落 ───────────────────────────────────────────────
 
   /** 依來源擲骰並生成所有掉落物。 */
-  drop(source: DropSource, at: Readonly<Vec3Like>, ctx?: Partial<DropContext>): DropRoll {
+  drop(source: DropSource, at: Readonly<Vec3Like>, ctx?: Partial<DropContext>, reveal = 0): DropRoll {
+    this.reveal = reveal;
     const base = this.options.dropContext();
     const full: DropContext = { ...base, ...ctx };
     const roll = rollDrops(source, full, this.rng, this.pity, this.dropConfig);
@@ -282,6 +291,7 @@ export class LootSpawner implements GameSystem {
       const item = generateModule({ level: m.level, seed: m.seed, rarity: m.rarity, acquiredAt: 0 });
       this.spawnModule(item, at, { source });
     }
+    this.reveal = 0;
     return roll;
   }
 
@@ -309,7 +319,7 @@ export class LootSpawner implements GameSystem {
     g.beam = this.beams.alloc();
     this.launch(g, at, opts);
     this.registerWeapon(g);
-    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
+    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
     return g;
   }
 
@@ -332,7 +342,7 @@ export class LootSpawner implements GameSystem {
     g.beam = this.beams.alloc();
     this.launch(g, at, opts);
     this.registerWeapon(g);
-    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
+    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
     return g;
   }
 
@@ -350,7 +360,7 @@ export class LootSpawner implements GameSystem {
     g.pickup = slot;
     this.visuals.setPickupColor(slot, kind === 'ammo' && pool ? AMMO_CONFIG.pools[pool].color : PICKUP_COLORS[kind as 'credits' | 'orb']);
     this.launch(g, at, opts);
-    this.visuals.setPickupTransform(slot, g.pos, kind as PickupShape, this.time, g.phase);
+    this.visuals.setPickupTransform(slot, g.pos, kind as PickupShape, this.time, g.phase, this.shown(g));
     return g;
   }
 
@@ -377,6 +387,7 @@ export class LootSpawner implements GameSystem {
       origin: new THREE.Vector3(),
       groundY: 0,
       age: 0,
+      reveal: this.reveal,
       slowTime: 0,
       respawned: false,
       body: null,
@@ -747,7 +758,7 @@ export class LootSpawner implements GameSystem {
   private finishSettle(g: GroundItem): void {
     this.stats.settled++;
     if (isSolid(g)) {
-      this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
+      this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
       this.writeBeam(g, this.time);
     }
     this.options.bus?.emit('loot:settle', {
@@ -842,6 +853,14 @@ export class LootSpawner implements GameSystem {
     this.clear();
   }
 
+  /** 掉落物目前的大小：擊殺的碎片散開之後才長出來。 */
+  private shown(g: GroundItem): number {
+    if (g.reveal <= 0) return 1;
+    const k = (g.age - g.reveal) / Math.max(0.01, this.config.revealTime);
+    if (k >= 1) g.reveal = 0;
+    return Math.min(1, Math.max(0, k));
+  }
+
   // ── 繪製 ───────────────────────────────────────────────
 
   render(): void {
@@ -851,13 +870,13 @@ export class LootSpawner implements GameSystem {
     let pickups = 0;
     for (const g of this.items) {
       if (isSolid(g)) {
-        if (g.state === 'flying') this.visuals.setWeaponTransform(g.instance, g.pos, g.quat);
+        if (g.state === 'flying' || g.reveal > 0) this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
         else if (tierChanged && g.beam >= 0 && g.rarity) {
           this.beams.setAlpha(g.beam, RARITIES[g.rarity].tier >= tier ? 1 : 0, 1);
         }
       } else {
         pickups++;
-        this.visuals.setPickupTransform(g.pickup, g.pos, g.kind as PickupShape, this.time, g.phase);
+        this.visuals.setPickupTransform(g.pickup, g.pos, g.kind as PickupShape, this.time, g.phase, this.shown(g));
       }
     }
     this.visuals.flushPickups(pickups);

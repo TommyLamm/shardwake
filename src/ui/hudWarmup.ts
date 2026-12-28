@@ -69,10 +69,28 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
     e.classList.add('sw-ch-outline');
     for (const i of e.querySelectorAll<HTMLElement>('i')) i.style.display = 'block';
   }
-  const number = h('div', { class: 'sw-dmgnum', text: '0' });
-  number.style.opacity = INVISIBLE;
+  // 命中標記三種形狀與傷害數字的七種母題（M7-17）：各畫一份。
+  const marker = hud.querySelector<HTMLElement>('.sw-hitmarker');
+  const markers = marker ? ['hit', 'crit', 'kill'].map((kind) => {
+    const e = marker.cloneNode(true) as HTMLElement;
+    e.dataset.kind = kind;
+    // 複製出來的 Canvas 是空的，內容要另外帶過去。
+    const from = marker.querySelector('canvas');
+    const to = e.querySelector('canvas');
+    if (from && to) to.getContext('2d', { willReadFrequently: true })?.drawImage(from, 0, 0);
+    if (to) to.style.transform = 'translate(-50%, -50%)';
+    e.style.opacity = INVISIBLE;
+    return e;
+  }) : [];
+  const numbers = ['', 'thermal up', 'arc up', 'corrosive up', 'cryo', 'shield', 'armor', 'weak'].map((mark, i) => {
+    const e = h('div', { class: 'sw-dmgnum', attrs: { 'data-mark': mark } });
+    e.append(h('i'), '0', h('b'));
+    e.style.opacity = INVISIBLE;
+    e.style.transform = `translate(${200 + i * 60}px, 200px)`;
+    return e;
+  });
   // z-index 高於載入畫面（90）：被完全遮住的內容合成器不會畫。
-  const host = h('div', { attrs: { 'aria-hidden': 'true', inert: '' } }, [damage, hud, number]);
+  const host = h('div', { attrs: { 'aria-hidden': 'true', inert: '' } }, [damage, hud, ...markers, ...numbers]);
   host.style.cssText = 'position:absolute;inset:0;z-index:91;overflow:hidden;pointer-events:none;contain:strict';
   o.container.appendChild(host);
   try {

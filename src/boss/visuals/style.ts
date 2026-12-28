@@ -1,5 +1,6 @@
 // Boss 外觀的可調數值（調參面板「Boss/外觀」；M5-07 的「減少閃光」會改 flashIntensity）。
 import type { ConfigSchema } from '@/debug/DebugPanel';
+import { roleHex } from '@/fx/language/VisualLanguage';
 
 export interface BossVisualStyle {
   /** 機體縫隙、裝甲縫、護盾、晶核、雷射牆、電弧、屏障的顏色（sRGB）。 */
@@ -30,8 +31,8 @@ export interface BossVisualStyle {
 export const BOSS_VISUAL_STYLE: BossVisualStyle = {
   glowColor: 0xff4a24,
   enrageColor: 0xff1830,
-  armorColor: 0xffc63a,
-  shieldColor: 0x4fa8ff,
+  armorColor: roleHex('armor'),
+  shieldColor: roleHex('shield'),
   immuneColor: 0xd8ecff,
   coreColor: 0xffa040,
   glowIntensity: 2.4,

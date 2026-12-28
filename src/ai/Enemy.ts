@@ -151,6 +151,8 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
   flash = 0;
   /** 正面能量盾擋下傷害的閃亮 0..1（M3-02）。 */
   shieldFlash = 0;
+  /** 最後一擊打在機體上的傷害（含溢出；只給擊殺外觀判斷過度傷害，M7-17）。 */
+  lastHullHit = 0;
   /** 距離上次受傷（s；護盾回復）。 */
   sinceDamage = 1e6;
   /** 護盾這段時間內被打破過（Brain 讀取後清除）。 */
@@ -385,6 +387,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     if (this.elite) raw = this.elite.incoming(info, raw);
     const r = applyLayers(this.defense, raw, info.element ?? 'kinetic', this.status?.armorShred ?? 0, LAYER_MULTIPLIERS, LAYER_RESULT);
     const hullDealt = Math.min(this.hull, r.hull);
+    this.lastHullHit = r.hull;
     this.hull -= hullDealt;
     this.sinceDamage = 0;
     this.flash = 1;
@@ -494,6 +497,7 @@ export class Enemy implements Damageable, BrainHost, AttackHost {
     info.element = null;
     info.layer = null;
     this.hull = 0;
+    this.lastHullHit = 0;
     this.die(info);
   }
 

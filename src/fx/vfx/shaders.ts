@@ -42,7 +42,9 @@ void main() {
   vec3 ry = up * c - right * s;
   float mirror = hash( 5.0 ) < 0.5 ? -1.0 : 1.0;
   // 往鏡頭移一點：貼地的煙不會被地面切掉半顆。
-  vec3 p = world + ( rx * position.x + ry * position.y ) * size + toCam * min( size * 0.3, max( 0.0, dist - 0.6 ) * 0.5 );
+  // 火舌隨目標的移動往後拖：越高偏越多。
+  vec3 drag = upright ? texelFetch( tHandle, ivec2( 5, int( mod( aRef.x, 128.0 ) + 0.5 ) ), 0 ).xyz * max( 0.0, position.y * 0.5 + 0.5 ) * size : vec3( 0.0 );
+  vec3 p = world + drag + ( rx * position.x + ry * position.y ) * size + toCam * min( size * 0.3, max( 0.0, dist - 0.6 ) * 0.5 );
   float frame = ( loop ? fract( rebirth ? age * 0.22 + aA.w * 3.7 : cycle ) : t ) * ${SHEET_FRAMES - 1}.0;
   float f0 = floor( frame );
   float f1 = loop ? mod( f0 + 1.0, ${SHEET_FRAMES}.0 ) : min( f0 + 1.0, ${SHEET_FRAMES - 1}.0 );
@@ -110,6 +112,7 @@ void main() {
 export const SHARD_VERTEX = /* glsl */ `
 ${GLSL_VERTEX}
 varying vec3 vWorld;
+varying vec3 vRound;  // 液滴的圓滑法線
 varying vec4 vLook;   // 發光、不透明度、太陽可見度、高度 0–1
 flat varying vec3 vIds;
 vec3 axisRot( vec3 v, vec3 k, float a ) { return v * cos( a ) + cross( k, v ) * sin( a ) + k * dot( k, v ) * ( 1.0 - cos( a ) ); }
@@ -120,7 +123,15 @@ void main() {
   float id = float( gl_VertexID );
   vec3 v = position * ( 0.72 + 0.56 * hash( id + 11.0 ) );
   float style = aA.x;
-  vec3 shape = style < 0.5 ? vec3( 1.0, 0.72, 0.86 ) : style < 1.5 ? vec3( 1.0, 0.16, 0.62 ) : style < 2.5 ? vec3( 0.42, 1.0, 0.42 ) : vec3( 0.4, 1.05, 0.36 );
+  bool wet = style > 3.5 && style < 4.5;
+  vec3 shape = style < 0.5 ? vec3( 1.0, 0.72, 0.86 ) : style < 1.5 ? vec3( 1.0, 0.16, 0.62 ) : style < 2.5 ? vec3( 0.42, 1.0, 0.42 ) : style < 3.5 ? vec3( 0.4, 1.05, 0.36 ) : vec3( 0.75 );
+  if ( style > 4.5 ) {
+    // 六角薄片：每個頂點吸到最近的角。
+    float ha = floor( atan( position.z, position.x + 1e-4 ) / 1.0471976 + 0.5 ) * 1.0471976;
+    float hr = min( 1.0, length( position.xz ) * 1.15 );
+    v = vec3( cos( ha ) * hr, position.y * 0.07, sin( ha ) * hr );
+    shape = vec3( 1.0 );
+  }
   vec3 up = qRot( h.q, vec3( 0.0, 1.0, 0.0 ) );
   vec3 base = h.pos + qRot( h.q, aD.xyz * h.radius );
   vec3 p;
@@ -139,6 +150,24 @@ void main() {
     float taper = mix( 1.0, 0.12, smoothstep( 0.1, 1.0, high ) );
     float len = aA.y * grow;
     p = base + sx * position.x * aA.y * 0.21 * taper * ( 0.8 + 0.5 * hash( id ) ) * min( near, g ) + sz * position.z * aA.y * 0.21 * taper * min( near, g ) + dir * ( ( high * 1.12 - 0.12 ) * len );
+  } else if ( flag( ${FLAG.c}.0 ) ) {
+    // 液滴：掛著長大、拉長，掉下來落在地面攤平，再從別的地方長出來。
+    float run = age / abs( aRef.z ) - aB.y;
+    if ( run < 0.0 ) CULL
+    float q = fract( run );
+    float n = floor( run );
+    float a = aB.x + n * 2.4;
+    float hang = smoothstep( 0.0, 0.5, q );
+    float ft = max( 0.0, q - 0.5 ) * abs( aRef.z );
+    float y0 = aA.w * h.radius * ( 0.75 + 0.35 * hash( n + 2.0 ) );
+    float y = y0 - 0.14 * hang - 7.5 * ft * ft;
+    float flat_ = smoothstep( 0.03, -0.02, y );
+    vec3 at = aD.xyz * h.radius + vec3( cos( a ) * aA.z * h.radius, max( y, 0.02 ), sin( a ) * aA.z * h.radius );
+    float s = aA.y * ( 0.35 + 0.65 * hang ) * fade * ( 1.0 - smoothstep( 0.92, 1.0, q ) );
+    float slim = mix( 1.0, 0.3, smoothstep( 0.35, 1.0, high ) );
+    vec3 d = vec3( position.x * slim, position.y * ( 1.0 + 1.3 * hang * ( 1.0 - flat_ ) ), position.z * slim ) * s;
+    p = h.pos + qRot( h.q, at + mix( d, vec3( position.x * 1.9, position.y * 0.16, position.z * 1.9 ) * s, flat_ ) );
+    p = mix( h.pos + qRot( h.q, at ), p, smoothstep( 0.4, 1.6, distance( p, cameraPosition ) ) );
   } else if ( flag( ${FLAG.b}.0 ) ) {
     // 沿弧線越來越快地被吸進中心；到了中心縮小消失，再從外圈重來。
     float run = age / abs( aRef.z ) - aB.z;
@@ -172,10 +201,20 @@ void main() {
       spinT += t2 * 0.6;
     }
     vec3 q = axisRot( v * shape * aA.y * out_, k, aD.w * spinT + aRef.w * 6.28 );
+    if ( wet ) {
+      // 飛行中順著速度拉成淚滴，落地後攤平。
+      vec3 go = age < hit ? vel - vec3( 0.0, G * age, 0.0 ) : vec3( 0.0, 1e-3, 0.0 );
+      go /= max( length( go ), 1e-4 );
+      float along = dot( position, go );
+      vec3 side = position - go * along;
+      q = age < hit ? ( side * mix( 0.62, 0.16, smoothstep( 0.1, -1.0, along ) ) + go * along * ( along < 0.0 ? 1.5 : 0.7 ) ) : position * vec3( 1.1, 0.2, 1.1 );
+      q *= aA.y * out_;
+    }
     p += q * smoothstep( 0.8, 3.8, distance( p, cameraPosition ) );
   }
   vWorld = p;
-  float cool = spike || flag( ${FLAG.b}.0 ) ? 1.0 : exp( - age * 2.6 );
+  vRound = position;
+  float cool = spike || flag( ${FLAG.b}.0 ) || flag( ${FLAG.c}.0 ) ? 1.0 : exp( - age * 2.6 );
   vLook = vec4( aB.w * h.bright * ( style > 2.5 ? 1.0 : cool ), aC.w * h.alpha, h.sun, high );
   vIds = vec3( aC.x, aC.y, style );
   gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
@@ -186,12 +225,14 @@ export const SHARD_FRAGMENT = /* glsl */ `
 ${GLSL_COLOR}
 ${GLSL_FRAGMENT}
 varying vec3 vWorld;
+varying vec3 vRound;
 varying vec4 vLook;
 flat varying vec3 vIds;
 void main() {
   vec3 n = cross( dFdx( vWorld ), dFdy( vWorld ) );
   n *= inversesqrt( max( dot( n, n ), 1e-24 ) );
   vec3 v = normalize( cameraPosition - vWorld );
+  if ( vIds.z > 3.5 && vIds.z < 4.5 ) n = normalize( vRound + vec3( 0.0, 1e-4, 0.0 ) );
   if ( dot( n, v ) < 0.0 ) n = - n;
   float ndl = max( 0.0, dot( n, uSunDir ) );
   vec3 light = uSunCol * ndl * vLook.z + mix( uGroundCol, uSkyCol, n.y * 0.5 + 0.5 );
@@ -208,7 +249,12 @@ void main() {
   }
   c = litClamp( c + uSunCol * vLook.z * spec * ( vIds.z < 0.5 ? 0.04 : 0.5 ) );
   vec3 g = glowOf( role, vLook.x );
-  if ( vIds.z > 2.5 ) c = c * 0.35 + g * ( 0.35 + 0.65 * abs( dot( n, normalize( vec3( 0.4, 0.8, 0.45 ) ) ) ) );
+  if ( vIds.z > 3.5 && vIds.z < 4.5 ) {
+    // 液滴：深色的外緣、偏亮的芯、一點反光。glow = 0 時整顆是黑油。
+    float nv = min( 1.0, abs( dot( n, v ) ) );
+    c = litClamp( albedo * light * 0.8 + uSunCol * vLook.z * spec * 0.5 + uSkyCol * rim * 0.25 ) + g * smoothstep( 0.35, 0.95, nv );
+  } else if ( vIds.z > 4.5 ) c = litClamp( c * 0.4 ) + g * ( 0.25 + 0.75 * rim + 0.4 * spec );
+  else if ( vIds.z > 2.5 ) c = c * 0.35 + g * ( 0.35 + 0.65 * abs( dot( n, normalize( vec3( 0.4, 0.8, 0.45 ) ) ) ) );
   else c += g * ( vIds.z > 1.5 ? 0.12 + 0.5 * rim : 0.6 );
   gl_FragColor = vec4( c, 1.0 );
 }
@@ -367,15 +413,6 @@ varying vec4 vUvh;
 varying vec4 vLook;
 flat varying vec4 vIds;
 flat varying vec4 vHole;
-// 到最近六角格邊界的距離（0 = 邊界）與格子編號。
-vec3 hexCell( vec2 p ) {
-  const vec2 s = vec2( 1.0, 1.7320508 );
-  vec4 c = floor( vec4( p, p - vec2( 0.5, 1.0 ) ) / s.xyxy ) + 0.5;
-  vec4 d = vec4( p - c.xy * s, p - ( c.zw + 0.5 ) * s );
-  vec4 r = dot( d.xy, d.xy ) < dot( d.zw, d.zw ) ? vec4( d.xy, c.xy ) : vec4( d.zw, c.zw + 0.5 );
-  vec2 q = abs( r.xy );
-  return vec3( 0.5 - max( dot( q, s * 0.5 ), q.x ), r.zw );
-}
 void main() {
   vec3 v = normalize( cameraPosition - vWorld );
   // 夾在 0–1：內插誤差讓它略大於 1 時 pow() 會得到 NaN，經過 Bloom 整個畫面變黑（人站在光柱裡，M7-10）。
@@ -448,9 +485,10 @@ void main() {
 
 // ── 標記（環與地面貼花）──────────────────────────────────
 // aA 樣式、起始半徑、結束半徑、長成秒數   aB 帶寬 m、外圈轉速、內圈轉速、發光   aD 四個字形的編號
-// 樣式 環 0 glyph、1 teeth、2 shock、3 dial、4 line、5 dash、6 lock、7 fuse（之後到 9 保留給環）
+// 樣式 環 0 glyph、1 teeth、2 shock、3 dial、4 line、5 dash、6 lock、7 fuse、8 hex、9 ward
 //      地面 10 fill、11 scorch、12 frost、13 etch、14 crack、15 dust、16 web、17 dent、18 hand
 // 旗標 frame = 邊框（跟著時間語法）、a = 面向鏡頭、b = 斷續（環境機關）、c = 懸空（不投影）
+// aC.y = 離地高度（半徑的倍數；只有面向鏡頭與懸空的環）
 // 有深度貼圖（高、極致）：畫一個方盒的背面，由深度還原位置再投影，階梯與坡道都貼得住。沒有時：貼地的平面。
 
 export const MARK_VERTEX = /* glsl */ `
@@ -477,18 +515,19 @@ void main() {
   float ext = r * 1.02 + 0.08;
   vec4 q = h.q;
   vec3 world;
+  vec3 mid = h.pos + ( facing || air ? qRot( q, vec3( 0.0, aC.y * h.radius, 0.0 ) ) : vec3( 0.0 ) );
   if ( facing ) {
-    vec3 back = normalize( cameraPosition - h.pos );
+    vec3 back = normalize( cameraPosition - mid );
     vec3 right = normalize( cross( vec3( 0.0, 1.0, 0.0 ), back ) );
-    world = h.pos + ( right * position.x - cross( back, right ) * position.z ) * ext;
+    world = mid + ( right * position.x - cross( back, right ) * position.z ) * ext;
     q = vec4( 0.0, 0.0, 0.0, 1.0 );
   } else {
     float lift = air ? 0.0 : uDepthOn > 0.5 ? position.y * uStyle.w : ( aA.x > 9.5 ? 0.03 : 0.045 );
-    world = h.pos + qRot( q, vec3( position.x * ext, lift, position.z * ext ) );
+    world = mid + qRot( q, vec3( position.x * ext, lift, position.z * ext ) );
   }
   vPlane = position.xz * ext;
   vRay = world - cameraPosition;
-  vPos = vec4( h.pos, r );
+  vPos = vec4( mid, r );
   vQ = q;
   vMark = vec4( aA.x, aB.x, aB.y * age, aB.z * age );
   // 邊框的亮度與不透明度跟著時間語法；其他標記依自己的存在時間淡出。
@@ -645,6 +684,26 @@ void main() {
     float left = step( vMore.x * 3.0, u );
     float body = band( rm, R - w, R, aa ) * gate;
     o = inkGlow( glow, body * mix( 0.12, 1.0, left ), band( rm, R - w * 1.35, R + w * 0.2, aa ) * 0.8 * gate );
+  } else if ( style > 7.5 && style < 8.5 ) {
+    // 六角漣漪：格線只在往外走的波前亮起，中心的幾格填滿一下。
+    vec3 h = hexCell( p / max( vMark.y, 0.02 ) );
+    float e = px / max( vMark.y, 0.02 ) / slant;
+    float lines = 1.0 - smoothstep( 0.06, 0.09 + e, h.x );
+    float d = rm / R;
+    float wave = smoothstep( 0.25, 0.85, d ) * ( 1.0 - smoothstep( 0.88, 1.0, d ) );
+    float cell = step( 0.62, hash2( h.yz + vMore.w * 13.0 ) ) * ( 1.0 - smoothstep( 0.2, 0.75, d ) );
+    o = inkGlow( glow, clamp( lines * ( 0.25 + wave ) + wave * 0.18 + cell * 0.5, 0.0, 1.0 ), ( wave * 0.55 + cell * 0.4 ) * ( 1.0 - d * d ) );
+  } else if ( style > 8.5 && style < 9.5 ) {
+    // 盾形：平的上緣、尖的下端，中間一道橫紋。
+    vec2 q = vec2( abs( p.x ), - p.y ) / R;
+    float w0 = q.y > -0.05 ? 0.66 : 0.66 * sqrt( max( 0.0, 1.0 - pow( ( - 0.05 - q.y ) / 0.85, 2.0 ) ) );
+    float sd = max( q.x - w0, q.y - 0.72 );
+    if ( q.y < -0.9 ) sd = 1.0;
+    float t = max( vMark.y / R, uMinPx * px / R );
+    float a1 = max( px / R, 0.01 );
+    float edge = smoothstep( - t - a1, - t, sd ) * ( 1.0 - smoothstep( 0.0, a1, sd ) );
+    float bar = ( 1.0 - smoothstep( t * 0.45, t * 0.45 + a1, abs( q.y - 0.28 ) ) ) * step( sd, 0.0 );
+    o = inkGlow( glow, max( edge, bar * 0.8 ), smoothstep( t * 0.8, 0.0, sd ) * 0.55 );
   } else if ( style < 4.5 ) {
     float l = band( rm, R - max( min( w, 0.08 ), uMinPx * 0.6 * pr ), R, aa );
     o = inkGlow( glow, l, band( rm, R - max( w * 0.5, 0.12 ), R, aa * 2.0 ) * 0.5 );
@@ -704,6 +763,13 @@ void main() {
       o = vec4( uPal[ 12 ] * light * 0.5 * hole, hole * 0.85 );
       o.rgb += glow * rimE * 0.35 * exp( - age * 0.6 );
       o.a = max( o.a, rimE * 0.4 );
+      // 冒泡：一個個小圈長大、破掉（減少閃光時一樣，沒有閃爍）。
+      vec2 bg = p * 7.0;
+      vec2 bi = floor( bg );
+      float bt = fract( hash2( bi + vMore.w * 31.0 ) + age * ( 0.5 + hash2( bi + 5.0 ) ) );
+      float bd = length( fract( bg ) - 0.5 - 0.25 * ( vec2( hash2( bi + 2.0 ), hash2( bi + 9.0 ) ) - 0.5 ) );
+      float bub = ( 1.0 - smoothstep( 0.0, 0.05 + px * 7.0, abs( bd - 0.3 * bt ) ) ) * step( 0.55, hash2( bi + 13.0 ) ) * hole * ( 1.0 - bt );
+      o.rgb += glow * bub * 0.45;
     } else if ( style < 14.5 ) {
       // 裂縫：由中心往外的放射裂紋，發光後冷卻成深色的縫。
       // 極座標的格子：越外圈越大塊，接縫多半朝外（撞擊的裂法）。gap = 到格線的距離（m）。

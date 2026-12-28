@@ -1,7 +1,9 @@
 // 戰鬥回饋的數值（M1-12）：命中標記、浮動傷害數字、受擊方向指示、護盾破裂、低生命暗角，以及受擊時的鏡頭震動與色差。
 // 全部集中在這裡，調參面板「戰鬥/回饋」可調；玩家可關閉的開關在設定（damageNumbers、damageNumberMerge、hitMarkers）。
-// M2-02：傷害數字加入元素與防禦層的顏色（擊殺紅 > 元素色 > 護盾／裝甲色 > 爆頭黃 > 一般白）與狀態傷害的字級。
+// M2-02：傷害數字加入元素與防禦層的顏色（擊殺 > 元素色 > 護盾／裝甲色 > 爆頭 > 一般）與狀態傷害的字級。
+// M7-17：顏色都由 VisualLanguage 的角色色算出（訊號紅只給會傷到玩家的東西，所以擊殺改成象牙白與形狀）；色盲模式由 AccessibilityVisuals 改寫。
 import type { ConfigSchema } from '@/debug/DebugPanel';
+import { inkColor, roleColor } from '@/fx/language/VisualLanguage';
 
 export interface HitMarkerConfig {
   /** X 的臂長（px；中心到線端）：一般、爆頭、擊殺。 */
@@ -23,6 +25,9 @@ export interface HitMarkerConfig {
   /** 擊殺時的震動幅度（px）與頻率（Hz）。 */
   killShake: number;
   killShakeHz: number;
+  /** 擊殺的晶紋環：由臂長的幾倍擴到幾倍。 */
+  killRingFrom: number;
+  killRingTo: number;
   colorHit: string;
   colorCrit: string;
   colorKill: string;
@@ -59,6 +64,10 @@ export interface DamageNumberConfig {
   colorThermal: string;
   colorCorrosive: string;
   colorCryo: string;
+  /** 相剋（M7-17）：抗性的灰色，抗性與有效的字級倍率。 */
+  colorResist: string;
+  resistScale: number;
+  effectiveScale: number;
   /** 狀態傷害（持續傷害、電弧連鎖）的字級倍率。 */
   statusScale: number;
 }
@@ -83,6 +92,12 @@ export interface ScreenDamageConfig {
   /** 護盾破裂邊框的顯示時間（s）與顏色。 */
   shieldBreakDuration: number;
   shieldColor: string;
+  /** 護盾破裂後，低生命的底色至少這麼濃、持續幾秒（M7-17）。 */
+  brokenLow: number;
+  brokenTime: number;
+  /** 護盾受擊：受擊方向的邊緣六角漣漪（s）與大小（短邊比例）。 */
+  rippleTime: number;
+  rippleSize: number;
   /** 護盾受擊時邊緣的藍色閃光（s，0 = 關閉）。 */
   shieldHitFlash: number;
   /** 生命受擊時的紅色閃光（s）。 */
@@ -134,9 +149,11 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
     killPop: 1.7,
     killShake: 2.5,
     killShakeHz: 38,
-    colorHit: '#ffffff',
-    colorCrit: '#ffd23a',
-    colorKill: '#ff3b3b',
+    killRingFrom: 1.1,
+    killRingTo: 2.5,
+    colorHit: roleColor('aegis'),
+    colorCrit: roleColor('weak'),
+    colorKill: roleColor('aegis'),
     colorImmune: '#8b9096',
   },
   numbers: {
@@ -152,14 +169,17 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
     refDistance: 15,
     minScale: 0.7,
     colorNormal: '#f2f7ff',
-    colorCrit: '#ffd23a',
-    colorKill: '#ff6a5a',
-    colorShield: '#4fa8ff',
-    colorArmor: '#ffc63a',
-    colorArc: '#b9a3ff',
-    colorThermal: '#ff8a3a',
-    colorCorrosive: '#a6e23a',
-    colorCryo: '#8ff0ff',
+    colorCrit: inkColor(roleColor('weak')),
+    colorKill: roleColor('aegis'),
+    colorShield: inkColor(roleColor('shield')),
+    colorArmor: inkColor(roleColor('armor')),
+    colorArc: inkColor(roleColor('arc')),
+    colorThermal: inkColor(roleColor('thermal')),
+    colorCorrosive: inkColor(roleColor('corrosive')),
+    colorCryo: inkColor(roleColor('cryo')),
+    colorResist: '#9a9a96',
+    resistScale: 0.82,
+    effectiveScale: 1.15,
     statusScale: 0.8,
   },
   indicator: {
@@ -174,7 +194,11 @@ export const FEEDBACK_CONFIG: FeedbackConfig = {
   },
   screen: {
     shieldBreakDuration: 0.65,
-    shieldColor: '#5fd2ff',
+    shieldColor: roleColor('shield'),
+    brokenLow: 0.4,
+    brokenTime: 1,
+    rippleTime: 0.38,
+    rippleSize: 0.62,
     shieldHitFlash: 0.18,
     healthHitFlash: 0.25,
     lowHealthThreshold: 0.4,
@@ -220,6 +244,8 @@ export const HIT_MARKER_PANEL: ConfigSchema<HitMarkerConfig> = {
   killPop: { label: '擊殺放大', min: 1, max: 4, step: 0.05 },
   killShake: { label: '擊殺震動 px', min: 0, max: 12, step: 0.1 },
   killShakeHz: { label: '擊殺震動 Hz', min: 1, max: 80, step: 1 },
+  killRingFrom: { label: '擊殺環起點 ×', min: 0, max: 5, step: 0.05 },
+  killRingTo: { label: '擊殺環終點 ×', min: 0, max: 8, step: 0.05 },
   colorHit: { label: '一般顏色' },
   colorCrit: { label: '爆頭顏色' },
   colorKill: { label: '擊殺顏色' },
@@ -246,6 +272,9 @@ export const DAMAGE_NUMBER_PANEL: ConfigSchema<DamageNumberConfig> = {
   colorThermal: { label: '熱能顏色' },
   colorCorrosive: { label: '腐蝕顏色' },
   colorCryo: { label: '冷凍顏色' },
+  colorResist: { label: '抗性顏色' },
+  resistScale: { label: '抗性字級', min: 0.4, max: 1, step: 0.01 },
+  effectiveScale: { label: '有效字級', min: 1, max: 2, step: 0.01 },
   statusScale: { label: '狀態傷害字級', min: 0.4, max: 1.5, step: 0.05 },
 };
 
@@ -262,6 +291,10 @@ export const INDICATOR_PANEL: ConfigSchema<DamageIndicatorConfig> = {
 export const SCREEN_DAMAGE_PANEL: ConfigSchema<ScreenDamageConfig> = {
   shieldBreakDuration: { label: '護盾破裂 s', min: 0.05, max: 3, step: 0.05 },
   shieldColor: { label: '護盾顏色' },
+  brokenLow: { label: '破盾後的底色', min: 0, max: 1, step: 0.01 },
+  brokenTime: { label: '破盾底色 s', min: 0, max: 4, step: 0.05 },
+  rippleTime: { label: '護盾漣漪 s', min: 0, max: 2, step: 0.01 },
+  rippleSize: { label: '護盾漣漪大小', min: 0.1, max: 1.5, step: 0.01 },
   shieldHitFlash: { label: '護盾受擊閃光 s', min: 0, max: 1, step: 0.01 },
   healthHitFlash: { label: '生命受擊閃光 s', min: 0, max: 1, step: 0.01 },
   lowHealthThreshold: { label: '低生命門檻', min: 0, max: 1, step: 0.01 },

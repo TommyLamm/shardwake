@@ -22,6 +22,7 @@
 //        [--mission … --biome coolantCore|forgeWorks|domeGarden]（M5-04：指定生態區，預設晴空市區；Boss 是該區自己的，攻擊依它目前階段的攻擊表輪流）
 //        [--support]（M5-02：手雷連發（5 種輪流）+ 超載三種核心輪流生效，與 --enemies 30 一起用）
 //        [--skills]（M7-07：每 1 秒放一個技能，五種手雷與三種超載輪流；與 --encounter siege 一起用 = 滿場戰鬥）
+//        [--elements]（M7-17：以機槍的射速輪流用四種元素打全部敵人，與 --enemies 20 一起用）
 //        [--vfx 20]（M7-06：玩家前方維持 N 個隨機的工具箱配方同時播放；結果多列預算、CPU 與各級數量）
 //        [--quality ultra]（M7-02：第 1、3 段使用的畫質，預設 high）[--qualities ultra,high]（第 2 段輪流量的畫質，預設 high,medium,low）
 //        [--dpr 1.5]（M7-02：模擬 devicePixelRatio；--width／--height 仍是 CSS 像素）
@@ -409,6 +410,36 @@ try {
     })()`);
     console.log('每秒一個技能（M7-07）');
   }
+  if (flag('elements')) {
+    // M7-17：機槍的射速（每秒 15 發）輪流用四種元素打每一個敵人，每一發都觸發狀態；敵人被擊毀後由 --enemies 補上。
+    await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      const types = ['thermal', 'arc', 'corrosive', 'cryo'];
+      const at = { x: 0, y: 0, z: 0 };
+      let step = 0, shot = 0;
+      window.__perfElements = { hits: 0, kills: 0 };
+      sw.game.addSystem({ name: 'perfElements', order: 250, fixedUpdate() {
+        if (step++ % 8 !== 0) return;
+        const alive = sw.enemies.enemies.filter((e) => e.alive);
+        if (!alive.length) return;
+        const e = alive[shot % alive.length];
+        const element = types[(shot + Math.floor(shot / alive.length)) % 4];
+        shot++;
+        e.getCenter(at);
+        const amount = Math.max(6, (e.maxHull + e.defense.maxShield + e.defense.maxArmor) * 0.12);
+        const d = { amount, isCrit: shot % 6 === 0, zone: 'body', kind: 'hitscan', element, layer: null, isKill: false, target: e, source: 'player', weaponId: 'perf', shotId: shot, distance: 10, point: { ...at }, normal: { x: 0, y: 0, z: 1 }, dir: { x: 0, y: 0, z: -1 } };
+        const out = e.applyDamage(d);
+        d.isKill = out.killed;
+        d.amount = out.amount ?? amount;
+        d.layer = out.layer ?? null;
+        sw.bus.emit('combat:damage', d);
+        sw.statusEffects.apply(e, element, amount, 1, 'player', 'perf', d.point, d.isKill);
+        window.__perfElements.hits++;
+        if (d.isKill) window.__perfElements.kills++;
+      } });
+    })()`);
+    console.log('機槍加四種元素（M7-17）');
+  }
   const encounterId = opt('encounter', null);
   if (encounterId) {
     const difficulty = Number(opt('difficulty', 3));
@@ -661,6 +692,7 @@ try {
     report.encounter = { ...report.encounter, runs: m.runs, maxAlive: m.maxAlive, avgAlive: +(m.sum / Math.max(1, m.samples)).toFixed(1), maxElites: m.maxElites, maxPending: m.maxPending };
     console.log(`遭遇戰統計：${JSON.stringify(report.encounter)}`);
   }
+  if (flag('elements')) console.log('元素命中：', JSON.stringify((report.elements = await page.evaluate(`window.__perfElements`))));
   if (report.boss) {
     const m = await page.evaluate(`({ ...window.__perfBoss, state: window.__shardwake.boss.system.state, phase: window.__shardwake.boss.system.boss.phaseIndex })`);
     report.boss = { ...report.boss, ...m };

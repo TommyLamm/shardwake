@@ -1,6 +1,7 @@
 // 受擊畫面回饋（M1-12；M1-14 組合進 HUD）：
 // - 受擊方向指示：畫面中心周圍的紅色弧形，指向攻擊來源（世界位置；轉頭時跟著轉）。從左邊被打時出現在左邊。
 // - 護盾破裂：藍色碎裂邊框（Canvas 程序生成的裂紋，只在尺寸改變時重畫）短暫出現。
+// - 護盾受擊：受擊方向的畫面邊緣出現一片六角漣漪（M7-17；和敵人的護盾同一個母題）。破盾後約 1 秒，低生命的底色明顯。
 // - 受擊閃光：護盾受擊時邊緣淡藍、生命受擊時邊緣淡紅。
 // - 低生命暗角：生命比例低於門檻時紅色暗角，越低越濃並脈動。
 // - 死亡淡出與重生淡入：PlayerHealth.state.fade（黑色覆蓋）。
@@ -100,6 +101,41 @@ export function drawShieldCracks(ctx: CanvasRenderingContext2D, w: number, h: nu
   }
 }
 
+/** 一片六角格，中心最亮、往外淡出（護盾受擊的漣漪；只畫一次）。 */
+export function drawHexPatch(ctx: CanvasRenderingContext2D, size: number, color: string): void {
+  ctx.clearRect(0, 0, size, size);
+  const r = size / 15;
+  const mid = size / 2;
+  for (let row = -6; row <= 6; row++) {
+    for (let col = -6; col <= 6; col++) {
+      const x = mid + (col + (row & 1 ? 0.5 : 0)) * r * Math.sqrt(3);
+      const y = mid + row * r * 1.5;
+      const d = Math.hypot(x - mid, y - mid) / mid;
+      if (d > 0.92) continue;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) ctx.lineTo(x + Math.sin((i * Math.PI) / 3) * r * 0.92, y + Math.cos((i * Math.PI) / 3) * r * 0.92);
+      ctx.closePath();
+      const k = (1 - d) ** 1.2;
+      ctx.globalAlpha = k * ((row * 7 + col * 13) % 5 === 0 ? 0.5 : 0.16);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.globalAlpha = Math.min(1, k * 1.3);
+      ctx.lineWidth = Math.max(1.2, r * 0.12);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+interface Ripple {
+  readonly el: HTMLCanvasElement;
+  born: number;
+  o: number;
+  key: string;
+}
+const RIPPLES = 4;
+
 interface ArcEl {
   el: HTMLElement;
   o: number;
@@ -126,6 +162,7 @@ export class DamageOverlay implements GameSystem {
   private readonly healthFlash: HTMLElement;
   private readonly lowHp: HTMLElement;
   private readonly fade: HTMLElement;
+  private readonly ripples: Ripple[] = [];
   private crackKey = '';
   private readonly written = { shield: -1, sflash: -1, hflash: -1, low: -1, fade: -1, radius: '', th: -1, arc: -1 };
   private readonly off: () => void;
@@ -148,6 +185,7 @@ export class DamageOverlay implements GameSystem {
     this.healthFlash = layer('sw-hitflash sw-hitflash-hp');
     this.shieldFlash = layer('sw-hitflash sw-hitflash-shield');
     this.shieldCanvas = layer('sw-shieldbreak', 'canvas') as HTMLCanvasElement;
+    for (let i = 0; i < RIPPLES; i++) this.ripples.push({ el: layer('sw-shieldhit', 'canvas') as HTMLCanvasElement, born: -Infinity, o: 0, key: '' });
     this.arcLayer = layer('sw-dmgdir');
     this.arcLayer.style.opacity = '1';
     for (let i = 0; i < this.model.slots.length; i++) {
@@ -170,8 +208,38 @@ export class DamageOverlay implements GameSystem {
     }
     if (e.blocked) return;
     if (e.shieldBroken) this.shieldBreakAt = this.time;
-    if (e.shieldDamage > 0) this.shieldHitAt = this.time;
+    if (e.shieldDamage > 0) {
+      this.shieldHitAt = this.time;
+      if (p) this.ripple(damageIndicatorAngle(this.options.getYaw(), p.x, p.z, e.sourcePos.x, e.sourcePos.z));
+    }
     if (e.healthDamage > 0) this.healthHitAt = this.time;
+  }
+
+  /** 在受擊方向的畫面邊緣放一片六角漣漪；同一邊還在顯示時重新開始，不疊加。 */
+  private ripple(angle: number): void {
+    const { width, height } = this.options.getSize();
+    let r = this.ripples[0]!;
+    for (const q of this.ripples) if (q.born < r.born) r = q;
+    this.ensureHex(r, width, height);
+    const s = Math.sin(angle);
+    const c = -Math.cos(angle);
+    // 由中心沿方向走到畫面的邊。
+    const k = Math.min(width / 2 / Math.max(1e-3, Math.abs(s)), height / 2 / Math.max(1e-3, Math.abs(c)));
+    r.el.style.left = `${(width / 2 + s * k).toFixed(0)}px`;
+    r.el.style.top = `${(height / 2 + c * k).toFixed(0)}px`;
+    r.born = this.time;
+  }
+
+  private ensureHex(r: Ripple, width: number, height: number): void {
+    const size = Math.max(32, Math.round(Math.min(width, height) * this.screen.rippleSize));
+    const key = `${size}:${this.screen.shieldColor}`;
+    if (key === r.key) return;
+    r.key = key;
+    const px = Math.min(384, size);
+    r.el.width = r.el.height = px;
+    r.el.style.width = r.el.style.height = `${size}px`;
+    const ctx = r.el.getContext('2d');
+    if (ctx) drawHexPatch(ctx, px, this.screen.shieldColor);
   }
 
   render(_alpha: number, frame: Readonly<FrameInfo>): void {
@@ -215,6 +283,13 @@ export class DamageOverlay implements GameSystem {
       this.shieldCanvas.style.transform = `scale(${(1 + 0.04 * (1 - sb)).toFixed(4)})`;
       w.shield = sb;
     }
+    for (const r of this.ripples) {
+      const k = this.fadeOut(t - r.born, sc.rippleTime);
+      if (Math.abs(k - r.o) <= 0.004 && (k > 0 || r.o === 0)) continue;
+      r.o = k;
+      r.el.style.opacity = (k * 0.9).toFixed(3);
+      if (k > 0) r.el.style.transform = `translate(-50%, -50%) scale(${(1.1 - 0.45 * k * k).toFixed(3)})`;
+    }
     const sf = this.fadeOut(t - this.shieldHitAt, sc.shieldHitFlash) * 0.6;
     if (Math.abs(sf - w.sflash) > 0.004) {
       this.shieldFlash.style.opacity = sf.toFixed(3);
@@ -230,7 +305,9 @@ export class DamageOverlay implements GameSystem {
     const h = this.options.health;
     const low = h.alive ? lowHealthIntensity(h.healthFraction, sc.lowHealthThreshold) : 0;
     const pulse = sc.lowHealthPulseHz > 0 ? 0.82 + 0.18 * Math.sin(t * Math.PI * 2 * sc.lowHealthPulseHz) : 1;
-    const lo = low * sc.lowHealthMaxOpacity * pulse;
+    // 破盾後約 1 秒：沒有護盾了，底色至少這麼濃。
+    const bare = h.alive ? Math.min(1, this.fadeOut(t - this.shieldBreakAt, sc.brokenTime) * 2.5) * sc.brokenLow : 0;
+    const lo = Math.max(low * sc.lowHealthMaxOpacity * pulse, bare);
     if (Math.abs(lo - w.low) > 0.004) {
       this.lowHp.style.opacity = lo.toFixed(3);
       w.low = lo;
@@ -269,6 +346,7 @@ export class DamageOverlay implements GameSystem {
     const { width, height } = this.options.getSize();
     this.layoutArcs(width, height);
     this.ensureCracks(width, height, this.screen.shieldColor);
+    for (const r of this.ripples) this.ensureHex(r, width, height);
   }
 
   private ensureCracks(width: number, height: number, color: string): void {
@@ -287,6 +365,7 @@ export class DamageOverlay implements GameSystem {
   clear(): void {
     this.model.clear();
     this.shieldBreakAt = this.shieldHitAt = this.healthHitAt = -Infinity;
+    for (const r of this.ripples) r.born = -Infinity;
   }
 
   dispose(): void {

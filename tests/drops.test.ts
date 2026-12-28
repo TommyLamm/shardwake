@@ -536,6 +536,30 @@ describe('M2-03 地面物品：安全生成與掉出地圖', () => {
     t.dispose();
   });
 
+  it('擊殺掉落晚 0.25 s 才顯示：掉落內容、位置與撿取判定都和立刻顯示的相同（M7-17）', async () => {
+    const play = async (reveal: number) => {
+      const t = await make();
+      const roll = t.spawner.drop('elite', { x: 10, y: 1.2, z: 60 }, undefined, reveal);
+      expect(t.spawner.items.length).toBeGreaterThan(0);
+      const first = t.spawner.items.map((g) => [g.kind, g.rarity, ...g.pos.toArray()].join());
+      t.run(0.1);
+      t.spawner.render();
+      const early = t.spawner.items.map((g) => g.reveal);
+      t.run(1.5);
+      t.spawner.render();
+      const late = t.spawner.items.map((g) => g.reveal);
+      const end = t.spawner.items.map((g) => [g.kind, g.state, ...g.pos.toArray()].join());
+      t.dispose();
+      return { roll: JSON.stringify(roll), first, end, early, late };
+    };
+    const a = await play(0);
+    const b = await play(0.25);
+    expect([b.roll, b.first, b.end]).toEqual([a.roll, a.first, a.end]);
+    expect(a.early.every((r) => r === 0)).toBe(true);
+    expect(b.early.every((r) => r === 0.25)).toBe(true);
+    expect(b.late.every((r) => r === 0)).toBe(true);
+  });
+
   it('拾取物吸向玩家並收下；收不下時留在地上', async () => {
     const t = await make();
     let can = false;

@@ -22,7 +22,7 @@ import type { EncounterHandles } from '@/encounters/setup';
 import { fxBindings, type FxBinding } from '@/fx/language/bindings';
 import { FRAMES, PRIORITIES, RESPONSES, ROLES } from '@/fx/language/VisualLanguage';
 import type { RenderFx } from '@/fx/RenderFx';
-import type { StatusFx } from '@/fx/StatusFx';
+import type { CombatFx } from '@/fx/CombatFx';
 import { LAYER_KINDS, LAYER_NAMES, type LayerKind } from '@/fx/vfx/VfxRecipe';
 import type { VfxSystem } from '@/fx/vfx/VfxSystem';
 import type { WeaponFx } from '@/fx/WeaponFx';
@@ -70,7 +70,7 @@ export interface VfxHost {
   readonly weapons: Pick<WeaponManager, 'equip' | 'selectSlot'>;
   readonly ballistics: { clear(): void };
   readonly weaponFx: WeaponFx;
-  readonly statusFx: StatusFx;
+  readonly combatFx: CombatFx;
   readonly vfx: VfxSystem;
   readonly settings: SettingsStore;
   readonly renderFx: RenderFx;
@@ -272,7 +272,7 @@ export class VfxStage {
     p.statusEffects.clear();
     p.ballistics.clear();
     p.weaponFx.clear();
-    p.statusFx.clear();
+    p.combatFx.clear();
     p.vfx.clear();
     p.renderFx.world.distortionField.clear();
     p.loot.spawner.clearAll();

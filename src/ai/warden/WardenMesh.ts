@@ -4,6 +4,7 @@
 //   position  敵人本地座標（沒有動畫的姿勢；圖樣的投影也用它，所以動作時花紋不會滑動）
 //   normal    int8 × 4
 //   aTint     uint8 × 4：底色（開根號存，著色器平方還原）、粗糙度
+//   aOut      int8 × 4：冰殼往外推的方向（M7-17；同位置的頂點方向相同，推開時不裂）
 //   aPart     uint8 × 4：骨頭、材質（WARDEN_MAT）、鍵（1–24 外甲片、40 + n 精英冠冕）、圖樣投影面（0 yz、1 xz、2 xy）
 //   aMask     uint8 × 4：材質參數（眼縫離中央多遠、縫隙離武器多遠、布的擺動權重）、頂點遮蔽、金屬度、明暗亂數
 // 布放在索引的最後面：低、中畫質用 drawRange 整段省略，不需要另一份幾何。
@@ -872,6 +873,30 @@ export function buildWarden(v: EnemyVisualDef, level: WardenLevel): WardenGeomet
 const triPartOf: number[] = [];
 
 /** 轉成 three 的幾何（InstancedMesh 用；包圍球固定，不做視錐剔除）。 */
+/**
+ * 冰殼往外推的方向（M7-17）：同一根骨頭、同一個位置的頂點取法線的平均，所以硬邊推開之後不會裂開。
+ * Int8 × 4（第四格不用），一個頂點 4 bytes。
+ */
+function outwardOf(g: WardenGeometry): Int8Array {
+  const n = g.vertices;
+  const sum = new Map<number, number[]>();
+  const keys = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const q = (k: number): number => Math.round(g.position[i * 3 + k]! * 500) + 16384;
+    keys[i] = (((q(0) * 32768 + q(1)) * 32768 + q(2)) % 9007199254740881) + g.part[i * 4]! * 0.03125;
+    let a = sum.get(keys[i]!);
+    if (!a) sum.set(keys[i]!, (a = [0, 0, 0]));
+    for (let k = 0; k < 3; k++) a[k] = a[k]! + g.normal[i * 4 + k]!;
+  }
+  const out = new Int8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const a = sum.get(keys[i]!)!;
+    const l = Math.hypot(a[0]!, a[1]!, a[2]!) || 1;
+    for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round((a[k]! / l) * 127);
+  }
+  return out;
+}
+
 export function wardenBufferGeometry(g: WardenGeometry): THREE.BufferGeometry {
   const b = new THREE.BufferGeometry();
   b.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
@@ -879,6 +904,7 @@ export function wardenBufferGeometry(g: WardenGeometry): THREE.BufferGeometry {
   b.setAttribute('aTint', new THREE.BufferAttribute(g.tint, 4, true));
   b.setAttribute('aPart', new THREE.BufferAttribute(g.part, 4, false));
   b.setAttribute('aMask', new THREE.BufferAttribute(g.mask, 4, true));
+  b.setAttribute('aOut', new THREE.BufferAttribute(outwardOf(g), 4, true));
   b.setIndex(new THREE.BufferAttribute(g.index, 1));
   b.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4);
   return b;

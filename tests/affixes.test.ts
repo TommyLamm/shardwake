@@ -36,7 +36,9 @@ import { ARCHETYPE_IDS, generate, MANUFACTURERS, NAME_ADJECTIVES, RARITIES, toWe
 import { Physics } from '@/physics/Physics';
 import { calibratedGlow, glowLuminance, GLOW_MIN } from '@/world/LookProfile';
 import { TARGET_VISUAL_STYLE } from '@/combat/targets/TargetVisuals';
-import { STATUS_FX_COLORS, STATUS_FX_INTENSITY } from '@/fx/StatusFx';
+import { MATTER, roleHex, type CombatRole } from '@/fx/language/VisualLanguage';
+import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
+import { LAYER_RECIPES } from '@/fx/recipes/layers';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { DamageNumberModel, damageNumberStyle, numberTint } from '@/ui/feedbackMath';
 import { contrastOnWhite, HUD_PALETTE } from '@/ui/readability';
@@ -564,20 +566,21 @@ describe('可讀性與定標', () => {
   it(`元素特效與防禦層的發光亮度 ≥ Bloom 閾值 × ${GLOW_MIN}`, () => {
     const need = 0.8 * GLOW_MIN;
     const pairs: [number, number][] = [
-      [STATUS_FX_COLORS.flame, STATUS_FX_INTENSITY.flame],
-      [STATUS_FX_COLORS.acid, STATUS_FX_INTENSITY.acid],
-      [STATUS_FX_COLORS.frost, STATUS_FX_INTENSITY.frost],
-      [STATUS_FX_COLORS.arc, STATUS_FX_INTENSITY.arc],
-      [STATUS_FX_COLORS.shield, STATUS_FX_INTENSITY.shield],
-      [STATUS_FX_COLORS.armor, STATUS_FX_INTENSITY.armor],
       [TARGET_VISUAL_STYLE.shieldGlow, TARGET_VISUAL_STYLE.shieldGlowIntensity],
       [TARGET_VISUAL_STYLE.armorGlow, TARGET_VISUAL_STYLE.armorGlowIntensity],
       [TARGET_VISUAL_STYLE.hullGlow, TARGET_VISUAL_STYLE.hullGlowIntensity],
     ];
+    // 命中配方（M7-17 取代 StatusFx）：每一種至少有一個圖層夠亮；glow 是 Bloom 閾值的倍數。
+    for (const id of ['element.thermal.hit', 'element.corrosive.hit', 'element.cryo.hit', 'element.arc.hit', 'layer.shield', 'layer.armor']) {
+      const r = [...ELEMENT_RECIPES, ...LAYER_RECIPES].find((x) => x.id === id)!;
+      const best = r.phases.burst!.layers.reduce((m, l) => Math.max(m, l.role === undefined || l.role === r.element ? (l.glow ?? 0) : 0), 0);
+      const c = roleHex(r.element as CombatRole);
+      pairs.push([c, calibratedGlow(c, best)]);
+    }
     for (const [c, i] of pairs) expect(glowLuminance(c, i), c.toString(16)).toBeGreaterThanOrEqual(need);
     expect(glowLuminance(0x4fa8ff, calibratedGlow(0x4fa8ff))).toBeCloseTo(1.76, 6);
-    // 暗部（黑煙、墨綠滴液、深藍霜屑）是真的暗色：在亮背景前靠暗部分辨。
-    for (const c of [STATUS_FX_COLORS.smoke, STATUS_FX_COLORS.acidDark, STATUS_FX_COLORS.frostDark]) expect(glowLuminance(c, 1)).toBeLessThan(0.05);
+    // 暗部（黑煙）是真的暗色：在亮背景前靠暗部分辨。
+    expect(glowLuminance(Number.parseInt(MATTER.soot.slice(1), 16), 1)).toBeLessThan(0.05);
   });
 });
 
