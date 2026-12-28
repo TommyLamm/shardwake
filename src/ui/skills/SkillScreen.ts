@@ -407,7 +407,7 @@ export class SkillScreen implements MenuScreen {
     this.shownStamp = this.now();
     this.confirmUntil = 0;
     this.flashUntil = 0;
-    this.closeBtn.textContent = t('skills.close', { key: this.o.bindings.labelFor('skills') });
+    this.closeBtn.textContent = t('skills.close', { key: this.o.bindings.menuLabelFor('skills') || t('menu.clickClose') });
     this.stamp = '';
     this.detailStamp = '';
     this.measure();

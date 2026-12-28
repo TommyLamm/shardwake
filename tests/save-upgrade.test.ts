@@ -247,7 +247,7 @@ describe.each(VERSIONS.flatMap((v) => [`${v}-fresh`, `${v}-rich`]))('升級：%s
     const b = openGame(new FakeLocalStorage());
     const r = b.save.importString(text);
     const worn = main.equipped.weapons.filter(Boolean).length + Object.values(main.equipped.modules ?? {}).filter(Boolean).length;
-    expect(r).toEqual({ ok: true, items: main.inventory.length + worn });
+    expect(r).toEqual({ ok: true, items: main.inventory.length + worn + (main.stash?.length ?? 0) + (main.vendor?.buyback.length ?? 0) });
     expectSameProgress(b, main);
     a.save.save('test');
     expect(content(b.written())).toEqual(content(a.written()));

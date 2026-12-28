@@ -206,6 +206,8 @@ export class LootSpawner implements GameSystem {
   readonly visuals: GroundVisuals;
   readonly beams: LootBeams;
   readonly items: GroundItem[] = [];
+  // 換裝成功後才移除新物品。暫借它的名額，失敗時仍可原地拾取。
+  private replacing: GroundItem | null = null;
   readonly pity: PityState = createPityState();
   rng: Rng;
   /** 累計統計（面板、測試）。 */
@@ -283,12 +285,18 @@ export class LootSpawner implements GameSystem {
     return roll;
   }
 
+  private reserveSolid(opts: SpawnOptions): boolean {
+    if (opts.source === 'swap' && this.replacing) return true;
+    while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) return false;
+    return true;
+  }
+
   /** 生成一把地面武器。 */
   spawnWeapon(item: ItemInstance, at: Readonly<Vec3Like>, opts: SpawnOptions = {}): GroundItem | null {
-    while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
+    if (!this.reserveSolid(opts)) return null;
     const def = toWeaponDef(item);
     let geom = this.visuals.acquireGeometry(def.model);
-    if (!geom && this.evictWeapon()) geom = this.visuals.acquireGeometry(def.model);
+    if (!geom && !this.replacing && this.evictWeapon()) geom = this.visuals.acquireGeometry(def.model);
     if (!geom) return null;
     const instance = this.visuals.addWeapon(geom);
     if (instance < 0) {
@@ -307,11 +315,11 @@ export class LootSpawner implements GameSystem {
 
   /** 生成一個地面模組（M2-06）。 */
   spawnModule(item: ModuleItem, at: Readonly<Vec3Like>, opts: SpawnOptions = {}): GroundItem | null {
-    while (this.solidCount >= Math.max(1, this.config.maxWeapons)) if (!this.evictWeapon()) break;
+    if (!this.reserveSolid(opts)) return null;
     const key = moduleModelKey(item.slot, item.rarity, item.variant);
     const build = (): THREE.BufferGeometry => buildModuleGeometry(item.slot, item.rarity, item.variant);
     let geom = this.visuals.acquireCustomGeometry(key, build);
-    if (!geom && this.evictWeapon()) geom = this.visuals.acquireCustomGeometry(key, build);
+    if (!geom && !this.replacing && this.evictWeapon()) geom = this.visuals.acquireCustomGeometry(key, build);
     if (!geom) return null;
     const instance = this.visuals.addWeapon(geom);
     if (instance < 0) {
@@ -561,7 +569,12 @@ export class LootSpawner implements GameSystem {
   /** 拾取武器（互動系統呼叫；測試也可直接呼叫）。 */
   takeWeapon(g: GroundItem, item: ItemInstance, equip: boolean): boolean {
     if (!this.items.includes(g)) return false;
-    if (!this.options.takeWeapon(item, equip, g)) return false;
+    this.replacing = equip ? g : null;
+    try {
+      if (!this.options.takeWeapon(item, equip, g)) return false;
+    } finally {
+      this.replacing = null;
+    }
     this.stats.collected++;
     this.remove(g);
     return true;
@@ -570,7 +583,12 @@ export class LootSpawner implements GameSystem {
   /** 拾取模組（M2-06；互動系統呼叫；測試也可直接呼叫）。 */
   takeModule(g: GroundItem, item: ModuleItem, equip: boolean): boolean {
     if (!this.items.includes(g)) return false;
-    if (!this.options.takeModule?.(item, equip, g)) return false;
+    this.replacing = equip ? g : null;
+    try {
+      if (!this.options.takeModule?.(item, equip, g)) return false;
+    } finally {
+      this.replacing = null;
+    }
     this.stats.collected++;
     this.remove(g);
     return true;
@@ -784,7 +802,7 @@ export class LootSpawner implements GameSystem {
     let bestKey = Infinity;
     for (let i = 0; i < this.items.length; i++) {
       const g = this.items[i]!;
-      if (!isSolid(g)) continue;
+      if (!isSolid(g) || g.source === 'swap' || g.item?.locked) continue;
       const tier = g.rarity ? RARITIES[g.rarity].tier : 0;
       const key = (g.state === 'flying' ? 1000 : 0) + tier * 100000 + i * 0.001;
       if (key < bestKey) {

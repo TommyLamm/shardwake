@@ -1,5 +1,5 @@
 // 遺跡構件的繪製（M7-04）：把關卡的 decor 收集成批次。
-// - 每 64 m 一個區塊，各自做視錐剔除；同一區塊裡同一種、同參數、同種子出現 3 次以上用 InstancedMesh，其餘依材質合併成一個網格。
+// - 每 64 m 一個區塊，各自做視錐剔除；同一區塊裡同一種、同參數、同種子出現 3 次以上（中低畫質 6 次）用 InstancedMesh，其餘依材質合併成一個網格。
 // - 材質由關卡的材質庫提供（owner = 關卡 id，卸載時一起釋放），幾何由這裡釋放。
 // - 畫質：decorDensity（小飾件放幾成、散布物的數量）、statueDetail（巨像與構件的細節級別）。改變時整批重建（不在遊玩中切換）。
 // - 沒有碰撞、不進導航；資料與 primitives 分開。
@@ -222,7 +222,7 @@ export class RuinDecor {
         for (const part of piece.parts) {
           const id = slots[merged[part.slot] ?? part.slot];
           // 發光的燈不受光、面數少，一律合併（不必多一個實例化的著色器程式）。
-          if (list.length >= instanceMin && part.slot !== 'lamp' && !theme.merged) {
+          if (list.length >= instanceMin && (RUIN_QUALITY.density >= 1 || list.length >= 2 * instanceMin) && part.slot !== 'lamp' && !theme.merged) {
             const mesh = new THREE.InstancedMesh(this.geometry([{ part, matrix: IDENTITY, sway }]), this.visuals.material(id, this.data.id), list.length);
             list.forEach((d, i) => mesh.setMatrixAt(i, decorMatrix(d)));
             mesh.instanceMatrix.needsUpdate = true;
@@ -348,10 +348,13 @@ export class RuinDecor {
     const shadow = this.visuals.shadowFlags?.(id);
     mesh.castShadow = chunk !== 'far' && !THIN.has(id) && RUIN_QUALITY.detail > 0 && (RUIN_QUALITY.density >= 1 || CASTERS.test(id)) && (shadow?.cast ?? false);
     mesh.receiveShadow = chunk !== 'far' && (shadow?.receive ?? false);
-    // 構件蓋在牆面與掩體外面：先畫，後面的牆就不必再算一次光（天穹廣場中畫質省約 0.3 ms）。
-    // 晶紋、浮雕、黃銅貼在石面上，再早一步。低畫質的牆很便宜，提早畫反而慢（約 0.3 ms），維持原順序。
-    // 例外是整片蓋住牆的裝飾（cover；Boss 競技場低畫質省約 0.3 ms）。
-    if (RUIN_QUALITY.detail > 0 || this.covers.has(chunk)) mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder - (/^ruin(Stone|Core)/.test(id) ? 0 : 1);
+    // 先讓前景構件寫深度，牆面被遮住的像素就能略過光照。低畫質已合併材質，
+    // 同一批構件維持原有的相對次序。中畫質以上及整片覆牆的場地仍讓浮雕先於石材。
+    if (RUIN_QUALITY.detail > 0 || this.covers.has(chunk)) {
+      mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder - (/^ruin(Stone|Core)/.test(id) ? 0 : 1);
+    } else if (chunk !== 'far' && !Array.isArray(mesh.material) && !mesh.material.transparent && mesh.material.depthWrite) {
+      mesh.renderOrder = RUIN_DECOR_CONFIG.renderOrder;
+    }
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
   }
@@ -452,7 +455,11 @@ export function pieceGeometry(kind: string, params: DecorItem['params'], biome: 
 
 /** 中、低畫質把相近的材質併在一起，每間房少 2–4 個 draw call（低畫質沒有細節層，差別幾乎看不出來）。 */
 const MERGE_MEDIUM: Partial<Record<RuinSlot, RuinSlot>> = { leafLight: 'leaf', bark: 'leaf', core: 'stone', shade: 'steel' };
-const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = { ...MERGE_MEDIUM, plate: 'steel', slag: 'steel' };
+// 小型非發光浮雕與底材共批，保留 bandLive、燈、互動與危險提示的獨立材質。
+const MERGE_LOW: Partial<Record<RuinSlot, RuinSlot>> = {
+  ...MERGE_MEDIUM, plate: 'steel', slag: 'steel', brass: 'steel', inlay: 'steel',
+  band: 'stone', motif: 'stone', procession: 'stone',
+};
 
 /** 細枝與花瓣：葉片已經投影，不為幾個像素的影子多送一次。 */
 const THIN = new Set(['gardenBark', 'gardenBloom']);

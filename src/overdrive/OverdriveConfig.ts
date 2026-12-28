@@ -68,7 +68,7 @@ export const OVERDRIVE_TYPES: Record<string, OverdriveTypeDef> = {
   orbital: {
     id: 'orbital',
     name: '軌道打擊核心',
-    description: '標記瞄準的地面，預警後連續轟炸該區域（留在範圍內也會傷到自己）',
+    description: '標記地面後連續轟炸，適合清除地面敵群。高空的 Boss 可能超出爆炸範圍，留在落點也會傷到自己。',
     icon: 'orbital',
     role: 'aegis',
     kind: 'strike',

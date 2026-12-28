@@ -2,7 +2,7 @@
 //   晴空市區  守門者的觀星台：星圖地面、星座浮雕、連續拱與轉角鐘樓；入口對面的牆頂放低，讓牆外的神軀整個露出來
 //   冷卻核心  霜脈的陵寢：跑牆柱是直立的石棺、高台由深坑凍上來的冰柱托住、星圖封在冰下、坑底是黑色的水面（PitMist）（M7-16）
 //   熔爐工場  鑄核巨像的鑄造場：地面是和澆道對齊的鑄鐵板與導槽、跑牆柱是立起來的鐵砧、高台由牆角的鎖鏈吊著、坑底是結殼的熔流（PitMist）（M7-16）
-//   穹頂植物園  同一套配置，換成自己的立面、門框與牆頂構件（M7-16 第 3 段再做專屬版本）
+//   穹頂植物園  樹心：菌蓋托住高台、樹根穿過星圖，跑牆柱上是樹皮與氣根
 // 座標是訓練場的座標（BOSS_ARENA）；任務地圖由 dressArena() 依大門的方向轉換。放置規則和房間相同（tests/boss-arena-dress.test.ts）。
 import { ARENA_MOUTH, BOSS_ARENA, type MissionArena } from '@/world/levels/BossArena';
 import type { DecorItem, Vec3Tuple } from '@/world/LevelData';
@@ -29,8 +29,8 @@ export interface ArenaStyle {
   /** 鑄鐵地面（和澆道對齊）。 */
   iron?: boolean;
   /** 跑牆柱的外衣（arenaPylon 的 style）與托住高台的東西；省略 = 航跡碑、石臂。 */
-  pylon?: 'casket' | 'anvil';
-  support?: 'arenaIce' | 'arenaChain';
+  pylon?: 'casket' | 'anvil' | 'stump';
+  support?: 'arenaIce' | 'arenaChain' | 'arenaCap';
 }
 
 const LOW: Crown = ['crown', { type: 'merlon', ruin: 0.55 }, 1.5];
@@ -49,7 +49,7 @@ export const ARENA_DRESSES: Readonly<Record<string, ArenaStyle>> = {
     crown: { side: ['altarCrown', { type: 'flues', ruin: 0.3 }, 8], wing: ['altarCrown', { type: 'blades', ruin: 0.5 }, 4], entry: ['altarCrown', { type: 'anvils', ruin: 0.3 }, 6], far: LOW },
   },
   domeGarden: {
-    bay: 'groveBay', styles: ['rib', 'niche', 'relief', 'root', 'rib', 'relief'], portal: 'groveGate', tower: 'groveCap', stars: false,
+    bay: 'groveBay', styles: ['rib', 'niche', 'relief', 'root', 'rib', 'relief'], portal: 'groveGate', tower: 'groveCap', stars: true, pylon: 'stump', support: 'arenaCap',
     crown: { side: ['arcade', { ruin: 0.5, bays: 4 }, 8], wing: ['crown', { type: 'wall', ruin: 0.6 }, 4], entry: ['arcade', { ruin: 0.6, bays: 3 }, 7], far: LOW },
   },
 };

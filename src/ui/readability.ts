@@ -103,6 +103,38 @@ export function hudCssVariables(p: HudPalette = HUD_PALETTE): Record<string, str
 }
 
 /**
+ * 首次用 CSS 畫訊息漸層會卡住 Chrome 光柵化。預先畫一條 97×1 色帶，
+ * 左右各 48 個取樣，中央 1 像素延伸到文字寬度。只在底色或透明度變更時重畫。
+ * 2D canvas 不可用時沿用原本的 CSS 漸層。
+ */
+export function applyHudPalette(root: HTMLElement, palette: HudPalette = HUD_PALETTE): void {
+  const vars = hudCssVariables(palette);
+  for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
+  const color = vars['--sw-hud-msg-bg']!;
+  if (root.dataset.messagePlate === color) return;
+  delete root.dataset.messagePlate;
+  root.style.removeProperty('--sw-message-strip');
+  try {
+    const canvas = root.ownerDocument.createElement('canvas');
+    canvas.width = 97;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = color;
+    for (let x = 0; x < canvas.width; x++) {
+      ctx.globalAlpha = Math.min(x + 0.5, canvas.width - x - 0.5, 48) / 48;
+      ctx.fillRect(x, 0, 1, 1);
+    }
+    const url = canvas.toDataURL();
+    if (!url.startsWith('data:image/png')) return;
+    root.style.setProperty('--sw-message-strip', `url("${url}")`);
+    root.dataset.messagePlate = color;
+  } catch {
+    // 瀏覽器可能禁止讀回畫布。
+  }
+}
+
+/**
  * 在底板上可讀的「色調」（M2-03 物品卡的稀有度名稱）：保持色相，往白色混合直到對比度 ≥ minRatio
  * （以純白背景上的底板計算）。已經夠亮的顏色原樣回傳。
  */

@@ -841,6 +841,35 @@ describe('Boss 鑄核巨像：完整流程', () => {
   };
   const hit = (amount: number) => Object.assign(createDamageInfo(), { amount });
 
+  it('晶核開啟會中止未落地的鍛擊、爆燃及齊射，場地預警不被短倒數洗掉', () => {
+    const { sys } = testWorld();
+    sys.setDef(CAST_COLOSSUS);
+    sys.config.passive = true;
+    sys.start();
+    run(sys, CAST_COLOSSUS.intro.duration + 0.1);
+    for (let i = 0; i < 2; i++) {
+      sys.boss.forcePhaseClear();
+      run(sys, CAST_COLOSSUS.transition.duration + 0.1);
+    }
+    const attack = (id: string) => sys.startAttack(CAST_COLOSSUS.attacks.find((a) => a.id === id)!);
+    attack('heatBurst');
+    attack('slagVolley');
+    run(sys, 1.5);
+    expect(sys.warning.active).toBe(true);
+    expect(sys.warning.name).toBe('爐心爆燃');
+    expect(sys.warning.remaining).toBeCloseTo(2.5, 1);
+    for (const id of ['heatBurst', 'hammerfall']) {
+      sys.boss.core = 'closed';
+      sys.boss.coreTime = sys.boss.phase.coreCycle!.closed - DT;
+      attack(id);
+      attack('slagVolley');
+      run(sys, 0.1);
+      expect(sys.boss.core).toBe('opening');
+      expect(sys.hammer.busy || sys.burst.busy || sys.warning.active).toBe(false);
+      expect(sys.scheduler.channels.projectile.current).toBeNull();
+    }
+  });
+
   it('三個階段都出招 → 轉換時清掉進行中的攻擊 → 擊毀 → 勝利與紀錄；鍛擊與爆燃不在晶核暴露時出手；換回守門者後正常', () => {
     const w = testWorld();
     const { sys } = w;
@@ -862,7 +891,7 @@ describe('Boss 鑄核巨像：完整流程', () => {
       expect(w.attacks.some((a) => a.kind === k && a.stage === 'warn'), k).toBe(true);
       expect(w.attacks.some((a) => a.kind === k && a.stage === 'end'), `${k} 收招`).toBe(true);
     }
-    expect(w.attacks.some((a) => a.stage === 'warn' && a.exposed && (a.kind === 'hammerfall' || a.kind === 'heatBurst'))).toBe(false);
+    expect(w.attacks.filter((a) => a.stage !== 'end' && a.exposed && ['hammerfall', 'heatBurst', 'volley'].includes(a.kind))).toEqual([]);
     expect(w.attacks.some((a) => ['laserWalls', 'missiles', 'ringWave', 'icefall', 'arcZones'].includes(a.kind))).toBe(false);
     expect([...w.elements]).toEqual(['thermal']);
     sys.boss.applyDamage(hit(1e9));
@@ -923,11 +952,14 @@ describe('Boss 鑄核巨像：完整流程', () => {
     w.sys['clearAttacks']();
     w.sys.startAttack(hammer);
     run(w.sys, hammer.warn + 0.4);
+    expect(w.sys.warning.hint).toContain('跑出紅圈');
     draw();
     expect(vis('boss:light:forge')).toBe(false);
     expect(vis('boss:light:spots')).toBe(true);
     expect(vis('boss:light:waves')).toBe(false);
     run(w.sys, hammer.fallTime);
+    expect(w.sys.warning.active).toBe(true);
+    expect(w.sys.warning.hint).toContain('回到白圈內');
     draw();
     expect(vis('boss:light:spots')).toBe(false);
     expect(vis('boss:light:floor')).toBe(true);

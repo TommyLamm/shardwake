@@ -12,7 +12,8 @@ const INVISIBLE = '0.004';
  * 方向弧輪流轉到不同角度（每 4 個畫面有一次放大到蓋滿畫面），準星的張開幅度與不透明度跟著變。
  */
 const STEPS = 12;
-const TIMEOUT_MS = 1000;
+// 冷啟動時著色器編譯可能讓前景分頁超過一秒沒有 rAF。背景分頁直接略過。
+const TIMEOUT_MS = 4000;
 
 /** 把 el 之下設了行內 opacity 的層（特效層的顯示開關）全部設成 value。 */
 function reveal(el: HTMLElement, value: string): void {
@@ -21,12 +22,20 @@ function reveal(el: HTMLElement, value: string): void {
 
 /** 等下一個畫面；沒有畫面可畫（背景分頁）時逾時，回傳 false。 */
 function nextFrame(): Promise<boolean> {
+  if (document.hidden) return Promise.resolve(false);
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(false), TIMEOUT_MS);
-    requestAnimationFrame(() => {
+    const finish = (drawn: boolean): void => {
       window.clearTimeout(timer);
-      resolve(true);
-    });
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', hidden);
+      resolve(drawn);
+    };
+    const hidden = (): void => {
+      if (document.hidden) finish(false);
+    };
+    const timer = window.setTimeout(() => finish(false), TIMEOUT_MS);
+    const frame = requestAnimationFrame(() => finish(true));
+    document.addEventListener('visibilitychange', hidden);
   });
 }
 
@@ -45,6 +54,10 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
   reveal(damage, INVISIBLE);
   const arcs = damage.querySelectorAll<HTMLElement>('.sw-dmgdir > i');
   const hud = o.hud.cloneNode(true) as HTMLElement;
+  // 訊息列在標題畫面是空的，先畫一次提示底板和文字。
+  const message = h('div', { class: 'sw-message', text: '00:00.00', attrs: { 'data-tone': 'good' } });
+  message.style.animation = 'none';
+  hud.querySelector('.sw-messages')?.appendChild(message);
   // 整個 HUD 以根元素的不透明度隱形，裡面的元件（平常隱藏的提示、面板、準星、命中標記）全部打開。
   hud.hidden = false;
   for (const e of hud.querySelectorAll<HTMLElement>('[hidden]')) e.hidden = false;
@@ -66,14 +79,18 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
     for (let k = 0; k < STEPS; k++) {
       const scale = k % 4 === 3 ? 12 : 1;
       arcs.forEach((el, i) => {
-        el.style.transform = `translate(-50%, -50%) rotate(${i * 90 + k * 17}deg) scale(${scale})`;
+        // 單側受擊的遮罩與四個方向同時出現時的合成範圍不同。
+        const single = k < 2;
+        el.style.opacity = single && i !== 0 ? '0' : INVISIBLE;
+        const angle = single ? -90 + k * 17 : i * 90 + k * 17;
+        el.style.transform = `translate(-50%, -50%) rotate(${angle}deg) scale(${scale})`;
       });
       for (const e of centre) {
         e.style.opacity = k % 2 === 0 ? '0.9' : '1';
         e.style.setProperty('--sw-ch-gap', `${(3 + k * 2.87).toFixed(2)}px`);
         e.style.setProperty('--sw-ch-r', `${(3 + k * 2.87).toFixed(2)}px`);
       }
-      if (!(await nextFrame())) break;
+      if (!(await nextFrame())) return performance.now() - t0;
     }
     await nextFrame();
   } finally {

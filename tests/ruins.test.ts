@@ -1,6 +1,7 @@
 // M7-04 遺跡構件庫：每一種構件的每個變化 × 三級細節——固定種子可重現、沒有退化三角形、面數在上限內、範圍正確、
 // 面與法線朝外（從外面射線，第一個打到的是正面）、鏡像後三角形方向正確而字形不反、巨像的狀態與人的尺度、畫質密度、透光開口。
 import { createHash } from 'node:crypto';
+import { MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS } from '@/core/quality';
 import type { DecorItem } from '@/world/LevelData';
@@ -8,7 +9,7 @@ import { RUINS, buildRuin, pieceKey, ruinBounds, ruinDef, ruinGaps, ruinParams, 
 import { brokenRing, fracture, fractureCap } from '@/world/ruins/fracture';
 import { RUIN_GROUPS } from '@/world/ruins/kit';
 import { RuinMesh, circle } from '@/world/ruins/mesh';
-import { RUIN_QUALITY, decorGaps, decorKept, setRuinQuality } from '@/world/ruins/RuinDecor';
+import { RUIN_DECOR_CONFIG, RUIN_QUALITY, RuinDecor, decorGaps, decorKept, setRuinQuality } from '@/world/ruins/RuinDecor';
 import { RUIN_THEMES } from '@/world/ruins/themes';
 
 type Params = NonNullable<DecorItem['params']>;
@@ -269,6 +270,44 @@ describe('巨像', () => {
 });
 
 describe('畫質與光', () => {
+  it('低畫質只提前畫會寫深度的近景，畫質切換後仍保留原有幾何', () => {
+    const before = { ...RUIN_QUALITY };
+    const material = new MeshBasicMaterial();
+    const visuals = { material: () => material, uvTileMeters: 2 } as unknown as ConstructorParameters<typeof RuinDecor>[1];
+    let decor: RuinDecor | undefined;
+    try {
+      setRuinQuality(QUALITY_PRESETS.low);
+      decor = new RuinDecor({ id: 'order', biome: 'skyCity', decor: [
+        { kind: 'arch', pos: [0, 0, 0] },
+        { kind: 'arch', pos: [0, 0, -80], far: true },
+      ] }, visuals);
+      const snapshot = () => decor!.root.children.map((m) => [m.name, m.renderOrder]);
+      const initial = snapshot();
+      const triangles = decor.stats.triangles;
+      expect(RUIN_DECOR_CONFIG.renderOrder).toBeLessThan(0);
+      expect(initial).toContainEqual([expect.stringMatching(/:0,0$/), RUIN_DECOR_CONFIG.renderOrder]);
+      expect(initial).toContainEqual([expect.stringMatching(/:far$/), 0]);
+      material.transparent = true;
+      decor.rebuild();
+      expect(decor.root.children.every((m) => m.renderOrder === 0)).toBe(true);
+      material.transparent = false;
+      material.depthWrite = false;
+      decor.rebuild();
+      expect(decor.root.children.every((m) => m.renderOrder === 0)).toBe(true);
+      material.depthWrite = true;
+      setRuinQuality(QUALITY_PRESETS.medium);
+      decor.rebuild();
+      setRuinQuality(QUALITY_PRESETS.low);
+      decor.rebuild();
+      expect(snapshot()).toEqual(initial);
+      expect(decor.stats.triangles).toBe(triangles);
+    } finally {
+      decor?.dispose();
+      material.dispose();
+      Object.assign(RUIN_QUALITY, before);
+    }
+  });
+
   it('decorDensity、statueDetail 生效：低畫質是剪影級與三成的小飾件；沒改變時不重建', () => {
     const before = { ...RUIN_QUALITY };
     expect(setRuinQuality(QUALITY_PRESETS.low)).toBe(true);

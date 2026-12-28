@@ -16,7 +16,7 @@ import { CVD_PALETTES } from '@/ui/a11y/colorBlind';
 import { applyFontScale } from '@/ui/a11y/fontScale';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { HUD_CONFIG } from '@/ui/HudConfig';
-import { HUD_PALETTE, hudCssVariables, type HudPalette } from '@/ui/readability';
+import { HUD_PALETTE, applyHudPalette, type HudPalette } from '@/ui/readability';
 import { VIEWMODEL_CONFIG } from '@/weapons/ViewmodelConfig';
 
 export type Override = { [K in string]: readonly [obj: Record<K, unknown>, key: K, value: unknown] }[string];
@@ -160,7 +160,7 @@ export class AccessibilityVisuals {
     // 底板與狀態色：第一次離開預設值之後才開始改寫（預設畫面完全不動）。
     if (this.touched || s.hudPlateOpacity !== 1 || s.colorBlindMode !== 'off') {
       this.touched = true;
-      for (const [k, v] of Object.entries(hudCssVariables(hudPalette(s.colorBlindMode, s.hudPlateOpacity)))) this.o.hudRoot.style.setProperty(k, v);
+      applyHudPalette(this.o.hudRoot, hudPalette(s.colorBlindMode, s.hudPlateOpacity));
     }
     if (HUD_CONFIG.layout.userScale !== s.hudScale) {
       HUD_CONFIG.layout.userScale = s.hudScale;

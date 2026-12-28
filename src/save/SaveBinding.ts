@@ -123,6 +123,10 @@ export function formatClock(ms: number): string {
 }
 
 /** 時間戳（ms）→ 本地日期時間 YYYY-MM-DD HH:MM。 */
+export function saveFailureHint(reason: string): string {
+  return t(/quota|storage full|disk full/i.test(reason) ? 'save.error.quota' : 'save.error.write');
+}
+
 export function formatDateTime(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -134,7 +138,7 @@ export function saveNotice(status: Readonly<SaveStatus>): string | null {
     case 'protected':
       return t('note.saveProtected', { reason: status.reason });
     case 'failed':
-      return t('note.saveFailed', { reason: status.reason });
+      return t('note.saveFailed', { reason: saveFailureHint(status.reason) });
     default:
       if (status.loadedFrom === 'backup') return t('note.saveRestored');
       if (status.hasCorrupt) return t('note.saveCorrupt');
@@ -185,7 +189,7 @@ export function setupSave(o: SaveSetupOptions): GameSystem & { readonly particip
   // HUD 訊息：狀態改變時提示一次。
   let lastKind = save.status.kind;
   save.subscribe((e) => {
-    if (e.type === 'failed') o.message(t('hud.msg.saveFailed', { error: e.error }), { key: 'save', tone: 'warn', duration: 5 });
+    if (e.type === 'failed') o.message(t('hud.msg.saveFailed', { error: saveFailureHint(e.error) }), { key: 'save', tone: 'warn', duration: 5 });
     else if (e.type === 'status') {
       const k = e.status.kind;
       if (k === lastKind) return;

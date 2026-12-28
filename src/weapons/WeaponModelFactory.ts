@@ -374,18 +374,25 @@ export class WeaponModelFactory {
     };
   }
 
-  /** 低細節：省略細節部件與手臂，全部合併成一個頂點色網格（共用材質）。 */
-  private createLow(def: Readonly<WeaponModelDef>, options: WeaponModelOptions): WeaponModel {
+  /** 地面批次會直接接管幾何。省去建立暫用場景、複製幾何與重算描述鍵。 */
+  groundGeometry(def: Readonly<WeaponModelDef>): THREE.BufferGeometry {
+    const style = modelStyle(def.manufacturer);
+    return this.lowGeometry(def, layoutWeaponModel(def, style, 0), style, def.colors.glow, true);
+  }
+
+  private lowGeometry(def: Readonly<WeaponModelDef>, layout: ModelLayout, style: Readonly<ModelStyle>, glowHex: string, ground = false): THREE.BufferGeometry {
     const cfg = this.config;
-    const style = modelStyle(options.manufacturer ?? def.manufacturer);
-    const layout = layoutWeaponModel(def, style, 0);
-    const glowHex = options.glowColor ?? def.colors.glow;
     const list: THREE.BufferGeometry[] = [];
     const color = new THREE.Color();
     for (const p of layout.parts) {
       if (p.detail || p.mat === 'suit' || p.mat === 'armor' || p.mat === 'reticle') continue;
       const g = partGeometry(p, { segments: p.size[0] < 0.012 ? Math.min(6, cfg.lowSegments) : cfg.lowSegments, simple: true });
       g.deleteAttribute('uv');
+      if (ground) {
+        // BatchedMesh 的佔位幾何只收 position、normal、color。
+        g.deleteAttribute('swBox');
+        g.deleteAttribute('swHalf');
+      }
       color.set(this.colorOf(p.mat, def, style, glowHex));
       const n = g.getAttribute('position').count;
       const colors = new Float32Array(n * 3);
@@ -399,6 +406,14 @@ export class WeaponModelFactory {
     }
     const merged = mergeGeometries(list, false) ?? new THREE.BufferGeometry();
     for (const g of list) g.dispose();
+    return merged;
+  }
+
+  /** 低細節：省略細節部件與手臂，全部合併成一個頂點色網格（共用材質）。 */
+  private createLow(def: Readonly<WeaponModelDef>, options: WeaponModelOptions): WeaponModel {
+    const style = modelStyle(options.manufacturer ?? def.manufacturer);
+    const layout = layoutWeaponModel(def, style, 0);
+    const merged = this.lowGeometry(def, layout, style, options.glowColor ?? def.colors.glow);
     const root = new THREE.Group();
     root.name = `vm:low:${def.frame}`;
     const mesh = new THREE.Mesh(merged, this.lowMaterial);

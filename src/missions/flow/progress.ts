@@ -70,7 +70,7 @@ export class MissionProgress {
   }
 
   /** 結算：計數、經驗與晶幣、最快時間、摘要。 */
-  record(d: Readonly<DebriefData>): void {
+  record(d: Readonly<DebriefData>, retrying = false): void {
     if (d.result === 'success') {
       this.completed++;
       this.xp += d.reward.xp;
@@ -90,7 +90,7 @@ export class MissionProgress {
       credits: d.reward.credits,
     };
     // 任務終端換下一個種子（再挑戰同一張圖用結算畫面的「再挑戰」或輸入種子）。
-    if (this.hasSeed && d.seedText === formatSeed(this.seed)) {
+    if (!retrying && this.hasSeed && d.seedText === formatSeed(this.seed)) {
       this.remember(d.selection.biome, this.seed);
       // M6-04：完成之後，預設的生態區換到下一區（玩家可以在終端點回來）；失敗或放棄時留在原地。
       if (d.result === 'success') this.selection.biome = nextBiome(d.selection.biome);

@@ -625,7 +625,7 @@ export class SaveSystem {
     this.markDirty('import');
     this.save('import');
     const modules = Object.values(r.data.equipped.modules).filter((m) => m !== null).length;
-    return { ok: true, items: r.data.inventory.length + r.data.equipped.weapons.filter((w) => w !== null).length + modules };
+    return { ok: true, items: r.data.inventory.length + r.data.stash.length + (r.data.vendor?.buyback.length ?? 0) + r.data.equipped.weapons.filter((w) => w !== null).length + modules };
   }
 
   /** 刪除存檔（主存檔、備份、損毀紀錄），以新存檔重新開始並立即寫入。保護模式也會解除。 */

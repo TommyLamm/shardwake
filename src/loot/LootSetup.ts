@@ -24,6 +24,7 @@ import { Inventory } from '@/inventory/Inventory';
 import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
 import { ItemStatsCache } from '@/ui/inventory/itemStats';
 import { Backpack } from '@/loot/Backpack';
+import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
 import { Chests, type ChestDef } from '@/loot/Chests';
 import { bindDropPanel } from '@/loot/DropPanel';
 import type { ItemInstance } from '@/loot/ItemInstance';
@@ -57,6 +58,12 @@ export interface TrainingLootConfig {
 }
 
 export const TRAINING_LOOT_CONFIG: TrainingLootConfig = { level: 10, droneDrops: true };
+
+/** 難度索引 0 是標準任務，null 才是訓練場。等級上下限在擲出裝備時統一處理。 */
+export function chestContext(difficulty: number | null, bonus = 0): { difficulty: number; level: number } {
+  const tier = difficulty === null ? undefined : ENEMY_DIFFICULTY.tiers[difficulty];
+  return { difficulty: difficulty ?? 0, level: TRAINING_LOOT_CONFIG.level + (tier?.levelBonus ?? 0) + bonus };
+}
 
 /** 「掉落光柱」設定 → 光柱顯示的最低稀有度階級。 */
 export function lootBeamMinTier(setting: string): number {
@@ -108,6 +115,7 @@ export interface LootSetupOptions {
   statsRevision?: () => number;
   /** M4-04：目前關卡的寶箱（任務地圖的內容填入；省略或回傳 null = 沒有，訓練場固定用測試寶箱）。 */
   levelChests?: () => readonly ChestDef[] | null;
+  missionDifficulty?: () => number | null;
 }
 
 export function setupLoot(o: LootSetupOptions) {
@@ -178,6 +186,10 @@ export function setupLoot(o: LootSetupOptions) {
     const slot = Math.max(0, weapons.activeSlot);
     const current = weapons.slots[slot] ?? null;
     const oldItem = backpack.equippedAt(slot, current?.def.id);
+    if (oldItem && backpack.full && !spawner.spawnWeapon(oldItem, feetFront(0.8), { source: 'swap', velocity: { x: 0, y: 1.5, z: 0 } })) {
+      o.message(t('loot.msg.swapDenied'), { key: 'loot', tone: 'warn' });
+      return false;
+    }
     item.acquiredAt = Date.now();
     weapons.equip(slot, toWeaponDef(item));
     if (weapons.activeSlot !== slot) weapons.selectSlot(slot);
@@ -186,7 +198,6 @@ export function setupLoot(o: LootSetupOptions) {
       if (backpack.add(oldItem)) {
         o.message(t('loot.msg.replaced', { name: item.name, old: oldItem.name }), { key: 'loot', tone: 'good' });
       } else {
-        spawner.spawnWeapon(oldItem, feetFront(0.8), { source: 'swap', velocity: { x: 0, y: 1.5, z: 0 } });
         o.message(t('loot.msg.dropped', { name: item.name, old: oldItem.name }), { key: 'loot', tone: 'warn' });
       }
     } else {
@@ -211,15 +222,18 @@ export function setupLoot(o: LootSetupOptions) {
       bus.emit('loot:pickup', { kind: 'module', rarity: item.rarity, name: item.name, amount: 1, equipped: false, pool: null });
       return true;
     }
+    const old = backpack.moduleAt(item.slot);
+    if (old && backpack.full && !spawner.spawnModule(old, feetFront(0.8), { source: 'swap', velocity: { x: 0, y: 1.5, z: 0 } })) {
+      o.message(t('loot.msg.swapDenied'), { key: 'loot', tone: 'warn' });
+      return false;
+    }
     item.acquiredAt = Date.now();
     item.junk = false;
-    const old = backpack.moduleAt(item.slot);
     backpack.setModule(item.slot, item);
     if (old) {
       if (backpack.add(old)) {
         o.message(t('loot.msg.replaced', { name: item.name, old: old.name }), { key: 'loot', tone: 'good' });
       } else {
-        spawner.spawnModule(old, feetFront(0.8), { source: 'swap', velocity: { x: 0, y: 1.5, z: 0 } });
         o.message(t('loot.msg.dropped', { name: item.name, old: old.name }), { key: 'loot', tone: 'warn' });
       }
     } else {
@@ -275,7 +289,7 @@ export function setupLoot(o: LootSetupOptions) {
     onOpen: (def, at) => {
       // M4-04：任務地圖的寶箱帶自己的來源、次數與等級加成（隱藏區擲 2 次、等級 +2）。
       const rolls = Math.max(1, Math.round(def.rolls ?? 1));
-      const ctx = def.levelBonus ? { level: TRAINING_LOOT_CONFIG.level + def.levelBonus } : undefined;
+      const ctx = chestContext(o.missionDifficulty?.() ?? null, def.levelBonus);
       for (let i = 0; i < rolls; i++) spawner.drop(def.source ?? 'chest', at, ctx);
       o.message(t(def.tier === 'secret' ? 'loot.msg.secretChest' : 'loot.msg.chest'), { key: 'chest', duration: 1.6 });
     },

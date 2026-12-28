@@ -114,6 +114,13 @@ const gameServer = createServer((req, res) => {
     console.warn(`[game] 404：${pathname}`);
     return send(res, 404, `Not Found: ${pathname}`);
   }
+  // 限本機驗收，在遊戲模組啟動前停用兩種儲存。
+  if (rel === 'index.html' && req.method === 'GET' && process.env.SIM_NO_STORAGE === '1') {
+    const deny = `<script>for (const k of ['localStorage', 'sessionStorage']) {
+      Object.defineProperty(window, k, { get() { throw new DOMException('儲存已停用（測試）', 'SecurityError'); } });
+    }</script>`;
+    return send(res, 200, readFileSync(filePath, 'utf8').replace('<head>', '<head>' + deny), 'text/html; charset=utf-8');
+  }
   res.writeHead(200, {
     ...BASE_HEADERS,
     'Content-Type': MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream',

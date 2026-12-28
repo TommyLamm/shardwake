@@ -36,7 +36,7 @@ export class PitMist {
     const c = new THREE.Color(hex);
     (u.uItem!.value as THREE.Vector4[])[0]!.set(c.r * k, c.g * k, c.b * k, 0.62);
     // 最底一層：冷卻核心是黑色的水面、熔爐是結了黑殼的熔流。
-    (u.uItem!.value as THREE.Vector4[])[1]!.x = this.sys.def.id === 'frostVein' ? 1 : this.sys.def.id === 'castColossus' ? 2 : 0;
+    (u.uItem!.value as THREE.Vector4[])[1]!.x = this.sys.def.id === 'frostVein' ? 1 : this.sys.def.id === 'castColossus' ? 2 : this.sys.def.id === 'sproutMind' ? 3 : 0;
   }
 
   render(eye: Readonly<Vec3Like> | undefined, warming: boolean): void {

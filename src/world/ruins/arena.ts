@@ -55,6 +55,21 @@ function buildArenaFloor(m: RuinMesh, p: ArenaFloorParams, c: RuinContext): void
   const { rng } = c;
   const [R, a, b] = [p.radius, p.line1, p.line2];
   const [Y0, Y1, Y2] = [0.008, 0.016, 0.024];
+  if (c.biome === 'domeGarden') {
+    // 星圖上穿過的根，最高 4 cm，不改地面與碰撞。
+    for (let i = 0; i < 9; i++) {
+      const a0 = i * TAU / 9;
+      const pt = (r: number, a: number): V3 => [r * Math.cos(a), 0.034, r * Math.sin(a)];
+      const chain = Array.from({ length: 10 }, (_, j) => pt(4 + j * 2, a0 + Math.sin(i * 4 + j * 0.9) * 0.09));
+      m.group('bark', () => {
+        for (let j = 1; j < chain.length; j++) {
+          const a = chain[j - 1]!, b = chain[j]!;
+          const edge = (p: V3, w: number): V3 => [p[0] - Math.sin(a0) * w, p[1], p[2] + Math.cos(a0) * w];
+          m.quad(a, edge(a, j * 0.036), edge(b, (j + 1) * 0.036), b);
+        }
+      }, { solid: false });
+    }
+  }
   const line: RuinSlot = p.ice ? 'ice' : 'brass';
   const step = c.detail === 0 ? 0.16 : 0.075;
   const w = 0.55;
@@ -232,6 +247,18 @@ function buildArenaPylon(m: RuinMesh, p: ArenaPylonParams, c: RuinContext): void
     for (const u of [-1, 1]) boxOf(m, 'stone', [u > 0 ? W - 0.34 : -W, 0.76, 0], [u > 0 ? W : -W + 0.34, H - 1.16, 0.05], { bevel: 0.02, skip: ['-z', '-y', '+y'], frame: f });
     const [x0, x1, y0, y1] = [-W + 0.44, W - 0.44, 0.86, H - 1.26];
     m.group('inlay', () => m.quad(at(x0, y0, 0.006), at(x1, y0, 0.006), at(x1, y1, 0.006), at(x0, y1, 0.006)), { solid: false });
+    if (p.style === 'stump') {
+      // 把樹皮刻在平面上，保留跑牆面。
+      for (let i = 0; i < 7; i++) {
+        const x = lerp(x0, x1, (i + 0.5) / 7);
+        const mid = x + 0.09 * Math.sin(5 * i);
+        m.group(i % 2 ? 'bark' : 'stone', () => {
+          m.quad(at(x - 0.06, y0, 0.02), at(x + 0.06, y0, 0.02), at(mid + 0.12, H / 2, 0.02), at(mid - 0.12, H / 2, 0.02));
+          m.quad(at(mid - 0.12, H / 2, 0.02), at(mid + 0.12, H / 2, 0.02), at(x + 0.035, y1, 0.02), at(x - 0.035, y1, 0.02));
+        }, { solid: false });
+      }
+      continue;
+    }
     if (p.style === 'casket') {
       casketFace(m, f, x1, y0, y1, c, s);
       continue;
@@ -445,7 +472,7 @@ export const ARENA = [
   defineRuin<ArenaPylonParams>({
     kind: 'arenaPylon', label: '航跡碑', group: 'wall', limit: () => 4200,
     defaults: { width: 7, height: 10, depth: 2, style: 'trail' },
-    options: { style: ['trail', 'casket', 'anvil'] },
+    options: { style: ['trail', 'casket', 'anvil', 'stump'] },
     ranges: { width: [4, 12, 0.5], height: [6, 16, 0.5], depth: [1, 4, 0.1] },
     variants: [{ label: '航跡碑', params: {} }, { label: '直立石棺', params: { style: 'casket' } }, { label: '立起來的鐵砧', params: { style: 'anvil' } }],
     bounds: (p) => ({ min: [-p.width / 2 - 0.2, 0, -p.depth / 2 - 0.2], max: [p.width / 2 + 0.2, p.height, p.depth / 2 + 0.2] }),
@@ -458,6 +485,26 @@ export const ARENA = [
     variants: [{ label: '右手', params: {} }, { label: '左手', params: { left: true } }],
     bounds: (p) => ({ min: [-p.hand * 0.6, -9, -2], max: [p.hand * 0.6, 0.4, p.reach + p.hand * 1.15] }),
     build: buildArenaArm,
+  }),
+  defineRuin<ArenaIceParams>({
+    kind: 'arenaCap', label: '托住高台的菌蓋', group: 'colossus', limit: () => 1800,
+    defaults: { reach: 12, spread: 6.6 },
+    ranges: { reach: [6, 20, 0.5], spread: [2, 10, 0.2] },
+    variants: [{ label: '菌蓋', params: {} }],
+    bounds: (p) => ({ min: [-p.spread * 0.6, -9, -2], max: [p.spread * 0.6, 0.4, p.reach + p.spread * 1.15] }),
+    build(m, p, c) {
+      const z = p.reach + p.spread * 0.5;
+      const r = p.spread * 0.46;
+      const sides = c.detail === 0 ? 10 : 18;
+      const f = frame([0, 0, z], 0);
+      lathe(m, 'bark', [[r * 0.48, -7.8], [r * 0.27, -4.2], [r * 0.3, -1.7], [r, -0.45]], sides, { frame: f, capB: false });
+      lathe(m, 'leaf', [[r, -0.45], [r, -0.38], [r * 0.82, 0]], sides, { frame: f, capA: false });
+      for (let i = 0; i < sides; i++) {
+        const a = i * TAU / sides;
+        const gill = (d: number, y: number): V3 => [d * Math.cos(a), y, z + d * Math.sin(a)];
+        tube(m, 'stone', [gill(r * 0.29, -2.4), gill(r * 0.52, -1.38), gill(r, -0.43)], 0.06, 4);
+      }
+    },
   }),
   defineRuin<ArenaIceParams>({
     kind: 'arenaIce', label: '托住高台的冰柱', group: 'colossus', limit: () => 2600,

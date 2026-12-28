@@ -2,7 +2,7 @@
 // 合成配方驗證與變體、武器參數、DSP 渲染（不靜音、不爆音、循環無縫、決定性）、預渲染時間、
 // AudioEngine（假 AudioContext：解鎖前不發聲、每次播放只建立一個音源、上限、分頁隱藏、靜音降級、音量、空間、循環音）、
 // 事件 → 音效對應（AudioEventBinder）、面板涵蓋、設定新欄位。
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AUDIO_DYNAMICS_PANEL,
   AUDIO_EVENT_PANEL,
@@ -443,6 +443,32 @@ function makeEngine(opts: { ctx?: FakeAudioContext | null; throws?: boolean } = 
 }
 
 describe('AudioEngine', () => {
+  it('背景合成無回應時結束 Worker，回退後仍能播放相同樣本', async () => {
+    const terminate = vi.fn();
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', class {
+      terminate = terminate;
+      postMessage(): void {}
+    });
+    try {
+      const ctx = new FakeAudioContext();
+      const def = SOUND_DEFS.hit!;
+      const engine = new AudioEngine({ sounds: { hit: def }, createContext: () => asAudioContext(ctx), log: quiet });
+      const ready = engine.prerender();
+      await vi.advanceTimersByTimeAsync(15000);
+      const report = await ready;
+      expect(terminate).toHaveBeenCalledOnce();
+      expect(report.variants).toBe(def.variants);
+      const { sampleRate, loopCrossfade } = engine.config.synth;
+      expect(engine.sounds.get('hit')!.data).toEqual(renderVariants('hit', def, sampleRate, loopCrossfade));
+      engine.unlock();
+      expect(engine.play('hit')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('預渲染：全部音效與 5 把武器的開火、變體數、總時間（記錄實測值）', async () => {
     const engine = new AudioEngine({ config: defaultAudioConfig(), createContext: () => null, log: quiet });
     const cpu0 = process.cpuUsage();
@@ -479,10 +505,34 @@ describe('AudioEngine', () => {
     expect(ctx.created.compressor).toBe(2);
     expect(engine.bus('sfx')).not.toBeNull();
     expect(engine.bus('music')).not.toBeNull();
+    expect(ctx.created.buffer).toBe(0);
     // 再次操作不重建
     target.dispatchEvent(new Event('keydown'));
     expect(created).toBe(1);
     expect(engine.play('hit')).toBe(true);
+    const loaded = ctx.created.buffer!;
+    expect(loaded).toBeGreaterThan(0);
+    expect(loaded).toBeLessThan(engine.report!.variants);
+    ctx.currentTime += 1;
+    expect(engine.play('hit')).toBe(true);
+    expect(ctx.created.buffer).toBe(loaded);
+  });
+
+  it('緩衝區配置失敗只略過該音效，重播不反覆配置', () => {
+    const ctx = new FakeAudioContext();
+    const { engine } = makeEngine({ ctx });
+    engine.unlock();
+    const create = ctx.createBuffer.bind(ctx);
+    let attempts = 0;
+    ctx.createBuffer = (...args) => {
+      if (++attempts === 1) throw new Error('allocation failed');
+      return create(...args);
+    };
+    expect(engine.play('hit')).toBe(false);
+    expect(engine.play('hit')).toBe(false);
+    expect(attempts).toBe(1);
+    expect(engine.play('jump')).toBe(true);
+    expect(engine.stats.unknown).toBe(0);
   });
 
   it('每次播放只建立一個 AudioBufferSourceNode（Gain／Panner 是常駐發聲槽）', () => {

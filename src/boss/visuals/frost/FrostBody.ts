@@ -43,9 +43,10 @@ export const FROST_STAGE = {
   crownAlpha: 0.62,
   rowAlpha: 0.34,
   attackAlpha: 0.95,
-  rageHot: 0.1,
+  // 只有實際瞄準齊射時染上威脅色，永凍與狂暴的裝飾冰針保持冰藍。
+  rageHot: 0,
   /** 不是散射時（插地、放平、升起）的熱度上限：只有真的會射過來的那一排才整排轉紅。 */
-  poseHot: 0.04,
+  poseHot: 0,
   /** 神軀 → 核心的冷光脈。 */
   veinAlpha: 0.3,
   /** 呼吸的週期（秒）；吐氣時牆頂流下寒霧（攻擊中改播較淡的 boss.frost.breathThin）。 */

@@ -46,13 +46,18 @@ void main() {
     core = clamp(edge * 0.95 + (fill * 0.2 + chev * 0.14 * uProgress) * blink, 0.0, 1.0);
   }
   if (abs(par - uUp) < 0.5) core = max(core, uUpAlpha * (0.45 + edge * 0.5));
+  // 象牙白虛線指向安全列中心，避開相鄰危險列的外框。
+  if (uWarn >= 0.0 && abs(par - uWarn) > 0.5 && abs(par - uUp) > 0.5) {
+    float dash = step(0.36, fract(l * 0.55)) * (1.0 - smoothstep(0.045, 0.105, abs(f - uLane * 0.5)));
+    if (dash > 0.0) { gl_FragColor = vec4(1.0, 0.94, 0.76, dash * 0.84); return; }
+  }
   if (core < 0.02) discard;
   gl_FragColor = fxRim(uColor, core, min(1.0, core + 0.2));
 }
 `;
 
 const ROOTS = 260;
-const PETALS = 20;
+const PETALS = 64;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** 附在機體上的根與葉（本地座標；避開杯口上方與左右發射器）。由 BossVisuals 合併成一個網格。 */
@@ -85,7 +90,6 @@ export class SproutVisuals {
   private readonly roots: THREE.InstancedMesh;
   private readonly petals: THREE.InstancedMesh;
   private readonly petalMat = capFog(new THREE.MeshBasicMaterial({ name: 'boss:petals', side: THREE.DoubleSide }));
-  private rootsKey = '';
   private readonly m = new THREE.Matrix4();
   private readonly p = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
@@ -187,7 +191,6 @@ export class SproutVisuals {
     this.roots.visible = on;
     if (!on) {
       this.roots.count = 0;
-      this.rootsKey = '';
       return;
     }
     const lane = a?.laneWidth ?? 4;
@@ -220,12 +223,29 @@ export class SproutVisuals {
     const color = a?.color ?? 0xc78cff;
     this.petalMat.color.setHex(color).multiplyScalar(calibratedGlow(color, 1.6) * gs);
     let k = 0;
-    if (a) {
+    const boss = this.sys.boss;
+    if (boss.state === 'dying' || boss.state === 'intro') {
+      // 只在無攻擊判定的演出期間重用花區網格。避開外圈的深坑。
+      const dying = boss.state === 'dying';
+      const { center, floorY } = this.sys.arenaGeometry;
+      this.petalMat.color.setHex(dying ? 0xfff8df : 0x9dda7c).multiplyScalar(gs);
+      for (let i = 0; i < PETALS; i++) {
+        const d = Math.sqrt(i / PETALS);
+        const t = boss.stateTime - (i === 0 ? 0 : 0.5 + d * 1.1);
+        if (t <= 0) continue;
+        const scale = Math.min(1, t * 2.5) * (dying ? 1 : Math.min(1, Math.max(0, 3 - boss.stateTime)));
+        const angle = i * 2.39996;
+        this.p.set(center[0] + Math.cos(angle) * d * 13, floorY + 0.04, center[1] + Math.sin(angle) * d * 13);
+        this.q.setFromEuler(this.e.set(0, angle, 0));
+        const radius = scale * (0.6 + 0.17 * Math.sin(i * 17));
+        this.petals.setMatrixAt(k++, this.m.compose(this.p, this.q, this.s.set(radius, scale * (dying ? 0.8 : 2), radius)));
+      }
+    } else if (a) {
       for (const b of f.blooms) {
         if (k >= PETALS) break;
-        // 生長：小花苞慢慢張開；綻放：瞬間放大到整個範圍再收掉。
+        // 花瓣的尖端在爆發前抵達判定半徑，配合地面預警圈。
         const g = 1 - b.left / Math.max(0.05, a.grow);
-        const r = b.burst ? a.radius * Math.min(1, 0.35 + b.age * 8) : 0.25 + g * 0.65;
+        const r = b.burst ? a.radius : 0.25 + (a.radius - 0.25) * g;
         const y = b.burst ? 1.4 * (1 - Math.min(1, b.age / 0.35)) : 0.9 * (1.3 - g);
         this.p.set(b.pos.x, b.pos.y + 0.06, b.pos.z);
         this.q.setFromEuler(this.e.set(0, b.pos.x + g * 0.8, 0));

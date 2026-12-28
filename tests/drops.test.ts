@@ -10,7 +10,7 @@ import { createInputFrame } from '@/input/InputFrame';
 import { INTERACTION_CONFIG, InteractionSystem, aimScore, type Interactable } from '@/interaction';
 import { Backpack } from '@/loot/Backpack';
 import { GEOMETRY_SLOT_VERTICES, pickupGlow } from '@/loot/GroundVisuals';
-import { lootBeamMinTier } from '@/loot/LootSetup';
+import { chestContext, lootBeamMinTier } from '@/loot/LootSetup';
 import { generateModule } from '@/gear/ModuleGenerator';
 import { LootSpawner } from '@/loot/LootSpawner';
 import {
@@ -49,6 +49,20 @@ const lin = (c: THREE.Color): number => 0.2126729 * c.r + 0.7151522 * c.g + 0.07
 // ── 掉落表與保底 ─────────────────────────────────────────
 
 describe('M2-03 掉落表', () => {
+  it.each([[0, 10], [9, 50]] as const)('難度索引 %i 一般與隱藏箱使用任務等級，成品遵守上限', (difficulty, level) => {
+    expect(chestContext(null)).toEqual({ difficulty: 0, level: 10 });
+    for (const bonus of [0, 2]) {
+      const ctx = chestContext(difficulty, bonus);
+      expect(ctx).toEqual({ difficulty, level: level + bonus });
+      const rng = new Rng(42);
+      const weapons = Array.from({ length: 100 }, () => rollDrops('chest', ctx, rng, createPityState())).flatMap(x => x.weapons);
+      expect(weapons.length).toBeGreaterThan(0);
+      for (const w of weapons) {
+        expect(w.level).toBeGreaterThanOrEqual(Math.min(50, level + bonus - 1));
+        expect(w.level).toBeLessThanOrEqual(Math.min(50, level + bonus + 1));
+      }
+    }
+  });
   /** 關掉保底的設定（測基礎分佈）。 */
   const noPity = (): DropConfig => ({ ...DROP_CONFIG, pity: { ...DROP_CONFIG.pity, softStart: 1e9, hardCap: 0 } });
 
@@ -466,6 +480,24 @@ describe('M2-03 地面物品：安全生成與掉出地圖', () => {
     expect(Math.hypot(g.pos.x - g.origin.x, g.pos.z - g.origin.z)).toBeLessThan(0.01);
     expect(g.pos.y).toBeGreaterThan(g.origin.y);
     expect(t.spawner.stats.respawned).toBe(1);
+    t.dispose();
+  });
+
+  it('滿地換下的裝備和鎖定品時拒絕新掉落，不超量也不刪除裝備', async () => {
+    const t = await make();
+    const p = { x: 0, y: 1.5, z: 60 };
+    const s = t.spawner;
+    const locked = generateModule({ level: 5, seed: 7, slot: 'shield' });
+    locked.locked = true;
+    const m = s.spawnModule(locked, p)!;
+    for (let i = 1; i < s.config.maxWeapons; i++) {
+      expect(s.spawnWeapon(generate({ level: 5, seed: i }), p, { source: 'swap' })).not.toBeNull();
+    }
+    expect(s.spawnWeapon(generate({ level: 10, seed: 90 }), p)).toBeNull();
+    expect(s.spawnModule(generateModule({ level: 10, seed: 91, slot: 'shield' }), p)).toBeNull();
+    expect(s.items).toContain(m);
+    expect(s.solidCount).toBe(s.config.maxWeapons);
+    expect(s.stats.despawned).toBe(0);
     t.dispose();
   });
 

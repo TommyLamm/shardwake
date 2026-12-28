@@ -124,6 +124,22 @@ describe('M2-01 槍模：輪廓', () => {
 });
 
 describe('M2-01 槍模：預算與低細節', () => {
+  it('直接建立的地面幾何與低細節模型有相同頂點、法線及顏色', () => {
+    const f = new WeaponModelFactory();
+    for (const { model } of ALL_ARCHETYPES) {
+      const ground = f.groundGeometry(model);
+      const low = f.create(model, { detail: 'low' });
+      const mesh = meshesOf(low.root)[0]!;
+      expect(Object.keys(ground.attributes).sort()).toEqual(['color', 'normal', 'position']);
+      for (const key of ['position', 'normal', 'color']) {
+        expect(ground.getAttribute(key).array).toEqual(mesh.geometry.getAttribute(key).array);
+      }
+      ground.dispose();
+      low.dispose();
+    }
+    f.dispose();
+  });
+
   it('驗收：9 原型 × 5 廠商 × 6 稀有度：full 與 low 的網格與三角形都在 MODEL_BUDGET 內', () => {
     const f = new WeaponModelFactory();
     const over: string[] = [];

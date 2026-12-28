@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateMission, type Mission } from '@/missions/generator';
 import { MISSION_FLOW_CONFIG, MODIFIER_IDS, OBJECTIVE_KINDS, modifierBonus, type MissionFlowConfig, type MissionSelection, type ObjectiveKind } from '@/missions/flow/config';
 import { MissionFlow, type DebriefData, type MissionWorld } from '@/missions/flow/MissionFlow';
-import { planMission } from '@/missions/flow/plan';
+import { coreClear, planMission } from '@/missions/flow/plan';
 import { MISSION_SEED_ORIGIN, MissionProgress, missionsParticipant, sanitizeSelection } from '@/missions/flow/progress';
 import { computeReward, estimateReward } from '@/missions/flow/rewards';
 import { createSaveData, parseSave, serializeSave } from '@/save';
@@ -27,6 +27,16 @@ const inBox = (p: readonly number[], b: { min: readonly number[]; max: readonly 
   p[0]! >= b.min[0]! - pad && p[0]! <= b.max[0]! + pad && p[2]! >= b.min[2]! - pad && p[2]! <= b.max[2]! + pad;
 
 describe('目標擺放（planMission）', () => {
+  it.each([
+    [0, [94, 0, 70]], [28, [180, 0, -35]], [49, [58, 0, -53]], [55, [-73, 3, 21]],
+  ] as [number, Vec3Tuple][])('種子 %i 排除舊版埋入牆柱的回收點', (seed, buried) => {
+    const m = mission(seed);
+    expect(coreClear(m, buried)).toBe(false);
+    const { cores } = planMission(m, 'cores');
+    expect(cores.map(c => c.pos)).not.toContainEqual(buried);
+    expect(cores.every(c => coreClear(m, c.pos))).toBe(true);
+  });
+
   it('100 個種子 × 5 種目標都能擺放，位置合理', { timeout: 120_000 }, () => {
     for (let seed = 0; seed < 100 * 73; seed += 73) {
       const m = mission(seed);
@@ -45,6 +55,7 @@ describe('目標擺放（planMission）', () => {
           expect(new Set(p.cores.map((c) => c.id)).size).toBe(p.cores.length);
           for (const c of p.cores) {
             expect(m.layout.mainPath).toContain(c.room);
+            expect(coreClear(m, c.pos), String(seed)).toBe(true);
             expect(inBox(c.pos, rooms[c.room]!.bounds), `${seed} 晶核在房間內`).toBe(true);
           }
           expect(p.collector).not.toBeNull();
@@ -425,6 +436,41 @@ describe('任務狀態機（MissionFlow）', () => {
     }
   });
 
+  it('完成補發與終端預估均遵守整場擊毀上限', () => {
+    const xp = (kills: number) => estimateReward(sel('boss'), kills).xp;
+    expect(xp(79)).toBeLessThan(xp(80));
+    expect(xp(81)).toBe(xp(80));
+    expect(xp(1000)).toBe(xp(80));
+  });
+
+  it.each([0, 2])('撤離期剩 %i 次重生，連續死亡不扣次數或獎勵', (remaining) => {
+    const r = rig(9);
+    start(r, sel('boss'));
+    const run = r.flow.run!;
+    r.onFloor.v = true;
+    for (let i = 0; i < 200 && !run.bossActive; i++) r.flow.step(1 / 60);
+    r.flow.bossEnded('victory', 95);
+    run.respawnsLeft = remaining;
+    const used = run.stats.respawnsUsed;
+    for (let i = 0; i < 2; i++) {
+      r.player.alive = false;
+      r.flow.playerDied();
+      r.flow.step(1 / 60);
+      expect(r.flow.state).toBe('extract');
+      expect(run.respawnsLeft).toBe(remaining);
+      expect(run.stats.respawnsUsed).toBe(used);
+      r.player.alive = true;
+      moveTo(r, r.flow.respawnPoint()!.pos);
+    }
+    expect(run.stats.deaths).toBe(2);
+    moveTo(r, run.plan.extract);
+    for (let i = 0; i < 600; i++) r.flow.step(1 / 60);
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0]!.reward.lifeFactor).toBe(1);
+    expect(r.results[0]!.reward.xp).toBeGreaterThan(0);
+    expect(r.results[0]!.reward.credits).toBeGreaterThan(0);
+  });
+
   it('除錯：略過主要目標時只剩 Boss 與撤離', () => {
     const c = cfg();
     c.debugSkipPrimary = true;
@@ -574,6 +620,26 @@ describe('種子序列與任務紀錄（存檔 missions 欄位）', () => {
     if (q.kind !== 'ok') return;
     expect(q.data.missions).toBeNull();
     expect(serializeSave(q.data, { savedAt: 3, gameVersion: '0.4.0' }).missions).toEqual([1, 2, 3]);
+  });
+
+  it.each([0, 1, 3])('重打 %i 次後成功，只在成功時輪替終端', (times) => {
+    const p = new MissionProgress();
+    const r = rig();
+    p.setSeed(r.m.seed);
+    const next = vi.spyOn(p, 'nextSeed');
+    for (let i = 0; i < times; i++) {
+      const attempt = rig();
+      start(attempt, sel('boss'));
+      attempt.flow.abandon();
+      p.record(attempt.debriefs[0]!, true);
+      expect(p.seed).toBe(r.m.seed);
+    }
+    start(r, sel('boss'));
+    finishBossAndExtract(r);
+    p.record(r.debriefs[0]!);
+    expect(p.completed).toBe(1);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(p.seed).not.toBe(r.m.seed);
   });
 
   it('結算目前的種子後，任務終端換下一個種子（序列接著走）', () => {

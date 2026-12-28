@@ -133,15 +133,7 @@ export class GroundVisuals {
       g.refs++;
       return g;
     }
-    const built = this.factory.create(model, { detail: 'low', arms: false });
-    const mesh = built.root.children[0] as THREE.Mesh | undefined;
-    if (!mesh) {
-      built.dispose();
-      return null;
-    }
-    const geom = mesh.geometry.clone();
-    built.dispose();
-    return this.place(key, geom);
+    return this.place(key, this.factory.groundGeometry(model));
   }
 
   /**

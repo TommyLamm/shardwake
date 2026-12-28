@@ -100,7 +100,7 @@ export const CAST_COLOSSUS: BossDef = {
       id: 'hammerfall',
       kind: 'hammerfall',
       name: '鍛擊',
-      hint: '先離開圓圈，再回到圈內（或跳過震波）',
+      hint: '紅圈出現時跑出圈外，落錘後再回圈內',
       channel: 'field',
       warn: 0.8,
       recover: 1.6,

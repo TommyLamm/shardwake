@@ -16,6 +16,8 @@ export interface ToggleContext {
   grounded(): boolean;
   aimingGrenade(): boolean;
   holdingInteract(): boolean;
+  /** 拾取／裝備共用一鍵時保留實際按壓長度。 */
+  dualInteract?(): boolean;
 }
 
 /** 連續這麼多固定步沒有對應的狀態就關閉（各系統在輸入之後才更新，留一點餘裕）。 */
@@ -33,6 +35,7 @@ export class ToggleRules {
 
   private press(a: ToggleableAction): TogglePress {
     if (a === 'fire') return this.ctx.autoFire() ? 'flip' : 'momentary';
+    if (a === 'interact' && this.ctx.dualInteract?.()) return 'momentary';
     if (a === 'jump') return this.ctx.jetting() ? 'flip' : 'repress';
     return 'flip';
   }

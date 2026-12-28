@@ -94,6 +94,14 @@ export class BossRig {
       kind = 'ringWave';
       stage = s.rings.stage;
       k = s.rings.warnProgress;
+    } else if (s.sprout.roots.busy) {
+      kind = 'rootLanes';
+      stage = s.sprout.roots.stage === 'warn' ? 'warn' : 'active';
+      k = s.sprout.roots.warnProgress;
+    } else if (s.sprout.bloom.busy) {
+      kind = 'bloomField';
+      stage = s.sprout.bloom.stage === 'warn' ? 'warn' : 'active';
+      k = s.sprout.bloom.warnProgress;
     } else if (s.summon) {
       kind = 'summon';
       k = Math.min(1, s.summon.time / Math.max(0.05, s.summon.attack.warn));

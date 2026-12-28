@@ -9,6 +9,7 @@ import { rarityMark } from '@/ui/inventory/itemView';
 import { button, screenHeader } from '@/ui/menu/parts';
 import { difficultyTier } from '@/ai/difficulty';
 import type { EndgameOutcome } from '@/endgame/setup';
+import { describeModifier } from '@/ui/mission/modifierText';
 import type { DebriefData } from '@/missions/flow/MissionFlow';
 
 /** 結算時的等級資訊（M5-01）。 */
@@ -144,7 +145,7 @@ export class DebriefScreen implements MenuScreen {
     if (d.result !== 'success' && p.gained > 0) this.reward.append(h('p', { class: 'sw-debrief-kept', text: t('debrief.keptXp', { xp: p.gained }) }));
     const parts = [p.atMax ? t('debrief.levelMax', { level: p.level }) : t('debrief.level', { level: p.level, xp: p.xp, need: p.need })];
     if (p.level > p.from) parts.unshift(t('debrief.levelUp', { from: p.from, level: p.level }));
-    if (p.points > 0) parts.push(t('debrief.skillPoints', { n: p.points, key: p.key }));
+    if (p.points > 0) parts.push(t('debrief.skillPoints', { n: p.points }));
     this.reward.append(h('p', { class: `sw-debrief-level${p.level > p.from ? ' is-up' : ''}`, text: parts.join('・') }));
   }
 
@@ -162,7 +163,7 @@ export class DebriefScreen implements MenuScreen {
         if (d.best) line(t('debrief.delve.best', { n: d.deepest }), 'is-good');
         line(t('debrief.delve.bank', d.bank as unknown as Record<string, number>), 'is-bank');
         const n = d.next;
-        const mods = n.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、') || t('debrief.delve.none');
+        const mods = n.selection.modifiers.map(describeModifier).join('、') || t('debrief.delve.none');
         line(t('debrief.delve.next', { biome: t(`terminal.mission.biome.${n.selection.biome}` as StringKey), objective: t(`mission.kind.${n.selection.objective}` as StringKey), health: n.health.toFixed(2), boss: t(`mission.boss.${n.selection.biome}` as StringKey), bossHealth: n.bossHealth.toFixed(2), damage: n.damage.toFixed(2), reward: n.reward.toFixed(2), modifiers: mods }));
         line(t('debrief.delve.risk'), 'is-warn');
       } else line(t('debrief.delve.lost', d.lost as unknown as Record<string, number>), 'is-warn');
@@ -184,13 +185,24 @@ export class DebriefScreen implements MenuScreen {
 }
 
 export interface AbandonScreenOptions {
+  label(): string;
+  cancel(): void;
   confirm(): void;
 }
 
 /** 放棄任務的確認（暫停選單的子畫面）。 */
 export class AbandonScreen implements MenuScreen {
   readonly id = 'abandon';
+  private confirmBtn!: HTMLButtonElement;
   constructor(private readonly o: AbandonScreenOptions) {}
+
+  onShow(): void {
+    this.confirmBtn.textContent = this.o.label();
+  }
+
+  onHide(): void {
+    this.o.cancel();
+  }
 
   build(menu: Menu): HTMLElement {
     return h('section', { class: 'sw-panel sw-sub-screen sw-abandon' }, [
@@ -198,7 +210,7 @@ export class AbandonScreen implements MenuScreen {
       h('p', { class: 'sw-abandon-body', text: t('abandon.body') }),
       h('div', { class: 'sw-term-actions' }, [
         button(t('abandon.cancel'), () => menu.back(), { variant: 'primary', autofocus: true, sound: 'ui.back' }),
-        button(t('abandon.confirm'), () => this.o.confirm(), { variant: 'danger', sound: 'none', class: 'sw-abandon-confirm' }),
+        (this.confirmBtn = button(t('abandon.confirm'), () => this.o.confirm(), { variant: 'danger', sound: 'none', class: 'sw-abandon-confirm' })),
       ]),
     ]);
   }

@@ -67,6 +67,20 @@ function closestTo(points: readonly Vec3Tuple[], c: readonly [number, number]): 
 
 /** 威脅值換算預估擊毀數（平均威脅約 2.2）。 */
 const AVG_THREAT = 2.2;
+export const expectedKills = (budget: number): number => Math.round(budget / AVG_THREAT) + 3;
+
+/** 晶核浮在地面上方。檢查實心掩體與花台，排除不參與碰撞的裝飾。 */
+export function coreClear(mission: Mission, [x, y, z]: Vec3Tuple): boolean {
+  return !mission.data.primitives.some((p) => {
+    if (p.flags?.noCollide || (p.type !== 'box' && p.type !== 'cylinder')) return false;
+    if (Math.abs(y + 1.1 - p.pos[1]) > p.size[1] / 2 + 0.3) return false;
+    const dx = x - p.pos[0], dz = z - p.pos[2];
+    if (p.type === 'cylinder') return Math.hypot(dx, dz) < p.size[0] / 2 + 0.2;
+    const a = (p.rot?.[1] ?? 0) * Math.PI / 180;
+    return Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) < p.size[0] / 2 + 0.2 &&
+      Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) < p.size[2] / 2 + 0.2;
+  });
+}
 
 export function planMission(mission: Mission, objective: ObjectiveKind, cfg: MissionFlowConfig = MISSION_FLOW_CONFIG, lib: RoomLibrary = biomeLibrary(mission.biome, mission.config)): MissionPlan {
   const L = mission.layout;
@@ -88,7 +102,7 @@ export function planMission(mission: Mission, objective: ObjectiveKind, cfg: Mis
     antechamber,
     extract: mission.arena.extract,
     arena: mission.arena,
-    expectedKills: Math.round(mission.content.totalBudget / AVG_THREAT) + 3,
+    expectedKills: expectedKills(mission.content.totalBudget),
   };
   const pointIn = (r: PlacedRoom): Vec3Tuple | null => closestTo(roomGroundPoints(r, lib), center(r));
   switch (objective) {
@@ -106,12 +120,13 @@ export function planMission(mission: Mission, objective: ObjectiveKind, cfg: Mis
     }
     case 'cores': {
       const hosts = main.filter((r) => r.role === 'combat' || r.role === 'transit');
-      const order = rng.shuffle([...hosts]);
+      const points = new Map(hosts.map((r) => [r.index, roomGroundPoints(r, lib).filter((p) => coreClear(mission, p))]));
+      const order = rng.shuffle([...hosts]).filter((r) => points.get(r.index)!.length > 0);
       const used = new Map<number, Vec3Tuple[]>();
       for (let i = 0; i < Math.max(1, Math.round(cfg.cores.count)); i++) {
         const r = order[i % Math.max(1, order.length)];
         if (!r) break;
-        const pts = roomGroundPoints(r, lib);
+        const pts = points.get(r.index)!;
         const taken = used.get(r.index) ?? [];
         // 同一個房間的晶核彼此至少隔 4 m。
         const free = pts.filter((p) => taken.every((q) => Math.hypot(p[0] - q[0], p[2] - q[2]) >= 4));

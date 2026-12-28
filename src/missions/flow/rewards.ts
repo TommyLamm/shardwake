@@ -3,6 +3,7 @@
 // - 失敗與放棄：沒有完成獎勵（經驗與晶幣都是 0）；任務中拾取的物品與晶幣照常保留（已經在背包裡）。
 // - M5-01：擊毀與階段目標的經驗在任務中就先發放，完成時只補「這裡算出的經驗 − 已發放」，所以這裡的數字就是整場的總經驗；
 //   失敗與放棄時已發放的保留（progression/MissionXp.ts）。
+import { PROGRESSION_CONFIG } from '@/progression/config';
 import { MISSION_FLOW_CONFIG, modifierBonus, type MissionFlowConfig, type MissionSelection } from '@/missions/flow/config';
 
 export type MissionResult = 'success' | 'failed' | 'abandoned';
@@ -54,7 +55,7 @@ export function computeReward(sel: Readonly<MissionSelection>, input: Readonly<R
   if (input.result !== 'success') return out;
   const mult = m.objective * m.difficulty * m.modifier * lifeFactor * depth;
   const boss = input.bossDefeated ? 1 : 0;
-  out.xp = Math.round((r.baseXp + boss * r.bossXp + Math.max(0, input.kills) * r.xpPerKill) * mult);
+  out.xp = Math.round((r.baseXp + boss * r.bossXp + Math.max(0, Math.min(input.kills, PROGRESSION_CONFIG.live.killCap)) * r.xpPerKill) * mult);
   // 晶幣取整到 5（與軍需官的價格一致）。
   out.credits = Math.round(((r.baseCredits + boss * r.bossCredits) * mult) / 5) * 5;
   return out;

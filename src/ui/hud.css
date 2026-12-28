@@ -350,7 +350,11 @@ html[data-sw-menu]:not([data-sw-menu='none']) .sw-hud {
 }
 
 .sw-slot {
-  width: calc(20px * var(--s));
+  min-width: calc(20px * var(--s));
+  max-width: calc(70px * var(--s));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding-bottom: calc(1px * var(--s));
   text-align: center;
   color: rgb(236 231 219 / 50%);
@@ -522,6 +526,12 @@ html[data-sw-menu]:not([data-sw-menu='none']) .sw-hud {
   background: linear-gradient(90deg, transparent, var(--sw-hud-msg-bg) calc(24px * var(--s)), var(--sw-hud-msg-bg) calc(100% - 24px * var(--s)), transparent);
   white-space: nowrap;
   animation: sw-msg-in 0.18s ease-out;
+}
+
+/* 色帶的兩側各縮放至原有的 24px，短訊息與長訊息的淡出寬度一致。 */
+.sw-hud[data-message-plate] .sw-message {
+  background: none;
+  border-image: var(--sw-message-strip) 0 48 fill / 0 calc(24px * var(--s));
 }
 
 .sw-message[data-tone='warn'] {

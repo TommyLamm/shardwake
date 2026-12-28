@@ -77,6 +77,7 @@
 //               M2-05：再以 #debug&nolock&training 重新載入，開背包、雙擊裝備、關閉回到遊玩。
 //               M3-01：同一頁在 crossOriginIsolated = false 下導航網格已生成，生成 6 個測試敵人後 AI 正常思考。
 //               M4-02：同一頁切換到錨點站再回到訓練室（場景切換流程），背包不變。
+//   --loop-no-storage 搭配 --only loop，在平台模擬頁啟動前禁用 localStorage 及 sessionStorage。
 //   loop        M4-05：平台模擬頁的 iframe 內完整循環：錨點站 → 任務終端（滑鼠選難度、類型、修飾詞，預估獎勵）→ 出發 → 任務地圖
 //               （目標 HUD、羅盤、閘門關著）→ 主要目標（除錯捷徑完成）→ 閘門打開 → 競技場 Boss 甦醒（任務難度）→ 擊毀（除錯捷徑）
 //               → 撤離點 → 結算（暫停原因 debrief、Esc 不關閉）→ 返回錨點站：經驗、晶幣、任務紀錄、任務返回次數寫入存檔；
@@ -276,7 +277,16 @@ async function missionLoop(ev, shot) {
     await wait(200);
     const stillDebrief = sw.game.pauseReason === 'debrief' && document.documentElement.dataset.swMenu === 'debrief';
     const d = sw.missionFlow.debrief();
-    const saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
+    let saved = null;
+    if (${args.includes('--loop-no-storage')}) {
+      for (const key of ['localStorage', 'sessionStorage']) {
+        try { void window[key]; throw new Error(key + ' 應已停用'); }
+        catch (e) { if (e.name !== 'SecurityError') throw e; }
+      }
+      if (!sw.save.exportString().length) throw new Error('儲存停用時應可匯出');
+    } else {
+      saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
+    }
     return { result: d.result, xp: d.reward.xp, credits: d.reward.credits, kills: d.stats.kills, time: Math.round(d.stats.time), title: document.querySelector('.sw-debrief-title').textContent, stillDebrief,
       saved: saved ? { completed: saved.missions?.completed ?? null, xp: saved.missions?.xp ?? null, credits: saved.currencies?.credits ?? null, returns: saved.stats?.missionReturns ?? null } : null,
       backpack: sw.loot.backpack.credits, picked: window.__loopPicked, gained: window.__loopXp, level: sw.progression.view.level, savedLevel: saved?.progression?.level ?? null };
@@ -339,7 +349,16 @@ async function missionLoop(ev, shot) {
     const r = { seed: run.mission.seedText, objective: run.objective, lives: run.respawnsLeft };
     sw.game.pause('user');
     await wait(100);
+    for (const action of ['travel', 'restartTraining', 'toTitle']) {
+      sw.menuActions[action]();
+      await until(() => document.querySelector('.sw-abandon-confirm')?.offsetParent, 3000, action);
+      sw.menu.back();
+      await wait(100);
+      if (sw.missionFlow.flow.run !== run || !sw.missionFlow.flow.inProgress || sw.hub.flow.busy) throw new Error('取消後任務已變更 ' + action);
+    }
     sw.menuActions.toTitle();
+    await until(() => document.querySelector('.sw-abandon-confirm')?.offsetParent, 3000, '回標題確認');
+    document.querySelector('.sw-abandon-confirm').click();
     await until(() => !sw.hub.flow.busy && sw.levels.current.id === 'anchor-station' && sw.game.mode === 'title', 60000, '返回標題 → 錨點站');
     r.title = { level: sw.levels.current.id, mode: sw.game.mode, state: sw.missionFlow.flow.state, abandoned: sw.missionFlow.progress.abandoned };
     return r;
@@ -350,7 +369,7 @@ async function missionLoop(ev, shot) {
 
 
 function loopSummary(o) {
-  return `錨點站 → 任務 ${o.deploy.seed}（困難・殲滅・護盾強化，${o.deploy.combat} 個戰鬥區）→ 閘門開啟 → Boss（難度 ${o.boss.difficulty}）→ 撤離 → 結算（${o.debrief.title}，${o.debrief.time} s、經驗 +${o.debrief.xp}（等級 ${o.debrief.level}）、晶幣 +${o.debrief.credits}，已存檔）→ 錨點站（任務返回 ${o.home.returns}）；` +
+  return `錨點站 → 任務 ${o.deploy.seed}（困難・殲滅・護盾強化，${o.deploy.combat} 個戰鬥區）→ 閘門開啟 → Boss（難度 ${o.boss.difficulty}）→ 撤離 → 結算（${o.debrief.title}，${o.debrief.time} s、經驗 +${o.debrief.xp}（等級 ${o.debrief.level}）、晶幣 +${o.debrief.credits}，${o.debrief.saved ? '已存檔' : '無持久存檔'}）→ 錨點站（任務返回 ${o.home.returns}）；` +
     `再出發（Boss 戰・低重力）→ 放棄任務 → 結算（${o.abandon.title}，沒有獎勵）→ 再挑戰（同一個種子 ${o.retry.seed}）→ 返回標題（${o.retry.title.level}）`;
 }
 
@@ -1715,6 +1734,20 @@ try {
       await page.waitFor(`window.__shardwake.game.mode === 'playing'`, { timeout: 5000 });
       await sleep(1200);
       const programs0 = await page.evaluate(`window.__shardwake.renderer.info.programs.length`);
+      const resetAtHub = await page.evaluate(`(async () => {
+        const sw = window.__shardwake;
+        const first = localStorage.getItem('shardwake:hub-intro:v1');
+        const slot = sw.weapons.slots.findIndex((w, i) => i > 0 && w);
+        if (slot < 1 || !sw.weapons.selectSlot(slot)) throw new Error('測試需要第二把武器');
+        const until = performance.now() + 4000;
+        while (sw.weapons.activeSlot !== slot && performance.now() < until) await new Promise(r => setTimeout(r, 50));
+        sw.ammoPools.amounts.special = 3;
+        sw.menuActions.restartTraining();
+        await new Promise(r => setTimeout(r, 900));
+        return { first, slot, selected: sw.weapons.activeSlot, special: sw.ammoPools.amounts.special };
+      })()`);
+      if (resetAtHub.first !== '1' || resetAtHub.selected !== resetAtHub.slot || resetAtHub.special !== 3)
+        throw new Error(`基地新手指引或重設異常 ${JSON.stringify(resetAtHub)}`);
       // 1. 觀景窗、中庭、全息桌：截圖。
       await view(0, 0.9, -22, 0, 9);
       await sleep(900);
@@ -1738,6 +1771,11 @@ try {
         sw.save.flush('manual');
         await sw.hub.travel('training');
         out.away = d.visible;
+        sw.ammoPools.amounts.special = 3;
+        sw.menuActions.restartTraining();
+        await wait(1200);
+        if (sw.weapons.activeSlot !== 0 || sw.ammoPools.amounts.special <= 3)
+          throw new Error('訓練室重新開始應補給並切回首欄');
         await sw.hub.travel('hub');
         out.relics = d.relicsShown;
         const sel = sw.missionFlow.progress.selection;
@@ -1808,6 +1846,16 @@ try {
         out.sold = !bp.items.includes(sellItem) && gain === v.sellValue(sellItem) && v.buyback[0]?.item.uid === sellItem.uid;
         // 剛買的高稀有度：第一次按賣出只進入確認。
         const hi = bp.items.find((i) => i.uid === buyUid);
+        const lockedCredits = bp.credits;
+        sw.inventory.toggleLock(hi.uid);
+        await wait(100);
+        tile('backpack', buyUid).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await wait(100);
+        const denied = sw.hub.vendorScreen.sellSelected();
+        if (!hi.locked || denied?.ok !== false || !bp.items.includes(hi) || bp.credits !== lockedCredits ||
+            document.querySelector('.sw-vendor .sw-hub-act-sell')?.classList.contains('is-armed')) throw new Error('鎖定商品不應進入賣出確認');
+        sw.inventory.toggleLock(hi.uid);
+        await wait(100);
         tile('backpack', buyUid).dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await wait(80);
         document.querySelector('.sw-vendor .sw-hub-act-sell').click();
@@ -1878,6 +1926,20 @@ try {
         tile('backpack', c.uid).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
         await wait(100);
         out.dbl = s.items.some((i) => i.uid === c.uid);
+        // 篩選模組再按全部存入，未顯示的武器必須還在背包。
+        const module = sw.gear.generateModule({ level: 12, seed: 7712, rarity: 'rare', slot: 'shield' });
+        bp.add(module);
+        const weapons = bp.items.filter(i => i.kind === 'weapon');
+        const total = bp.count + s.count;
+        const tab = label => [...document.querySelectorAll('.sw-stash .sw-hub-tools [role="tab"], .sw-stash .sw-hub-tools .sw-tab')].find(b => b.textContent === label).click();
+        tab('模組');
+        await wait(160);
+        document.querySelector('.sw-hub-act-depositall').click();
+        await wait(120);
+        if (!s.items.includes(module) || !weapons.length || !weapons.every(it => bp.items.includes(it)) || bp.count + s.count !== total) throw new Error('倉庫分類全部存入錯誤');
+        tab('全部');
+        await wait(160);
+        out.n0.bp++;
         document.querySelector('.sw-hub-act-depositall').click();
         await wait(100);
         out.afterAll = { bp: bp.count, stash: s.count };
@@ -3550,6 +3612,10 @@ try {
         const sw = window.__shardwake;
         const m = sw.missionFlow.progress;
         const saved = JSON.parse(localStorage.getItem('shardwake:save:v1') ?? 'null');
+        const activeKey = 'shardwake:mission-active:v1';
+        if (sessionStorage.getItem(activeKey) !== '1') throw new Error('未保存任務中斷標記');
+        sw.menuActions.start();
+        if (sessionStorage.getItem(activeKey) !== null) throw new Error('重開後仍有中斷標記');
         return { level: sw.levels.current.id, state: sw.missionFlow.flow.state, has: sw.loot.backpack.items.some((i) => i.uid === ${JSON.stringify(before.uid)}),
           credits: sw.loot.backpack.credits, count: sw.loot.backpack.count, completed: m.completed, failed: m.failed, abandoned: m.abandoned, xp: m.xp, returns: sw.hub.missionReturns(),
           missionKeys: saved?.missions ? Object.keys(saved.missions).sort() : null, gravity: sw.player.gravityScale };
@@ -3998,7 +4064,7 @@ try {
 
   // 平台模擬頁：跨來源 sandbox iframe（遊戲在 127.0.0.1:4174，平台在 localhost:4173）。
   await scenario('iframe', async () => {
-    const env = { ...process.env, SIM_PLATFORM_PORT: '4183', SIM_GAME_PORT: '4184' };
+    const env = { ...process.env, SIM_PLATFORM_PORT: '4183', SIM_GAME_PORT: '4184', SIM_NO_STORAGE: args.includes('--loop-no-storage') ? '1' : '0' };
     const sim = spawn(process.execPath, [resolve(root, 'scripts/platform-sim.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       await new Promise((res, rej) => {
@@ -4138,7 +4204,7 @@ try {
         return loopSummary(out);
       });
     }
-    const env = { ...process.env, SIM_PLATFORM_PORT: '4183', SIM_GAME_PORT: '4184' };
+    const env = { ...process.env, SIM_PLATFORM_PORT: '4183', SIM_GAME_PORT: '4184', SIM_NO_STORAGE: args.includes('--loop-no-storage') ? '1' : '0' };
     const sim = spawn(process.execPath, [resolve(root, 'scripts/platform-sim.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       await new Promise((res, rej) => {

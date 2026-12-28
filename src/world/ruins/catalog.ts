@@ -87,7 +87,9 @@ export function buildRuin(d: PieceSource, q: RuinQuality, biome?: string): RuinP
   const theme = ruinTheme(d.theme ?? biome);
   const seed = d.seed ?? 0;
   const m = new RuinMesh();
-  m.plain = q.detail === 0;
+  // 中畫質的重複牆面與站內家具省略小倒角，雕像、角色與遠景部件沿用原設定。
+  m.plain = q.detail === 0 || (!q.part && q.density < 1 &&
+    (theme.id === 'station' || /(?:Bay|Crown|Dado|Rack|Planter|Balustrade)$/.test(d.kind)));
   if (q.part) {
     m.eyeSlot = 'bandLive';
     m.bare = true;

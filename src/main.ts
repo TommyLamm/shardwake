@@ -274,6 +274,8 @@ function settingsPanelSchema(): ConfigSchema<Settings> {
   return out;
 }
 
+const SLOT_ACTIONS = ['weapon1', 'weapon2', 'weapon3', 'weapon4', 'weapon5'] as const;
+
 async function boot(ui: BootUi): Promise<void> {
   const { app, bootScreen, errorScreen } = ui;
   // #cover：封面模式（M1-16）——固定取景、隱藏 HUD 與選單、800 × 500 渲染，不鎖定滑鼠、不寫入玩家設定。
@@ -571,6 +573,7 @@ async function boot(ui: BootUi): Promise<void> {
   });
   game.addSystem(statusEffects);
   bus.on('level:unloaded', () => statusEffects.clear());
+  bus.on('boss:start', () => statusEffects.clearTarget(bossHandles.system.boss));
   // 武器（M1-10）：射擊起點是玩家這一步的眼睛，視線用 input.view（含後座偏移）；開鏡縮放寫入 CameraRig.fovZoom。
   const ballistics = new Ballistics({
     physics,
@@ -660,7 +663,10 @@ async function boot(ui: BootUi): Promise<void> {
   viewmodel.scene.environmentIntensity = scene.environmentIntensity;
   postfx.addViewmodelPass(viewmodel.scene, viewmodel.camera);
   // M2-01：9 種原型與各廠商、過熱鰭片、低細節（M2-03 地面物品）的槍模材質一併預熱。
-  viewmodel.addWarmupModels(warmupWeaponModels());
+  const warmModels = warmupWeaponModels();
+  viewmodel.addWarmupModels(warmModels);
+  // 同一幀可能掉落多把武器，先走過地面模型的建構路徑，不占用掉落槽位。
+  for (const model of warmModels.slice(0, 3)) viewmodel.factory.groundGeometry(model).dispose();
   registerWarmup(viewmodel.scene);
   registerWarmup(viewmodel.factory.lowMaterial);
   // M4-01：槍模與地面槍模的近距離表面（拉絲、刮痕、刻字、滾花、依廠商的塗裝磨損）。
@@ -952,6 +958,10 @@ async function boot(ui: BootUi): Promise<void> {
       getFireMode: () => weapons.active?.def.fire.mode ?? null,
       getSlotFilled: (slot) => weapons.slots[slot] != null,
       getReloadKey: () => bindings.labelFor('reload'),
+      getSlotKey: (i) => {
+        const action = SLOT_ACTIONS[i];
+        return action ? bindings.primaryLabel(action) : '';
+      },
       config: HUD_CONFIG.weapon,
     }),
   );
@@ -991,6 +1001,7 @@ async function boot(ui: BootUi): Promise<void> {
     message: (text, opts) => hudMessages.push(text, opts),
     previewModule: (slot, item) => gearHandles.preview(slot, item),
     levelChests: () => (levels.current instanceof MissionLevel ? levels.current.mission.content.chests : null),
+    missionDifficulty: () => levels.current instanceof MissionLevel ? levels.current.mission.difficulty : null,
     statsRevision: () => playerStats.revision,
   });
   // ── 裝備模組（M2-06）─────────────────────────────────
@@ -1544,6 +1555,13 @@ async function boot(ui: BootUi): Promise<void> {
   });
   game.addSystem(music);
   game.addSystem(bindMusicPanel({ panel, music }));
+  // 音效在背景合成，與貼圖及 GPU 編譯重疊。載入完成前仍等候音訊工作結束。
+  // 生成的武器沿用原型的開火音色，預渲染 9 種原型即可涵蓋所有掉落武器。
+  const audioReady = audio.prerender([...weaponAudios(), ...ALL_ARCHETYPES.map((d) => d.audio)])
+    .catch((err: unknown) => console.warn('[shardwake] 音效預渲染失敗，改為靜音', err));
+  const musicReady = music.prerender().then((r) => {
+    console.info(`[shardwake] 樂器預渲染：${r.samples} 個樣本、${r.seconds.toFixed(1)} s 音訊、${(r.bytes / 1048576).toFixed(1)} MiB、${r.ms.toFixed(0)} ms`);
+  }).catch((err: unknown) => console.warn('[shardwake] 樂器預渲染失敗，改為靜音', err));
   // 視覺（M1-09）：畫質預設、後處理、燈光、天空與霧、全息看板、材質；畫質切換與著色器預熱。
   let warmupReport: WarmupReport | null = null;
   let warmupRunning: Promise<void> | null = null;
@@ -1877,6 +1895,13 @@ async function boot(ui: BootUi): Promise<void> {
     hudMessages.push(t('travel.busy'), { key: 'travel', duration: 1.5 });
     return true;
   };
+  // 所有會結束本趟任務的暫停選項共用確認畫面。取消時清除原操作。
+  let pendingExit: { label: string; act: () => void } | null = null;
+  const requestExit = (label: string, act: () => void): void => {
+    if (!missionHandles?.flow.inProgress) return act();
+    pendingExit = { label, act };
+    menu.open('abandon');
+  };
   const menuActions: MenuActions = {
     start: () => void lockFlow.click(),
     resume: () => void lockFlow.click(),
@@ -1891,11 +1916,14 @@ async function boot(ui: BootUi): Promise<void> {
       if (travelling()) return;
       // M4-05：任務地圖 = 同一個種子與選擇重新載入（這一次算放棄）。
       if (levels.current instanceof MissionLevel && missionHandles) {
-        void lockFlow.click();
-        missionHandles.restart();
+        requestExit(menuActions.context!().restart, () => {
+          void lockFlow.click();
+          missionHandles?.restart();
+        });
         return;
       }
-      restartTraining();
+      if (currentDataLevel()?.id === HUB_ID) resetPlayerTo(levels.current?.getSpawn() ?? spawn);
+      else restartTraining();
       const restartedKey =
         currentDataLevel()?.id === HUB_ID ? 'hud.msg.hubRestarted' : levels.current instanceof RoomLevel ? 'hud.msg.roomRestarted' : levels.current instanceof MissionLevel ? 'hud.msg.missionRestarted' : 'hud.msg.trainingRestarted';
       hudMessages.push(t(restartedKey), { key: 'reset', tone: 'good' });
@@ -1905,13 +1933,13 @@ async function boot(ui: BootUi): Promise<void> {
       if (travelling()) return;
       // M4-05：任務中返回標題 = 放棄（不顯示結算），回到錨點站。
       const inMission = levels.current instanceof MissionLevel;
-      if (inMission) missionHandles?.abandonQuietly();
-      game.setMode('title');
-      if (inMission) travelTo('hub');
+      requestExit(t('menu.toTitle'), () => {
+        if (inMission) missionHandles?.abandonQuietly();
+        game.setMode('title');
+        if (inMission) travelTo('hub');
+      });
     },
-    abandon: () => {
-      menu.open('abandon');
-    },
+    abandon: () => requestExit(t('abandon.confirm'), () => missionHandles?.abandon()),
     startTimeTrial: () => {
       if (travelling()) return;
       tools.restartCourse();
@@ -1923,9 +1951,11 @@ async function boot(ui: BootUi): Promise<void> {
       const here = sceneFlow.here;
       const to: TravelTarget = here === 'hub' ? 'training' : 'hub';
       // M4-05：任務中回到錨點站 = 放棄（不顯示結算）。
-      if (missionOfTarget(here) !== null) missionHandles?.abandonQuietly();
-      void lockFlow.click();
-      travelTo(to, here === 'training' ? 'from-training' : undefined);
+      requestExit(menuActions.context!().travel ?? t('menu.travelHub'), () => {
+        if (missionOfTarget(here) !== null) missionHandles?.abandonQuietly();
+        void lockFlow.click();
+        travelTo(to, here === 'training' ? 'from-training' : undefined);
+      });
     },
     context: () => {
       const here = sceneFlow.here;
@@ -1949,6 +1979,7 @@ async function boot(ui: BootUi): Promise<void> {
     lockCooldown: false,
     useLock: lockFlow.useLock,
     storagePersistent: true,
+    embedded: lifecycle.embedded,
   };
   const menu = new Menu({
     container: app,
@@ -2012,6 +2043,7 @@ async function boot(ui: BootUi): Promise<void> {
       grounded: () => player.grounded,
       aimingGrenade: () => support?.grenades.aiming ?? false,
       holdingInteract: () => loot.interaction.state.holding,
+      dualInteract: () => loot.interaction.state.focused?.kind === 'loot',
     },
     canInteract: () => loot.interaction.state.focused !== null && loot.interaction.state.inRange,
     audioLocked: () => audio.status === 'locked',
@@ -2374,6 +2406,7 @@ async function boot(ui: BootUi): Promise<void> {
       const tier = ENEMY_DIFFICULTY.tiers[difficulty];
       for (let i = 0; i < def.rewards.rolls; i++) loot.spawner.drop(def.rewards.source, at, { difficulty, level: TRAINING_LOOT_CONFIG.level + (tier?.levelBonus ?? 0) });
     },
+    unclaimedGear: () => loot.backpack.full && loot.spawner.solidCount > 0,
     addCredits: (n) => void loot.backpack.addCredits(n),
     completeMission: () => void hubHandles.completeMission(),
     xp: progressionHandles.xp,
@@ -2394,9 +2427,13 @@ async function boot(ui: BootUi): Promise<void> {
   ) as DebriefScreen;
   menu.register(
     new AbandonScreen({
+      label: () => pendingExit?.label ?? t('abandon.confirm'),
+      cancel: () => { pendingExit = null; },
       confirm: () => {
+        const next = pendingExit;
+        pendingExit = null;
         menu.back();
-        missionHandles?.abandon();
+        next?.act();
       },
     }),
   );
@@ -2590,6 +2627,11 @@ async function boot(ui: BootUi): Promise<void> {
     // 返回標題：下一次開始是新的一局。
     if (to === 'title' && (from === 'playing' || from === 'paused')) restartTraining();
     if (to === 'title' && inventoryWarm++ === 0) prewarmInventory();
+    if (to === 'playing' && from === 'title' && firstStart && !benchmarking() && saveSystem.enabled &&
+        currentDataLevel()?.id === HUB_ID && !saveSystem.data.missions && !storage.getString('hub-intro:v1')) {
+      storage.setString('hub-intro:v1', '1');
+      hudMessages.push(t('hub.msg.firstMission'), { key: 'hubIntro', duration: 7 });
+    }
     if (to === 'playing' && from === 'title' && firstStart && !benchmarking() && HUD_CONFIG.messages.pauseHintDuration > 0) {
       firstStart = false;
       hudMessages.push(t('hud.msg.pauseHint', { key: bindings.labelFor('pause') }), { key: 'pauseHint', duration: HUD_CONFIG.messages.pauseHintDuration });
@@ -2742,16 +2784,6 @@ async function boot(ui: BootUi): Promise<void> {
   // 著色器預熱（M1-09）：相機先放到出生點眼睛位置，編譯場景與預熱清單、上傳貼圖、畫一個畫面，完成後才顯示標題。
   camera.position.set(spawn.pos.x, spawn.pos.y + 1.6, spawn.pos.z);
   camera.rotation.set(0, spawn.yaw, 0, 'YXZ');
-  // 音效預渲染（M1-13）：純 JS 合成，分段讓出主執行緒；解鎖時再轉成 AudioBuffer。失敗時以靜音繼續（不是致命錯誤）。
-  bootScreen.stage(t('boot.stage.audio'));
-  try {
-    // 生成的武器沿用原型的開火音色（M2-01），所以預渲染 9 種原型就涵蓋所有掉落武器。
-    await audio.prerender([...weaponAudios(), ...ALL_ARCHETYPES.map((d) => d.audio)]);
-    const r = await music.prerender();
-    console.info(`[shardwake] 樂器預渲染：${r.samples} 個樣本、${r.seconds.toFixed(1)} s 音訊、${(r.bytes / 1048576).toFixed(1)} MiB、${r.ms.toFixed(0)} ms`);
-  } catch (err) {
-    console.warn('[shardwake] 音效預渲染失敗，改為靜音', err);
-  }
   // 預熱失敗也不阻止進入遊戲（著色器改在第一次畫到時編譯，可能短暫卡頓）。
   bootScreen.stage(t('boot.stage.shaders'));
   if (coverMode) {
@@ -2762,36 +2794,39 @@ async function boot(ui: BootUi): Promise<void> {
     renderFx.applyQuality(high);
     library.applyQuality(high);
   }
-  // 載入畫面顯示進度（完成數／圖樣數）；Worker 在背景生成，這裡只輪詢。
-  {
+  // 程序貼圖仍在 Worker 生成時即可編譯。warmup 會補傳編譯期間完成的貼圖。
+  const texturesReady = (async () => {
     const total = library.textures.size;
     while (library.textures.pendingCount > 0) {
       bootScreen.stage(`${t('boot.stage.textures')}（${total - library.textures.pendingCount}／${total}）`);
       await new Promise((r) => setTimeout(r, 50));
     }
     await library.whenReady();
-  }
-  bootScreen.stage(t('boot.stage.shaders'));
+    bootScreen.stage(t('boot.stage.shaders'));
+  })();
   // 敵人外觀（M3-01）：每種敵人的網格放一個實例在出生點前方，讓受光、發光與陰影深度的著色器在載入時編譯。
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
   encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   loot.chests.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
-  try {
-    await warmup('載入');
-  } catch (err) {
-    console.warn('[shardwake] 著色器預熱失敗，改為首次繪製時編譯', err);
-  }
-  enemyVisuals.endWarmup();
-  encounterHandles.visuals.endWarmup();
-  loot.chests.endWarmup();
-  // M5-08：HUD 特效（受擊方向弧、閃光、描邊模糊）在瀏覽器合成器的管線先編譯，第一次受擊時不停住。
-  if (!coverMode) {
+  // HUD 預熱只操作複製的節點，可與場景著色器、程序貼圖及聲音並行。
+  const hudReady = async (): Promise<void> => {
+    if (coverMode) return;
     damageOverlay.prepare();
     const ms = await warmupHudEffects({ container: app, hud: hud.root, damage: damageOverlay.root });
     console.info(`[shardwake] HUD 特效預熱：${ms.toFixed(0)} ms`);
-  }
-
+  };
+  await Promise.all([
+    texturesReady,
+    warmup('載入').catch((err: unknown) => console.warn('[shardwake] 著色器預熱失敗，改為首次繪製時編譯', err)),
+    hudReady(),
+  ]);
+  enemyVisuals.endWarmup();
+  encounterHandles.visuals.endWarmup();
+  loot.chests.endWarmup();
+  // 音訊已在背景合成，只有比畫面慢時才會看到這個階段。
+  bootScreen.stage(t('boot.stage.audio'));
+  await Promise.all([audioReady, musicReady]);
   game.setMode('title');
   syncMode(game.mode);
   // M4-01：之後切換關卡（錨點站、任務地圖）時，新關卡的材質與貼圖載入後重新預熱（著色器變體共用，通常只上傳貼圖）。

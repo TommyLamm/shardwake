@@ -406,7 +406,7 @@ export class MissionFlow {
       w.message('mission.msg.gateOpen', {}, 'good');
     } else if (run.stageKind === 'extract') {
       this.state = 'extract';
-      w.message('mission.msg.extract', {}, 'good');
+      w.message('mission.msg.extract', { seconds: this.cfg.extractHold }, 'good');
     }
   }
 
@@ -420,6 +420,7 @@ export class MissionFlow {
     if (room === run.room) return;
     run.room = room;
     if (room === null) return;
+    if (!run.gateOpen && room === run.plan.antechamber) this.o.world.message('mission.msg.gateLocked', {}, 'warn');
     // 進入房間：這個房間最靠近玩家的檢查點（RoomKit 在每個連接點內側 3 m 放一個，就是剛走進來的門）。
     const prefix = `r${room}-`;
     let best: Checkpoint | null = null;
@@ -460,7 +461,7 @@ export class MissionFlow {
     const w = this.o.world;
     if (!run || run.stageKind !== 'primary' || run.objective !== 'uplink' || run.uplinkState !== 'idle' || !run.plan.uplink) return false;
     if (run.encounterRoom !== null) {
-      w.message('mission.msg.uplinkBusy', {}, 'warn');
+      w.message(run.encounterRoom === run.plan.uplink.room ? 'mission.msg.uplinkBusy' : 'mission.msg.uplinkElsewhere', {}, 'warn');
       return false;
     }
     if (!w.startEncounter(run.plan.uplink.room, 'uplink')) return false;
@@ -553,6 +554,8 @@ export class MissionFlow {
       run.targetId = null;
     }
     run.bossTimer = 0;
+    // 撤離途中死亡仍回檢查點，但不再消耗戰鬥重生次數或折減獎勵。
+    if (this.state === 'extract') return;
     if (run.respawnsLeft > 0) {
       run.respawnsLeft--;
       run.stats.respawnsUsed++;
@@ -659,12 +662,13 @@ export class MissionFlow {
         let key = `mission.obj.${run.objective}` as StringKey;
         if (run.objective === 'uplink' && run.uplinkState === 'idle') key = run.uplinkProgress > 0 ? 'mission.obj.uplinkResume' : 'mission.obj.uplinkIdle';
         if (run.objective === 'uplink' && run.uplinkState === 'running' && !run.uplinkInside) key = 'mission.obj.uplinkOutside';
+        if (run.objective === 'uplink' && done) key = 'mission.msg.uplinkDone';
         if (run.objective === 'cores') extra.carried = run.carried;
         lines.push({ key, params: extra, done, active });
       } else if (st === 'boss') {
         lines.push({ key: run.gateOpen ? 'mission.obj.boss' : 'mission.obj.bossLocked', params: { boss: t(`mission.boss.${run.mission.biome}` as StringKey) }, done, active });
       } else {
-        lines.push({ key: 'mission.obj.extract', params: { pct: Math.floor((run.extractProgress / Math.max(1e-3, this.cfg.extractHold)) * 100) }, done, active });
+        lines.push({ key: 'mission.obj.extract', params: { seconds: this.cfg.extractHold, pct: Math.floor((run.extractProgress / Math.max(1e-3, this.cfg.extractHold)) * 100) }, done, active });
       }
     });
     return lines;

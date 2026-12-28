@@ -15,6 +15,7 @@ import { FROST_VEIN, FROST_VEIN_ID } from '@/boss/frostVein';
 import { GATEKEEPER } from '@/boss/gatekeeper';
 import { bindFrostVeinPanel } from '@/boss/frostPanel';
 import { bindCastColossusPanel } from '@/boss/castPanel';
+import { SPROUT_MIND_ID } from '@/boss/sproutMind';
 import { bindSproutPanel } from '@/boss/sproutPanel';
 import type { Damageable } from '@/combat/Damage';
 import type { EventBus } from '@/core/EventBus';
@@ -231,7 +232,7 @@ export function setupBoss(o: BossSetupOptions) {
     if (!view.active) return view;
     view.name = system.def.name;
     view.latin = system.def.latin;
-    view.tagline = system.def.id === GATEKEEPER.id ? t('boss.tagline.gatekeeper') : system.def.id === FROST_VEIN_ID ? t('boss.tagline.frostVein') : system.def.id === CAST_COLOSSUS.id ? t('boss.tagline.castColossus') : '';
+    view.tagline = system.def.id === GATEKEEPER.id ? t('boss.tagline.gatekeeper') : system.def.id === FROST_VEIN_ID ? t('boss.tagline.frostVein') : system.def.id === CAST_COLOSSUS.id ? t('boss.tagline.castColossus') : system.def.id === SPROUT_MIND_ID ? t('boss.tagline.sproutMind') : '';
     view.stageTime = b.stateTime;
     view.phases = system.def.phases.length;
     view.difficulty = tierName(system.difficulty);
@@ -308,7 +309,7 @@ export function setupBoss(o: BossSetupOptions) {
     if (e.result === 'victory') {
       o.message(t(e.best ? 'boss.msg.best' : 'boss.msg.victory', { name: system.def.name, time: formatBossTime(e.time) }), { key: 'boss', tone: 'good', duration: 6 });
     } else if (e.result === 'failed') {
-      o.message(t('boss.msg.failed', { phase: system.def.phases[e.phase]?.name ?? '' }), { key: 'boss', tone: 'warn', duration: 5 });
+      o.message(t(o.terminalEnabled?.() === false ? 'boss.msg.retryArena' : 'boss.msg.failed', { phase: system.def.phases[e.phase]?.name ?? '' }), { key: 'boss', tone: 'warn', duration: 5 });
     } else o.message(t('boss.msg.stopped'), { key: 'boss', duration: 2 });
   });
 

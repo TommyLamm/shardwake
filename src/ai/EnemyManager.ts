@@ -576,9 +576,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
       for (let i = 0; i < n; i++) {
         if (e.loco instanceof FlyingLocomotion) {
           const ang = this.rng.range(0, Math.PI * 2);
-          p.x = e.position.x + Math.cos(ang) * sp.spread;
-          p.y = e.position.y;
-          p.z = e.position.z + Math.sin(ang) * sp.spread;
+          e.loco.splitPosition(this.physics, ang, sp.spread, p);
         } else {
           if (!this.nav.randomPointNear(e.position, Math.max(0.5, sp.spread), this.rng, p, 8, 2)) continue;
           p.y -= this.nav.config.cellHeight;

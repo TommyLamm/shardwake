@@ -285,8 +285,9 @@ export class StatusEffects implements GameSystem {
     if (!st) {
       st = new TargetStatus(target);
       this.byTarget.set(target, st);
-      target.status = st;
     }
+    // 重打時 Boss 會重用物件並清掉狀態參照，即使快取命中也要重新連結。
+    target.status = st;
     if (!this.active.includes(st)) this.active.push(st);
     return st;
   }

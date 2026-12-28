@@ -6,6 +6,13 @@ const BASE = { owner: 'enemy', element: 'threat', priority: 'P1', merge: false }
 
 export const BOSS_RECIPES: readonly VfxRecipe[] = [
   {
+    ...BASE, id: 'boss.sprout.shed', name: '萌芽主機・苞片剝落', radius: 2.4,
+    phases: { burst: { layers: [
+      { shard: 'stone', count: 9, sizeM: [0.12, 0.36], reach: [0.4, 1.1], area: [0.2, 0.75], pitch: [20, 65], life: 1.2 },
+      { flipbook: 'smoke', matter: 'dust', count: 6, size: [0.15, 0.4], area: [0.2, 0.7], height: [0, 0.15], rise: 0.35, out: 0.35, rush: 0.25, life: 1.2, alpha: 0.18 },
+    ] } },
+  },
+  {
     ...BASE, id: 'boss.gate.land', name: '守門者・落定', radius: 18,
     phases: {
       burst: {
@@ -321,9 +328,9 @@ export const BOSS_RECIPES: readonly VfxRecipe[] = [
     phases: {
       burst: {
         layers: [
-          { ground: 'crack', r: 0.9, glow: 1.1, life: 0.9, role: 'thermal' },
+          { ground: 'crack', r: 0.9, glow: 0.55, life: 0.5, role: 'aegis' },
           { shard: 'stone', count: 12, sizeM: [0.12, 0.45], reach: [0.3, 1.1], area: [0.1, 0.6], pitch: [25, 70], life: 0.9 },
-          { ribbon: 'streak', path: 'radial', count: 14, reach: [0.2, 1.1], height: [0.05, 0.3], width: 0.06, grow: 0.3, tail: 0.3, role: 'thermal', glow: 1.6, life: 0.4 },
+          { ribbon: 'streak', path: 'radial', count: 14, reach: [0.2, 0.9], height: [0.05, 0.3], width: 0.06, grow: 0.2, tail: 0.2, role: 'aegis', glow: 0.8, life: 0.3 },
           { flipbook: 'smoke', matter: 'dust', count: 5, size: [0.2, 0.5], area: [0.5, 0.9], height: [0, 0.05], rise: 0.12, out: 0.4, rush: 0.25, life: 0.7, alpha: 0.24, secondary: true },
           { distort: 'pulse', r: 1.2, strength: 0.4, life: 0.35, motion: true },
         ],

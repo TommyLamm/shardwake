@@ -371,6 +371,22 @@ export class Bindings {
     return codes.length === 0 ? '未綁定' : codes.map(keyName).join(separator);
   }
 
+  /** 武器欄每幀更新，只需第一個綁定。 */
+  primaryLabel(action: Action): string {
+    const label = this.labelOverride?.(action, '／');
+    if (label != null) return label === '未綁定' ? '·' : label;
+    const code = this.map[action][0];
+    return code ? keyName(code) : '·';
+  }
+
+  /** 選單只接收鍵盤快捷鍵，手把透過選單導覽處理。 */
+  menuOverride: ((action: Action) => string | null) | null = null;
+  menuLabelFor(action: Action): string {
+    const label = this.menuOverride?.(action);
+    if (label != null) return label;
+    return this.map[action].filter((code) => !/^(Mouse|Wheel)/.test(code)).map(keyName).join('／');
+  }
+
   /** 動作的顯示名稱（中文）。 */
   actionLabel(action: Action): string {
     return ACTION_INFO[action].label;

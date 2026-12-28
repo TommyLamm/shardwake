@@ -557,6 +557,19 @@ describe('按住 → 切換', () => {
     return { b, rules, c, step, tap };
   }
 
+  it('切換互動不會把拾取變成裝備，純長按目標仍會自動維持', () => {
+    const { b, step, c } = rig({ dualInteract: () => true });
+    b.down('KeyE');
+    expect(isHeld(step(), 'interact')).toBe(true);
+    b.up('KeyE');
+    expect(isHeld(step(), 'interact')).toBe(false);
+    c.dualInteract = () => false;
+    b.down('KeyE');
+    step();
+    b.up('KeyE');
+    expect(isHeld(step(), 'interact')).toBe(true);
+  });
+
   it('每個按住動作都有設定欄位，預設都是按住', () => {
     const d = defaultSettings();
     for (const a of TOGGLEABLE_ACTIONS) expect(d[HOLD_MODE_KEYS[a]], a).toBe('hold');

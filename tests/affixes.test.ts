@@ -371,6 +371,19 @@ describe('狀態效果', () => {
     expect(src.taken).toHaveLength(0);
   });
 
+  it('重打時重用目標物件，重新連結狀態且不保留前一場增益', () => {
+    const fx = new StatusEffects({});
+    const t: Damageable = new Dummy('reused');
+    fx.applyMark(t, 1.16, 10);
+    const first = t.status;
+    fx.clearTarget(t);
+    t.status = null;
+    expect(fx.statusOf(t).vulnerability).toBe(1);
+    fx.applyMark(t, 1.16, 10);
+    expect(t.status).toBe(first);
+    expect(fx.peek(t)?.vulnerability).toBeCloseTo(1.16);
+  });
+
   it('弱點標記：易傷取較大值、有上限、到期恢復；觸發機率由獨立亂數決定（clear 後重來）', () => {
     const fx = new StatusEffects({ config: cfgCopy() });
     const t = new Dummy('a');

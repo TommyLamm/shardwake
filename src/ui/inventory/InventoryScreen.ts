@@ -244,7 +244,7 @@ export class InventoryScreen implements MenuScreen {
         h('span', { class: 'sw-inv-credits' }, [t('inv.credits'), ' ', this.creditsText.el as HTMLElement]),
         h('span', { class: 'sw-inv-shards' }, [t('inv.shards'), ' ', this.shardsText.el as HTMLElement]),
       ]),
-      this.options.toSkills ? button(t('skills.open', { key: this.keyLabel('skills') }), () => this.options.toSkills?.(), { variant: 'ghost', class: 'sw-inv-skills' }) : null,
+      this.options.toSkills ? button(t('skills.open'), () => this.options.toSkills?.(), { variant: 'ghost', class: 'sw-inv-skills' }) : null,
       this.closeBtn,
     ]);
 
@@ -383,7 +383,7 @@ export class InventoryScreen implements MenuScreen {
     // 選取：保留上次的選取（還在背包裡時），否則選第一件。
     if (this.selection && !this.selection.startsWith('slot:') && !this.inv.find(this.selection)) this.selection = null;
     this.closeBtn.textContent = t('inv.close', { key: this.keyLabel('inventory') });
-    this.hintText.set(t('inv.hint', { compare: this.keyLabel('compare'), close: this.keyLabel('inventory') }));
+    this.hintText.set(this.keyLabel('compare') ? t('inv.hint', { compare: this.keyLabel('compare'), close: this.keyLabel('inventory') }) : t('inv.hintNoCompare'));
     this.syncFilterControls();
     this.win.addEventListener('keyup', this.onKeyUp as EventListener, { capture: true });
     this.win.addEventListener('blur', this.onBlur);
@@ -599,6 +599,8 @@ export class InventoryScreen implements MenuScreen {
   }
 
   private keyLabel(action: Action): string {
+    if (action === 'inventory') return this.options.bindings.menuLabelFor(action) || t('menu.clickClose');
+    if (action === 'compare') return this.options.bindings.menuLabelFor(action);
     return this.options.bindings.labelFor(action);
   }
 
@@ -953,7 +955,8 @@ export class InventoryScreen implements MenuScreen {
       this.dDetail.set(detailCells(stats.estimate, target ? target.estimate : null, inv.config));
       this.dDetailNote.set(t('inv.detail.note', { targets: ttkTargetsText(inv.config.ttkTargets) }));
     }
-    this.detailToggle.textContent = this.prefs.detail ? t('inv.detail.hide') : t('inv.detail.show', { key: this.keyLabel('compare') });
+    const compare = this.keyLabel('compare');
+    this.detailToggle.textContent = this.prefs.detail ? t('inv.detail.hide') : compare ? t('inv.detail.show', { key: compare }) : t('inv.detail.button');
     this.detailToggle.classList.toggle('is-on', this.prefs.detail);
     // 元素、備彈、詞綴、怪癖
     if (s.element) {

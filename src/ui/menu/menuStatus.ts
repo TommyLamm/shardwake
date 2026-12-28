@@ -6,6 +6,7 @@ import type { StringKey } from '@/i18n/zh-TW';
 import type { Action } from '@/input/Actions';
 
 export interface MenuStatusState {
+  embedded?: boolean;
   mode: GameMode;
   pauseReason?: PauseReason | undefined;
   /** 遊玩中但沒有鎖定滑鼠（開著調參面板等）。 */
@@ -37,6 +38,7 @@ export function menuStatus(s: MenuStatusState): MenuStatus {
     if (err) notes.push(err);
     else if (s.mode === 'paused' && s.lockCooldown && s.useLock) notes.push(t('note.lockCooldown'));
     if (s.mode === 'paused' && (s.pauseReason === 'hidden' || s.pauseReason === 'blur')) notes.push(t('note.autoPaused'));
+    if (s.embedded) notes.push(t('note.embedded'));
     if (!s.storagePersistent) notes.push(t('note.storageUnavailable'));
     if (s.saveNotice) notes.push(s.saveNotice);
     if (!s.useLock) notes.push(t('note.noLock'));

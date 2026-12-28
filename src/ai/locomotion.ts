@@ -536,6 +536,24 @@ export class FlyingLocomotion extends Locomotion {
     if (this.pathCount - this.pathIndex >= 2 && this.clear(physics, p, this.path[this.pathIndex + 1]!)) this.pathIndex++;
   }
 
+  /** 分裂子體和母體共用移動半徑。掃過整段，避免隔薄牆生成。 */
+  splitPosition(physics: Physics | null, angle: number, spread: number, out: Vec3Like): void {
+    const p = this.position;
+    for (let i = 0; i < 8; i++) {
+      const a = angle + i * Math.PI / 4;
+      this.dir.x = Math.cos(a);
+      this.dir.y = 0;
+      this.dir.z = Math.sin(a);
+      if (physics?.shapeCast(this.ball, p, this.dir, spread, QueryMask.world)) continue;
+      out.x = p.x + this.dir.x * spread;
+      out.y = p.y;
+      out.z = p.z + this.dir.z * spread;
+      return;
+    }
+    // 狹窄處沿用已可容納母體的位置，讓分離行為自然推開。
+    copy(out, p);
+  }
+
   step(dt: number, ctx: FlyingContext): void {
     copy(this.previous, this.position);
     const c = this.config;

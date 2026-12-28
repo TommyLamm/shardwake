@@ -30,6 +30,7 @@ import type { Vec3Tuple } from '@/world/LevelData';
 import { MissionLevel } from '@/missions/MissionLevel';
 import { MISSION_DEBUG } from '@/missions/MissionPanel';
 import { MISSION_GEN_CONFIG } from '@/missions/generator/config';
+import { fillContent } from '@/missions/generator/content';
 import { layoutMission } from '@/missions/generator/layout';
 import { biomeLibrary } from '@/missions/generator/library';
 import { seedKey } from '@/missions/generator/seed';
@@ -47,7 +48,7 @@ import {
   type ObjectiveKind,
 } from '@/missions/flow/config';
 import { MissionFlow, type DebriefData, type MissionRun, type MissionWorld } from '@/missions/flow/MissionFlow';
-import { MissionPlanError, planMission } from '@/missions/flow/plan';
+import { MissionPlanError, expectedKills, planMission } from '@/missions/flow/plan';
 import { roomShape } from '@/missions/flow/variety';
 import { MissionProgress, missionsParticipant, nextBiome } from '@/missions/flow/progress';
 import { estimateReward } from '@/missions/flow/rewards';
@@ -86,6 +87,7 @@ export interface MissionSetupOptions {
   endgame: Endgame;
   /** 遭遇戰獎勵的掉落（上傳完成時；沿用遭遇戰的 onReward）。 */
   dropReward(def: EncounterDef, at: Readonly<Vec3Like>, difficulty: number): void;
+  unclaimedGear(): boolean;
   addCredits(n: number): void;
   /** 任務返回（軍需官補貨）。 */
   completeMission(): void;
@@ -164,6 +166,24 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   let targetSpawnedId: string | null = null;
   const lastDebrief: { data: DebriefData | null } = { data: null };
   let quiet = false;
+  let retrying = false;
+  // 僅提示同一分頁重新整理造成的中斷，不寫入任務紀錄或雲端進度。
+  const marker = 'shardwake:mission-active:v1';
+  const markActive = (active: boolean): void => {
+    if (!o.save.enabled) return;
+    try {
+      if (active) sessionStorage.setItem(marker, '1');
+      else sessionStorage.removeItem(marker);
+    } catch { /* 禁止儲存的 iframe 仍可進行任務 */ }
+  };
+  o.bus.on('game:mode', ({ from, to }) => {
+    if (!o.save.enabled || from !== 'title' || to !== 'playing' || flow.inProgress) return;
+    try {
+      if (sessionStorage.getItem(marker) !== '1') return;
+      sessionStorage.removeItem(marker);
+    } catch { return; }
+    o.message(t('mission.msg.interrupted'), { key: 'interrupted', tone: 'warn', duration: 6 });
+  });
 
   const surge = (def: EncounterDef, sel: MissionSelection): EncounterDef => {
     if (!sel.modifiers.includes('eliteSurge')) return def;
@@ -265,7 +285,10 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       const up = flow.run?.plan.uplink;
       if (enc && up && flow.run) o.dropReward(enc.def, { x: up.pos[0], y: up.pos[1] + 1, z: up.pos[2] }, flow.run.selection.difficulty);
     },
-    message: (key, params, tone) => o.message(t(key, params), { key: 'mission', tone, duration: 3.5 }),
+    message: (key, params, tone) => {
+      const warn = key === 'mission.msg.extract' && o.unclaimedGear();
+      o.message(t(key, params) + (warn ? t('mission.msg.unclaimedGear') : ''), { key: 'mission', tone, duration: warn ? 6 : 3.5 });
+    },
   };
 
   const flow = new MissionFlow({
@@ -275,13 +298,14 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     onStage: (run, stage) => o.xp?.stage(run, stage),
     rewardScale: (run) => o.endgame.layerOf(run)?.reward ?? 1,
     onResult: (run, data) => {
+      markActive(false);
       lastDebrief.data = data;
       // M5-03：解鎖下一級難度；深潛的晶幣先放進獎金池（撤離才發放），一次下潛只算一次任務返回。
       const dive = o.endgame.settle(run, data);
       if (data.result === 'success' && !dive) {
         if (data.reward.credits > 0) o.addCredits(data.reward.credits);
       }
-      progress.record(dive ? { ...data, reward: { ...data.reward, credits: 0 } } : data);
+      progress.record(dive ? { ...data, reward: { ...data.reward, credits: 0 } } : data, retrying && !dive);
       o.xp?.settle(run, data);
       if (data.result === 'failed' || (data.result === 'success' && !dive)) o.completeMission();
       if (dive && data.result !== 'success') progress.finishSeed(o.endgame.delve.rootSeed);
@@ -358,6 +382,7 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       applyModifiers(run);
       visuals.build(lvl.mission.layout.bossDoor.world);
     }
+    markActive(true);
   };
   o.bus.on('level:loaded', onLevelLoaded);
   o.bus.on('level:unloaded', () => {
@@ -496,9 +521,12 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
       extractDelve();
       if (run && flow.inProgress) {
         // 重新開始 = 放棄這一次（不顯示結算）。
-        quiet = true;
-        flow.abandon();
-        quiet = false;
+        quiet = retrying = true;
+        try {
+          flow.abandon();
+        } finally {
+          quiet = retrying = false;
+        }
       }
       const again = o.endgame.restartDelve();
       if (again) {
@@ -550,7 +578,14 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     fallRespawnPoint: (p) => flow.fallRespawnPoint(p),
     arena: arenaGeometry,
     estimate: (sel) => {
-      return estimateReward(sel, DEFAULT_EXPECTED_KILLS, cfg);
+      // 只排版面和內容，與實際出發使用同一種子，不建立渲染、物理或推進種子序列。
+      let kills = DEFAULT_EXPECTED_KILLS;
+      try {
+        const lib = biomeLibrary(sel.biome);
+        const layout = layoutMission(progress.seed, lib, MISSION_GEN_CONFIG);
+        kills = expectedKills(fillContent(layout, lib, MISSION_GEN_CONFIG).totalBudget);
+      } catch { /* 無法預覽的種子沿用一般任務估計 */ }
+      return estimateReward(sel, kills, cfg);
     },
     debugCompletePrimary: () => {
       const run = flow.run;

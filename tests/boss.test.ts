@@ -8,9 +8,13 @@ import { BossScheduler } from '@/boss/BossScheduler';
 import { BossSystem, type BossGuard, type BossPlayerPort } from '@/boss/BossSystem';
 import { estimateBossClearTime, rollBossLoot } from '@/boss/balance';
 import { GATEKEEPER } from '@/boss/gatekeeper';
+import { FROST_VEIN } from '@/boss/frostVein';
+import { CAST_COLOSSUS } from '@/boss/castColossus';
+import { SPROUT_MIND } from '@/boss/sproutMind';
 import { ArcField, LaserWallField, MissileSwarm, blastDamage, inArcZone, type HazardPlayer } from '@/boss/hazards';
 import { BossRecords } from '@/boss/records';
-import { createDamageInfo, type DamageInfo, type Damageable, type DamageOutcome } from '@/combat/Damage';
+import { StatusEffects, STATUS_CONFIG } from '@/combat/StatusEffects';
+import { computeDamage, createDamageInfo, type DamageInfo, type Damageable, type DamageOutcome } from '@/combat/Damage';
 import { PLAYER_HEALTH_CONFIG, PlayerHealth } from '@/combat/PlayerHealth';
 import { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
@@ -386,6 +390,39 @@ describe('Boss 受擊與階段', () => {
     return b;
   }
 
+  it('同一 Boss 重打後，無狀態與重新上標記、腐蝕、凍結的裝甲扣血各自相同', () => {
+    const b = fighting();
+    const fx = new StatusEffects({});
+    const shoot = () => {
+      const armor = b.defense.armor;
+      const d = computeDamage({ base: 100, distance: 10, falloffStart: 20, falloffEnd: 40, minMult: 0.5,
+        critMult: 2, zone: 'crit', vulnerability: b.status?.vulnerability ?? 1,
+        frozenCritMult: b.status?.frozen ? STATUS_CONFIG.cryo.frozenCritMult : 1 });
+      b.applyDamage(hit(d.amount, 'crit'));
+      return armor - b.defense.armor;
+    };
+    const play = () => {
+      b.resetStats();
+      fx.clearTarget(b);
+      b.startIntro();
+      b.defense.shield = 0;
+      b.enterPhase(1);
+      b.setState('fight');
+      const clean = shoot();
+      fx.applyMark(b, 1.16, 10);
+      fx.apply(b, 'corrosive', 100, 1, 'player', 'w');
+      for (let i = 0; i < Math.ceil(1 / STATUS_CONFIG.cryo.buildPerProc); i++) fx.apply(b, 'cryo', 100, 1, 'player', 'w');
+      fx.step(DT);
+      expect(b.status?.armorShred).toBeGreaterThan(0);
+      expect(b.status?.frozen).toBe(true);
+      const buffed = shoot();
+      expect(clean).toBeGreaterThan(0);
+      expect(buffed).toBeGreaterThan(clean);
+      return [clean, buffed];
+    };
+    expect(play()).toEqual(play());
+  });
+
   it('開場與轉換時無敵；護盾打光 → 階段結束，溢出傷害不進裝甲', () => {
     const b = fighting();
     b.setState('intro');
@@ -504,6 +541,29 @@ function run(sys: BossSystem, seconds: number): void {
 }
 
 describe('BossSystem：完整流程', () => {
+  for (const def of [GATEKEEPER, FROST_VEIN, CAST_COLOSSUS, SPROUT_MIND]) {
+    it(`${def.id}：場地與投射物預警不受開始順序影響，轉階和重打清除倒數`, () => {
+      const { sys } = testWorld(def);
+      sys.config.passive = true;
+      const field = def.attacks.find(a => a.channel === 'field')!;
+      const projectile = def.attacks.find(a => a.channel === 'projectile')!;
+      for (const attacks of [[field, projectile], [projectile, field]]) {
+        sys.start();
+        run(sys, def.intro.duration + 0.1);
+        expect(sys.warning.active).toBe(false);
+        for (const attack of attacks) sys.startAttack(attack);
+        run(sys, 0.1);
+        expect(sys.warning.name).toBe(field.name);
+        expect(sys.warning.remaining).toBeCloseTo(field.warn - 0.1, 1);
+        sys.boss.forcePhaseClear();
+        run(sys, 0.1);
+        expect(sys.warning.active).toBe(false);
+        sys.reset();
+        expect(sys.warning.active).toBe(false);
+      }
+    });
+  }
+
   it('開始 → 開場 → 第一階段（召喚護衛）→ 轉換 → 第二階段 → 第三階段 → 擊毀 → 勝利掉落與紀錄', () => {
     const w = testWorld();
     w.health.config.invulnerable = true;

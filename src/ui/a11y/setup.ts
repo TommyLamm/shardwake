@@ -9,8 +9,8 @@ import type { DebugPanel } from '@/debug/DebugPanel';
 import { t } from '@/i18n';
 import { AIM_ASSIST_PANEL, AimAssist, type AssistTarget } from '@/input/AimAssist';
 import { GamepadInput, GamepadReader, PadRumble, type InputDeviceTracker } from '@/input/Gamepad';
-import { GamepadBindings } from '@/input/GamepadBindings';
-import { GAMEPAD_CONFIG, GAMEPAD_PANEL, RUMBLE_LIMITS, type PadGlyphs } from '@/input/GamepadConfig';
+import { GamepadBindings, padBindingLabel } from '@/input/GamepadBindings';
+import { padButtonName, GAMEPAD_CONFIG, GAMEPAD_PANEL, RUMBLE_LIMITS, type PadGlyphs } from '@/input/GamepadConfig';
 import type { InputSystem } from '@/input/Input';
 import type { LockFlow } from '@/input/LockFlow';
 import { ToggleRules, type ToggleContext } from '@/input/toggleRules';
@@ -125,7 +125,15 @@ export function setupAccessibility(d: AccessibilityDeps) {
     if (!isPad()) return null;
     if (action === 'moveForward') return t(`pad.stick.${bindings.layout.sticks}`);
     if (action === 'moveLeft' || action === 'moveRight' || action === 'moveBack') return '';
-    return bindings.labelFor(action, glyphs());
+    const b = bindings.get(action);
+    if (!b) return t('controls.unbound');
+    return padBindingLabel(b, glyphs(), action !== 'interact' || !d.canInteract());
+  };
+  input.bindings.menuOverride = (action) => {
+    if (!isPad()) return null;
+    const ui = bindings.layout.ui;
+    const button = action === 'compare' ? ui.compare[0] : ui.back[0];
+    return button === undefined ? '' : padButtonName(button, glyphs());
   };
   const hints = new PadHintBar(menu.root, bindings, glyphs);
   tracker.attach(window);

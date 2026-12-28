@@ -164,6 +164,7 @@ export class BossSystem implements GameSystem {
   readonly stats = { attacks: 0, laserHits: 0, missileHits: 0, arcHits: 0, contactHits: 0, boltsFired: 0, guardsSpawned: 0, ringHits: 0, icefallHits: 0, pourHits: 0, hammerHits: 0, burstHits: 0, sproutHits: 0, falls: 0, victories: 0, fails: 0 };
   /** 目前的攻擊預警（HUD 顯示）：名稱、提示、剩餘時間。 */
   readonly warning = { active: false, name: '', hint: '', remaining: 0, color: 0xffffff };
+  private readonly warnings = { field: { ...this.warning }, projectile: { ...this.warning } };
   private readonly rng: Rng;
   private readonly bus: EventBus<GameEvents> | undefined;
   private readonly physics: Physics | null;
@@ -542,6 +543,21 @@ export class BossSystem implements GameSystem {
   }
 
   private onCoreState(state: 'closed' | 'opening' | 'open' | 'closing'): void {
+    // 晶核開啟前已排入的攻擊也必須遵守暴露期規則。保留已發射的彈體。
+    if (state === 'opening') {
+      const field = this.scheduler.channels.field.current?.kind;
+      if (field === 'hammerfall' || field === 'heatBurst') {
+        this.hammer.stop();
+        this.burst.stop();
+        this.boss.setAnchor(null);
+        this.finishChannel('field');
+      }
+      if (this.scheduler.channels.projectile.current && !this.boss.phase.coreCycle?.openChannels.includes('projectile')) {
+        this.icefall.stop();
+        this.projectile = null;
+        this.finishChannel('projectile');
+      }
+    }
     const ev = this.evCore;
     ev.id = this.def.id;
     ev.state = state;
@@ -566,7 +582,12 @@ export class BossSystem implements GameSystem {
     const pick = this.scheduler.update(this.now, {
       enraged: boss.enraged,
       channelOpen: (ch) => !exposed || core.openChannels.includes(ch),
-      canUse: (a) => (a.kind === 'summon' ? this.guardsAlive < a.maxAlive && this.summon === null : (a.kind !== 'heatBurst' && a.kind !== 'hammerfall') || !exposed),
+      canUse: (a) => {
+        if (a.kind === 'summon') return this.guardsAlive < a.maxAlive && this.summon === null;
+        if (!core || (a.kind !== 'heatBurst' && a.kind !== 'hammerfall')) return true;
+        // 至少能完成首擊才開始，避免連續出現空預警。
+        return !exposed && core.closed - boss.coreTime > a.warn + (a.kind === 'hammerfall' ? a.fallTime : 0);
+      },
     });
     if (pick) this.startAttack(pick);
   }
@@ -671,13 +692,23 @@ export class BossSystem implements GameSystem {
   }
 
   private setWarning(a: BossAttackDef): void {
-    const w = this.warning;
-    if (a.kind === 'summon') return;
+    if (a.channel === 'summon') return;
+    const w = this.warnings[a.channel];
     w.active = true;
     w.name = a.name;
     w.hint = a.hint;
     w.remaining = a.warn;
     w.color = a.color;
+    this.refreshWarning(0);
+  }
+
+  /** HUD 持有固定物件。兩個倒數各自進行，場地站位優先。 */
+  private refreshWarning(dt: number): void {
+    const { field, projectile } = this.warnings;
+    if (field.active && (field.remaining -= dt) <= 0) field.active = false;
+    if (projectile.active && (projectile.remaining -= dt) <= 0) projectile.active = false;
+    if (field.active || projectile.active) Object.assign(this.warning, field.active ? field : projectile);
+    else this.warning.active = false;
   }
 
   private emitAttack(a: BossAttackDef, stage: 'warn' | 'fire' | 'end'): void {
@@ -693,6 +724,10 @@ export class BossSystem implements GameSystem {
   }
 
   private finishChannel(channel: BossChannel): void {
+    if (channel !== 'summon') {
+      this.warnings[channel].active = false;
+      this.refreshWarning(0);
+    }
     const a = this.scheduler.channels[channel].current;
     this.scheduler.finish(channel, this.now, this.boss.enraged);
     if (a) this.emitAttack(a, 'end');
@@ -701,11 +736,7 @@ export class BossSystem implements GameSystem {
   private stepAttacks(dt: number, player: BossPlayerPort | null): void {
     const boss = this.boss;
     const hp = player && player.alive ? this.hazardPlayer : null;
-    const w = this.warning;
-    if (w.active) {
-      w.remaining -= dt;
-      if (w.remaining <= 0) w.active = false;
-    }
+    this.refreshWarning(dt);
     // 雷射牆。
     if (this.lasers.busy) {
       const was = this.lasers.stage;
@@ -838,6 +869,17 @@ export class BossSystem implements GameSystem {
     }
     if (this.hammer.busy) {
       const h = this.hammer.step(dt, hp, this.options.arena.floorY);
+      // 每組鍛擊先砸圓心再震外圈，落地後圓心立刻安全。
+      const a = this.hammer.attack;
+      if (a && this.hammer.stage === 'active') {
+        const t = this.hammer.setTime;
+        const falling = t < a.fallTime;
+        const w = this.warnings.field;
+        w.remaining = Math.max(0, a.fallTime + (falling ? 0 : a.ringDelay) - t);
+        w.active = w.remaining > 0;
+        w.hint = falling ? '跑出紅圈，避開落錘' : '回到白圈內，或跳過外圈震波';
+        this.refreshWarning(0);
+      }
       if (this.hammer.impact) this.emitImpact(this.hammer.pos, 'hammerfall');
       if (h) {
         this.stats.hammerHits++;
@@ -1059,7 +1101,7 @@ export class BossSystem implements GameSystem {
     this.boss.setAnchor(null);
     this.projectile = null;
     this.summon = null;
-    this.warning.active = false;
+    this.warnings.field.active = this.warnings.projectile.active = this.warning.active = false;
     if (harmless) {
       for (const b of this.missiles.detonateAll()) {
         const ev = this.evMissile;

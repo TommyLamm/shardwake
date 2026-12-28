@@ -4,7 +4,7 @@
 //   visuals/gatekeeper/     守門者（M7-15）
 //   visuals/frost/          霜脈（M7-16）
 //   visuals/cast/           鑄核巨像（M7-16）
-//   visuals/legacy/         M3–M5 的舊外觀（還沒重做的萌芽主機；M7-16 第 3 段刪除）
+//   visuals/sprout/         萌芽主機（M7-16）
 // 只建立目前這個 Boss 的外觀；換 Boss（載入關卡）時重建；換畫質時等戰鬥結束再重建；沒有 Boss 的關卡（錨點站）全部釋放。
 import * as THREE from 'three';
 import type { TelegraphVisuals } from '@/ai/Telegraphs';
@@ -19,20 +19,21 @@ import { CastBody } from '@/boss/visuals/cast/CastBody';
 import { FrostBody } from '@/boss/visuals/frost/FrostBody';
 import { GatekeeperBody } from '@/boss/visuals/gatekeeper/GatekeeperBody';
 import { setLightTime, tintLight } from '@/boss/visuals/LightConstruct';
-import { LegacyBody } from '@/boss/visuals/legacy/LegacyBody';
+import { SPROUT_MIND_ID } from '@/boss/sproutMind';
+import { SproutBody } from '@/boss/visuals/sprout/SproutBody';
 import { BOSS_VISUAL_STYLE, type BossVisualStyle } from '@/boss/visuals/style';
 import type { Vec3Like } from '@/physics/Physics';
 
 export { BOSS_VISUAL_PANEL, BOSS_VISUAL_STYLE, type BossVisualStyle } from '@/boss/visuals/style';
 export type { BossVisualsOptions, GlowScaleSource } from '@/boss/visuals/BossBody';
 
-/** 每個 Boss 的外觀；沒有登記的用舊外觀（M7-16 補齊）。 */
+/** 未登記的除錯定義沿用守門者的共用受擊體。 */
 export const BOSS_BODIES: Readonly<Record<string, BossBodyFactory>> = {
   [GATEKEEPER.id]: (sys, glow, o) => new GatekeeperBody(sys, glow, o),
   [FROST_VEIN_ID]: (sys, glow, o) => new FrostBody(sys, glow, o),
+  [SPROUT_MIND_ID]: (sys, glow, o) => new SproutBody(sys, glow, o),
   [CAST_COLOSSUS_ID]: (sys, glow, o) => new CastBody(sys, glow, o),
 };
-const LEGACY: BossBodyFactory = (sys, glow, o) => new LegacyBody(sys, glow, o);
 /** 沒有 Boss 的關卡：什麼都不畫，上一個 Boss 的網格與著色器程式都釋放。 */
 const ABSENT = 'none';
 const absentBody = (options: BossVisualsOptions): BossBody => ({
@@ -71,12 +72,12 @@ export class BossVisuals {
 
   private wantedKey(): string {
     if (this.options.absent?.()) return ABSENT;
-    return `${this.sys.def.id}:${BOSS_BODIES[this.sys.def.id] ? (this.options.settings?.() ?? DEFAULT_BOSS_SETTINGS).quality : ''}`;
+    return `${this.sys.def.id}:${(this.options.settings?.() ?? DEFAULT_BOSS_SETTINGS).quality}`;
   }
 
   private build(): BossBody {
     this.key = this.wantedKey();
-    const body = this.key === ABSENT ? absentBody(this.options) : (BOSS_BODIES[this.sys.def.id] ?? LEGACY)(this.sys, this.glow, this.options);
+    const body = this.key === ABSENT ? absentBody(this.options) : (BOSS_BODIES[this.sys.def.id] ?? BOSS_BODIES[GATEKEEPER.id]!)(this.sys, this.glow, this.options);
     for (const m of body.litMaterials()) this.options.decorate?.(m);
     this.root.add(body.root);
     return body;

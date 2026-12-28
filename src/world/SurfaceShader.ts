@@ -1,6 +1,6 @@
 // 表面著色器擴充（M4-01）：在 MeshStandardMaterial 上以 onBeforeCompile 加入打包貼圖、細節層、大尺度變化、磨損與髒污、
 // 濕潤度與發光遮罩動畫。
-// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v7`），參數全部是 uniform，不用 define。
+// - 變體固定：所有套用的材質共用同一段著色器碼（customProgramCacheKey = `sw-surface:v8`），參數全部是 uniform，不用 define。
 //   細節層開關（低畫質關閉）是共用 uniform swDetailOn 控制的分支（uniform 分支，關閉時不取樣），切換畫質不增加著色器程式。
 // - 貼圖：material.map = 打包 A（albedo RGB + 粗糙度 alpha）、material.normalMap = 打包 B（法線 XY + 金屬度 + 發光遮罩），
 //   roughnessMap／metalnessMap／emissiveMap 不設（由這裡讀對應通道），每個材質 2 次取樣 + 細節層 1 次。
@@ -791,14 +791,18 @@ export function patchLights(src: string): string {
   const end = dir.indexOf('#endif', at);
   if (at < 0 || end < 0) throw new Error('表面著色器：找不到方向光陰影（lights_fragment_begin）');
   dir = `${dir.slice(0, end)}}\n\t\t${dir.slice(end)}`;
+  // 特效燈池保留未使用的點光源。three 上傳的顏色已乘強度，為零時整批像素
+  // 都可略過方向、距離衰減與陰影取樣；有光時仍照常判定每個像素的可見性。
+  const info = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
   const point = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
-  head = replaceOnce(head, point, `if ( directLight.visible ) { ${point} }`, 'lights_fragment_begin');
+  head = replaceOnce(head, info, `if ( any( notEqual( pointLight.color, vec3( 0.0 ) ) ) ) {\n\t\t\t${info}`, 'lights_fragment_begin');
+  head = replaceOnce(head, point, `if ( directLight.visible ) { ${point} }\n\t\t}`, 'lights_fragment_begin');
   return head + dir + src.slice(dirEnd);
 }
 
 /** 程式快取鍵（所有表面材質共用）。 */
 export function surfaceCacheKey(): string {
-  return 'sw-surface:v7';
+  return 'sw-surface:v8';
 }
 
 /** 細節層開關（共用 uniform；不重新編譯）。 */

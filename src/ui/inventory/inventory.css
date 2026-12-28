@@ -677,6 +677,11 @@
   color: var(--inv-dim);
 }
 
+/* 手把操作由 PadHintBar 依目前配置說明。 */
+[data-sw-input='pad'] .sw-inv-hint {
+  display: none;
+}
+
 .sw-inv-hint {
   flex: 1 1 auto;
   min-width: 0;

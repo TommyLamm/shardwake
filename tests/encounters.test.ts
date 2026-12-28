@@ -23,6 +23,8 @@ import { EventBus } from '@/core/EventBus';
 import type { GameEvents } from '@/core/events';
 import { Rng } from '@/core/Rng';
 import type { DropSource } from '@/loot/LootTables';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { COLLISION_PRESETS, QueryMask } from '@/physics/groups';
 import { Physics, type Vec3Like } from '@/physics/Physics';
 import { ChargeTimer } from '@/player/Abilities';
 import { defaultMovementConfig } from '@/player/MovementConfig';
@@ -685,6 +687,26 @@ describe('精英（敵人數值與行為）', () => {
     expect(start!.t - warn!.t).toBeGreaterThanOrEqual(0.5);
     expect(log.some((x) => x.phase === 'end')).toBe(true);
     m.clear();
+  });
+
+  it('飛行菁英靠牆分裂，子體不能卡進實心幾何或穿過薄牆', () => {
+    const { m } = makeManager();
+    const p = v(56, 70, -5);
+    const walls = [-1, 1].map(sign => physics.createStaticCollider(
+      RAPIER.ColliderDesc.cuboid(0.2, 3, 4).setTranslation(p.x + sign, p.y, p.z).setCollisionGroups(COLLISION_PRESETS.world)));
+    try {
+      const enemy = m.spawn(STINGER, p, { difficulty: 2, elite: ['splitter'], tag: 'enc' })!;
+      enemy.applyDamage(shot(1e6, v(56, 70, 0), enemy.getCenter(v(0, 0, 0))));
+      const children = m.enemies.filter(c => c.splitChild);
+      expect(children).toHaveLength(ELITE_BEHAVIOR.splitter.count);
+      for (const child of children) {
+        expect(Math.abs(child.position.x - p.x)).toBeLessThan(0.8);
+        expect(physics.overlap(new RAPIER.Ball(STINGER.movement.radius), child.position, QueryMask.world)).toBe(0);
+      }
+    } finally {
+      m.clear();
+      for (const wall of walls) physics.removeCollider(wall);
+    }
   });
 
   it('死亡爆炸：擊毀後在原地留下有地面標記的爆炸（引信 ≥ 0.45 s）；分裂：擊毀後出現 2 個較小、不掉落、不再分裂的子體', () => {

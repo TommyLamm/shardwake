@@ -233,7 +233,10 @@ function buildBay(m: RuinMesh, p: TombBayParams, c: RuinContext): void {
   const spring = fr - hang - 1.5 - rise;
   const mid = clamp(H * 0.36, 8.6, 12);
   const sill = portal ? Math.min(spring - 0.5, p.base + 0.5) : Math.max(p.base + 1.4, Math.min(mid + 0.6, spring - 2.4));
-  hexMould(m, 'stone', span, sill, spring, rise, [[0.85, 0], [0.82, 0.22 * f], [0.62, 0.34 * f], [0.4, 0.34 * f], [0.34, 0.2 * f], [0.12, 0.2 * f], [0.02, 0.3 * f], [-0.14, 0.3 * f], [-0.24, 0.03]]);
+  // 遠高於視線的窗框只保留外緣、最前端與內緣。
+  hexMould(m, 'stone', span, sill, spring, rise, c.density < 1 ?
+    [[0.85, 0], [0.62, 0.34 * f], [-0.14, 0.3 * f], [-0.24, 0.03]] :
+    [[0.85, 0], [0.82, 0.22 * f], [0.62, 0.34 * f], [0.4, 0.34 * f], [0.34, 0.2 * f], [0.12, 0.2 * f], [0.02, 0.3 * f], [-0.14, 0.3 * f], [-0.24, 0.03]]);
   const inner = hexOutline(span, sill, spring, rise, -0.22);
   const top = spring + rise;
   if (!portal) {
@@ -331,6 +334,10 @@ function buildCrown(m: RuinMesh, p: TombCrownParams, c: RuinContext): void {
       const sides = c.detail === 0 ? 5 : 6;
       const ring = (q: number, y: number, tilt = 0): V3[] => circle(sides, q, IDENTITY, 0.5, 0).map(([a, , b]): V3 => [x + a, y + a * tilt, clamp(b, -d - 0.02, d + 0.02)]);
       const cut = broken ? rng.range(-0.9, 0.9) : 0;
+      if (c.detail === 0) {
+        loft(m, 'stone', [ring(r, 0.5), ring(r, h, cut)], { crease: 40, capA: false });
+        continue;
+      }
       loft(m, 'stone', [ring(r, 0.5), ring(r, h - (broken ? 0 : 0.35), cut), ...(broken ? [] : [ring(r * 1.14, h - 0.2), ring(r * 1.14, h)])], { crease: 40, capA: false, capB: broken });
       if (broken) continue;
       loft(m, 'snow', [ring(r * 1.12, h - 0.02), ring(r * 0.8, h + 0.24), ring(r * 0.1, h + 0.36)], { crease: 90, capA: false });

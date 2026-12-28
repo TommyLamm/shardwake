@@ -1,7 +1,7 @@
 // 設定頁「存檔」（M2-04）：存檔狀態、內容摘要、立即存檔、匯出／匯入存檔字串、刪除存檔（二次確認）、匯出損毀或較新版本的原始資料。
 // 嵌入平台的 sandbox iframe 不允許下載檔案與彈出視窗，所以匯出與匯入都用文字欄位（剪貼簿可用時同時複製）。
 import { t } from '@/i18n';
-import { formatClock, formatDateTime, formatPlayTime } from '@/save/SaveBinding';
+import { formatClock, formatDateTime, formatPlayTime, saveFailureHint } from '@/save/SaveBinding';
 import { SAVE_FORMAT } from '@/save/schema';
 import type { SaveSystem } from '@/save/SaveSystem';
 import { TextSlot, VisibleSlot, h } from '@/ui/dom';
@@ -165,10 +165,10 @@ export class SavePage {
         text = st.lastSavedAt !== null ? t('save.status.ok', { time: formatClock(st.lastSavedAt) }) : st.dirty ? t('save.status.pending') : t('save.status.okIdle');
         break;
       case 'memory':
-        text = t('save.status.memory', { reason: st.reason });
+        text = t('save.status.memory', { reason: saveFailureHint(st.reason) });
         break;
       case 'failed':
-        text = t('save.status.failed', { reason: st.reason });
+        text = t('save.status.failed', { reason: saveFailureHint(st.reason) });
         break;
       case 'protected':
         text = t('save.status.protected', { reason: st.reason });
@@ -203,7 +203,7 @@ export class SavePage {
 
   private doSave(): void {
     const r = this.options.save.save('menu');
-    this.flash(r.ok ? t('save.savedNow') : t('save.saveFailedNow', { reason: r.error ?? this.options.save.status.reason }));
+    this.flash(r.ok ? t('save.savedNow') : t('save.saveFailedNow', { reason: saveFailureHint(r.error ?? this.options.save.status.reason) }));
     this.refresh();
   }
 

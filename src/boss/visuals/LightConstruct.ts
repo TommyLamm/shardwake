@@ -423,7 +423,13 @@ void main() {
     vec2 e = uParam.xy * 0.5 - abs( vW.xz - uFloor.xz );
     float rim = smoothstep( 0.0, 2.2 - 0.5 * vI.x, min( e.x, e.y ) );
     o = vec4( uItem[ 0 ].rgb * ( 0.6 + 0.8 * n ), uItem[ 0 ].w * rim * smoothstep( 0.2, 0.95, n + vI.x * 0.26 ) );
-    if ( uItem[ 1 ].x > 1.5 && vI.x > 1.5 ) {
+    if ( uItem[ 1 ].x > 2.5 && vI.x > 1.5 ) {
+      // 深坑下的根網。只在最下層發光，以免和場地上的預警混在一起。
+      vec2 st = vW.xz * 0.25;
+      float root = 1.0 - smoothstep(0.0, 0.055, abs(vnoise(st + n * 0.55) - 0.52));
+      float sap = 0.5 + 0.5 * sin(st.x + st.y - uTime * 0.8);
+      o = vec4(vec3(0.03, 0.065, 0.046) + vec3(0.26, 0.42, 0.12) * root * (0.6 + 0.4 * sap), 0.9 * rim);
+    } else if ( uItem[ 1 ].x > 1.5 && vI.x > 1.5 ) {
       // 熔爐的坑底：慢慢流動的熔流，大半結了黑殼（整面的亮度壓在 Bloom 閾值以下，只有裂縫亮）。
       vec2 f = vW.xz * 0.28 + vec2( uTime * 0.05, uTime * 0.03 );
       float c0 = vnoise( f + n * 0.7 );

@@ -144,7 +144,7 @@ export class WorkshopScreen implements MenuScreen {
     this.o.stats.clear();
     this.confirm = this.flash = null;
     this.refreshAll();
-    const key = this.o.bindings.labelFor('interact');
+    const key = this.o.bindings.menuLabelFor('interact') || t('menu.clickClose');
     this.closeBtn.textContent = t('inv.close', { key });
     this.hint.set(t('workshop.hint', { close: key }));
     if (!this.selected) this.uid = this.items()[0]?.uid ?? null;
@@ -336,7 +336,7 @@ export class WorkshopScreen implements MenuScreen {
     this.cost.set(possible ? t('workshop.cost', { credits: cost.credits, shards: cost.shards }) : '');
     const n = craftCount(item);
     this.count.set(n > 0 && this.op !== 'enhance' ? t('workshop.count', { n }) : '');
-    this.reason.set(block ? t(`workshop.denied.${block}` as StringKey) : '');
+    this.reason.set(block === 'cap' && item.itemLevel > cap ? t('workshop.overCap', { cap }) : block ? t(`workshop.denied.${block}` as StringKey) : '');
     const armed = this.confirm?.key === this.confirmKey(item, req);
     this.go.textContent = armed ? t('workshop.confirm') : opName;
     this.go.classList.toggle('is-armed', armed);

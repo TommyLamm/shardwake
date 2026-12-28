@@ -15,6 +15,7 @@ export interface WeaponWidgetOptions {
   getSlotFilled: (slot: number) => boolean;
   /** 換彈按鍵的顯示名稱（彈匣打空時的提示）。 */
   getReloadKey: () => string;
+  getSlotKey?: (index: number) => string;
   slotCount?: number;
   config?: HudWeaponConfig;
 }
@@ -34,7 +35,7 @@ export class WeaponWidget implements HudWidget {
   private readonly reloadFill: StyleSlot;
   private readonly prompt: TextSlot;
   private readonly promptVisible: VisibleSlot;
-  private readonly slots: { active: ClassSlot; filled: ClassSlot }[] = [];
+  private readonly slots: { key: TextSlot; active: ClassSlot; filled: ClassSlot }[] = [];
   private readonly visible: VisibleSlot;
   private readonly swapping: ClassSlot;
   private readonly ammoRowVisible: VisibleSlot;
@@ -62,7 +63,7 @@ export class WeaponWidget implements HudWidget {
     for (let i = 0; i < n; i++) {
       const el = h('span', { class: 'sw-slot sw-num', text: String(i + 1) });
       slotRow.append(el);
-      this.slots.push({ active: new ClassSlot(el, 'is-active'), filled: new ClassSlot(el, 'is-filled') });
+      this.slots.push({ key: new TextSlot(el), active: new ClassSlot(el, 'is-active'), filled: new ClassSlot(el, 'is-filled') });
     }
     const ammoRow = h('div', { class: 'sw-ammo-row' }, [ammoEl, h('span', { class: 'sw-ammo-sep', text: '/' }), reserveEl]);
     this.root = h('div', { class: 'sw-weapon sw-hud-panel' }, [
@@ -125,6 +126,7 @@ export class WeaponWidget implements HudWidget {
     const activeSlot = w.phase === 'swapping' ? w.swapTo : w.slot;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
+      if (this.options.getSlotKey) s.key.set(this.options.getSlotKey(i));
       s.active.set(i === activeSlot);
       s.filled.set(this.options.getSlotFilled(i));
     }

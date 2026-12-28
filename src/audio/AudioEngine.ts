@@ -8,10 +8,11 @@
 //   不會在恢復時一次補播一堆舊聲音。
 // - 每次 play 只建立一個 AudioBufferSourceNode（規格上只能播一次）；Gain／Panner 是常駐的發聲槽，
 //   數量固定，同時發聲上限與搶占見 audioMath.VoiceAllocator。
-// - 音效在載入時以 synth.ts 預渲染成樣本（prerender），解鎖時一次轉成 AudioBuffer。
+// - 音效在載入時以 synth.ts 預渲染成樣本（prerender），首次播放該音效時才轉成 AudioBuffer，避免第一個按鍵同步複製整個音效庫。
 import { AUDIO_CONFIG, type AudioConfig } from '@/audio/AudioConfig';
 import { busGain, dbToGain, pickVariant, randomVariation, Throttle, VoiceAllocator, type Variation } from '@/audio/audioMath';
 import { renderVariants } from '@/audio/synth';
+import type { SynthReply, SynthRequest } from '@/audio/synthWorker';
 import {
   SOUND_DEFS,
   WEAPON_FIRE_RECIPES,
@@ -356,13 +357,51 @@ export class AudioEngine implements AudioSink {
 
   // ── 預渲染 ────────────────────────────────────────────
 
+  /** Worker 無法啟動或沒回應時，沿用主執行緒的分段合成。 */
+  private async renderInWorker(): Promise<number> {
+    if (typeof Worker === 'undefined') return 0;
+    const pending = [...this.sounds.values()].filter((e) => !e.data && !e.buffers);
+    if (!pending.length) return 0;
+    const { sampleRate, loopCrossfade } = this.config.synth;
+    const request: SynthRequest = { sounds: pending.map(({ id, def }) => ({ id, def })), sampleRate, loopCrossfade };
+    let worker: Worker | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const w = new Worker(new URL('./synthWorker.ts', import.meta.url), { type: 'module', name: 'shardwake-sfx' });
+      worker = w;
+      const result = await new Promise<SynthReply>((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('音效合成逾時')), 15000);
+        w.onmessage = (e: MessageEvent<SynthReply>) => resolve(e.data);
+        w.onerror = (e) => {
+          e.preventDefault();
+          reject(new Error(e.message));
+        };
+        w.onmessageerror = () => reject(new Error('無法讀取合成樣本'));
+        w.postMessage(request);
+      });
+      pending.forEach((entry, i) => {
+        // 等待期間調參或已播放的音效保留目前的版本。
+        if (entry.data || entry.buffers || this.sounds.get(entry.id) !== entry) return;
+        entry.data = result.samples[i]!;
+        entry.sampleRate = sampleRate;
+      });
+      return result.ms;
+    } catch (error) {
+      this.warnOnce('synthWorker', `改用主執行緒合成音效（${String(error)}）`);
+      return 0;
+    } finally {
+      clearTimeout(timer);
+      worker?.terminate();
+    }
+  }
+
   /**
    * 預渲染所有音效（載入時呼叫；分段讓出主執行緒）。weapons：要先渲染的武器音效（WeaponDef.audio）。
    */
   async prerender(weapons: readonly { fire: string; params: Readonly<Record<string, number>> }[] = []): Promise<PrerenderReport> {
     const t0 = performance.now();
     for (const w of weapons) this.registerWeapon(w);
-    let work = 0;
+    let work = await this.renderInWorker();
     let sliceStart = performance.now();
     for (const entry of this.sounds.values()) {
       if (entry.data || entry.buffers) continue;
@@ -383,7 +422,6 @@ export class AudioEngine implements AudioSink {
       `音效預渲染：${report.sounds} 種、${report.variants} 個變體、${report.seconds.toFixed(1)} s 音訊、` +
         `${(report.bytes / 1048576).toFixed(1)} MiB、${report.ms.toFixed(0)} ms（牆鐘 ${report.wallMs.toFixed(0)} ms）`,
     );
-    if (this.ctx) this.uploadAll();
     return report;
   }
 
@@ -416,7 +454,6 @@ export class AudioEngine implements AudioSink {
     entry.sampleRate = sr;
     entry.buffers = null;
     entry.last = -1;
-    if (this.ctx) this.upload(entry);
   }
 
   /** 註冊（或取代）一種音效並立即渲染（M3 的敵人、M2 的元素音效）。 */
@@ -507,7 +544,6 @@ export class AudioEngine implements AudioSink {
       this.stats.unlocks++;
       try {
         this.buildGraph(ctx);
-        this.uploadAll();
       } catch (error) {
         this.failed = true;
         this.warnOnce('graph', `建立音訊圖失敗，改為靜音：${String(error)}`);
@@ -658,17 +694,18 @@ export class AudioEngine implements AudioSink {
   private upload(entry: SoundEntry): void {
     const ctx = this.ctx;
     if (!ctx || !entry.data) return;
-    entry.buffers = entry.data.map((d) => {
-      const buf = ctx.createBuffer(1, d.length, entry.sampleRate);
-      buf.copyToChannel(d as Float32Array<ArrayBuffer>, 0);
-      return buf;
-    });
-    // 轉成 AudioBuffer 後釋放樣本（記憶體只留一份）
+    try {
+      entry.buffers = entry.data.map((d) => {
+        const buf = ctx.createBuffer(1, d.length, entry.sampleRate);
+        buf.copyToChannel(d as Float32Array<ArrayBuffer>, 0);
+        return buf;
+      });
+    } catch {
+      // 不能建立緩衝區時只略過這個音效，避免每幀反覆配置或中斷遊戲。
+      entry.buffers = [];
+      this.warnOnce(`buffer:${entry.id}`, `無法建立音效緩衝區「${entry.id}」`);
+    }
     entry.data = null;
-  }
-
-  private uploadAll(): void {
-    for (const e of this.sounds.values()) this.upload(e);
   }
 
   // ── 播放 ──────────────────────────────────────────────
@@ -684,7 +721,8 @@ export class AudioEngine implements AudioSink {
     }
     const entry = this.sounds.get(id);
     if (entry && !entry.buffers && entry.data) this.upload(entry);
-    if (!entry || !entry.buffers || entry.buffers.length === 0) {
+    if (entry?.buffers?.length === 0) return false;
+    if (!entry || !entry.buffers) {
       this.stats.unknown++;
       this.warnOnce(`unknown:${id}`, `未知的音效「${id}」`);
       return false;
@@ -795,7 +833,7 @@ export class AudioEngine implements AudioSink {
       if (entry && !entry.buffers && entry.data) this.upload(entry);
       const buffers = entry?.buffers;
       if (!entry || !buffers || buffers.length === 0) {
-        this.warnOnce(`unknown:${l.id}`, `未知的循環音「${l.id}」`);
+        if (!buffers) this.warnOnce(`unknown:${l.id}`, `未知的循環音「${l.id}」`);
         l.target = 0;
         return;
       }

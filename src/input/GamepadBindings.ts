@@ -163,8 +163,8 @@ export function padConflict(a: PadBinding, b: PadBinding): boolean {
   return ga === gb || ga === 'press' || gb === 'press';
 }
 
-export function padBindingLabel(b: PadBinding, glyphs: PadGlyphs): string {
+export function padBindingLabel(b: PadBinding, glyphs: PadGlyphs, gesture = true): string {
   const name = padButtonName(b.button, glyphs);
   const full = b.mod !== undefined ? `${padButtonName(b.mod, glyphs)}＋${name}` : name;
-  return b.gesture === 'hold' ? t('pad.label.hold', { key: full }) : full;
+  return gesture && b.gesture === 'hold' ? t('pad.label.hold', { key: full }) : full;
 }

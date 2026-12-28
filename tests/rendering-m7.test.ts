@@ -168,6 +168,10 @@ describe('遠距陰影與雲影', () => {
   it('燈光迴圈的改寫：遠距陰影只在方向光裡，沒照到的點光源跳過', () => {
     const out = patchLights(THREE.ShaderChunk.lights_fragment_begin);
     expect(out).toContain('swSunFx');
+    const guard = out.indexOf('if ( any( notEqual( pointLight.color, vec3( 0.0 ) ) ) ) {');
+    expect(guard).toBeGreaterThan(out.indexOf('pointLight = pointLights[ i ]'));
+    expect(out.indexOf('getPointLightInfo(')).toBeGreaterThan(guard);
+    expect(out).toMatch(/if \( directLight\.visible \) \{ RE_Direct[^}]+\}\s*\}\s*\}\s*#pragma unroll_loop_end/);
     expect(out.match(/if \( directLight\.visible \) \{ RE_Direct/g)).toHaveLength(1);
     expect((out.match(/\{/g) ?? []).length).toBe((out.match(/\}/g) ?? []).length);
     expect(() => patchLights('void main() {}')).toThrow();

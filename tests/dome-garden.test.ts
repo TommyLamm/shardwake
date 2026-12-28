@@ -938,7 +938,7 @@ describe('Boss 萌芽主機：完整流程', () => {
     run(sys, 0.5);
     v.render(1, 1, DT);
     expect(get('boss:growth').visible).toBe(true);
-    expect(get('boss:spikes').visible).toBe(false);
+    expect(get('boss:light:spikes').visible).toBe(false);
     expect(get('boss:rootLanes').visible).toBe(true);
     expect(get('boss:roots').visible).toBe(false);
     run(sys, lanes.warn - 0.5 + 0.1);

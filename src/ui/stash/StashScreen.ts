@@ -210,17 +210,11 @@ export class StashScreen implements MenuScreen {
   }
 
   depositAll(): TransferResult {
-    const r = this.o.stash.depositAll(this.o.backpack);
-    this.reportTransfer('deposit', r);
-    this.prune();
-    return r;
+    return this.transfer('backpack', this.packGrid.visible.map((it) => it.uid));
   }
 
   withdrawAll(): TransferResult {
-    const r = this.o.stash.withdrawAll(this.o.backpack);
-    this.reportTransfer('withdraw', r);
-    this.prune();
-    return r;
+    return this.transfer('stash', this.stashGrid.visible.map((it) => it.uid));
   }
 
   // ── 內部 ─────────────────────────────────────────────
@@ -260,7 +254,7 @@ export class StashScreen implements MenuScreen {
   }
 
   private keyLabel(action: Action): string {
-    return this.o.bindings.labelFor(action);
+    return this.o.bindings.menuLabelFor(action) || t('menu.clickClose');
   }
 
   private render(): void {

@@ -498,7 +498,7 @@ function buildLabels(): LevelLabel[] {
     { text: '半管', sub: '半徑 5 m', pos: [9, 8, -3], yaw: 0, height: 1.1 },
     { text: '攀爬測試牆', pos: [50, 7.5, 62], yaw: 0, height: 1.2 },
     { text: '識別教學', sub: '走近看說明', pos: [-15.9, 3.2, 62], yaw: 90, height: 0.45 },
-    { text: '測試寶箱', sub: '按 E 開啟・20 秒後重置', pos: [15, 3.2, 62], yaw: -90, height: 0.45 },
+    { text: '測試寶箱', sub: '互動開啟・20 秒後重置', pos: [15, 3.2, 62], yaw: -90, height: 0.45 },
     ...CLIMB_WALL_HEIGHTS.map(
       (h, i): LevelLabel => ({ text: `${h.toFixed(1)} m`, pos: [30 + i * 10, h + 0.9, 63.2], yaw: 0, height: 0.7 }),
     ),

@@ -1,7 +1,7 @@
 # 碎晶航跡 SHARDWAKE — 總計畫與進度
 
 > 單人第一人稱科幻刷寶射擊遊戲，遊戲 ID `shardwake`。設計見 [docs/design.md](docs/design.md)，開發規範見 [AGENTS.md](AGENTS.md)。
-> 遊戲規模大，拆成 7 個里程碑、70 份計畫。每份計畫大約是一個工作階段的工作量，依序執行。
+> 主線分為 7 個里程碑、70 份計畫，另有 5 份[發布前計畫](docs/plans/v1-preflight.md)，排在 M7-16 第 2 段與第 3 段之間。一次執行一份計畫。
 
 ## 里程碑
 
@@ -84,7 +84,12 @@
 | [M7-13](docs/plans/M7-13-hub-and-training.md) | 錨點站與訓練場 | M7-09 | 完成（互動點盲測 5／5；錨點站中畫質比 m7-base 慢 14%，未達 10% 的目標；氣氛、三種時段與真人遊玩未驗證） |
 | [M7-14](docs/plans/M7-14-warden-machines.md) | 監序機群：守陵者造型 | M7-06 | 完成（剪影測驗 32／32；剪影亮度差 16 處中有 3 處用舊算法未達 90%；造型待使用者看過，真人遊玩未驗證） |
 | [M7-15](docs/plans/M7-15-boss-framework-gatekeeper.md) | Boss 外觀架構、競技場與守門者 ★ | M7-08、M7-14 | 完成（高畫質達標；中畫質比改動前慢 8–15%、低慢 4–5%，未達標；預警盲測 10／12，躲法 12／12；守門者待使用者看過、神軀擋子彈待確認） |
-| [M7-16](docs/plans/M7-16-three-bosses.md) | 霜脈、鑄核巨像、萌芽主機 | M7-15 | 進行中（1／3：守門者調淡、霜脈完成，霜脈待使用者看過；鑄核巨像與萌芽主機未開始） |
+| [M7-16](docs/plans/M7-16-three-bosses.md) | 霜脈、鑄核巨像、萌芽主機 | M7-15 | 第三段已實作，首次輸入已改善，首殺長幀與真人驗收待處理 |
+| [發布前 A](docs/plans/v1-preflight-A-performance.md) | 中低畫質效能與載入 | M7-16 第 2 段 | [冷啟動達標](docs/plans/v1-preflight-startup.md)，[低／中 9／20 超標，開箱改善，首殺、受擊、切槍仍有長幀](docs/plans/v1-preflight-render.md) |
+| [發布前 B](docs/plans/v1-preflight-B-mission-items.md) | 任務進度與物品保護 | 發布前 A | 修正完成，部分實機流程待驗 |
+| [發布前 C](docs/plans/v1-preflight-C-combat-rewards.md) | Boss 戰鬥與任務獎勵 | 發布前 B | 修正完成，保留高空打擊規則，部分實機流程待驗 |
+| [發布前 D](docs/plans/v1-preflight-D-controls-guidance.md) | 操作、引導與限時平衡 | 發布前 C | 修正完成，實體裝置與真人計時待驗 |
+| [發布前 E](docs/plans/v1-preflight-E-integration.md) | 整合驗收與主線交接 | 發布前 D | 整合試玩與交接完成，效能與真人驗收未結案 |
 | [M7-17](docs/plans/M7-17-elements-and-kills.md) | 元素、防禦層與擊殺 | M7-07 | 未開始 |
 | [M7-18](docs/plans/M7-18-weapons-and-movement.md) | 武器開火、命中與移動技 | M7-17 | 未開始 |
 | [M7-19](docs/plans/M7-19-threat-telegraphs.md) | 敵方攻擊、預警與場地機關 ★ | M7-14、M7-16、M7-17 | 未開始 |

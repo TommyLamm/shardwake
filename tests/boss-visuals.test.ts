@@ -60,9 +60,12 @@ describe('外觀不碰玩法', () => {
     const r = rig();
     expect(Object.keys(BOSS_BODIES)).toContain(GATEKEEPER.id);
     expect(r.vis.root.getObjectByName('boss:tower')).toBeDefined();
+    const original = r.vis.root.getObjectByName('boss:tower');
     r.sys.setDef(SPROUT_MIND);
     r.vis.render(1, 0, DT);
-    expect(r.vis.root.getObjectByName('boss:tower')).toBeUndefined();
+    expect(r.vis.root.getObjectByName('boss:tower')).toBeDefined();
+    expect(r.vis.root.getObjectByName('boss:tower')).not.toBe(original);
+    expect(r.vis.root.getObjectByName('boss:branches')).toBeDefined();
     r.sys.setDef(GATEKEEPER);
     r.vis.render(1, 0, DT);
     const first = r.vis.current;

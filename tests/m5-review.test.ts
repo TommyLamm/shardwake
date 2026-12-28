@@ -81,6 +81,7 @@ async function missionWorld() {
     boss: { start: () => true, stop: () => undefined },
     endgame,
     dropReward: () => undefined,
+    unclaimedGear: () => false,
     addCredits: (n) => void (wallet.credits += n),
     completeMission: () => undefined,
     // SceneFlow：切換中的請求會被丟掉。
@@ -218,14 +219,14 @@ describe('減少閃光涵蓋 Boss 的高頻閃爍', () => {
   };
 
   it('換階段與死亡時機體不再閃爍；關閉設定後還原', () => {
-    // 舊外觀的 Boss（M7-16 第 3 段重做）；其他三個在 tests/boss-visuals.test.ts、tests/boss-frost-visuals.test.ts、tests/boss-cast-visuals.test.ts。
+    // 萌芽主機的葉脈亮度也必須遵守減少閃光。
     const r = bossRig(SPROUT_MIND);
     const vis = new BossVisuals(r.boss, { glowScale: 1 });
-    const glow = (vis as unknown as { body: { matGlow: THREE.MeshBasicMaterial } }).body.matGlow;
+    const glow = (vis.root.getObjectByName('boss:branches') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material;
     r.boss.start();
     r.run(r.boss.def.intro.duration + 0.1);
     const sample = (time: number): number => {
-      vis.render(1, time, 0);
+      vis.render(1, time, DT);
       return glow.color.r;
     };
     for (const state of ['transition', 'dying'] as const) {

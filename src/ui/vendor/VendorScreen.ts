@@ -221,7 +221,7 @@ export class VendorScreen implements MenuScreen {
     if (!sel || sel.side !== 'backpack') return null;
     const item = this.o.backpack.items.find((it) => it.uid === sel.uid);
     if (!item) return null;
-    if (this.o.vendor.needsConfirm(item) && !this.armed(item.uid)) {
+    if (!item.locked && this.o.vendor.needsConfirm(item) && !this.armed(item.uid)) {
       this.confirm = { uid: item.uid, until: this.now() + 4000 };
       this.actKey = '';
       return null;
@@ -286,7 +286,7 @@ export class VendorScreen implements MenuScreen {
   }
 
   private keyLabel(action: Action): string {
-    return this.o.bindings.labelFor(action);
+    return this.o.bindings.menuLabelFor(action) || t('menu.clickClose');
   }
 
   private render(): void {

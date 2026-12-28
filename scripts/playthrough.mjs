@@ -4,7 +4,7 @@
 // 模擬以固定步連續推進（不等真實時間、略過 WebGL 繪製），步長與正常遊玩相同。
 //
 // 用法：npm run build && node scripts/playthrough.mjs [--runs "skyCity:A001:1:exterminate,coolantCore:B002:2:uplink"]
-//        --runs 每項：生態區:種子（十六進位）:難度（1 起算）:目標（exterminate／uplink／cores／assassinate／boss）
+//        --runs 每項：生態區:種子（十六進位）:難度（1 起算）:目標（exterminate／uplink／cores／assassinate／boss）[:修飾詞（如 timeLimit+shieldBoost）]
 //        [--json out.json]（預設 artifacts/playthrough/result.json）[--budget 280]（整批的真實時間上限，秒；到了就不再開始下一輪）
 //        [--shots 資料夾]（卡住與結束時截圖）[--verbose]（每 10 秒模擬時間印一次狀態）[--bot-seed 1][--aim-noise 0.7]
 //        [--gear 10:rare]（等級:稀有度：出發前把五個武器欄換成同類型的這個等級與稀有度的武器、每個模組欄裝一件，
@@ -32,8 +32,8 @@ if (!existsSync(resolve(dist, 'index.html'))) {
 const runs = opt('runs', 'skyCity:A001:1:exterminate')
   .split(',')
   .map((s) => {
-    const [biome, seed, difficulty = '1', objective = 'exterminate'] = s.trim().split(':');
-    return { biome, seed, difficulty: Number(difficulty), objective };
+    const [biome, seed, difficulty = '1', objective = 'exterminate', mods = ''] = s.trim().split(':');
+    return { biome, seed, difficulty: Number(difficulty), objective, modifiers: mods.split('+').filter(Boolean) };
   });
 const jsonOut = resolve(root, opt('json', 'artifacts/playthrough/result.json'));
 const shots = opt('shots', null);
@@ -94,6 +94,11 @@ async function playOne(r, index) {
       click('.sw-term-chip[data-biome="${r.biome}"], [data-biome="${r.biome}"]');
       click('.sw-term-chip[data-difficulty="${r.difficulty - 1}"]');
       click('.sw-term-chip[data-kind="${r.objective}"]');
+      for (const m of ${JSON.stringify(r.modifiers)}) {
+        const el = [...document.querySelectorAll('[data-mod]')].find((e) => e.dataset.mod === m);
+        if (!el) throw new Error('找不到修飾詞 ' + m);
+        el.click();
+      }
       const input = document.querySelector('.sw-term-seed');
       input.value = ${JSON.stringify(r.seed)};
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
@@ -103,9 +108,15 @@ async function playOne(r, index) {
       click('[data-action="depart"]');
       return { sel, seed };
     })()`);
-    if (picked.sel.biome !== r.biome || picked.sel.difficulty !== r.difficulty - 1 || picked.sel.objective !== r.objective) throw new Error(`任務終端的選擇不對：${JSON.stringify(picked)}`);
+    if (picked.sel.modifiers.length !== r.modifiers.length || r.modifiers.some((m) => !picked.sel.modifiers.includes(m)) || picked.sel.biome !== r.biome || picked.sel.difficulty !== r.difficulty - 1 || picked.sel.objective !== r.objective) throw new Error(`任務終端的選擇不對：${JSON.stringify(picked)}`);
     await until(`(() => { const sw = window.__shardwake; return !sw.hub.flow.busy && sw.missionFlow.flow.state === 'active' && sw.game.mode === 'playing'; })()`, 90000);
     await page.evaluate(`window.__bot.hold(true)`);
+    await page.evaluate(`(() => {
+      const sw = window.__shardwake;
+      window.__times = {};
+      sw.bus.on('boss:start', () => { window.__times.arrival ??= sw.missionFlow.flow.run.stats.time; });
+      sw.bus.on('boss:end', (e) => { window.__times[e.result] = sw.missionFlow.flow.run.stats.time; });
+    })()`);
     out.mission = await page.evaluate(`window.__bot.beginMission()`);
     if (flag('dev-boss')) await page.evaluate(DEV_BOSS);
     if (verbose) console.log(`  出發：${JSON.stringify(out.mission)}`);
@@ -114,6 +125,7 @@ async function playOne(r, index) {
     out.end = end;
     await shot('end');
     const data = await page.evaluate(`(() => { const r = window.__shardwake.missionFlow.flow.run; return { stats: { ...r.stats, pickups: r.stats.pickups.length }, debrief: r.debrief ? { result: r.debrief.result, reason: r.debrief.reason, xp: r.debrief.reward.xp, credits: r.debrief.reward.credits } : null, bot: window.__bot.R }; })()`);
+    out.timings = await page.evaluate('window.__times');
     out.stats = data.stats;
     out.bot = data.bot;
     out.result = data.debrief?.result ?? end.done ?? 'unknown';

@@ -18,7 +18,7 @@ import { SKY_CONFIG } from '@/world/Sky';
 import { POSTFX_CONFIG, exposureFromEv } from '@/fx/PostFX';
 import { HOLO_CONFIG } from '@/world/HoloBoards';
 import { luminanceStats } from '@/fx/LuminanceProbe';
-import { contrastOnWhite, contrastRatio, HUD_PALETTE, hudCssVariables, hudTextColors, parseHex } from '@/ui/readability';
+import { applyHudPalette, contrastOnWhite, contrastRatio, HUD_PALETTE, hudCssVariables, hudTextColors, parseHex } from '@/ui/readability';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { defaultSettings, parseSettings, SETTINGS_SCHEMA } from '@/core/Settings';
 
@@ -174,6 +174,34 @@ describe('HUD 與戰鬥回饋的可讀性', () => {
     expect(vars['--sw-hud-bg']).toBe('rgb(15 16 20 / 84%)');
     expect(() => parseHex('red')).toThrow();
   });
+});
+
+it('訊息色帶保留兩端淡出，底板透明度變動時重畫，讀回失敗時恢復 CSS', () => {
+  const props = new Map<string, string>();
+  const alphas: number[] = [];
+  const context = { fillStyle: '', globalAlpha: 1, fillRect() { alphas.push(this.globalAlpha); } };
+  const canvas = { getContext: () => context, toDataURL: () => 'data:image/png;base64,AA==' };
+  const root = {
+    style: { setProperty: props.set.bind(props), removeProperty: props.delete.bind(props) },
+    dataset: {},
+    ownerDocument: { createElement: () => canvas },
+  } as unknown as HTMLElement;
+  applyHudPalette(root);
+  applyHudPalette(root);
+  expect(alphas).toHaveLength(97);
+  expect(alphas).toEqual([...alphas].reverse());
+  expect(alphas[0]).toBeCloseTo(0.5 / 48);
+  expect(alphas[48]).toBe(1);
+  expect(root.dataset.messagePlate).toBe(context.fillStyle);
+  expect(props.get('--sw-message-strip')).toContain('data:image/png');
+  applyHudPalette(root, { ...HUD_PALETTE, messageAlpha: 0.5 });
+  expect(alphas).toHaveLength(194);
+  expect(context.fillStyle).toBe('rgb(15 16 20 / 50%)');
+  canvas.toDataURL = () => { throw new Error('SecurityError'); };
+  applyHudPalette(root);
+  expect(root.dataset.messagePlate).toBeUndefined();
+  expect(props.has('--sw-message-strip')).toBe(false);
+  expect(props.get('--sw-hud-msg-bg')).toBe(hudCssVariables()['--sw-hud-msg-bg']);
 });
 
 describe('畫面亮度設定', () => {

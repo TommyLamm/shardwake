@@ -5,6 +5,7 @@ import { t, type StringKey } from '@/i18n';
 import type { Bindings } from '@/input/Bindings';
 import { TextSlot, h } from '@/ui/dom';
 import { closeButton } from '@/ui/hub/gearView';
+import { modifierText, describeModifier } from '@/ui/mission/modifierText';
 import { formatClock } from '@/ui/mission/DebriefScreen';
 import type { Menu, MenuScreen } from '@/ui/menu/Menu';
 import { button } from '@/ui/menu/parts';
@@ -80,6 +81,7 @@ export class TerminalScreen implements MenuScreen {
   private readonly modBtns = new Map<ModifierId, HTMLButtonElement>();
   private diffBtns: HTMLButtonElement[] = [];
   private kindDesc!: TextSlot;
+  private modHint!: TextSlot;
   private flow!: TextSlot;
   private seedInput!: HTMLInputElement;
   private seedNote!: TextSlot;
@@ -98,7 +100,7 @@ export class TerminalScreen implements MenuScreen {
   build(_menu: Menu): HTMLElement {
     this.returns = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num' }));
     this.record = new TextSlot(h('p', { class: 'sw-hub-term-note sw-num' }));
-    this.closeBtn = closeButton(t('terminal.close', { key: this.o.bindings.labelFor('interact') }), () => this.o.close());
+    this.closeBtn = closeButton(t('terminal.close', { key: this.o.bindings.menuLabelFor('interact') || t('menu.clickClose') }), () => this.o.close());
     this.diffRow = h('div', { class: 'sw-term-row' });
     const kindRow = h('div', { class: 'sw-term-row' });
     for (const k of OBJECTIVE_KINDS) {
@@ -108,6 +110,7 @@ export class TerminalScreen implements MenuScreen {
       kindRow.append(b);
     }
     const modRow = h('div', { class: 'sw-term-row' });
+    this.modHint = new TextSlot(h('p', { class: 'sw-hub-term-note' }));
     for (const m of MODIFIER_IDS) {
       const b = chip('', () => this.toggleMod(m), 'sw-term-mod');
       b.dataset.mod = m;
@@ -149,7 +152,7 @@ export class TerminalScreen implements MenuScreen {
         field('terminal.mission.biome', biomeRow, h('span', { class: 'sw-hub-term-note', text: t('terminal.mission.biomeNote') })),
         field('terminal.mission.difficulty', this.diffRow, this.unlockNote.el as HTMLElement),
         field('terminal.mission.objective', kindRow, this.kindDesc.el as HTMLElement),
-        field('terminal.mission.modifiers', modRow),
+        field('terminal.mission.modifiers', modRow, this.modHint.el as HTMLElement),
         field(
           'terminal.mission.seed',
           h('div', { class: 'sw-term-row' }, [
@@ -173,7 +176,7 @@ export class TerminalScreen implements MenuScreen {
 
   onShow(): void {
     this.shownStamp = typeof performance !== 'undefined' ? performance.now() : 0;
-    this.closeBtn.textContent = t('terminal.close', { key: this.o.bindings.labelFor('interact') });
+    this.closeBtn.textContent = t('terminal.close', { key: this.o.bindings.menuLabelFor('interact') || t('menu.clickClose') });
     this.returns.set(t('terminal.mission.returns', { n: this.o.missionReturns() }));
     const r = this.o.record();
     this.record.set(t('terminal.mission.record', { completed: r.completed, failed: r.failed, abandoned: r.abandoned, xp: r.xp }));
@@ -201,6 +204,16 @@ export class TerminalScreen implements MenuScreen {
     this.refresh();
   }
 
+  update(): void {
+    for (const b of this.modBtns.values()) {
+      if (b.classList.contains('sw-pad-focus') || b === document.activeElement || b.matches(':hover')) {
+        this.modHint.set(b.title);
+        return;
+      }
+    }
+    this.modHint.set('');
+  }
+
   private patch(patch: Partial<MissionSelection>): void {
     this.sel = { ...this.sel, ...patch, modifiers: [...(patch.modifiers ?? this.sel.modifiers)] };
     this.o.setSelection(this.sel);
@@ -221,14 +234,14 @@ export class TerminalScreen implements MenuScreen {
     this.o.setSeed(s);
     this.seedInput.value = formatSeed(s);
     this.seedNote.set('');
-    this.showDelveFirst();
+    this.refresh();
     return true;
   }
 
   private rerollSeed(): void {
     this.seedInput.value = formatSeed(this.o.nextSeed());
     this.seedNote.set('');
-    this.showDelveFirst();
+    this.refresh();
   }
 
   private depart(): void {
@@ -252,7 +265,7 @@ export class TerminalScreen implements MenuScreen {
       biome: t(`terminal.mission.biome.${w.selection.biome}` as StringKey),
       n: w.selection.difficulty + 1,
       objective: t(`mission.kind.${w.selection.objective}` as StringKey),
-      modifiers: w.selection.modifiers.map((m) => t(`mission.mod.${m}` as StringKey)).join('、'),
+      modifiers: w.selection.modifiers.map(describeModifier).join('、'),
       seed: formatSeed(w.seed),
     });
     const state = !open
@@ -295,16 +308,10 @@ export class TerminalScreen implements MenuScreen {
       b.setAttribute('aria-pressed', String(k === s.objective));
     }
     const mc = cfg.modifiers;
-    const vals: Partial<Record<ModifierId, string | number>> = {
-      lowGravity: mc.lowGravity.gravityScale,
-      eliteSurge: mc.eliteSurge.otherWaveElites,
-      shieldBoost: mc.shieldBoost.shieldMult,
-      timeLimit: Math.round(mc.timeLimit.seconds / 60),
-    };
     for (const [m, b] of this.modBtns) {
       const on = s.modifiers.includes(m);
       b.textContent = `${t(`mission.mod.${m}` as StringKey)} ${t('mission.modBonus', { pct: Math.round(mc[m].rewardBonus * 100) })}`;
-      b.title = t(`mission.modDesc.${m}` as StringKey, { v: vals[m] ?? '' });
+      b.title = modifierText(m, mc);
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', String(on));
     }
