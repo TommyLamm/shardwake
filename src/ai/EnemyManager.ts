@@ -135,7 +135,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     target: Damageable | null;
   } = { feet: v3(), center: v3(), eye: v3(), velocity: v3(), yaw: 0, radius: 0.4, target: null };
   private readonly capsule: CapsuleLike = { a: v3(), b: v3(), radius: 0.4 };
-  private readonly boltStyle = new Map<string, { color: number; radius: number; trail: number }>();
+  private readonly boltStyle = new Map<string, { radius: number; trail: number }>();
   private readonly losDir = v3();
   private readonly tmp = v3();
   private readonly cause: DeathCause = { style: 'plain', over: false, dx: 0, dy: 0, dz: 0 };
@@ -280,7 +280,8 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
     for (const a of def.attacks) {
       const key = `${def.id}:${a.id}`;
       if (this.boltStyle.has(key)) continue;
-      this.boltStyle.set(key, { color: a.telegraph?.color ?? def.visual.boltColor ?? roleHex('threat'), radius: Math.max(0.12, a.projectileRadius * 1.6), trail: a.trail });
+      // 一般敵人的彈也是黑芯紅緣（M7-18）：最寬處 = 判定的直徑，太小的放大到看得見。
+      this.boltStyle.set(key, { radius: Math.max(0.16, a.projectileRadius / BOLT_CORE), trail: Math.max(1.2, a.trail) });
     }
     for (const a of def.attacks) if (a.deployDef) this.registerBoltStyle(a.deployDef);
   }
@@ -723,7 +724,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
 
   /** 拋射物：彈體（PlasmaBolts）。 */
   private readonly addShell = (s: Shell): void => {
-    this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail * HOSTILE_BOLT_LOOK.trail, s.color, 2.6);
+    this.options.visuals!.bolts.add(s, this.renderAlpha, s.size * 1.6, s.trail * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, BOLT_STYLE.pollen);
   };
   /** 拋射物：落點標記（地面預警）。 */
   private readonly addShellMarker = (s: Shell): void => {
@@ -739,7 +740,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
       return;
     }
     const s = this.boltStyle.get(b.weaponId);
-    this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, (s?.trail ?? 1.6) * HOSTILE_BOLT_LOOK.trail, s?.color ?? 0xff6a2a, 2.6);
+    this.options.visuals!.bolts.add(b, this.renderAlpha, s?.radius ?? 0.3, (s?.trail ?? 1.6) * HOSTILE_BOLT_LOOK.trail, roleHex('threat'), 2.4, null, 0, BOLT_STYLE.dart);
   };
   private readonly tA = v3();
   private readonly tB = v3();

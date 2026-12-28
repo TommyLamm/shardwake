@@ -91,7 +91,7 @@
 | [發布前 D](docs/plans/v1-preflight-D-controls-guidance.md) | 操作、引導與限時平衡 | 發布前 C | 修正完成，實體裝置與真人計時待驗 |
 | [發布前 E](docs/plans/v1-preflight-E-integration.md) | 整合驗收與主線交接 | 發布前 D | 整合試玩與交接完成，效能與真人驗收未結案 |
 | [M7-17](docs/plans/M7-17-elements-and-kills.md) | 元素、防禦層與擊殺 | M7-07 | 完成；灰階元素盲測 12／12、防禦層 10／10；真人手感未驗證 |
-| [M7-18](docs/plans/M7-18-weapons-and-movement.md) | 武器開火、命中與移動技 | M7-17 | 未開始 |
+| [M7-18](docs/plans/M7-18-weapons-and-movement.md) | 武器開火、命中與移動技 | M7-17 | 完成；灰階武器盲測 18／18、敵方子彈 6／6；機槍連射仍有少量記憶體配置；手感與暈眩未驗證 |
 | [M7-19](docs/plans/M7-19-threat-telegraphs.md) | 敵方攻擊、預警與場地機關 ★ | M7-14、M7-16、M7-17 | 未開始 |
 | [M7-20](docs/plans/M7-20-loot-objectives-hud.md) | 掉落、寶箱、任務目標、精英與 HUD 圖示 | M7-19 | 未開始 |
 | [M7-21](docs/plans/M7-21-sound-and-camera.md) | 聲音、配樂配器與鏡頭 | M7-19 | 未開始 |

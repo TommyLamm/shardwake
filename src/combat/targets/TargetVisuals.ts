@@ -65,7 +65,7 @@ export const TARGET_VISUAL_STYLE: TargetVisualStyle = {
   trimGlowIntensity: 0.62,
   railGlow: 0xc99a58,
   railGlowIntensity: 0.7,
-  boltColor: 0xff6a2a,
+  boltColor: roleHex('threat'),
   boltIntensity: 2.4,
   boltGlowRadius: 0.42,
   boltTrail: 3.2,

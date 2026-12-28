@@ -167,6 +167,9 @@ export interface ViewmodelConfig {
   /** viewmodel 場景的半球光與方向光倍率（顏色與方向取自世界燈光）。 */
   hemiScale: number;
   sunScale: number;
+  /** 最近兩個特效光源照在槍上的倍率與總照度上限（M7-18）。 */
+  fxLightScale: number;
+  fxLightMax: number;
 }
 
 export const VIEWMODEL_CONFIG: ViewmodelConfig = {
@@ -276,6 +279,8 @@ export const VIEWMODEL_CONFIG: ViewmodelConfig = {
   adsFlashScale: 0.45,
   hemiScale: 1,
   sunScale: 0.8,
+  fxLightScale: 0.8,
+  fxLightMax: 2.6,
 };
 
 const p3 = (label: string, min: number, max: number, step: number): { label: string; params: Record<string, unknown> } => ({
@@ -392,6 +397,8 @@ export const VIEWMODEL_PANEL: readonly { folder: string; schema: ConfigSchema<Vi
       adsFlashScale: { label: '開鏡閃光大小倍率', min: 0, max: 1, step: 0.05 },
       hemiScale: { label: '槍模半球光倍率', min: 0, max: 3, step: 0.05 },
       sunScale: { label: '槍模方向光倍率', min: 0, max: 3, step: 0.05 },
+      fxLightScale: { label: '特效照亮槍模 ×', min: 0, max: 4, step: 0.05 },
+      fxLightMax: { label: '特效照亮槍模上限', min: 0, max: 20, step: 0.1 },
     },
   },
 ];

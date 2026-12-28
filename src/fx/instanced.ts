@@ -18,6 +18,8 @@ export class InstancedAttributes {
   readonly attributes: Record<string, THREE.InstancedBufferAttribute> = {};
   /** 同一組屬性的陣列（flush 時不再以 Object.values 配置，M1-16）。 */
   private readonly list: THREE.InstancedBufferAttribute[] = [];
+  /** 每個屬性重複使用同一個更新範圍（addUpdateRange 每次都配置一個物件，M7-18）。 */
+  private readonly ranges: { start: number; count: number }[] = [];
   private lo = Infinity;
   private hi = -1;
 
@@ -32,6 +34,7 @@ export class InstancedAttributes {
       geometry.setAttribute(name, attr);
       this.attributes[name] = attr;
       this.list.push(attr);
+      this.ranges.push({ start: 0, count: 0 });
     }
   }
 
@@ -52,15 +55,21 @@ export class InstancedAttributes {
   /** 上傳改過的範圍。上一次的還沒送出（那一畫面沒有繪製）時併進來，否則那些槽位永遠不會到 GPU。 */
   flush(): void {
     if (this.hi < this.lo) return;
-    for (const attr of this.list) {
+    for (let k = 0; k < this.list.length; k++) {
+      const attr = this.list[k]!;
+      const range = this.ranges[k]!;
+      const pending = attr.updateRanges;
       let lo = this.lo * attr.itemSize;
       let hi = (this.hi + 1) * attr.itemSize;
-      for (const r of attr.updateRanges) {
+      for (let i = 0; i < pending.length; i++) {
+        const r = pending[i]!;
         lo = Math.min(lo, r.start);
         hi = Math.max(hi, r.start + r.count);
       }
       attr.clearUpdateRanges();
-      attr.addUpdateRange(lo, hi - lo);
+      range.start = lo;
+      range.count = hi - lo;
+      pending.push(range);
       attr.needsUpdate = true;
     }
     this.lo = Infinity;

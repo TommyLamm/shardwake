@@ -1,5 +1,4 @@
-// 特效用的程序貼圖（M1-11）：純函式產生像素（可無頭測試、結果可重現），再包成 DataTexture。
-import * as THREE from 'three';
+// 特效用的程序貼圖（M1-11）：純函式產生像素（可無頭測試、結果可重現）。槍口焰從 M7-18 起改由 weapons/GunFx.ts 的著色器畫。
 import { Rng } from '@/core/Rng';
 
 /**
@@ -49,20 +48,4 @@ export function generateFlashPixels(size: number, spikes = 6, seed = 7): Uint8Ar
 function smooth(a: number, b: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
-}
-
-let flashTexture: THREE.DataTexture | null = null;
-
-/** 共用的槍口閃光貼圖（128 px，線性）。 */
-export function getFlashTexture(): THREE.DataTexture {
-  if (flashTexture) return flashTexture;
-  const size = 128;
-  const t = new THREE.DataTexture(generateFlashPixels(size), size, size, THREE.RGBAFormat);
-  t.name = 'fx:flash';
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  flashTexture = t;
-  return t;
 }

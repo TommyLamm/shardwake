@@ -6,6 +6,8 @@
 // - 無人機：settings「訓練無人機」開、數量 > 0、玩家在戰區（TargetLayout.arena.zoneId）內且存活時繞行並開火；
 //   不在戰區時飛回待命點、不開火。每架 1.5 s 一發能量球（HostileBolts），需要對玩家有視線（世界 raycast）。
 // - DPS 計：只計入玩家打在假人與移動靶上的傷害（DamageInfo.amount）。
+import { BOLT_STYLE } from '@/fx/PlasmaBolts';
+import { roleHex } from '@/fx/language/VisualLanguage';
 import * as THREE from 'three';
 import type { Damageable, DamageInfo } from '@/combat/Damage';
 import { DPS_METER_CONFIG, DpsMeter, type DpsSnapshot } from '@/combat/DpsMeter';
@@ -318,7 +320,7 @@ export class TargetManager implements GameSystem {
     const st = vis.style;
     bolts.begin();
     this.bolts.pool.forEachActive((b) => {
-      bolts.add(b, alpha, st.boltGlowRadius, st.boltTrail, st.boltColor, st.boltIntensity);
+      bolts.add(b, alpha, st.boltGlowRadius, st.boltTrail, roleHex('threat'), st.boltIntensity, null, 0, BOLT_STYLE.dart);
     });
     bolts.end();
     this.board?.update(frame.realDt, this.dpsSnapshot());

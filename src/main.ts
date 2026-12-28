@@ -46,6 +46,7 @@ import { InputSystem } from '@/input/Input';
 import { LockFlow } from '@/input/LockFlow';
 import { cmPer360 } from '@/input/Mouse';
 import { PointerLock } from '@/input/PointerLock';
+import { liquidSheets, type LiquidSheet } from '@/fx/liquidSheets';
 import { GrappleRope } from '@/fx/GrappleRope';
 import { LookController } from '@/fx/Look';
 import { PostFX } from '@/fx/PostFX';
@@ -62,7 +63,7 @@ import { legacyLayers } from '@/fx/vfx/layers/legacy';
 import { bindVfxPanel } from '@/fx/vfx/VfxPanel';
 import { VfxPass } from '@/fx/vfx/VfxPass';
 import { VfxSystem } from '@/fx/vfx/VfxSystem';
-import { registerWarmup, runWarmup, type WarmupReport } from '@/fx/Warmup';
+import { instancedMeshes, registerWarmup, revealForWarmup, runWarmup, type WarmupReport } from '@/fx/Warmup';
 import { STONE_CHIP, WeaponFx } from '@/fx/WeaponFx';
 import { roleHex } from '@/fx/language/VisualLanguage';
 import { PHYSICS_CONFIG } from '@/physics/config';
@@ -82,7 +83,8 @@ import { TargetManager, type TargetPlayerInfo } from '@/combat/targets/TargetMan
 import { Ballistics } from '@/weapons/Ballistics';
 import { StatusEffects } from '@/combat/StatusEffects';
 import { CombatFx } from '@/fx/CombatFx';
-import { AfflictionTint } from '@/weapons/afflictionTint';
+import { MOVEMENT_FX_PANEL, MovementFx } from '@/fx/MovementFx';
+import { AfflictionTint, BIOME_ACCRETION } from '@/weapons/afflictionTint';
 import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { AmmoPools } from '@/weapons/AmmoPools';
@@ -660,6 +662,10 @@ async function boot(ui: BootUi): Promise<void> {
     getStepDt: () => 1 / game.loop.config.hz,
     lights: lighting,
     envSource: scene,
+    getQuality: () => settings.get('quality'),
+    fxLights: renderFx.lights,
+    // 傳說武器的晶紋全滿後的那一次擊殺（M7-18）。
+    onRelicBurst: (d) => void vfxRef?.play('weapon.relic', { pos: d.point, scale: 1.5 }),
   });
   viewmodel.scene.environment = scene.environment;
   viewmodel.scene.environmentIntensity = scene.environmentIntensity;
@@ -676,19 +682,39 @@ async function boot(ui: BootUi): Promise<void> {
   // 中了元素傷害時槍身結霜、發紅（M7-17）：只改共用材質的顏色。
   const affliction = new AfflictionTint(bus, viewmodel.factory.materials);
   game.addSystem(affliction);
+  // 機槍的槍管隨開火累積的熱量轉紅；環境附著依生態區（M7-18）。
+  game.addSystem({ name: 'gunSurface', order: SystemOrder.fx + 1, render: () => void (affliction.barrelHeat = viewmodel.gunFx.heat) });
+  const syncAccretion = (): void => void (affliction.zone = BIOME_ACCRETION[currentDataLevel()?.data.biome ?? ''] ?? null);
+  bus.on('level:loaded', syncAccretion);
+  bus.on('level:unloaded', () => (affliction.zone = null));
   game.addSystem(viewmodel);
   // 特效池：曳光、命中火花、彈孔、電漿球、爆炸與固定的世界點光源（建構時加入世界場景，載入預熱一起編譯）。
   const archetypeOf = (weaponId: string): string | undefined => weapons.slots.find((w) => w?.id === weaponId)?.def.archetype;
+  // 沒有碰撞的水面與熔岩面（M7-18）：換關卡時重算。
+  let liquids: readonly LiquidSheet[] = [];
+  bus.on('level:loaded', () => (liquids = liquidSheets(currentDataLevel()?.data.primitives ?? [])));
   const weaponFx = new WeaponFx({
     scene,
     bus,
     muzzle: viewmodel,
     ballistics,
     getArchetype: archetypeOf,
+    getElement: (weaponId) => weapons.slots.find((w) => w?.id === weaponId)?.def.element?.type,
     getQuality: () => settings.get('quality'),
+    getVfx: () => vfxRef,
+    getGround: (out) => {
+      if (!player.enabled || !player.grounded) return false;
+      out.x = player.position.x;
+      out.y = player.position.y + 0.02;
+      out.z = player.position.z;
+      return true;
+    },
     lights: renderFx.lights,
+    getLiquids: () => liquids,
+    isCharged: () => viewmodel.relic.charged(weapons.active?.id ?? ''),
     isOverclocked: () => (support?.overdrive.active ?? false) && support!.overdrive.current.kind === 'rate',
   });
+  let vfxRef: VfxSystem | null = null;
   registerWarmup(weaponFx.root);
   game.addSystem(weaponFx);
   bus.on('level:unloaded', () => weaponFx.clear());
@@ -700,6 +726,7 @@ async function boot(ui: BootUi): Promise<void> {
     getBloomThreshold: () => postfx.config.bloomThreshold,
     getWorldScale: () => support?.overdrive.timeScale ?? 1,
   });
+  vfxRef = vfxSystem;
   vfxSystem.register(VFX_RECIPES);
   const applyVfxContext = (): void => {
     const q = coverMode ? resolveQualityPreset('high') : qualityPreset();
@@ -839,7 +866,7 @@ async function boot(ui: BootUi): Promise<void> {
     getCameraPosition: () => camera.position,
   });
   // 命中、元素、防禦層與擊殺的特效（M7-17）：全部是特效工具箱的配方，不另外佔 draw call、不需要自己的預熱。
-  const combatFx = new CombatFx({ bus, vfx: vfxSystem, status: statusEffects, weaponFx, visuals: enemyVisuals, enemies, getCamera: () => camera.position, getSelf: () => health });
+  const combatFx = new CombatFx({ bus, vfx: vfxSystem, status: statusEffects, weaponFx, visuals: enemyVisuals, enemies, getCamera: () => camera.position, getSelf: () => health, getArchetype: archetypeOf });
   game.addSystem(combatFx);
   // M7-14：守陵者登場的特效（石像由 EnemyVisuals.rise 畫）；離開關卡時清掉倒塌中的殘骸與碎片。
   const riseAt = { x: 0, y: 0, z: 0 };
@@ -1332,13 +1359,13 @@ async function boot(ui: BootUi): Promise<void> {
   });
   // 敵人範圍重擊落地（M3-01）：地面衝擊（不留焦痕）與鏡頭震動。
   bus.on('enemy:slam', (e) => {
-    weaponFx.spawnExplosion(e.position, up, e.radius * 0.35, { scorch: false });
+    weaponFx.spawnExplosion(e.position, up, e.radius * 0.35, { scorch: false, hostile: true });
     cameraRig.addTraumaAt(e.position, e.hitPlayer ? 0.55 : 0.35, e.radius * 3);
   });
   // 手雷與火箭爆炸（M3-02）：爆炸（不留焦痕；命中玩家時鏡頭震動較大）。
   bus.on('enemy:ordnance', (e) => {
     if (e.phase !== 'detonate') return;
-    weaponFx.spawnExplosion(e.position, up, e.radius * 0.45, { scorch: false });
+    weaponFx.spawnExplosion(e.position, up, e.radius * 0.45, { scorch: false, hostile: true });
     cameraRig.addTraumaAt(e.position, e.hitPlayer ? 0.5 : 0.3, e.radius * 4);
   });
   // 堡壘的正面能量盾擋下子彈：藍色能量火花。
@@ -1349,11 +1376,11 @@ async function boot(ui: BootUi): Promise<void> {
   bus.on('enemy:dive', (e) => {
     if (e.phase === 'hit') weaponFx.spawnImpact(e.position, up, 'metal', { scale: 1.2, decal: false });
   });
-  // 敵方能量球的命中特效（橘色能量火花、不留彈孔）。
+  // 敵方子彈的命中特效（威脅色的火花、不留彈孔）。
   bus.on('enemy:projectile', (e) => {
     if (e.phase === 'expire') return;
     weaponFx.spawnImpact(e.position, e.normal, 'energy', {
-      color: targets.visuals?.style.boltColor ?? 0xff6a2a,
+      color: roleHex('threat'),
       decal: false,
       scale: e.phase === 'hitPlayer' ? 0.6 : 1.2,
     });
@@ -1460,16 +1487,22 @@ async function boot(ui: BootUi): Promise<void> {
     }),
   );
   // 抓鉤繩索（M1-07）。
-  const grappleRope = new GrappleRope({ scene, player, camera, panel });
+  const grappleRope = new GrappleRope({ scene, player, camera, panel, getBloomThreshold: () => postfx.config.bloomThreshold });
   game.addSystem(grappleRope);
   // 速度線與調參面板「鏡頭」（M1-08）。
   const speedLines = new SpeedLines({
     scene,
     camera,
     getSpeed: () => (player.enabled ? player.state.speed : null),
-    isEnabled: () => settings.get('speedLines'),
+    isEnabled: () => settings.get('speedLines') && !settings.get('reduceMotion'),
   });
   game.addSystem(speedLines);
+  // 移動技的特效（M7-18）：腳下與身後。
+  const DOWN = { x: 0, y: -1, z: 0 };
+  const moveCam = { position: camera.position, forward: (o: { x: number; y: number; z: number }): void => void ((o.x = -camera.matrixWorld.elements[8]!), (o.y = -camera.matrixWorld.elements[9]!), (o.z = -camera.matrixWorld.elements[10]!)) };
+  const movementFx = new MovementFx({ bus, vfx: vfxSystem, player, getCamera: () => moveCam, decals: weaponFx, groundBelow: (p, max) => physics.raycast({ x: p.x, y: p.y + 0.1, z: p.z }, DOWN, max + 0.1)?.distance ?? Infinity });
+  game.addSystem(movementFx);
+  panel.bindConfig('移動/特效（視覺）', movementFx.config, MOVEMENT_FX_PANEL);
   game.addSystem(bindCameraPanel(panel, cameraRig, speedLines));
   // 武器（M1-10）：目前手持武器的所有欄位、系統參數、監看、匯出 JSON。
   const weaponPanel = bindWeaponPanel({ panel, weapons, bus });
@@ -1604,7 +1637,17 @@ async function boot(ui: BootUi): Promise<void> {
       // M7-03：著色器與貼圖都好了，拍遠距陰影與環境貼圖。
       renderFx.capture();
       // 陰影深度材質與後處理的全螢幕材質在第一次 render 時編譯：先畫一個畫面。
+      // M7-18：特效的實例網格、繩索與原型的碎晶也畫一次，第一次開火、衝刺不用再建立緩衝與繪製狀態。
+      const hide = revealForWarmup([
+        ...instancedMeshes(weaponFx.root),
+        ...instancedMeshes(vfxSystem.scene),
+        ...instancedMeshes(viewmodel.scene),
+        grappleRope.line,
+        grappleRope.head,
+        speedLines.mesh,
+      ]);
       postfx.draw(0);
+      hide();
       if (!bossHandles.system.active) bossHandles.visuals.endWarmup();
       report.programs = renderer.info.programs?.length ?? report.programs;
       warmupReport = report;
@@ -2727,7 +2770,7 @@ async function boot(ui: BootUi): Promise<void> {
       const handles = {
         ...{ game, bus, settings, storage, viewport, panel, lifecycle, camera, renderer },
         ...{ input, bindings, pointerLock, lockFlow },
-        ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines },
+        ...{ physics, levels, freeCam, levelDebug, scene, player, movementDebug, grappleRope, cameraRig, speedLines, movementFx },
         /** 時間緩流的去飽和強度（0 = 沒有；高、極致與低、中兩種路徑取大的）。 */
         slowLook: () => Math.max(SLOW_LOOK.uSlow.value.x, SLOW_LOOK.uSlowFlat.value),
         ...{ postfx, lighting, sky, atmosphere, renderFx, library, look, vista, getWarmupReport: () => warmupReport, warmup },

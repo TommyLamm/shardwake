@@ -4,7 +4,25 @@
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import type { SurfaceType } from '@/physics/SurfaceRegistry';
 
+/** 槍口焰的形狀（M7-18；weapons/GunFx.ts）。 */
+export type FlashKind = 'petals' | 'round' | 'sides' | 'star' | 'fan' | 'jets' | 'ring' | 'inhale' | 'cone';
+/** 彈道的畫法（M7-18；Tracers）。 */
+export type TracerKind = 'streak' | 'shock' | 'rail' | 'beam' | 'trio';
+/** 拋殼：銅殼、大口徑、霰彈殼。 */
+export type CasingKind = 'brass' | 'heavy' | 'shell';
+
 export interface WeaponFxStyle {
+  /** 槍口焰的形狀與外圈顏色（有元素時外圈換成元素的母題與顏色）、煙量 0..1、拋殼（省略 = 不拋）。 */
+  flashKind: FlashKind;
+  flashEdge: string;
+  smoke: number;
+  casing: CasingKind | null;
+  /** 彈道的畫法、外緣色（芯維持 tracerColor；有元素時外緣換成元素色）、幾公尺外消失（0 = 不消失）。 */
+  tracerKind: TracerKind;
+  tracerEdge: string;
+  tracerRange: number;
+  /** 命中表面特效的大小（m）。 */
+  impactScale: number;
   /** 槍口閃光：顏色、強度、大小（m，viewmodel 尺度）、持續時間（s）、世界點光源亮度。 */
   flashColor: string;
   flashIntensity: number;
@@ -28,18 +46,27 @@ export interface WeaponFxStyle {
   decalSize: number;
 }
 
+// 顏色（M7-18）：動能是中性的象牙白（芯，ROLES.kinetic）到淡金（外緣）。稀有度色不出現在彈道。
 const base: WeaponFxStyle = {
-  flashColor: '#ffb070',
+  flashKind: 'petals',
+  flashEdge: '#ffb45c',
+  smoke: 0.25,
+  casing: 'brass',
+  tracerKind: 'streak',
+  tracerEdge: '#ffcf80',
+  tracerRange: 0,
+  impactScale: 0.3,
+  flashColor: '#ffe6bd',
   flashIntensity: 5,
   flashSize: 0.16,
   flashTime: 0.05,
   flashLight: 8,
-  tracerColor: '#ffc27a',
-  tracerIntensity: 6,
-  tracerWidth: 0.025,
+  tracerColor: '#b8b2a6',
+  tracerIntensity: 9,
+  tracerWidth: 0.022,
   tracerLife: 0.07,
-  tracerSpeed: 700,
-  tracerLength: 9,
+  tracerSpeed: 420,
+  tracerLength: 7,
   tracerChance: 1,
   impactSparks: 7,
   impactSpeed: 6,
@@ -54,11 +81,18 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
   assaultRifle: { ...base },
   shotgun: {
     ...base,
-    flashSize: 0.24,
+    flashKind: 'fan',
+    smoke: 1,
+    casing: 'shell',
+    tracerRange: 10,
+    impactScale: 0.18,
+    flashSize: 0.3,
+    flashTime: 0.07,
     flashLight: 12,
     tracerWidth: 0.014,
-    tracerLife: 0.05,
-    tracerLength: 5,
+    tracerLife: 0.09,
+    tracerSpeed: 260,
+    tracerLength: 3.2,
     tracerChance: 0.6,
     impactSparks: 3,
     impactSpeed: 4.5,
@@ -66,25 +100,36 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
   },
   handCannon: {
     ...base,
-    flashColor: '#ffa050',
-    flashSize: 0.22,
+    flashKind: 'jets',
+    smoke: 0.7,
+    casing: null,
+    tracerKind: 'shock',
+    impactScale: 0.75,
+    flashSize: 0.3,
+    flashTime: 0.075,
     flashLight: 12,
-    tracerWidth: 0.035,
-    tracerIntensity: 8,
-    tracerLength: 12,
+    tracerWidth: 0.075,
+    tracerIntensity: 9,
+    tracerLife: 0.2,
+    tracerSpeed: 520,
+    tracerLength: 0,
     impactSparks: 14,
     impactSpeed: 8,
     impactSize: 0.022,
-    decalSize: 0.12,
+    decalSize: 0.2,
   },
   railSniper: {
     ...base,
-    flashColor: '#7ff0ff',
-    flashIntensity: 6,
-    flashSize: 0.2,
+    flashKind: 'ring',
+    smoke: 0,
+    casing: null,
+    tracerKind: 'rail',
+    impactScale: 0.8,
+    flashIntensity: 4,
+    flashSize: 0.34,
+    flashTime: 0.12,
     flashLight: 10,
-    tracerColor: '#7ff0ff',
-    tracerIntensity: 7,
+    tracerIntensity: 10,
     tracerWidth: 0.05,
     tracerLife: 0.45,
     tracerSpeed: 0,
@@ -93,15 +138,18 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
     impactSpeed: 10,
     impactSize: 0.024,
     impactLife: 0.45,
-    decalSize: 0.14,
+    decalSize: 0.22,
   },
   plasmaLauncher: {
     ...base,
-    flashColor: '#c08bff',
+    flashKind: 'inhale',
+    smoke: 0.3,
+    casing: null,
+    impactScale: 0,
     flashIntensity: 6,
-    flashSize: 0.26,
+    flashSize: 0.28,
+    flashTime: 0.14,
     flashLight: 10,
-    tracerColor: '#c08bff',
     tracerChance: 0,
     impactSparks: 0,
     decalSize: 0,
@@ -109,10 +157,14 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
   // M2-01 新原型。
   smg: {
     ...base,
-    flashSize: 0.12,
-    flashTime: 0.035,
+    flashKind: 'round',
+    smoke: 0.12,
+    impactScale: 0.22,
+    flashSize: 0.1,
+    flashTime: 0.04,
     flashLight: 6,
-    tracerWidth: 0.018,
+    tracerWidth: 0.017,
+    tracerLength: 3.4,
     tracerChance: 0.5,
     impactSparks: 4,
     impactSize: 0.014,
@@ -120,25 +172,31 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
   },
   burstRifle: {
     ...base,
-    flashColor: '#ffc890',
-    flashSize: 0.17,
-    tracerColor: '#ffe0a0',
-    tracerWidth: 0.028,
-    tracerLength: 11,
+    flashKind: 'sides',
+    smoke: 0,
+    tracerKind: 'trio',
+    flashSize: 0.2,
+    tracerWidth: 0.024,
+    tracerLife: 0.26,
+    tracerSpeed: 520,
+    tracerLength: 0,
     impactSparks: 8,
   },
   // 光束槍：命中判定是連續的 hitscan，曳光立即整條出現、壽命略長於射擊間隔 → 看起來是一道持續的光束；不留彈孔。
   beamGun: {
     ...base,
-    flashColor: '#5ff3ff',
+    flashKind: 'cone',
+    smoke: 0,
+    casing: null,
+    tracerKind: 'beam',
+    impactScale: 0.24,
     flashIntensity: 4,
-    flashSize: 0.1,
-    flashTime: 0.08,
+    flashSize: 0.12,
+    flashTime: 0.1,
     flashLight: 5,
-    tracerColor: '#5ff3ff',
-    tracerIntensity: 6,
-    tracerWidth: 0.03,
-    tracerLife: 0.085,
+    tracerIntensity: 8,
+    tracerWidth: 0.055,
+    tracerLife: 0.1,
     tracerSpeed: 0,
     tracerLength: 0,
     tracerChance: 1,
@@ -150,15 +208,20 @@ export const WEAPON_FX_STYLES: Record<string, WeaponFxStyle> = {
   },
   machineGun: {
     ...base,
-    flashColor: '#ffa860',
-    flashSize: 0.2,
-    flashTime: 0.04,
+    flashKind: 'star',
+    smoke: 0.35,
+    casing: 'heavy',
+    impactScale: 0.42,
+    flashSize: 0.24,
+    flashTime: 0.045,
     flashLight: 10,
-    tracerWidth: 0.03,
+    tracerWidth: 0.045,
+    tracerIntensity: 11,
     tracerChance: 0.34,
-    tracerLength: 12,
+    tracerLength: 14,
+    tracerSpeed: 380,
     impactSparks: 6,
-    decalSize: 0.1,
+    decalSize: 0.12,
   },
 };
 
@@ -196,6 +259,8 @@ export interface FxConfig {
   sparkStretch: number;
   /** 低畫質時火花與曳光數量倍率。 */
   lowQualityMult: number;
+  /** 低畫質：連射打同一種表面，間隔短於這個秒數就不重播命中配方。 */
+  lowSprayGap: number;
   /** 彈孔：高溫邊緣持續時間（s）與離表面的距離（m）。 */
   decalHeatTime: number;
   decalLift: number;
@@ -218,23 +283,26 @@ export interface FxConfig {
   boltTrail: number;
   boltColor: string;
   boltIntensity: number;
+  /** 電漿彈照亮沿途地面的光（高、極致畫質）。 */
+  boltLight: number;
   /** 電漿撞擊火花顏色。 */
   boltSparkColor: string;
 }
 
 export const FX_CONFIG: FxConfig = {
   maxSparks: 768,
-  maxTracers: 96,
+  maxTracers: 128,
   maxDecals: 96,
   maxExplosions: 8,
   maxBolts: 32,
   sparkGravity: 1,
   sparkStretch: 0.012,
   lowQualityMult: 0.5,
+  lowSprayGap: 0.3,
   decalHeatTime: 1.2,
   decalLift: 0.004,
-  explosionLife: 0.45,
-  explosionColor: '#b36bff',
+  explosionLife: 0.55,
+  explosionColor: '#fff3d0',
   explosionIntensity: 4,
   explosionSparks: 48,
   explosionSparkSpeed: 11,
@@ -246,9 +314,10 @@ export const FX_CONFIG: FxConfig = {
   explosionLightDistance: 14,
   boltGlowScale: 2.2,
   boltTrail: 1.6,
-  boltColor: '#c08bff',
+  boltColor: '#fff3d0',
   boltIntensity: 6,
-  boltSparkColor: '#d6a8ff',
+  boltLight: 14,
+  boltSparkColor: '#ffe3b0',
 };
 
 /** 面板：共用參數（池上限唯讀說明在 description）。 */
@@ -256,6 +325,7 @@ export const FX_PANEL: ConfigSchema<FxConfig> = {
   sparkGravity: { label: '火花重力倍率', min: 0, max: 3, step: 0.05 },
   sparkStretch: { label: '火花拖尾 s', min: 0, max: 0.05, step: 0.001 },
   lowQualityMult: { label: '低畫質數量倍率', min: 0, max: 1, step: 0.05 },
+  lowSprayGap: { label: '低畫質連射省略命中配方 s', min: 0, max: 1, step: 0.05 },
   decalHeatTime: { label: '彈孔高溫 s', min: 0, max: 5, step: 0.05 },
   decalLift: { label: '彈孔離面 m', min: 0, max: 0.05, step: 0.0005 },
   explosionLife: { label: '爆炸時間 s', min: 0.05, max: 2, step: 0.01 },
@@ -273,22 +343,28 @@ export const FX_PANEL: ConfigSchema<FxConfig> = {
   boltTrail: { label: '電漿拖尾 m', min: 0, max: 6, step: 0.05 },
   boltColor: { label: '電漿顏色' },
   boltIntensity: { label: '電漿強度', min: 0, max: 20, step: 0.1 },
+  boltLight: { label: '電漿彈照明', min: 0, max: 60, step: 1 },
   boltSparkColor: { label: '電漿火花色' },
 };
 
 export const FX_STYLE_PANEL: ConfigSchema<WeaponFxStyle> = {
   flashColor: { label: '閃光顏色' },
+  flashEdge: { label: '閃光外圈色' },
+  smoke: { label: '槍口煙', min: 0, max: 1, step: 0.05 },
   flashIntensity: { label: '閃光強度', min: 0, max: 20, step: 0.1 },
   flashSize: { label: '閃光大小 m', min: 0, max: 1, step: 0.005 },
   flashTime: { label: '閃光時間 s', min: 0.01, max: 0.3, step: 0.005 },
   flashLight: { label: '槍口光亮度', min: 0, max: 60, step: 0.5 },
-  tracerColor: { label: '曳光顏色' },
+  tracerColor: { label: '曳光芯顏色' },
+  tracerEdge: { label: '曳光外緣色' },
+  tracerRange: { label: '曳光消失距離 m', min: 0, max: 60, step: 0.5, description: '0 = 不消失' },
   tracerIntensity: { label: '曳光強度', min: 0, max: 20, step: 0.1 },
   tracerWidth: { label: '曳光寬 m', min: 0.002, max: 0.2, step: 0.001 },
   tracerLife: { label: '曳光時間 s', min: 0.01, max: 1.5, step: 0.005 },
   tracerSpeed: { label: '曳光速度 m/s', min: 0, max: 3000, step: 10, description: '0 = 整條立即出現' },
   tracerLength: { label: '拖尾長 m', min: 0, max: 60, step: 0.5, description: '0 = 從槍口畫到命中點' },
   tracerChance: { label: '曳光機率', min: 0, max: 1, step: 0.05, description: '霰彈可降量' },
+  impactScale: { label: '命中特效大小 m', min: 0, max: 2, step: 0.02 },
   impactSparks: { label: '命中火花數', min: 0, max: 60, step: 1 },
   impactSpeed: { label: '火花速度 m/s', min: 0, max: 30, step: 0.1 },
   impactSize: { label: '火花大小 m', min: 0.002, max: 0.1, step: 0.001 },

@@ -8,6 +8,9 @@ import { FX_PANEL, FX_STYLE_PANEL, WEAPON_FX_STYLES } from '@/fx/FxConfig';
 import type { WeaponFx } from '@/fx/WeaponFx';
 import { CROSSHAIR_PANEL, type Crosshair } from '@/ui/Crosshair';
 import type { Viewmodel } from '@/weapons/Viewmodel';
+import { ACCRETION_CONFIG, ACCRETION_PANEL } from '@/weapons/afflictionTint';
+import { GUN_FX_PANEL } from '@/weapons/GunFx';
+import { GUN_RELIC_PANEL } from '@/weapons/GunRelic';
 import { VIEWMODEL_PANEL, type Vec3Tuple, type ViewmodelConfig } from '@/weapons/ViewmodelConfig';
 
 /** 武器原型的中文名稱（面板資料夾）。 */
@@ -18,6 +21,10 @@ export const ARCHETYPE_LABELS: Record<string, string> = {
   handCannon: '重型手炮',
   railSniper: '磁軌狙擊槍',
   plasmaLauncher: '電漿發射器',
+  smg: '衝鋒槍',
+  burstRifle: '連發步槍',
+  beamGun: '光束槍',
+  machineGun: '機槍',
 };
 
 const VECTOR_LABELS: Partial<Record<keyof ViewmodelConfig, string>> = {
@@ -106,6 +113,9 @@ export function bindPresentationPanel(options: PresentationPanelOptions): GameSy
   for (const [id, style] of Object.entries(WEAPON_FX_STYLES)) {
     panel.bindConfig(`武器表現/特效：${ARCHETYPE_LABELS[id] ?? id}`, style, FX_STYLE_PANEL);
   }
+  panel.bindConfig('武器表現/槍口與拋殼', viewmodel.gunFx.config, GUN_FX_PANEL);
+  panel.bindConfig('武器表現/傳說、原型與手套', viewmodel.relic.config, GUN_RELIC_PANEL);
+  panel.bindConfig('武器表現/環境附著', ACCRETION_CONFIG, ACCRETION_PANEL);
   panel.bindConfig('武器表現/準星', crosshair.config, CROSSHAIR_PANEL);
   const styleOptions = { 十字: 'cross', 圓: 'circle', 點: 'dot' };
   const styleSchema: Record<string, ParamSpec> = {};

@@ -7,6 +7,7 @@ import { BOSS_VISUAL_STYLE } from '@/boss/visuals/style';
 import { ENEMY_VISUAL_STYLE } from '@/ai/EnemyVisuals';
 import { TELEGRAPH_STYLE } from '@/ai/Telegraphs';
 import { FX_CONFIG, WEAPON_FX_STYLES } from '@/fx/FxConfig';
+import { GRAPPLE_ROPE_CONFIG } from '@/fx/GrappleRope';
 import { FX_LOOK_UNIFORMS } from '@/fx/instanced';
 import { LOOT_BEAM_CONFIG } from '@/fx/LootBeam';
 import { CVD_ROLE_COLORS } from '@/fx/language/palettes';
@@ -17,6 +18,8 @@ import { applyFontScale } from '@/ui/a11y/fontScale';
 import { FEEDBACK_CONFIG } from '@/ui/FeedbackConfig';
 import { HUD_CONFIG } from '@/ui/HudConfig';
 import { HUD_PALETTE, applyHudPalette, type HudPalette } from '@/ui/readability';
+import { GUN_FX_CONFIG } from '@/weapons/GunFx';
+import { GUN_RELIC_CONFIG } from '@/weapons/GunRelic';
 import { VIEWMODEL_CONFIG } from '@/weapons/ViewmodelConfig';
 
 export type Override = { [K in string]: readonly [obj: Record<K, unknown>, key: K, value: unknown] }[string];
@@ -65,15 +68,34 @@ export function flashOverrides(k = REDUCED_FLASH): Override[] {
     // Boss 場地預警與通電地板、換階段與死亡時的機體、自爆與反射預警：高頻閃爍改成持續亮。
     ov(FX_LOOK_UNIFORMS.uFlicker, 'value', 0),
     ov(VIEWMODEL_CONFIG, 'flashLightIntensity', VIEWMODEL_CONFIG.flashLightIntensity * k.muzzle),
+    // M7-18：電漿彈照亮沿途、特效照在槍身上的明暗變化也收斂。
+    ov(FX_CONFIG, 'boltLight', FX_CONFIG.boltLight * k.explosionLight),
+    ov(VIEWMODEL_CONFIG, 'fxLightScale', VIEWMODEL_CONFIG.fxLightScale * k.hit),
   ];
-  for (const s of Object.values(WEAPON_FX_STYLES)) out.push(ov(s, 'flashIntensity', s.flashIntensity * k.muzzle), ov(s, 'flashLight', s.flashLight * k.muzzle));
+  for (const s of Object.values(WEAPON_FX_STYLES)) {
+    out.push(ov(s, 'flashIntensity', s.flashIntensity * k.muzzle), ov(s, 'flashLight', s.flashLight * k.muzzle));
+    // 軌道的彈道貫穿整個畫面：比較暗，環照樣看得到。
+    if (s.tracerKind === 'rail') out.push(ov(s, 'tracerIntensity', s.tracerIntensity * k.explosion));
+  }
   return out;
 }
 
-/** 減少動態（M7-17）：擊殺時的殘骸原地倒下、碎片少飛一點，擊殺標記的環不往外擴。 */
+/** 減少動態：擊殺時的殘骸原地倒下、碎片少飛一點，擊殺標記的環不往外擴（M7-17）；不拋殼、原型碎晶幾乎不轉、繩索不甩動（M7-18；速度線由 main 關閉）。 */
 export function motionOverrides(): Override[] {
   const h = FEEDBACK_CONFIG.hitMarker;
-  return [ov(ENEMY_VISUAL_STYLE, 'deathForce', ENEMY_VISUAL_STYLE.deathForce * 0.35), ov(h, 'killRingFrom', h.killRingTo * 0.75), ov(h, 'killRingTo', h.killRingTo * 0.75), ov(h, 'killShake', 0)];
+  const relic = GUN_RELIC_CONFIG;
+  const rope = GRAPPLE_ROPE_CONFIG;
+  return [
+    ov(GUN_FX_CONFIG, 'casings', 0),
+    ov(relic, 'idleSpin', relic.idleSpin * 0.2),
+    ov(relic, 'shotSpin', 0),
+    ov(relic, 'scatter', relic.scatter * 0.3),
+    ov(relic, 'flow', relic.flow * 0.3),
+    ov(rope, 'waveAmplitude', rope.waveAmplitude * 0.2),
+    ov(rope, 'jitterAmplitude', 0),
+    ov(rope, 'retractAmplitude', rope.retractAmplitude * 0.2),
+    ov(ENEMY_VISUAL_STYLE, 'deathForce', ENEMY_VISUAL_STYLE.deathForce * 0.35), ov(h, 'killRingFrom', h.killRingTo * 0.75), ov(h, 'killRingTo', h.killRingTo * 0.75), ov(h, 'killShake', 0),
+  ];
 }
 
 export function colorOverrides(mode: Settings['colorBlindMode']): Override[] {

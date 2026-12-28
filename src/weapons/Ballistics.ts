@@ -234,6 +234,7 @@ export class Ballistics {
       normal: { x: 0, y: 1, z: 0 },
       hitWorld: false,
       surface: null,
+      material: null,
       targets: 0,
     };
     this.evProjectile = { phase: 'spawn', id: 0, shotId: 0, weaponId: '', position: v3(), velocity: v3() };
@@ -259,6 +260,7 @@ export class Ballistics {
     copy(res.dir, dir);
     res.hitWorld = false;
     res.surface = null;
+    this.evHitscan.material = null;
     res.targetCount = 0;
     res.normal.x = 0;
     res.normal.y = 1;
@@ -282,6 +284,7 @@ export class Ballistics {
         res.hitWorld = true;
         copy(res.normal, h.normal);
         res.surface = h.surface?.surface ?? 'metal';
+        this.evHitscan.material = h.surface?.material ?? null;
         res.distance = h.distance;
         stopped = true;
         break;

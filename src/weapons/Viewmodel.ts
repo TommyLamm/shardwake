@@ -1,4 +1,4 @@
-// Viewmodel（M1-11）：第一人稱槍模的場景、相機、動畫與槍口閃光。
+// Viewmodel（M1-11）：第一人稱槍模的場景、相機與動畫；槍口的火焰、煙與拋殼在 GunFx.ts（M7-18）。
 //
 // 渲染：獨立的 viewmodel 場景（scene）與相機（camera，固定 FOV），由 PostFX.addViewmodelPass() 在世界之後、
 // 清除深度再畫一次，所以槍不會穿牆、改世界 FOV（含開鏡縮放）不影響槍模大小，而且仍然經過 Bloom／色調映射／SMAA。
@@ -19,7 +19,10 @@ import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { DEG2RAD, RAD2DEG, SpringScalar, SpringVec3, angleDelta, clamp01, damp, lerp } from '@/core/math';
 import { Rng } from '@/core/Rng';
 import { fxStyleFor, type WeaponFxStyle } from '@/fx/FxConfig';
-import { getFlashTexture } from '@/fx/fxTextures';
+import type { FxLightPool } from '@/fx/FxLightPool';
+import { GunFx, type GunFrame, type GunShot } from '@/weapons/GunFx';
+import { GunRelic, type RelicFrame } from '@/weapons/GunRelic';
+import type { DamageInfo } from '@/combat/Damage';
 import type { Vec3Like } from '@/physics/Physics';
 import { VIEWMODEL_CONFIG, type Vec3Tuple, type ViewmodelConfig } from '@/weapons/ViewmodelConfig';
 import {
@@ -81,6 +84,12 @@ export interface ViewmodelOptions {
   envSource?: THREE.Scene | null;
   config?: ViewmodelConfig;
   factory?: WeaponModelFactory;
+  /** 目前畫質（低畫質的槍口煙減量）。 */
+  getQuality?: () => string;
+  /** 世界的特效光源：最近兩個的近似顏色加到槍模的半球光（M7-18；不新增光源）。 */
+  fxLights?: Pick<FxLightPool, 'nearby'> | null;
+  /** 傳說武器的晶紋全滿後那一次擊殺。 */
+  onRelicBurst?: (d: Readonly<DamageInfo>) => void;
   /** 每種武器原型的特效風格（槍口閃光的顏色、大小、時間）。 */
   getFxStyle?: (archetype: string) => WeaponFxStyle;
   rng?: Rng;
@@ -134,6 +143,7 @@ interface CachedModel {
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _c = new THREE.Color();
 const _ads = { x: 0, y: 0, z: 0 };
 
 export class Viewmodel implements GameSystem {
@@ -149,7 +159,13 @@ export class Viewmodel implements GameSystem {
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
   /** 槍口的固定點光源（只調亮度）。 */
   readonly flashLight = new THREE.PointLight(0xffb070, 0, 1.5, 2);
-  readonly flash: THREE.Sprite;
+  /** 槍口的火焰、煙與拋殼。 */
+  readonly gunFx = new GunFx();
+  /** 傳說晶紋、原型碎晶、手套晶紋（M7-18）。 */
+  readonly relic: GunRelic;
+  private readonly relicFrame: RelicFrame = { dt: 0, time: 0, rarity: undefined, weaponId: '', layout: null, reload: 0, charge: -1, visible: false };
+  private readonly fxTint = new THREE.Color();
+  private readonly fxDir = new THREE.Vector3();
   readonly state: ViewmodelState = {
     visible: false,
     weaponId: '',
@@ -220,9 +236,10 @@ export class Viewmodel implements GameSystem {
   private readonly warmupModels: WeaponModel[] = [];
   /** 旋轉槍管目前的角度（弧度）。 */
   private spinAngle = 0;
+  private readonly shot: GunShot = { time: 0, style: fxStyleFor(undefined), element: null, maker: undefined, size: 0, angle: 0, power: 1, ejectDelay: 0 };
+  private readonly gunFrame: GunFrame = { time: 0, dt: 0, ads: 0, gun: this.gun, layout: null, visible: false, yaw: 0, pitch: 0, worldFov: 70, aspect: 1, light: new THREE.Color(), low: false };
   private flashStart = Number.NEGATIVE_INFINITY;
   private flashTime = 0.05;
-  private flashSize = 0.16;
   /** 排程中的後座衝量（開火的模擬時間戳；固定容量）。 */
   private readonly kicks: KickEvent[] = Array.from({ length: 16 }, () => ({
     time: 0,
@@ -232,7 +249,6 @@ export class Viewmodel implements GameSystem {
     rot: new THREE.Vector3(),
   }));
   private kickCount = 0;
-  private flashBase = new THREE.Color();
   private hasPrevView = false;
   private prevYaw = 0;
   private prevPitch = 0;
@@ -254,21 +270,9 @@ export class Viewmodel implements GameSystem {
     this.sun.name = 'vm:sun';
     this.flashLight.name = 'vm:flashLight';
     this.gun.add(this.flashLight);
-    const flashMat = new THREE.SpriteMaterial({
-      map: getFlashTexture(),
-      color: 0xffffff,
-      // 正常混合（M2-00）：加亮混合在亮背景上看不出來；HDR 顏色 × 貼圖 alpha 蓋在背景上，仍然會泛光。
-      blending: THREE.NormalBlending,
-      transparent: true,
-      depthWrite: false,
-    });
-    flashMat.name = 'vm:flash';
-    this.flash = new THREE.Sprite(flashMat);
-    this.flash.name = 'vm:flash';
-    this.flash.visible = false;
-    this.flash.frustumCulled = false;
-    this.flash.renderOrder = 10;
-    this.gun.add(this.flash);
+    this.scene.add(this.gunFx.mesh);
+    this.relic = new GunRelic({ bus: options.bus, rarityOf: (id) => options.weapons.slots.find((w) => w?.id === id)?.def.model.rarity, ...(options.onRelicBurst ? { onBurst: options.onRelicBurst } : {}) });
+    this.gun.add(this.relic.root);
 
     this.swayYaw = new SpringScalar({ frequency: cfg.swayFrequency, dampingRatio: cfg.swayDamping });
     this.swayPitch = new SpringScalar({ frequency: cfg.swayFrequency, dampingRatio: cfg.swayDamping });
@@ -374,10 +378,19 @@ export class Viewmodel implements GameSystem {
     const style = this.fxStyle(def);
     this.flashStart = time;
     this.flashTime = style.flashTime;
-    this.flashBase.set(style.flashColor);
-    this.flash.material.rotation = this.rng.range(0, Math.PI * 2);
-    const s = style.flashSize * this.rng.range(0.8, 1.2);
-    this.flashSize = s;
+    // 亂數的順序與之前相同（後座的左右也用這個序列）。
+    const angle = this.rng.range(0, Math.PI * 2);
+    const size = style.flashSize * this.rng.range(0.8, 1.2) * lerp(1, cfg.adsFlashScale, adsEase(ads, cfg.adsEase));
+    const shot = this.shot;
+    shot.time = time;
+    shot.style = style;
+    shot.element = def.element?.type ?? null;
+    shot.maker = def.model.manufacturer;
+    shot.size = size;
+    shot.angle = angle;
+    shot.power = def.fire.spinUp ? w.spinAt(time) : 1;
+    shot.ejectDelay = def.fire.mode === 'pump' ? shotInterval(def) * 0.45 : 0;
+    this.gunFx.fire(shot);
     this.flashLight.color.set(style.flashColor);
   }
 
@@ -503,6 +516,7 @@ export class Viewmodel implements GameSystem {
     const cur = this.current;
     if (!cur || !w || !player || !this.enabled) {
       this.gun.visible = false;
+      this.gunFx.mesh.visible = false;
       st.visible = false;
       this.hasPrevView = false;
       return;
@@ -672,7 +686,11 @@ export class Viewmodel implements GameSystem {
       pose.pz += pump * 0.012;
       pose.rx -= pump * 1.5;
     }
-    model.setGlowLevel(glowAfterShot(sinceShot, Math.min(interval, 0.6), cfg.glowFireDip));
+    // 軌道狙擊不整條變暗：由 uRelic.w 逐格點亮。
+    const rail = def.archetype === 'railSniper';
+    model.setGlowLevel(rail ? 1 : glowAfterShot(sinceShot, Math.min(interval, 0.6), cfg.glowFireDip));
+    const rf = this.relicFrame;
+    rf.charge = rail ? clamp01(sinceShot / Math.max(0.05, interval)) : -1;
 
     // 散熱鰭片（熱量發光）與旋轉槍管（M2-01）。
     if (model.heatMaterial) {
@@ -729,20 +747,40 @@ export class Viewmodel implements GameSystem {
     const flashAge = t - this.flashStart;
     const fl = flashAge >= 0 && flashAge < this.flashTime ? 1 - flashAge / this.flashTime : 0;
     st.flash = fl;
-    this.flash.visible = fl > 0;
-    if (fl > 0) {
-      const style = this.fxStyle(def);
-      // 開鏡時縮小槍口閃光，不蓋住瞄具（M6-02）。
-      this.flash.scale.setScalar(this.flashSize * lerp(1, cfg.adsFlashScale, ads));
-      this.flash.material.color.copy(this.flashBase).multiplyScalar(style.flashIntensity * fl);
-      this.flash.position.copy(model.muzzle).z -= style.flashSize * 0.3;
-    }
     this.flashLight.position.copy(model.muzzle);
     this.flashLight.intensity = cfg.flashLightIntensity * fl;
     this.flashLight.distance = cfg.flashLightDistance;
 
     this.syncLights();
+    rf.dt = dt;
+    rf.time = t;
+    rf.rarity = def.model.rarity;
+    rf.weaponId = def.id;
+    rf.layout = model.layout;
+    rf.reload = st.reload;
+    rf.visible = g.visible;
+    this.relic.update(rf);
     g.updateMatrixWorld(true);
+    this.updateGunFx(t, dt, ads, model);
+  }
+
+  private updateGunFx(t: number, dt: number, ads: number, model: Readonly<WeaponModel>): void {
+    const f = this.gunFrame;
+    const view = this.options.view;
+    f.time = t;
+    f.dt = dt;
+    f.ads = ads;
+    f.layout = model.layout;
+    f.visible = this.gun.visible;
+    f.yaw = view.yaw;
+    f.pitch = view.pitch;
+    f.worldFov = this.options.worldCamera.fov;
+    f.aspect = this.camera.aspect;
+    f.low = this.options.getQuality?.() === 'low';
+    // 煙與殼受的光：半球光的平均加上一部分日光（除以 π：漫反射）。
+    f.light.copy(this.hemi.color).add(_c.copy(this.hemi.groundColor)).multiplyScalar(0.5 * this.hemi.intensity);
+    f.light.add(_c.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.45)).multiplyScalar(1 / Math.PI);
+    this.gunFx.update(f);
   }
 
   /** viewmodel 燈光跟著世界燈光：顏色與強度相同（乘倍率），方向換到相機空間。 */
@@ -760,6 +798,17 @@ export class Viewmodel implements GameSystem {
     this.hemi.groundColor.copy(src.hemi.groundColor);
     this.hemi.intensity = src.hemi.intensity * cfg.hemiScale;
     this.hemi.position.set(0, 1, 0).applyQuaternion(camQ);
+    // 最近兩個特效光源：從上面來的加到天光、從下面來的加到地光。
+    const fx = this.options.fxLights;
+    if (fx && this.hemi.intensity > 1e-3) {
+      const total = fx.nearby(this.options.worldCamera.position, this.fxTint, this.fxDir);
+      if (total > 0.01) {
+        const k = (cfg.fxLightScale * Math.min(1, cfg.fxLightMax / total)) / this.hemi.intensity;
+        const up = clamp01(0.5 + (0.5 * this.fxDir.y) / total);
+        this.hemi.color.add(_c.copy(this.fxTint).multiplyScalar(k * (0.35 + 0.65 * up)));
+        this.hemi.groundColor.add(_c.copy(this.fxTint).multiplyScalar(k * (1 - 0.65 * up)));
+      }
+    }
     this.sun.color.copy(src.sun.color);
     this.sun.intensity = src.sun.intensity * cfg.sunScale;
     _v.copy(src.sun.position).sub(src.sun.target.position).normalize().applyQuaternion(camQ);
@@ -810,6 +859,7 @@ export class Viewmodel implements GameSystem {
     for (const c of this.models.values()) c.model.dispose();
     this.models.clear();
     this.factory.dispose();
-    this.flash.material.dispose();
+    this.gunFx.dispose();
+    this.relic.dispose();
   }
 }

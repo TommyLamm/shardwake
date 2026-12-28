@@ -156,6 +156,8 @@ export interface GameEvents {
     normal: { x: number; y: number; z: number };
     hitWorld: boolean;
     surface: string | null;
+    /** 命中的關卡材質 ID（只給命中外觀用；沒有時為 null 或省略）。 */
+    material?: string | null;
     targets: number;
   };
   /** 沒打到任何東西的子彈打在牆外的背景上（M7-15：Boss 的神軀；只有外觀，不造成傷害）。 */

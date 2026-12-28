@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { partGeometry, triangleCount, type ModelMaterialKey, type ModelPartGroup } from '@/weapons/modelParts';
 import { modelStyle, type ModelStyle } from '@/weapons/modelStyles';
-import { applyOverclockGlow, createEngraving } from '@/weapons/overclockGlow';
+import { applyOverclockGlow, createEngraving, createGloveGlyphs } from '@/weapons/overclockGlow';
 import { createReticleMaterial } from '@/weapons/reticleMaterial';
 import type { WeaponModelDef } from '@/weapons/WeaponDef';
 import { buildWeaponLayout, type ModelLayout } from '@/weapons/weaponLayout';
@@ -191,7 +191,7 @@ export class WeaponModelFactory {
   }
 
   /** 取得共用材質（同參數同物件）。 */
-  sharedMaterial(key: ModelMaterialKey, color: string, style: Readonly<ModelStyle>): THREE.Material {
+  sharedMaterial(key: ModelMaterialKey, color: string, style: Readonly<ModelStyle>, tag = ''): THREE.Material {
     const s = SURFACES[key];
     const roughness = key === 'body' ? style.bodyRoughness : key === 'accent' ? style.accentRoughness : (s?.roughness ?? 0.7);
     const metalness = key === 'body' ? style.bodyMetalness : key === 'accent' ? style.accentMetalness : (s?.metalness ?? 0);
@@ -199,7 +199,7 @@ export class WeaponModelFactory {
     const worn = key === 'body' || key === 'accent' || key === 'metal';
     const wear = s ? s.wear * (worn ? style.paintWear : 1) : 0;
     const scratches = s ? s.scratches * (worn ? style.scratches : 1) : 0;
-    const id = `${key}:${color}:${roughness}/${metalness}/${wear.toFixed(3)}/${scratches.toFixed(3)}`;
+    const id = `${key}:${color}:${roughness}/${metalness}/${wear.toFixed(3)}/${scratches.toFixed(3)}${tag && `:${tag}`}`;
     let mat = this.materials.get(id);
     if (mat) return mat;
     mat =
@@ -207,6 +207,7 @@ export class WeaponModelFactory {
         ? new THREE.MeshStandardMaterial({ color, roughness: 0.05, metalness: 1, emissive: new THREE.Color(color), emissiveIntensity: 0.35 })
         : new THREE.MeshStandardMaterial({ color, roughness, metalness });
     mat.name = `vm:${id}`;
+    if (tag) mat.userData.vmPart = tag;
     this.materials.set(id, mat);
     // M4-01：拉絲、刮痕、刻字與塗裝磨損；握把 = 滾花。
     if (s?.finish) this.registerFinish(mat as THREE.MeshStandardMaterial, s.finish, { wear, scratches });
@@ -304,12 +305,19 @@ export class WeaponModelFactory {
       receiver.union(g.boundingBox!);
     }
     const strips = buckets.get('static|glow');
-    if (style.arms && !receiver.isEmpty() && strips) {
-      const g = createEngraving(receiver);
+    const addGlow = (list: THREE.BufferGeometry[], g: THREE.BufferGeometry): void => {
       // 合併時屬性要一致：磨損用的屬性發光條用不到，補 0。
       const n = g.getAttribute('position').count;
-      for (const [name, a] of Object.entries(strips[0]!.attributes)) if (!g.hasAttribute(name)) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * a.itemSize), a.itemSize));
-      strips.push(g);
+      for (const [name, a] of Object.entries(list[0]!.attributes)) if (!g.hasAttribute(name)) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * a.itemSize), a.itemSize));
+      list.push(g);
+    };
+    if (style.arms && !receiver.isEmpty() && strips) addGlow(strips, createEngraving(receiver));
+    // 手套前臂的四色晶紋（M7-18）：左手可能跟著泵動護木，所以依部件的群組放。
+    if (style.arms) {
+      for (const p of layout.parts) {
+        const list = (p.name === 'armL' || p.name === 'armR') ? buckets.get(`${p.group}|glow`) : undefined;
+        if (list) addGlow(list, createGloveGlyphs(p));
+      }
     }
     for (const [k, list] of buckets) {
       const [group, mat] = k.split('|') as [ModelPartGroup, ModelMaterialKey];
@@ -318,7 +326,8 @@ export class WeaponModelFactory {
       if (!merged) continue;
       geometries.push(merged);
       triangles += triangleCount(merged);
-      const mesh = new THREE.Mesh(merged, materialOf(mat));
+      // 機槍的旋轉槍管：自己一份材質，才能隨熱量轉紅（M7-18）。
+      const mesh = new THREE.Mesh(merged, group === 'spin' && mat === 'metal' ? this.sharedMaterial(mat, this.colorOf(mat, def, style, glowHex), style, 'barrel') : materialOf(mat));
       mesh.name = `vm:${group}:${mat}`;
       mesh.frustumCulled = false;
       if (mat === 'reticle') mesh.renderOrder = 5;

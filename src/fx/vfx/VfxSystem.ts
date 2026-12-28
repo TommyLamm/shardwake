@@ -52,6 +52,8 @@ export interface VfxPlayOptions {
   seed?: number;
   /** ribbon 的 path: 'link' 要連到的點（世界座標，最多 8 個）。 */
   links?: readonly Readonly<Vec3Like>[];
+  /** 整個特效的不透明度 0–1（預設 1）：跑牆的晶紋隨剩餘時間變暗（M7-18）。 */
+  gain?: number;
 }
 
 const MAX_LINKS = 8;
@@ -396,7 +398,7 @@ export class VfxSystem implements GameSystem {
     h.radius = radius;
     h.progress = 0;
     h.drag.set(0, 0, 0);
-    h.fade = 1;
+    h.fade = o.gain ?? 1;
     h.target = o.target ?? null;
     h.offset.set(o.offset?.x ?? 0, o.offset?.y ?? 0, o.offset?.z ?? 0);
     h.pos.set(pos.x, pos.y, pos.z);

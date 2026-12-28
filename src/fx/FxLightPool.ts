@@ -127,6 +127,50 @@ export class FxLightPool {
     return s.light;
   }
 
+  /**
+   * 某個位置受到最近兩個特效光源的近似照度（線性色，寫進 out）與它們平均的方向（寫進 dir；沒有光時為 0）。
+   * 槍模在自己的場景，不會被這些光照到，用這個補（M7-18）。自己的槍口光除外（槍模已有槍口的點光源）。
+   */
+  nearby(at: Readonly<Vec3Like>, out: THREE.Color, dir: THREE.Vector3): number {
+    let a: THREE.PointLight | null = null;
+    let b: THREE.PointLight | null = null;
+    let ka = 0;
+    let kb = 0;
+    for (const s of this.slots) {
+      const l = s.light;
+      if (!(l.intensity > 0) || s.key === 'muzzle') continue;
+      const p = l.position;
+      const d = Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
+      const edge = Math.max(0, 1 - Math.pow(d / Math.max(0.1, l.distance), 4));
+      const k = (l.intensity * edge * edge) / Math.max(1, d * d);
+      if (k > ka) {
+        b = a;
+        kb = ka;
+        a = l;
+        ka = k;
+      } else if (k > kb) {
+        b = l;
+        kb = k;
+      }
+    }
+    out.setRGB(0, 0, 0);
+    dir.set(0, 0, 0);
+    if (a) this.add(a, ka, at, out, dir);
+    if (b) this.add(b, kb, at, out, dir);
+    return ka + kb;
+  }
+
+  private add(l: THREE.PointLight, k: number, at: Readonly<Vec3Like>, out: THREE.Color, dir: THREE.Vector3): void {
+    out.r += l.color.r * k;
+    out.g += l.color.g * k;
+    out.b += l.color.b * k;
+    const p = l.position;
+    const d = Math.max(0.1, Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z));
+    dir.x += ((p.x - at.x) / d) * k;
+    dir.y += ((p.y - at.y) / d) * k;
+    dir.z += ((p.z - at.z) / d) * k;
+  }
+
   /** 推進時間並寫入亮度。 */
   update(dt: number): void {
     for (const s of this.slots) {

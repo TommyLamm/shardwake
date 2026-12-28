@@ -73,6 +73,19 @@ export const COMBAT_FX_CONFIG: CombatFxConfig = {
   flashGap: 0.4,
 };
 
+/** 每種武器打在敵人身上的大小倍率與最短間隔（s；省略 = config.hitInterval）。特效本身由防禦層與元素決定（M7-17），武器只決定大小與節奏。 */
+export const WEAPON_HIT_LOOK: Readonly<Record<string, { scale: number; interval?: number }>> = {
+  assaultRifle: { scale: 1 },
+  smg: { scale: 0.75 },
+  burstRifle: { scale: 0.95 },
+  machineGun: { scale: 1.15 },
+  shotgun: { scale: 0.7, interval: 0.02 },
+  handCannon: { scale: 1.5 },
+  railSniper: { scale: 1.6 },
+  plasmaLauncher: { scale: 1 },
+  beamGun: { scale: 0.8, interval: 0.12 },
+};
+
 export const COMBAT_FX_PANEL: ConfigSchema<CombatFxConfig> = {
   hitScale: { label: '命中大小 m', min: 0.1, max: 1.5, step: 0.01 },
   effectiveScale: { label: '相剋有效 ×', min: 1, max: 2, step: 0.05 },
@@ -103,6 +116,8 @@ export interface CombatFxOptions {
   getCamera: () => Readonly<Vec3Like>;
   /** 玩家自己（自傷不算命中）。 */
   getSelf?: () => Damageable | null;
+  /** 武器 id → 原型（決定命中特效的大小）。 */
+  getArchetype?: (weaponId: string) => string | undefined;
   config?: CombatFxConfig;
 }
 
@@ -211,11 +226,11 @@ export class CombatFx implements GameSystem {
     return c.hitScale * Math.min(c.hitGrowMax, 1 + d * c.hitGrow);
   }
 
-  private hit(target: object, kind: HitKind, p: Readonly<Vec3Like>, n: Readonly<Vec3Like>, scale: number): void {
+  private hit(target: object, kind: HitKind, p: Readonly<Vec3Like>, n: Readonly<Vec3Like>, scale: number, interval = this.config.hitInterval): void {
     let t = this.hitTimes.get(target);
     if (!t) this.hitTimes.set(target, (t = new Float64Array(HIT_KINDS.length).fill(-1)));
     const k = HIT_KINDS.indexOf(kind);
-    if (this.time - t[k]! < this.config.hitInterval) return;
+    if (this.time - t[k]! < interval) return;
     t[k] = this.time;
     const q = this.play;
     set(q.pos, p.x, p.y, p.z);
@@ -248,11 +263,13 @@ export class CombatFx implements GameSystem {
     const layer: DefenseLayer = d.layer ?? 'hull';
     // 相剋只對元素子彈標示：沒有元素的子彈沒有得選，打裝甲不需要一直提醒。
     const mult = d.element ? layerMultiplier(d.element, layer) : 1;
-    const size = this.hitSize(d.point) * (mult > 1 ? c.effectiveScale : mult < 1 ? c.resistScale : 1);
-    this.hit(target, layer, d.point, d.normal, size);
-    if (mult < 1) this.hit(target, 'resist', d.point, d.normal, size * 1.2);
-    else if (d.element) this.hit(target, d.element, d.point, d.normal, size);
-    if (d.isCrit) this.hit(target, 'weak', d.point, d.normal, size);
+    const look = WEAPON_HIT_LOOK[this.o.getArchetype?.(d.weaponId) ?? ''];
+    const gap = look?.interval ?? c.hitInterval;
+    const size = this.hitSize(d.point) * (look?.scale ?? 1) * (mult > 1 ? c.effectiveScale : mult < 1 ? c.resistScale : 1);
+    this.hit(target, layer, d.point, d.normal, size, gap);
+    if (mult < 1) this.hit(target, 'resist', d.point, d.normal, size * 1.2, gap);
+    else if (d.element) this.hit(target, d.element, d.point, d.normal, size, gap);
+    if (d.isCrit) this.hit(target, 'weak', d.point, d.normal, size, gap);
     // 槍械原本的命中火花換成同一個顏色（Boss 由 main 決定）。
     if (enemy && d.kind === 'hitscan') {
       this.o.weaponFx.tintNextHit(roleHex(d.isCrit ? 'weak' : mult < 1 ? 'kinetic' : (d.element ?? LAYER_ROLES[layer])), mult > 1 ? 0.6 : 0.4);

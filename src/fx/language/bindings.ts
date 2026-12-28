@@ -21,6 +21,8 @@ import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
+import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
 import { LAYER_RECIPES } from '@/fx/recipes/layers';
 import { LESSON_RECIPES } from '@/fx/recipes/lessons';
@@ -222,10 +224,10 @@ export function fxBindings(): FxBinding[] {
     { id: 'encounter.pod', group: 'encounter', name: '空投生成', current: SPAWN_RULES.podColor, owner: 'enemy', role: 'kinetic', priority: 'P0', response: 'focus', plan: 'M7-19' },
   );
 
-  // 己方武器：沒有元素的開火是動能；電漿與爆炸目前是紫色，和敵方彈體、電弧相近。
+  // 己方武器（M7-18）：彈道的芯是動能的象牙白，外緣淡金或元素色；電漿彈與它的爆炸是己方能量。
   for (const [id, s] of Object.entries(WEAPON_FX_STYLES)) if (id !== 'default') out.push({ id: `weapon.${id}`, group: 'weapon', name: `開火・${id}`, current: hex(s.tracerColor), owner: 'player', role: 'kinetic', priority: 'P2', response: null, plan: 'M7-18' });
   out.push(
-    { id: 'weapon.explosion', group: 'weapon', name: '爆炸', current: hex(FX_CONFIG.explosionColor), owner: 'player', role: 'thermal', priority: 'P2', response: null, plan: 'M7-18' },
+    { id: 'weapon.explosion', group: 'weapon', name: '爆炸', current: hex(FX_CONFIG.explosionColor), owner: 'player', role: 'aegis', priority: 'P2', response: null, plan: 'M7-18' },
     { id: 'weapon.plasmaBolt', group: 'weapon', name: '電漿彈', current: hex(FX_CONFIG.boltColor), owner: 'player', role: 'aegis', priority: 'P2', response: null, plan: 'M7-18' },
   );
 
@@ -257,6 +259,10 @@ export function fxBindings(): FxBinding[] {
   for (const r of BOSS_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: r.id.startsWith('boss.gate.') ? 'M7-15' : 'M7-16' });
   // 防禦層、元素與擊殺（M7-17）：主項目 layer.*、element.* 在上面，其餘是同一套的命中、觸發、殘留與八種擊殺。
   for (const r of [...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES]) if (!main.has(r.id)) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-17' });
+  // 移動技（M7-18）：己方能量；可抓鉤的提示用互動色。
+  for (const r of MOVEMENT_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-18' });
+  // 子彈打在八種表面上（M7-18）：物質的顏色為主，外觀由 fx/impactLooks.ts 的對照表選。
+  for (const r of IMPACT_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-18' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

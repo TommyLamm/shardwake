@@ -1,4 +1,5 @@
 // 速度線（M1-08）：水平速度超過 minSpeed 時淡入的螢幕空間放射狀線條。
+// M7-18 起不再是純白直線：每一條是一粒被速度拉長的塵埃或碎晶（頭部寬、尾巴收細），長短與深淺各不相同；減少動態時由 main 關閉。
 // 以全螢幕四邊形實作（頂點著色器直接輸出裁切座標，不受相機影響；不需後處理管線），
 // 不做深度測試、最後繪製；強度為 0 時隱藏（不多一個 draw call）。
 // M1-09 起畫進後處理的 HDR buffer（之後經色調映射；不透明度低於 Bloom 閾值，不會泛光）。
@@ -113,17 +114,22 @@ void main() {
   float h2 = hash(id + 31.7);
   float h3 = hash(id + 77.3);
   float on = step(1.0 - uFill, h1);
-  float w = uWidth * (0.5 + h2);
-  float across = 1.0 - smoothstep(0.0, w, abs(f - 0.5));
-  float rim = 1.0 - smoothstep(0.0, w * uEdgeWidth, abs(f - 0.5));
-  float s = fract(r / max(uLength, 1e-3) * 0.5 - uTime * uFlow * (0.6 + 0.8 * h3) + h2 * 7.0);
-  float along = smoothstep(0.0, 0.25, s) * (1.0 - smoothstep(0.55, 1.0, s));
+  // 三分之一是碎晶（窄而亮、兩頭尖），其餘是塵埃（寬而淡、尾巴長）。
+  float shard = step(0.66, h2);
+  float s = fract(r / max(uLength * mix(1.25, 0.6, shard), 1e-3) * 0.5 - uTime * uFlow * (0.6 + 0.8 * h3) + h2 * 7.0);
+  float body = smoothstep(0.0, 0.62, s) * (1.0 - smoothstep(0.7, 0.82, s));
+  float w = uWidth * mix(1.15, 0.8, shard) * (0.35 + 0.8 * h3) * max(body, 1e-3);
+  // 塵埃的邊緣不整齊。
+  float d = abs(f - 0.5 + (1.0 - shard) * 0.05 * sin(s * 23.0 + h1 * 40.0));
+  float across = 1.0 - smoothstep(w * 0.35, w, d);
+  float rim = 1.0 - smoothstep(0.0, w * uEdgeWidth, d);
+  float along = smoothstep(0.0, 0.5, s) * (1.0 - smoothstep(0.72, 0.84, s)) * mix(0.62, 1.0, shard);
   float mask = smoothstep(uInner, uInner + uFeather, r);
   float k = on * along * mask * uIntensity;
   float core = across * k;
   float alpha = max(core, rim * k * uEdge);
   float t = alpha > 1e-4 ? clamp(core / alpha, 0.0, 1.0) : 0.0;
-  gl_FragColor = vec4(mix(uEdgeColor, uColor, t), alpha);
+  gl_FragColor = vec4(mix(uEdgeColor, uColor * mix(vec3(0.93, 0.87, 0.76), vec3(1.0), shard), t), alpha);
   #include <colorspace_fragment>
 }
 `;

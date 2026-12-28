@@ -232,6 +232,38 @@ export async function runWarmup(options: WarmupOptions): Promise<WarmupReport> {
   };
 }
 
+/**
+ * 預熱用（M7-18）：把還沒出現過的特效網格顯示出來畫一次（實例資料全為 0，畫面上看不到），
+ * 頂點緩衝在這時上傳、驅動程式在這時建立繪製狀態，第一次開火就不會卡。回傳還原函式。
+ */
+export function revealForWarmup(meshes: Iterable<THREE.Object3D>): () => void {
+  const undo: (() => void)[] = [];
+  for (const m of meshes) {
+    for (let o: THREE.Object3D | null = m; o; o = o.parent) {
+      if (o.visible) continue;
+      const hidden = o;
+      hidden.visible = true;
+      undo.push(() => void (hidden.visible = false));
+    }
+    const g = (m as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined;
+    if (!g?.isInstancedBufferGeometry || g.instanceCount > 0) continue;
+    g.instanceCount = 1;
+    undo.push(() => void (g.instanceCount = 0));
+  }
+  return () => {
+    for (const f of undo) f();
+  };
+}
+
+/** 物件樹裡的實例化特效網格。 */
+export function instancedMeshes(root: THREE.Object3D): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined)?.isInstancedBufferGeometry) out.push(o);
+  });
+  return out;
+}
+
 /** 全域預熱清單（M1-11 的 viewmodel 與特效材質用 registerWarmup 加入）。 */
 export const shaderWarmup = new WarmupRegistry();
 

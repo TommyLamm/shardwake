@@ -14,6 +14,8 @@ export interface SurfaceInfo {
   surface: SurfaceType;
   /** 擁有者：關卡基本體的 id、敵人物件等；命中判定用。 */
   owner: unknown;
+  /** 關卡材質的 ID（M7-18：只給命中與移動特效選外觀，不影響任何判定）；移動平台等沒有。 */
+  material?: string | undefined;
 }
 
 export const DEFAULT_SURFACE: Readonly<SurfaceInfo> = Object.freeze({
@@ -42,6 +44,7 @@ export class SurfaceRegistry {
       surface: info.surface ?? DEFAULT_SURFACE.surface,
       owner: info.owner ?? DEFAULT_SURFACE.owner,
     };
+    if (info.material !== undefined) full.material = info.material;
     this.map.set(handle, full);
     return full;
   }

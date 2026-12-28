@@ -377,6 +377,7 @@ export function resolveSurface(p: LevelPrimitive, id: string, materials: Materia
     grappleable: f.grappleable ?? def?.grappleable ?? DEFAULT_SURFACE.grappleable,
     surface: f.surface ?? def?.surface ?? DEFAULT_SURFACE.surface,
     owner: id,
+    material: p.material,
   };
 }
 
