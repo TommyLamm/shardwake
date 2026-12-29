@@ -300,17 +300,10 @@
   color: var(--inv-good);
 }
 
-.sw-skills-d-req .is-met::before {
-  content: '✓ ';
-}
-
 .sw-skills-d-req .is-unmet {
   color: var(--inv-bad);
 }
 
-.sw-skills-d-req .is-unmet::before {
-  content: '✕ ';
-}
 
 
 .sw-skills .sw-btn:disabled {

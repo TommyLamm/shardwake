@@ -70,6 +70,10 @@ export interface Settings extends AccessibilitySettings {
   hitMarkers: boolean;
   /** 畫面外預警：看不到的攻擊快打到自己時，畫面邊緣的紅色三角（M7-19）。 */
   threatIndicators: boolean;
+  /** 目標導引：一陣子沒往目標走、附近沒有敵人時，在地上畫一條往目標的淡線（M7-20）。 */
+  objectiveGuide: boolean;
+  /** 新手提示：第一次遇到一種預警形狀時，畫面下方提示怎麼應對（M7-20）。 */
+  combatTips: boolean;
   /** 浮動傷害數字（M1-12）。 */
   damageNumbers: boolean;
   /** 合併傷害數字：同一目標短時間內的傷害累加成一個數字（M1-12）。 */
@@ -133,6 +137,8 @@ export const SETTINGS_SCHEMA = {
   chromaticAberration: { type: 'boolean', default: true, label: '畫面色差' },
   hitMarkers: { type: 'boolean', default: true, label: '命中標記' },
   threatIndicators: { type: 'boolean', default: true, label: '畫面外預警' },
+  objectiveGuide: { type: 'boolean', default: true, label: '目標導引' },
+  combatTips: { type: 'boolean', default: true, label: '新手提示' },
   damageNumbers: { type: 'boolean', default: true, label: '傷害數字' },
   damageNumberMerge: { type: 'boolean', default: true, label: '合併傷害數字' },
   trainingDrones: { type: 'boolean', default: true, label: '訓練無人機' },

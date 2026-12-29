@@ -8,7 +8,7 @@ import { MODULE_TYPES, type ModuleSlotId } from '@/gear/ModuleTables';
 import { t } from '@/i18n';
 import { RARITIES } from '@/loot/tables/rarity';
 import { StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
-import { CompareTable, rarityMark } from '@/ui/inventory/itemView';
+import { CompareTable, rarityMark, setRarityMark } from '@/ui/inventory/itemView';
 import { effectItems, moduleStatCells, previewCells } from '@/ui/inventory/moduleView';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { readableTint } from '@/ui/readability';
@@ -107,7 +107,7 @@ export class ModuleCard implements HudWidget {
     this.root.style.setProperty('--sw-card-rarity', r.color);
     this.nameEl.style.color = tint;
     this.rarityEl.style.color = tint;
-    this.markEl.dataset.rarity = item.rarity;
+    setRarityMark(this.markEl, item.rarity);
     this.rarity.set(`${r.name} · ${t('loot.card.level', { level: item.itemLevel })}`);
     this.name.set(item.name);
     this.sub.set(`${type.name} · ${type.description}`);

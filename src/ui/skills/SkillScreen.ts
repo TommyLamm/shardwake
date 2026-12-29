@@ -6,6 +6,7 @@
 //   再按技能樹鍵（或背包鍵）關閉並繼續，Esc 回到暫停選單（與背包相同）。
 // - 詳細欄：說明、每個數值的目前與下一級（玩家數值的最終值，含裝備）、事件效果的目前與下一級、前置條件、習得按鈕。
 // - 重置：兩次點擊確認；晶幣不足時說明需要多少、不執行。
+import { icon } from '@/ui/icons';
 import { hasKey, t, tDynamic, type StringKey } from '@/i18n';
 import type { Bindings } from '@/input/Bindings';
 import type { BuyBlock, Progression } from '@/progression/Progression';
@@ -186,6 +187,9 @@ interface LineView {
   to: string;
   on: boolean;
 }
+
+/** 前置條件：打勾或打叉的圖示加文字。 */
+const reqItem = (met: boolean, text: string): HTMLElement => h('li', { class: met ? 'is-met' : 'is-unmet' }, [icon(met ? 'ui.check' : 'ui.cross', met ? '已達成' : '未達成'), ` ${text}`]);
 
 export class SkillScreen implements MenuScreen {
   readonly id = 'skills';
@@ -501,10 +505,10 @@ export class SkillScreen implements MenuScreen {
     const rows = previewSkill(this.o.stats, def, rank);
     if (rows.length > 0) children.push(h('dl', { class: 'sw-skills-d-stats sw-num' }, rows.flatMap((r) => this.statRow(r, rank >= def.maxRank))));
     if (def.requires.length > 0 || def.treePoints !== undefined) {
-      const req: HTMLElement[] = def.requires.map((r) => h('li', { class: p.rankOf(r) > 0 ? 'is-met' : 'is-unmet', text: t('skills.req.node', { name: nodeName(r) }) }));
+      const req: HTMLElement[] = def.requires.map((r) => reqItem(p.rankOf(r) > 0, t('skills.req.node', { name: nodeName(r) })));
       if (def.treePoints !== undefined) {
         const n = spentIn(p.ranks, def.tree, this.nodes) - rank;
-        req.push(h('li', { class: n >= def.treePoints ? 'is-met' : 'is-unmet', text: t('skills.req.treePoints', { tree, n, need: def.treePoints }) }));
+        req.push(reqItem(n >= def.treePoints, t('skills.req.treePoints', { tree, n, need: def.treePoints })));
       }
       children.push(h('p', { class: 'sw-skills-d-label', text: t('skills.requires') }), h('ul', { class: 'sw-skills-d-req' }, req));
     }

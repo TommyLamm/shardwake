@@ -1,6 +1,6 @@
 // M3-03 遭遇戰導演與精英：預算分配（比例、固定成員、精英升級、種子重現）、波次觸發、導演節奏與壓力上限、
 // 安全生成點（視線外、≥ 3 m、可見備案的距離）、精英詞綴（組合合法、排除、數值經 StatAggregator）、行為型詞綴
-// （狂暴、再生、反射護盾、死亡爆炸、分裂、傳送）、掉落加成、電磁脈衝（Dash 停止回充）、色環亮度定標，
+// （狂暴、再生、反射護盾、死亡爆炸、分裂、傳送）、掉落加成、電磁脈衝（Dash 停止回充）、象徵物，
 // 以及 EncounterSystem 在訓練場跑完一整場遭遇戰。後半需要 Rapier、recast 與訓練場幾何。
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +31,7 @@ import { defaultMovementConfig } from '@/player/MovementConfig';
 import { createPlayerStats } from '@/stats/PlayerStats';
 import { LevelManager } from '@/world/Level';
 import { AI_TEST_AREA, ENCOUNTER_TERMINALS, TRAINING_ENCOUNTER_AREA, TrainingGround, createTrainingGroundData } from '@/world/levels/TrainingGround';
-import { DAYLIGHT_LOOK, GLOW_TARGET, NIGHT_LOOK, calibratedGlow, glowLuminance } from '@/world/LookProfile';
+import { GLOW_TARGET, calibratedGlow, glowLuminance } from '@/world/LookProfile';
 import {
   ELITE_AFFIXES,
   ELITE_AFFIX_IDS,
@@ -46,7 +46,10 @@ import {
   type EliteAffixId,
 } from '@/elites/EliteAffixes';
 import { EliteEffects, EMP_SOURCE } from '@/elites/EliteEffects';
-import { ELITE_VISUAL_STYLE } from '@/elites/EliteVisuals';
+import { symbolParts } from '@/elites/eliteShapes';
+import { fallbackSlots } from '@/elites/EliteVisuals';
+import { roleHex } from '@/fx/language/VisualLanguage';
+import { ICONS } from '@/ui/icons';
 import { planEncounter, waveShares } from '@/encounters/budget';
 import { Director, type DirectorHost, type DirectorSpawn } from '@/encounters/Director';
 import { ENEMY_THREAT, enemyThreat, validateEncounter, type EncounterDef } from '@/encounters/EncounterDef';
@@ -411,22 +414,15 @@ describe('精英詞綴', () => {
     expect(sum / 4000).toBeCloseTo(1 + 2 * ELITE_CONFIG.extraRollChancePerAffix, 1);
   });
 
-  it('色環亮度定標（M2-00）：每個詞綴色 ≥ GLOW_TARGET；深色外緣夠暗；顏色彼此分得開（色相差 ≥ 18° 或飽和度差 ≥ 0.3）', () => {
+  it('象徵物（M7-20 取代色環）：發光 ≥ GLOW_TARGET；每個詞綴有自己的圖示與外形，不靠顏色分辨', () => {
     for (const id of ELITE_AFFIX_IDS) {
-      const c = ELITE_AFFIXES[id].color;
-      expect(glowLuminance(c, calibratedGlow(c, ELITE_VISUAL_STYLE.intensity)), id).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
+      const c = roleHex(ELITE_AFFIXES[id].role);
+      expect(glowLuminance(c, calibratedGlow(c, 0, GLOW_TARGET)), id).toBeGreaterThanOrEqual(GLOW_TARGET - 1e-6);
+      expect(ICONS[`affix.${id}`].length, id).toBeGreaterThan(0);
     }
-    for (const profile of [DAYLIGHT_LOOK, NIGHT_LOOK]) expect(glowLuminance(ELITE_VISUAL_STYLE.rimColor, 1)).toBeLessThan(profile.post.bloomThreshold * 0.1);
-    expect(ELITE_VISUAL_STYLE.rimAlpha).toBeGreaterThanOrEqual(0.6);
-    const hsl = ELITE_AFFIX_IDS.map((id) => new THREE.Color(ELITE_AFFIXES[id].color).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace));
-    for (let i = 0; i < hsl.length; i++) {
-      for (let j = i + 1; j < hsl.length; j++) {
-        let dh = Math.abs(hsl[i]!.h - hsl[j]!.h) * 360;
-        dh = Math.min(dh, 360 - dh);
-        const ds = Math.abs(hsl[i]!.s - hsl[j]!.s);
-        expect(dh >= 18 || ds >= 0.3, `${ELITE_AFFIX_IDS[i]} / ${ELITE_AFFIX_IDS[j]}`).toBe(true);
-      }
-    }
+    expect(new Set(ELITE_AFFIX_IDS.map((id) => ICONS[`affix.${id}`].map((p) => p.d).join())).size).toBe(ELITE_AFFIX_IDS.length);
+    const shapes = ELITE_AFFIX_IDS.map((id) => symbolParts(SENTINEL, id, fallbackSlots(SENTINEL)).map((p) => p.shape).join());
+    expect(new Set(shapes).size).toBe(ELITE_AFFIX_IDS.length);
   });
 
   it('難度表：等級加成、精英比例、詞綴數、預算與壓力倍率都隨階級遞增', () => {

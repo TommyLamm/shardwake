@@ -10,10 +10,11 @@ import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
 import { LAYER_RECIPES } from '@/fx/recipes/layers';
+import { LOOT_RECIPES } from '@/fx/recipes/loot';
 import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { WARDEN_RECIPES } from '@/fx/recipes/wardens';
 import type { VfxRecipe } from '@/fx/vfx/VfxRecipe';
 
-export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES, ...WARDEN_RECIPES, ...BOSS_RECIPES, ...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES, ...IMPACT_RECIPES, ...MOVEMENT_RECIPES];
+export const VFX_RECIPES: readonly VfxRecipe[] = [...DEMO_RECIPES, ...GRENADE_RECIPES, ...OVERDRIVE_RECIPES, ...VENT_RECIPES, ...COLD_AIR_RECIPES, ...HEAT_AIR_RECIPES, ...GARDEN_AIR_RECIPES, ...WARDEN_RECIPES, ...BOSS_RECIPES, ...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES, ...IMPACT_RECIPES, ...MOVEMENT_RECIPES, ...LOOT_RECIPES];

@@ -1,5 +1,5 @@
 // 視覺語言的檢查（M7-01，純函式）：色差、色盲下的形狀備援、必填欄位、對照表的引用、戰鬥色與稀有度色的分界。
-// error 會讓測試失敗；warning 是還沒轉換的既有特效，M7-20 清空後把 strict 打開，全部改成 error。
+// error 會讓測試失敗；還沒轉換的特效從 M7-20 起也是 error。
 import type { FxBinding } from '@/fx/language/bindings';
 import { isConverted, targetColor } from '@/fx/language/bindings';
 import { colorPairs, okDistance } from '@/fx/language/color';
@@ -85,8 +85,8 @@ function validateBindings(list: readonly FxBinding[], strict: boolean): Language
   return out;
 }
 
-/** 完整檢查。strict = 尚未轉換與稀有度同色也算錯誤（M7-20 起）。 */
-export function validateVisualLanguage(bindings: readonly FxBinding[], strict = false): LanguageIssue[] {
+/** 完整檢查。尚未轉換與稀有度同色都算錯誤（M7-20 起；strict = false 只給開發中的新特效暫時用，算警告）。 */
+export function validateVisualLanguage(bindings: readonly FxBinding[], strict = true): LanguageIssue[] {
   const colors = Object.fromEntries(COLOR_ROLE_IDS.map((r) => [r, ROLES[r].color])) as Record<ColorRole, string>;
   return [...validateTables(), ...validateRoles(colors), ...validateBindings(bindings, strict)];
 }

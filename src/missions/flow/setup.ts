@@ -6,6 +6,7 @@
 // - 直接用 #mission=<種子> 或調參面板「任務生成器」前往時沒有 deploy：以預設選擇（殲滅、生成器的難度）開始任務。
 // - 獎勵：完成時發經驗（任務紀錄）與晶幣（背包）；完成與失敗都算一次任務返回（軍需官補貨），放棄不算。結果確定時立即存檔。
 // - 任務進行中的狀態不存檔：重新整理 → 錨點站（SceneFlow 不寫網址），沒有完成獎勵，已拾取的物品早已存進背包。
+import { GUIDE_PANEL, ObjectiveGuide } from '@/onboarding/ObjectiveGuide';
 import type { EnemyManager } from '@/ai/EnemyManager';
 import { difficultyLabel } from '@/ai/difficulty';
 import { enemyDefById } from '@/ai/enemies/roster';
@@ -47,12 +48,13 @@ import {
   type MissionSelection,
   type ObjectiveKind,
 } from '@/missions/flow/config';
-import { MissionFlow, type DebriefData, type MissionRun, type MissionWorld } from '@/missions/flow/MissionFlow';
+import { MissionFlow, type CompassMarker, type DebriefData, type MissionRun, type MissionWorld } from '@/missions/flow/MissionFlow';
 import { MissionPlanError, expectedKills, planMission } from '@/missions/flow/plan';
 import { roomShape } from '@/missions/flow/variety';
 import { MissionProgress, missionsParticipant, nextBiome } from '@/missions/flow/progress';
 import { estimateReward } from '@/missions/flow/rewards';
-import { MissionVisuals } from '@/missions/flow/MissionVisuals';
+import { MISSION_VISUAL_PANEL, MissionVisuals } from '@/missions/flow/MissionVisuals';
+import type { LevelMaterialId } from '@/world/MaterialDefs';
 import { MissionCompassWidget, MissionObjectiveWidget } from '@/ui/mission/MissionWidgets';
 import { RoomTitleWidget } from '@/ui/mission/RoomTitleWidget';
 import { ruinTheme } from '@/world/ruins/themes';
@@ -79,9 +81,13 @@ export interface MissionSetupOptions {
   hud: Hud;
   save: SaveSystem;
   message(text: string, opts?: MessageOptions): void;
+  /** 目標導引開著嗎（省略 = 關）。 */
+  guideOn?(): boolean;
   /** 目前的任務地圖（不是任務地圖時 null）。 */
   level(): MissionLevel | null;
-  gateMaterial(): THREE.Material;
+  gateMaterial(id: LevelMaterialId): THREE.Material;
+  /** 遺跡材質一張貼圖代表幾公尺（省略 = 1）。 */
+  uvTileMeters?: number;
   boss: { start(difficulty: number, scale?: Readonly<{ health: number; damage: number }>): boolean; stop(): void };
   /** 難度解鎖、深潛與每週挑戰（M5-03）。 */
   endgame: Endgame;
@@ -107,6 +113,7 @@ export interface MissionHandles {
   flow: MissionFlow;
   progress: MissionProgress;
   visuals: MissionVisuals;
+  guide: ObjectiveGuide;
   config: typeof MISSION_FLOW_CONFIG;
   /** 任務終端出發。 */
   depart(seed: number, sel: MissionSelection): void;
@@ -326,6 +333,16 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     physics: o.physics,
     interaction: o.interaction,
     gateMaterial: o.gateMaterial,
+    ...(o.uvTileMeters ? { uvTileMeters: o.uvTileMeters } : {}),
+    targetTop: (out) => {
+      const id = flow.run?.targetId;
+      const e = id ? o.enemies.get(id) : undefined;
+      if (!e) return false;
+      out.x = e.position.x;
+      out.y = e.position.y + e.def.movement.height * e.sizeScale + 0.9;
+      out.z = e.position.z;
+      return true;
+    },
     flow,
     config: cfg,
     prompts: {
@@ -429,9 +446,32 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
   }));
   o.bus.on('level:loaded', () => roomTitle.reset());
 
+  // ── 目標導引：沒往目標前進時，地上一條淡線（只有外觀）──
+  const markers: CompassMarker[] = [];
+  const goal: Vec3Like = { x: 0, y: 0, z: 0 };
+  const guide = new ObjectiveGuide({
+    goal: (from) => {
+      let near = Infinity;
+      for (const mk of flow.markers(markers)) {
+        const d = Math.hypot(mk.pos[0] - from.x, mk.pos[1] - from.y, mk.pos[2] - from.z);
+        if (d >= near) continue;
+        near = d;
+        goal.x = mk.pos[0];
+        goal.y = mk.pos[1];
+        goal.z = mk.pos[2];
+      }
+      return near < Infinity ? goal : null;
+    },
+    findPath: (a, b, out) => o.enemies.nav.findPath(a, b, out),
+    enemyNear: (at, range) => o.enemies.enemies.some((e) => e.alive && Math.hypot(e.position.x - at.x, e.position.z - at.z) < range),
+    show: (points, n) => visuals.showGuide(points, n),
+  });
+  o.panel.bindConfig('任務流程/目標導引', guide.config, GUIDE_PANEL, { expanded: false });
+
   // ── 調參面板「任務流程」──
   o.panel.bindConfig('任務流程', cfg, MISSION_FLOW_PANEL, { expanded: false });
   o.panel.bindConfig('任務流程/上傳防守', cfg.uplink, UPLINK_PANEL, { expanded: false });
+  o.panel.bindConfig('任務流程/外觀', visuals.visual, MISSION_VISUAL_PANEL, { expanded: false });
   o.panel.bindConfig('任務流程/回收晶核', cfg.cores, CORES_PANEL, { expanded: false });
   o.panel.bindConfig('任務流程/刺殺精英', cfg.assassinate, ASSASSINATE_PANEL, { expanded: false });
   const m = cfg.modifiers;
@@ -474,12 +514,15 @@ export function setupMissionFlow(o: MissionSetupOptions): MissionHandles & GameS
     flow,
     progress,
     visuals,
+    guide,
     config: cfg,
     fixedUpdate: (dt) => {
       flow.step(dt);
     },
     update: (dt) => {
-      visuals.update(o.game.mode === 'playing' ? dt : 0);
+      const playing = o.game.mode === 'playing';
+      visuals.update(playing ? dt : 0);
+      if (playing) guide.update(dt, o.player.position, flow.inProgress && o.player.enabled && o.alive() && (o.guideOn?.() ?? false));
       if (progress.version !== lastProgressVersion) {
         lastProgressVersion = progress.version;
         o.save.request('missions');

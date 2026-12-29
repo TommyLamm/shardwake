@@ -95,7 +95,7 @@ export const STAT_ROWS: readonly StatRow[] = [
 export interface CompareCell {
   label: string;
   value: string;
-  /** 差值文字（▲12、▼0.20s、=；沒有比較對象時空字串）。 */
+  /** 差值文字（12、0.20s、=；沒有比較對象時空字串），方向看 dir，由 DeltaSlot 畫成上下三角。 */
   delta: string;
   dir: 1 | -1 | 0;
   /** 數值條：本物品與比較對象相對於兩者較大值的比例（0–1；沒有比較對象時 other = -1）。 */
@@ -125,7 +125,7 @@ export function compareCell(label: string, v: number, o: number | null, fmt: (v:
   let delta = '=';
   if (dir !== 0) {
     const diff = Number.isFinite(v) && Number.isFinite(o) ? fmt(Math.abs(v - o)) : '∞';
-    delta = `${dir > 0 ? '▲' : '▼'}${diff}`;
+    delta = diff;
   }
   return { label, value: fmt(v), delta, dir, bar, otherBar, lowerBetter };
 }

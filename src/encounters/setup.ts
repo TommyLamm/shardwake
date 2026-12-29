@@ -18,7 +18,7 @@ import { EncounterWidget } from '@/ui/hud/EncounterWidget';
 import { ELITE_AFFIXES, ELITE_AFFIX_IDS, ELITE_BEHAVIOR, ELITE_CONFIG, ELITE_CONFIG_PANEL, rollEliteAffixes, type EliteAffixId } from '@/elites/EliteAffixes';
 import { EliteEffects } from '@/elites/EliteEffects';
 import { EliteNameplates, NAMEPLATE_PANEL } from '@/elites/EliteNameplates';
-import { EliteVisuals, ELITE_VISUAL_PANEL } from '@/elites/EliteVisuals';
+import { EliteVisuals, ELITE_VISUAL_PANEL, fallbackSlots } from '@/elites/EliteVisuals';
 import { ENCOUNTERS, DIRECTOR_CONFIG, DIRECTOR_PROFILES, SPAWN_RULES } from '@/encounters/encounters';
 import type { EncounterDef, EncounterRewards } from '@/encounters/EncounterDef';
 import { EncounterSystem, type EncounterRewardContext } from '@/encounters/EncounterSystem';
@@ -65,9 +65,18 @@ export function setupEncounters(o: EncounterSetupOptions) {
   const effects = new EliteEffects({ bus, manager, stats: o.stats });
   o.game.addSystem(effects);
 
-  // ── 外觀：色環 + 反射護盾（一個 draw call）、名牌（DOM，跟著 HUD 隱藏）──
+  // ── 外觀：象徵物與反射護盾、名牌（DOM，跟著 HUD 隱藏）──
   const visuals = new EliteVisuals();
-  o.scene.add(visuals.mesh);
+  o.scene.add(visuals.root);
+  visuals.slotsOf = (def) => manager.visuals?.affixSlots(def) ?? fallbackSlots(def);
+  bus.on('elite:affix', (ev) => {
+    const e = ev.kind === 'blink' && ev.phase === 'start' ? manager.get(ev.id) : undefined;
+    if (e) visuals.blinked(e, ev.position);
+  });
+  // 反射護盾（合攏與展開中）：給新手提示「停火」。
+  manager.telegraphHooks.push((tg) => {
+    for (const e of manager.enemies) if (e.alive && e.elite && e.elite.reflect !== 'off') tg.saw('hold', e.position);
+  });
   const plates = new EliteNameplates({
     container: o.hud.root,
     camera: o.camera,
@@ -90,7 +99,7 @@ export function setupEncounters(o: EncounterSetupOptions) {
     name: 'eliteVisuals',
     order: SystemOrder.fx,
     render(alpha, frame) {
-      visuals.render(manager.enemies, alpha, frame.simTime, o.camera.position);
+      visuals.render(manager.enemies, alpha, frame.simTime, o.camera.position, o.camera.quaternion);
       if (o.hud.visible) plates.render(manager.enemies, alpha, frame.realDt);
       terminals.refresh();
     },

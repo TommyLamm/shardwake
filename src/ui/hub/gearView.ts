@@ -2,6 +2,7 @@
 // - GearGrid：一個可捲動的物品格子清單（分類頁籤、排序），點擊／雙擊／拖放回呼；只在內容改變時重建 DOM。
 //   拖放用 HTML5 drag and drop（滑鼠即可完成）；拖曳資料是 uid 清單（多選時拖整組）。
 // - GearDetail：物品詳細（稀有度、名稱、類型、比較目前裝備、數值條、詞綴、怪癖）與操作按鈕區。
+import { elementLine, icon } from '@/ui/icons';
 import { ELEMENTS } from '@/combat/DamagePipeline';
 import { t } from '@/i18n';
 import { INVENTORY_CATEGORIES, INVENTORY_SORTS, defaultQuery, queryItems, type Inventory, type InventoryCategory, type InventoryQuery } from '@/inventory/Inventory';
@@ -203,10 +204,10 @@ export class GearGrid {
           h('span', { class: 'sw-inv-tile-lv sw-num', text: `Lv${it.itemLevel}` }),
         ]),
         h('span', { class: 'sw-inv-tile-name', text: it.name }),
-        h('span', { class: 'sw-inv-tile-type', text: typeText }),
+        h('span', { class: 'sw-inv-tile-type' }, [isModuleItem(it) ? null : icon(`gun.${it.archetype}`), typeText]),
         h('span', { class: `sw-inv-tile-dps sw-num${this.o.valueText ? ' is-price' : ''}` }, [
           valueText,
-          h('span', { class: 'sw-inv-tile-cmp', text: better === 'up' ? '▲' : better === 'down' ? '▼' : '' }),
+          h('span', { class: 'sw-inv-tile-cmp' }, better === 'up' ? [icon('ui.up', '較好')] : better === 'down' ? [icon('ui.down', '較差')] : []),
         ]),
       );
       if (flags.length) el.append(h('span', { class: 'sw-inv-tile-flags' }, flags));
@@ -297,7 +298,7 @@ export class GearDetail {
       this.stats.set(statCells(s, target ? target.summary : null));
       if (s.element) {
         const e = ELEMENTS[s.element];
-        this.element.textContent = `${t('loot.card.element')}：${e.name}（${e.status}：${e.statusText}）`;
+        this.element.replaceChildren(`${t('loot.card.element')}：`, ...elementLine(s.element, e.name, `${e.status}：${e.statusText}`));
         this.element.style.color = readableTint(e.color);
       }
       this.element.hidden = !s.element;

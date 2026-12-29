@@ -1,16 +1,17 @@
 // 精英詞綴（M3-03）：資料表、精英設定、詞綴抽選與成本。M5-03 擴充（更多詞綴、終局組合）。
 //
 // - 精英 = 一般敵人 + 1–3 個詞綴：血量 × healthMult、傷害 × damageMult、外觀與受擊範圍 × sizeScale，
-//   名牌顯示「精英 名稱」與每個詞綴的色塊，身體外圍有分段色環（每個詞綴一段，深色外緣，亮背景也看得到）。
+//   名牌顯示「精英 名稱」與每個詞綴的圖示和名稱，身上掛著同一個圖形的象徵物（eliteShapes.ts；M7-20 取代色環）。
 // - 數值型效果（迅捷、堅甲、分裂的血量）以 StatMod 寫進敵人數值的 buff 層（ai/EnemyStats.ts，共用 M2-06 的 StatAggregator）；
 //   行為型效果（再生、反射護盾、死亡爆炸、電磁脈衝、分裂、狂暴、傳送）在 elites/EliteState.ts，參數在 ELITE_CONFIG。
-// - 強力效果都有預警：反射護盾開啟前 warnTime 秒色環閃爍、死亡爆炸有地面範圍標記與引信、傳送前起點蓄力光與落點地面標記、
+// - 強力效果都有預警：反射護盾開啟前 warnTime 秒鏡片合攏、死亡爆炸有地面範圍標記與引信、傳送前起點蓄力光與落點地面標記、
 //   狂暴觸發時發出吼聲並閃光。電磁脈衝命中時 HUD 提示「Dash 停止回充」。
 // 原創設計：詞綴的組合、數值與外觀都是本作自訂。
 import type { EnemyDef } from '@/ai/EnemyDef';
 import type { EnemyStatMod } from '@/ai/EnemyStats';
 import type { ConfigSchema } from '@/debug/DebugPanel';
 import type { Rng } from '@/core/Rng';
+import type { CombatRole } from '@/fx/language/VisualLanguage';
 
 export const ELITE_AFFIX_IDS = ['swift', 'armored', 'regen', 'reflect', 'volatile', 'emp', 'splitter', 'berserk', 'blink'] as const;
 export type EliteAffixId = (typeof ELITE_AFFIX_IDS)[number];
@@ -20,8 +21,8 @@ export interface EliteAffixDef {
   name: string;
   /** 說明（調參面板、名牌提示）。 */
   description: string;
-  /** 色環與名牌的顏色（飽和色；發光強度由 calibratedGlow 定標到 ≥ Bloom 閾值 2 倍）。 */
-  color: number;
+  /** 象徵物發光的角色（M7-20；顏色一律由 roleHex 取得）：訊號紅只給會傷到玩家的反射與狂暴。 */
+  role: CombatRole;
   /** 抽選權重（0 = 不出現）。 */
   weight: number;
   /** 數值修正（敵人數值的 buff 層）。 */
@@ -39,7 +40,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'swift',
     name: '迅捷',
     description: '移動 × 1.3、攻擊冷卻 × 0.8、反應更快',
-    color: 0xa4ff2e,
+    role: 'kinetic',
     weight: 1,
     mods: [
       { stat: 'speed', mul: 1.3 },
@@ -53,7 +54,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'armored',
     name: '堅甲',
     description: '加上機體 80% 的裝甲層（腐蝕剋制）',
-    color: 0xffd02a,
+    role: 'armor',
     weight: 1,
     mods: [{ stat: 'armorFromHull', add: 0.8 }],
     excludes: [],
@@ -62,7 +63,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'regen',
     name: '再生',
     description: '停止受傷 2.5 秒後每秒回復 5% 機體（持續傷害可壓制）',
-    color: 0x3dff6a,
+    role: 'kinetic',
     weight: 1,
     mods: [],
     excludes: [],
@@ -70,8 +71,8 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
   reflect: {
     id: 'reflect',
     name: '反射護盾',
-    description: '週期性展開反射護盾：期間受到的傷害 × 0.3，並把一部分反射給玩家；展開前色環閃爍',
-    color: 0xc6a8ff,
+    description: '週期性展開反射護盾：期間受到的傷害 × 0.3，並把一部分反射給玩家；展開前鏡片合攏',
+    role: 'threat',
     weight: 0.8,
     mods: [],
     excludes: [],
@@ -80,7 +81,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'volatile',
     name: '死亡爆炸',
     description: '被擊毀後留下地面範圍標記，1.1 秒後爆炸',
-    color: 0xff5a1c,
+    role: 'thermal',
     weight: 1,
     mods: [],
     excludes: [],
@@ -89,7 +90,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'emp',
     name: '電磁脈衝',
     description: '攻擊命中後 2 秒內 Dash 停止回充',
-    color: 0x3ab0ff,
+    role: 'arc',
     weight: 1,
     mods: [],
     excludes: [],
@@ -98,7 +99,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'splitter',
     name: '分裂',
     description: '被擊毀時分裂成 2 個較小、較弱的同型機（不掉落）',
-    color: 0xff3ae0,
+    role: 'kinetic',
     weight: 0.8,
     mods: [{ stat: 'health', mul: 0.85 }],
     excludes: [],
@@ -108,7 +109,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'berserk',
     name: '狂暴',
     description: '機體低於 50% 時傷害 × 1.3、速度 × 1.25、攻擊冷卻 × 0.7（觸發時吼叫閃光）',
-    color: 0xff1f50,
+    role: 'threat',
     weight: 1,
     mods: [],
     excludes: [],
@@ -117,7 +118,7 @@ export const ELITE_AFFIXES: Record<EliteAffixId, EliteAffixDef> = {
     id: 'blink',
     name: '傳送',
     description: '交戰中每隔幾秒或受到重創時傳送到側面（起點蓄力光、落點地面標記預警 0.6 秒）',
-    color: 0x2af0ff,
+    role: 'void',
     weight: 0.9,
     mods: [],
     excludes: [],

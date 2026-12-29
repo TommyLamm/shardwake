@@ -285,7 +285,7 @@ export function moduleAffixText(slot: Readonly<ModuleAffixSlot>, itemLevel: numb
   const def = slot.id ? tables.affixes[slot.id] : undefined;
   if (!v || !def) return slot.id ? `（未知詞綴 ${slot.id}）` : '';
   const text = def.text.replace(/\{(\w+)\}/g, (_m, k: string) => (v[k] !== undefined ? fmt(v[k]) : `{${k}}`));
-  return def.kind === 'legendary' ? `★ ${text}` : `${text}（T${slot.tier}）`;
+  return def.kind === 'legendary' ? `傳說詞綴：${text}` : `${text}（T${slot.tier}）`;
 }
 
 export interface ModuleSummary {

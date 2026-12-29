@@ -350,7 +350,7 @@ describe('DPS 與擊殺時間估算', () => {
     const cells = statCells(a, b);
     const dmg = cells.find((c) => c.label === '傷害')!;
     expect(dmg.dir).toBe(-1);
-    expect(dmg.delta).toBe('▼20');
+    expect(dmg.delta).toBe('20');
     const mag = cells.find((c) => c.label === '彈匣')!;
     expect(mag.dir).toBe(1);
     expect(statCells(a, null).every((c) => c.delta === '' && c.otherBar === -1)).toBe(true);

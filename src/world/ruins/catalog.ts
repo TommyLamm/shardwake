@@ -16,6 +16,7 @@ import { GROVE_HEROES } from '@/world/ruins/groveHeroes';
 import { GROUND } from '@/world/ruins/ground';
 import type { RuinContext, RuinDef, RuinParams } from '@/world/ruins/kit';
 import { LATTICE } from '@/world/ruins/lattice';
+import { LEAF } from '@/world/ruins/leaf';
 import { NATURE } from '@/world/ruins/nature';
 import { REPAIR } from '@/world/ruins/repair';
 import { SANCTUM } from '@/world/ruins/sanctum';
@@ -29,7 +30,7 @@ import { ruinTheme } from '@/world/ruins/themes';
 import { VAULTS } from '@/world/ruins/vaults';
 import { WALLS } from '@/world/ruins/walls';
 
-export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...FLORA, ...GROVE, ...GROVE_HEROES, ...ASTROLABE, ...SANCTUM, ...STATION, ...TRIAL, ...ARENA, ...COLOSSI];
+export const RUINS: readonly RuinDef[] = [...ARCHES, ...COLUMNS, ...VAULTS, ...CROWNS, ...WALLS, ...STAIRS, ...GROUND, ...LATTICE, ...REPAIR, ...NATURE, ...TEMPLE, ...TOMB, ...CRYPT, ...ALTAR, ...FORGE, ...FLORA, ...GROVE, ...GROVE_HEROES, ...ASTROLABE, ...SANCTUM, ...STATION, ...TRIAL, ...ARENA, ...LEAF, ...COLOSSI];
 
 const BY_KIND: ReadonlyMap<string, RuinDef> = new Map(RUINS.map((d) => [d.kind, d]));
 

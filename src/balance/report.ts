@@ -518,7 +518,7 @@ function shieldTable(): string {
     ['稀有護盾模組（擲骰 0.65、無詞綴）', null],
     ...Object.values(MODULE_AFFIXES)
       .filter((a) => a.slot === 'shield')
-      .map((a): [string, string] => [`同上＋${moduleAffixText({ kind: a.kind, id: a.id, roll: 0.5, tier: 2 }, onLevel(3))}${a.mods || MODELLED_PERKS.includes(a.perk ?? '') ? '' : '（模型不計）'}`, a.id]),
+      .map((a): [string, string] => [`同上＋${moduleAffixText({ kind: a.kind, id: a.id, roll: 0.5, tier: 2 }, onLevel(3)).replace(/^傳說詞綴：/, '★ ')}${a.mods || MODELLED_PERKS.includes(a.perk ?? '') ? '' : '（模型不計）'}`, a.id]),
   ];
   return table(
     ['護盾', ...KEY_TIERS.map((d) => `難度 ${d + 1}（不配點／科技樹）`)],

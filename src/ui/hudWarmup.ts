@@ -3,6 +3,7 @@
 // 實測（GTX 1650、沒有著色器快取）：第一次受擊時，方向弧的 conic-gradient 遮罩要 288 ms 與 141 ms，發光與模糊各 20–110 ms。
 // 做法：載入畫面還在時，把會突然出現的 HUD 元素複製一份，以肉眼看不見的不透明度疊在最上層畫幾個畫面，管線就先編譯好；之後移除。
 // 複製品不影響元件的狀態；分頁在背景（沒有畫面）時以逾時結束，不會卡住載入。
+import { icon } from '@/ui/icons';
 import { h } from '@/ui/dom';
 
 /** 約 1/255：肉眼看不見；再小的話 Skia 會把 8 位元 alpha 捨入成 0 而整個略過，管線就不會編譯。 */
@@ -68,6 +69,18 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
   const message = h('div', { class: 'sw-message', text: '00:00.00', attrs: { 'data-tone': 'good' } });
   message.style.animation = 'none';
   hud.querySelector('.sw-messages')?.appendChild(message);
+  // 精英名牌（M7-20）：圖示的描邊在縮放、半像素位置與獨立圖層上是另一種繪製方式，第一個精英出現時會停 90 ms。
+  const plates = [0, 1, 2].map((i) => {
+    const bar = (kind: string): HTMLElement => h('div', { class: `sw-elite-plate-bar ${kind}` }, [h('div')]);
+    const chip = (id: 'affix.reflect' | 'affix.swift', name: string): HTMLElement => h('span', { class: 'sw-elite-affix' }, [icon(id), name]);
+    return h('div', { class: 'sw-elite-plate' }, [
+      h('div', { class: 'sw-elite-plate-name', text: '精英' }),
+      h('div', { class: 'sw-elite-plate-affixes' }, [chip('affix.reflect', '反射護盾'), ...(i ? [chip('affix.swift', '迅捷')] : [])]),
+      h('div', { class: 'sw-elite-plate-bars' }, [bar('is-shield'), bar('is-hull')]),
+      h('div', { class: 'sw-elite-plate-status' }, [icon('status.burn')]),
+    ]);
+  });
+  hud.querySelector('.sw-elite-plates')?.append(...plates);
   // 整個 HUD 以根元素的不透明度隱形，裡面的元件（平常隱藏的提示、面板、準星、命中標記）全部打開。
   hud.hidden = false;
   for (const e of hud.querySelectorAll<HTMLElement>('[hidden]')) e.hidden = false;
@@ -112,6 +125,10 @@ export async function warmupHudEffects(o: HudWarmupOptions): Promise<number> {
         el.style.opacity = single && i !== 0 ? '0' : INVISIBLE;
         const angle = single ? -90 + k * 17 : i * 90 + k * 17;
         el.style.transform = `translate(-50%, -50%) rotate(${angle}deg) scale(${scale})`;
+      });
+      plates.forEach((e, i) => {
+        e.style.transform = `translate(${400 + i * 260 + k * 7.3}px, ${300 + k * 3.7}px) translate(-50%, -100%) scale(${(0.75 + ((k + i * 4) % 12) * 0.03).toFixed(2)})`;
+        e.style.opacity = k % 3 === 0 ? '0.6' : '1';
       });
       for (const e of centre) {
         e.style.opacity = k % 2 === 0 ? '0.9' : '1';

@@ -4,6 +4,7 @@ import { t } from '@/i18n';
 import { ClassSlot, DataSlot, TextSlot, VisibleSlot, h, scaleXSlot, type StyleSlot } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { HUD_CONFIG, type HudWeaponConfig } from '@/ui/HudConfig';
+import { IconView, isIconId } from '@/ui/icons';
 import { ammoTone, fireModeKey, formatCount } from '@/ui/hudMath';
 import type { WeaponHudState } from '@/weapons/WeaponManager';
 
@@ -11,6 +12,8 @@ export interface WeaponWidgetOptions {
   getWeapon: () => Readonly<WeaponHudState> | null;
   /** 目前武器的射擊模式（WeaponDef.fire.mode）。 */
   getFireMode: () => string | null;
+  /** 目前武器的槍種圖示（省略 = 不顯示）。 */
+  getArchetype?: () => string | null;
   /** 欄位 0..4 是否有武器（欄位列）。 */
   getSlotFilled: (slot: number) => boolean;
   /** 換彈按鍵的顯示名稱（彈匣打空時的提示）。 */
@@ -26,6 +29,7 @@ export class WeaponWidget implements HudWidget {
   readonly order = 0;
   readonly root: HTMLElement;
   private readonly cfg: HudWeaponConfig;
+  private readonly gun: IconView;
   private readonly name: TextSlot;
   private readonly mode: TextSlot;
   private readonly ammo: TextSlot;
@@ -47,7 +51,8 @@ export class WeaponWidget implements HudWidget {
 
   constructor(private readonly options: WeaponWidgetOptions) {
     this.cfg = options.config ?? HUD_CONFIG.weapon;
-    const nameEl = h('div', { class: 'sw-weapon-name' });
+    const nameEl = h('span');
+    const gunEl = h('span', { class: 'sw-weapon-gun' });
     const modeEl = h('span', { class: 'sw-weapon-mode' });
     const ammoEl = h('span', { class: 'sw-ammo sw-num' });
     const reserveEl = h('span', { class: 'sw-reserve sw-num' });
@@ -68,13 +73,14 @@ export class WeaponWidget implements HudWidget {
     const ammoRow = h('div', { class: 'sw-ammo-row' }, [ammoEl, h('span', { class: 'sw-ammo-sep', text: '/' }), reserveEl]);
     this.root = h('div', { class: 'sw-weapon sw-hud-panel' }, [
       slotRow,
-      nameEl,
+      h('div', { class: 'sw-weapon-name' }, [gunEl, nameEl]),
       ammoRow,
       heatEl,
       h('div', { class: 'sw-weapon-meta' }, [modeEl]),
       reloadEl,
       promptEl,
     ]);
+    this.gun = new IconView(gunEl);
     this.name = new TextSlot(nameEl);
     this.mode = new TextSlot(modeEl);
     this.ammo = new TextSlot(ammoEl);
@@ -99,6 +105,8 @@ export class WeaponWidget implements HudWidget {
     const has = Boolean(w && w.weaponId);
     this.visible.set(has);
     if (!w || !has) return;
+    const gun = `gun.${this.options.getArchetype?.() ?? ''}`;
+    this.gun.set(isIconId(gun) ? gun : null);
     this.name.set(w.name);
     this.mode.set(t(fireModeKey(this.options.getFireMode() ?? '')));
     this.ammo.set(formatCount(w.ammo));

@@ -14,6 +14,8 @@
 // - 彈藥、晶幣、修復球：玩家靠近（magnetRadius）且能收下時被吸過去，碰到（collectRadius）就收下（options.collect）。
 // - 上限：武器 maxWeapons 個，超過時先移除最舊、稀有度最低的已靜止武器；拾取物 maxPickups 個，超過時移除最舊的。
 // - physics:reset（換關卡、重設世界）時清空。
+// - 外觀的姿態（M7-20）只是演出，不動 g.pos：武器落地後斜插在地上；傳說與原型落下時減速、懸停在光柱裡（儀式期間照樣能拾取）；
+//   寶箱的掉落物從箱口依序飛到各自的位置；被吸過去的拾取物拉一條短尾。
 // 地面物品只在記憶體中（離開關卡就消失；M2-04 的存檔不保存地面物品）。
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
@@ -24,7 +26,7 @@ import { Rng } from '@/core/Rng';
 import { LootBeams } from '@/fx/LootBeam';
 import { t } from '@/i18n';
 import type { Interactable, InteractionSystem } from '@/interaction';
-import { GroundVisuals, type GroundGeometry, type PickupShape } from '@/loot/GroundVisuals';
+import { GroundVisuals, pickupGlow, type GroundGeometry, type PickupShape } from '@/loot/GroundVisuals';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import { generateModule } from '@/gear/ModuleGenerator';
 import type { GearItem, ModuleItem } from '@/gear/ModuleItem';
@@ -83,6 +85,22 @@ export interface LootSpawnerConfig {
   /** 擊殺的掉落物幾秒後才看得到、幾秒長到原大（M7-17；只有外觀，掉落、碰撞與撿取的時間不變）。 */
   revealDelay: number;
   revealTime: number;
+  /** 武器落地後斜插：往下傾的角度（度）、槍口沒入地面的深度（m）、擺正花多久（s）。 */
+  plantAngle: number;
+  plantSink: number;
+  poseTime: number;
+  /** 傳說與原型懸停的高度（m）、上下浮動（m）與每秒轉幾度。 */
+  hoverHeight: number;
+  hoverBob: number;
+  hoverSpin: number;
+  /** 這個距離內有敵人時，傳說與原型的儀式縮短（m）。 */
+  threatRadius: number;
+  /** 拾取物的地面光暈半徑與被吸過去時的尾巴長度（m）。 */
+  haloRadius: number;
+  tailLength: number;
+  /** 寶箱掉落物：每件相隔幾秒、從箱口飛到定位幾秒。 */
+  chestStagger: number;
+  chestFly: number;
 }
 
 export const LOOT_SPAWNER_CONFIG: LootSpawnerConfig = {
@@ -110,7 +128,21 @@ export const LOOT_SPAWNER_CONFIG: LootSpawnerConfig = {
   weaponPickupDelay: 0.2,
   revealDelay: 0.25,
   revealTime: 0.1,
+  plantAngle: 54,
+  plantSink: 0.12,
+  poseTime: 0.22,
+  hoverHeight: 0.62,
+  hoverBob: 0.04,
+  hoverSpin: 26,
+  threatRadius: 16,
+  haloRadius: 0.34,
+  tailLength: 0.75,
+  chestStagger: 0.04,
+  chestFly: 0.2,
 };
+
+/** 這個稀有度階級以上有儀式（傳說、原型）。 */
+export const CEREMONY_TIER = 4;
 
 /** 地面物品。 */
 export interface GroundItem {
@@ -132,6 +164,13 @@ export interface GroundItem {
   age: number;
   /** 幾秒後才顯示（0 = 立刻）。 */
   reveal: number;
+  /** 從哪裡飛過來（寶箱的箱口；只有外觀）。 */
+  from: THREE.Vector3 | null;
+  /** 落地後擺姿勢的進度（s）；≥ poseTime = 擺好了。 */
+  pose: number;
+  /** 目標姿態（只有外觀）。 */
+  readonly restPos: THREE.Vector3;
+  readonly restQuat: THREE.Quaternion;
   slowTime: number;
   respawned: boolean;
   body: RAPIER.RigidBody | null;
@@ -165,6 +204,10 @@ export interface LootSpawnerOptions {
   dropContext: () => DropContext;
   /** 光柱顯示的最低稀有度階級（設定「掉落光柱」）。 */
   beamMinTier: () => number;
+  /** 傳說掉落的字形屬於哪位守序者（0–3，依生態區；省略 = 0）。 */
+  warden?: () => number;
+  /** 附近有沒有威脅：有的話傳說與原型的儀式縮短（省略 = 沒有）。 */
+  threatNear?: (p: Readonly<Vec3Like>, radius: number) => boolean;
   /** 拾取武器：equip = 長按裝備。回傳 true = 從地上移除。 */
   takeWeapon: (item: ItemInstance, equip: boolean, ground: GroundItem) => boolean;
   /** 拾取模組（M2-06）：equip = 長按裝備到模組欄。回傳 true = 從地上移除。省略時模組不能拾取。 */
@@ -192,6 +235,12 @@ export interface SpawnOptions {
 
 const PICKUP_COLORS: Record<'credits' | 'orb', string> = { credits: '#ffd84a', orb: '#3dffb0' };
 const DOWN = { x: 0, y: -1, z: 0 };
+const RAD = Math.PI / 180;
+const _shownPos = new THREE.Vector3();
+const _shownQuat = new THREE.Quaternion();
+const _dir = new THREE.Vector3();
+const _glow = new THREE.Color();
+const _tail = { x: 0, y: 0, z: 0 };
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -223,6 +272,10 @@ export class LootSpawner implements GameSystem {
   private time = 0;
   private beamTier = -1;
   private reveal = 0;
+  private from: Readonly<Vec3Like> | null = null;
+  private stagger = 0;
+  private shownTime = 0;
+  private hasPlayer = false;
   private readonly offReset: () => void;
   private readonly probe = new RAPIER.Ball(0.008);
 
@@ -232,7 +285,8 @@ export class LootSpawner implements GameSystem {
     this.rng = new Rng(options.seed ?? (Math.random() * 0x100000000) >>> 0);
     const maxW = Math.max(1, Math.floor(this.config.maxWeapons)) + 8;
     this.visuals = new GroundVisuals(options.factory, maxW, Math.min(96, maxW + 4), Math.max(8, Math.floor(this.config.maxPickups)) + 8);
-    this.beams = new LootBeams(maxW);
+    // 多留的槽位給拾取物的光暈與寶箱的光扇（Chests）。
+    this.beams = new LootBeams(maxW + Math.max(8, Math.floor(this.config.maxPickups)) + 8 + 16);
     options.parent.add(this.visuals.root, this.beams.root);
     this.offReset = options.bus?.on('physics:reset', () => this.clear()) ?? (() => {});
   }
@@ -274,9 +328,11 @@ export class LootSpawner implements GameSystem {
 
   // ── 掉落 ───────────────────────────────────────────────
 
-  /** 依來源擲骰並生成所有掉落物。 */
-  drop(source: DropSource, at: Readonly<Vec3Like>, ctx?: Partial<DropContext>, reveal = 0): DropRoll {
+  /** 依來源擲骰並生成所有掉落物。from = 從哪裡依序飛出來（寶箱的箱口；只有外觀）。 */
+  drop(source: DropSource, at: Readonly<Vec3Like>, ctx?: Partial<DropContext>, reveal = 0, from: Readonly<Vec3Like> | null = null): DropRoll {
     this.reveal = reveal;
+    this.from = from;
+    this.stagger = 0;
     const base = this.options.dropContext();
     const full: DropContext = { ...base, ...ctx };
     const roll = rollDrops(source, full, this.rng, this.pity, this.dropConfig);
@@ -292,6 +348,7 @@ export class LootSpawner implements GameSystem {
       this.spawnModule(item, at, { source });
     }
     this.reveal = 0;
+    this.from = null;
     return roll;
   }
 
@@ -319,7 +376,7 @@ export class LootSpawner implements GameSystem {
     g.beam = this.beams.alloc();
     this.launch(g, at, opts);
     this.registerWeapon(g);
-    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
+    this.placeSolid(g, 0);
     return g;
   }
 
@@ -342,14 +399,14 @@ export class LootSpawner implements GameSystem {
     g.beam = this.beams.alloc();
     this.launch(g, at, opts);
     this.registerWeapon(g);
-    this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
+    this.placeSolid(g, 0);
     return g;
   }
 
   /** 生成一個拾取物（彈藥盒、晶幣、修復球）。 */
   spawnPickup(kind: Exclude<LootKind, 'weapon' | 'module'>, at: Readonly<Vec3Like>, opts: SpawnOptions & { pool?: AmmoPoolId; amount?: number } = {}): GroundItem | null {
     while (this.pickupCount >= Math.max(1, this.config.maxPickups)) if (!this.evictPickup()) break;
-    const slot = this.visuals.addPickup();
+    const slot = this.visuals.addPickup(kind as PickupShape);
     if (slot < 0) return null;
     const pool = kind === 'ammo' ? (opts.pool ?? 'normal') : null;
     const amount =
@@ -358,9 +415,10 @@ export class LootSpawner implements GameSystem {
     const r = kind === 'orb' ? 0.14 : 0.12;
     const g = this.makeItem(kind, null, null, pool, amount, opts.source ?? 'drop', new THREE.Vector3(r, r, r));
     g.pickup = slot;
+    g.beam = this.beams.alloc();
     this.visuals.setPickupColor(slot, kind === 'ammo' && pool ? AMMO_CONFIG.pools[pool].color : PICKUP_COLORS[kind as 'credits' | 'orb']);
     this.launch(g, at, opts);
-    this.visuals.setPickupTransform(slot, g.pos, kind as PickupShape, this.time, g.phase, this.shown(g));
+    this.placePickup(g);
     return g;
   }
 
@@ -387,7 +445,12 @@ export class LootSpawner implements GameSystem {
       origin: new THREE.Vector3(),
       groundY: 0,
       age: 0,
-      reveal: this.reveal,
+      // 寶箱的掉落物一件接一件；最後一件也不超過三件的間隔，整段才不會拖長。
+      reveal: this.reveal + (this.from ? Math.min(3, this.stagger++) * this.config.chestStagger : 0),
+      from: this.from ? new THREE.Vector3(this.from.x, this.from.y, this.from.z) : null,
+      pose: Infinity,
+      restPos: new THREE.Vector3(),
+      restQuat: new THREE.Quaternion(),
       slowTime: 0,
       respawned: false,
       body: null,
@@ -616,6 +679,7 @@ export class LootSpawner implements GameSystem {
     const cfg = this.config;
     const physics = this.options.physics;
     const player = this.options.getPlayerCenter(_player);
+    this.hasPlayer = player !== null;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const g = this.items[i]!;
       g.age += dt;
@@ -697,6 +761,7 @@ export class LootSpawner implements GameSystem {
       g.pos.set(g.origin.x, g.origin.y + this.config.pickupHover, g.origin.z);
       g.groundY = g.origin.y;
     }
+    this.writeHalo(g);
   }
 
   private removeBody(g: GroundItem): void {
@@ -758,9 +823,11 @@ export class LootSpawner implements GameSystem {
   private finishSettle(g: GroundItem): void {
     this.stats.settled++;
     if (isSolid(g)) {
-      this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
+      this.restPose(g);
+      g.pose = 0;
+      this.placeSolid(g, 0);
       this.writeBeam(g, this.time);
-    }
+    } else this.writeHalo(g);
     this.options.bus?.emit('loot:settle', {
       kind: g.kind,
       rarity: g.rarity,
@@ -780,12 +847,114 @@ export class LootSpawner implements GameSystem {
       beamAlpha: r.tier >= this.beamTier ? 1 : 0,
       ringAlpha: 1,
       start,
+      warden: this.options.warden?.() ?? 0,
+      ceremony: r.tier >= CEREMONY_TIER && this.options.threatNear?.(g.pos, this.config.threatRadius) ? this.beams.config.ceremonyShort : this.beams.config.ceremony,
     });
+  }
+
+  /** 拾取物：地上的小光暈；被吸過去時改成拖在後面的短尾。 */
+  private writeHalo(g: GroundItem): void {
+    if (g.beam < 0) return;
+    const glow = pickupGlow(g.kind === 'ammo' && g.pool ? AMMO_CONFIG.pools[g.pool].color : PICKUP_COLORS[g.kind as 'credits' | 'orb'], _glow);
+    if (g.state !== 'magnet' || !this.hasPlayer) {
+      this.beams.setPickup(g.beam, g.pos, glow, g.groundY, this.config.haloRadius, g.state === 'settled' ? 1 : 0, null);
+      return;
+    }
+    _dir.set(g.pos.x - _player.x, g.pos.y - _player.y, g.pos.z - _player.z);
+    const l = _dir.length();
+    const k = l > 1e-3 ? this.config.tailLength / l : 0;
+    _tail.x = _dir.x * k;
+    _tail.y = _dir.y * k;
+    _tail.z = _dir.z * k;
+    this.beams.setPickup(g.beam, g.pos, glow, g.groundY, this.config.haloRadius, 0.9, _tail);
+  }
+
+  // ── 外觀的姿態（不動 g.pos）─────────────────────────────
+
+  private tierOf(g: GroundItem): number {
+    return g.rarity ? RARITIES[g.rarity].tier : 0;
+  }
+
+  /** 落地後的姿態：武器斜插（槍口朝下）；傳說與原型懸停；模組平放。 */
+  private restPose(g: GroundItem): void {
+    const cfg = this.config;
+    g.restPos.copy(g.pos);
+    g.restQuat.copy(g.quat);
+    // 槍口（−Z）目前朝向的水平方位。
+    _dir.set(0, 0, -1).applyQuaternion(g.quat);
+    const yaw = Math.hypot(_dir.x, _dir.z) > 0.05 ? Math.atan2(-_dir.x, -_dir.z) : g.phase * Math.PI * 2;
+    if (this.tierOf(g) >= CEREMONY_TIER) {
+      g.restQuat.setFromEuler(_e.set(g.kind === 'weapon' ? 14 * RAD : 0, yaw, 0, 'YXZ'));
+      g.restPos.set(g.pos.x, g.groundY + cfg.hoverHeight + g.half.y, g.pos.z);
+      return;
+    }
+    if (g.kind !== 'weapon') return;
+    const a = cfg.plantAngle * RAD;
+    g.restQuat.setFromEuler(_e.set(-a, yaw, 10 * RAD, 'YXZ'));
+    g.restPos.set(g.pos.x, g.groundY + g.half.z * Math.sin(a) + g.half.y * Math.cos(a) * 0.4 - cfg.plantSink, g.pos.z);
+  }
+
+  /** 寫入武器與模組目前顯示的姿態。回傳 true = 還在動（下一個畫面要再寫）。 */
+  private placeSolid(g: GroundItem, dt: number): boolean {
+    const cfg = this.config;
+    const high = this.tierOf(g) >= CEREMONY_TIER;
+    let moving = g.state === 'flying' || g.reveal > 0;
+    _shownPos.copy(g.pos);
+    _shownQuat.copy(g.quat);
+    if (g.state === 'flying') {
+      // 落下減速：離地越近抬得越高，落地時剛好停在懸停的高度。
+      if (high) {
+        const near = 1 - Math.min(1, Math.max(0, (g.pos.y - g.origin.y - 0.15) / 1.3));
+        _shownPos.y += near * near * cfg.hoverHeight * Math.min(1, g.age / 0.25);
+      }
+    } else {
+      const total = Math.max(0.01, cfg.poseTime);
+      g.pose += dt;
+      const k = Math.min(1, g.pose / total);
+      const e = k * k * (3 - 2 * k);
+      if (high) {
+        _shownPos.y += cfg.hoverHeight;
+        const spin = Number.isFinite(g.pose) ? g.pose : this.time;
+        _shownPos.lerp(g.restPos, e);
+        _shownQuat.slerp(g.restQuat, e);
+        _q.setFromAxisAngle(_v.set(0, 1, 0), spin * cfg.hoverSpin * RAD);
+        _shownQuat.premultiply(_q);
+        _shownPos.y += Math.sin(spin * 1.9) * cfg.hoverBob * e;
+        moving = true;
+      } else {
+        _shownPos.lerp(g.restPos, e);
+        _shownQuat.slerp(g.restQuat, e);
+        if (k < 1) moving = true;
+      }
+    }
+    this.flyOut(g);
+    this.visuals.setWeaponTransform(g.instance, _shownPos, _shownQuat, this.shown(g));
+    return moving;
+  }
+
+  private placePickup(g: GroundItem): void {
+    _shownPos.copy(g.pos);
+    this.flyOut(g);
+    this.visuals.setPickupTransform(g.pickup, _shownPos, this.time, g.phase, this.shown(g));
+  }
+
+  /** 從箱口飛到定位：改寫 _shownPos。 */
+  private flyOut(g: GroundItem): void {
+    if (!g.from) return;
+    const k = Math.min(1, Math.max(0, (g.age - g.reveal) / Math.max(0.01, this.config.chestFly)));
+    if (g.reveal <= 0 && k >= 1) {
+      g.from = null;
+      return;
+    }
+    const e = 1 - (1 - k) * (1 - k);
+    _v.copy(g.from).lerp(_shownPos, e);
+    _v.y += Math.sin(k * Math.PI) * 0.35;
+    _shownPos.copy(_v);
   }
 
   /** 稀有度色改變（M5-07 色盲模式）：重寫地上掉落物的光柱與光圈顏色。 */
   refreshBeams(): void {
-    for (const g of this.items) if (g.state !== 'flying') this.writeBeam(g, -1e3);
+    for (const g of this.items) if (g.state !== 'flying' && isSolid(g)) this.writeBeam(g, -1e3);
   }
 
   // ── 移除 ───────────────────────────────────────────────
@@ -868,20 +1037,20 @@ export class LootSpawner implements GameSystem {
     const tierChanged = tier !== this.beamTier;
     this.beamTier = tier;
     let pickups = 0;
+    const dt = Math.min(0.1, Math.max(0, this.time - this.shownTime));
+    this.shownTime = this.time;
     for (const g of this.items) {
       if (isSolid(g)) {
-        if (g.state === 'flying' || g.reveal > 0) this.visuals.setWeaponTransform(g.instance, g.pos, g.quat, this.shown(g));
-        else if (tierChanged && g.beam >= 0 && g.rarity) {
-          this.beams.setAlpha(g.beam, RARITIES[g.rarity].tier >= tier ? 1 : 0, 1);
-        }
+        const tierOf = this.tierOf(g);
+        if (g.state === 'flying' || g.reveal > 0 || g.from || g.pose < this.config.poseTime || tierOf >= CEREMONY_TIER) this.placeSolid(g, dt);
+        if (tierChanged && g.state !== 'flying' && g.beam >= 0 && g.rarity) this.beams.setAlpha(g.beam, tierOf >= tier ? 1 : 0, 1);
       } else {
         pickups++;
-        this.visuals.setPickupTransform(g.pickup, g.pos, g.kind as PickupShape, this.time, g.phase, this.shown(g));
+        this.placePickup(g);
+        if (g.state === 'magnet') this.writeHalo(g);
       }
     }
-    this.visuals.flushPickups(pickups);
-    this.visuals.pickupCore.visible = pickups > 0;
-    this.visuals.pickupFrame.visible = pickups > 0;
+    this.visuals.pickupGlowBatch.visible = pickups > 0;
     this.beams.update(this.time);
     const anyBeam = this.beams.count > 0;
     this.beams.beamMesh.visible = anyBeam;

@@ -1,6 +1,8 @@
 // 把無障礙設定套用到畫面（M5-07）：色盲配色、減少閃光、HUD 縮放與底板、字體大小、減少動態。
 // 顏色與閃光的數值都在各系統的設定資料（RARITIES、FEEDBACK_CONFIG、WEAPON_FX_STYLES…），這裡用 ConfigOverrides 暫時改寫、關閉時還原，
 // 所以預設值（全部關閉、倍率 1）下沒有任何東西被改動。
+import { ELITE_VISUAL_STYLE } from '@/elites/EliteVisuals';
+import { MISSION_VISUAL_CONFIG } from '@/missions/flow/MissionVisuals';
 import type { Settings } from '@/core/Settings';
 import { ACCESSIBILITY_KEYS } from '@/core/accessibilitySettings';
 import { BOSS_VISUAL_STYLE } from '@/boss/visuals/style';
@@ -71,6 +73,9 @@ export function flashOverrides(k = REDUCED_FLASH): Override[] {
     // M7-18：電漿彈照亮沿途、特效照在槍身上的明暗變化也收斂。
     ov(FX_CONFIG, 'boltLight', FX_CONFIG.boltLight * k.explosionLight),
     ov(VIEWMODEL_CONFIG, 'fxLightScale', VIEWMODEL_CONFIG.fxLightScale * k.hit),
+    // M7-20：受干擾的信標，裂紋持續亮著，不來回閃（斷續的環照樣看得出狀態）；原型掉落不讓周圍變暗。
+    ov(MISSION_VISUAL_CONFIG, 'crackFloor', 1),
+    ov(LOOT_BEAM_CONFIG, 'dimAlpha', 0),
   ];
   for (const s of Object.values(WEAPON_FX_STYLES)) {
     out.push(ov(s, 'flashIntensity', s.flashIntensity * k.muzzle), ov(s, 'flashLight', s.flashLight * k.muzzle));
@@ -93,6 +98,10 @@ export function motionOverrides(): Override[] {
     ov(relic, 'flow', relic.flow * 0.3),
     ov(rope, 'waveAmplitude', rope.waveAmplitude * 0.2),
     ov(rope, 'jitterAmplitude', 0),
+    // M7-20：信標的花瓣、反射護盾的鏡片與腳下的碎環不轉。
+    ov(MISSION_VISUAL_CONFIG, 'spin', 0),
+    ov(ELITE_VISUAL_STYLE, 'shieldSpin', 0),
+    ov(ELITE_VISUAL_STYLE, 'ringSpin', 0),
     ov(rope, 'retractAmplitude', rope.retractAmplitude * 0.2),
     ov(ENEMY_VISUAL_STYLE, 'deathForce', ENEMY_VISUAL_STYLE.deathForce * 0.35), ov(h, 'killRingFrom', h.killRingTo * 0.75), ov(h, 'killRingTo', h.killRingTo * 0.75), ov(h, 'killShake', 0),
   ];

@@ -14,6 +14,7 @@
 // renderer.setAnimationLoop 每畫面呼叫 Game.frame()：beginFrame（滑鼠視角）→ 固定步長模擬 → update → render（PostFX）。
 // 滑鼠鎖定流程見 input/LockFlow.ts：選單的「開始／繼續」按鈕與點擊背景在點擊事件中請求鎖定。
 // 鏡頭由 CameraRig 放在玩家插值後的眼睛位置並疊加鏡頭效果（M1-08）；自由飛行相機保留為除錯用的穿牆飛行。
+import { setupTips } from '@/onboarding/setup';
 import * as THREE from 'three';
 import { AUDIO_CONFIG } from '@/audio/AudioConfig';
 import { buildStressScenario, renderStress } from '@/audio/audioDiagnostics';
@@ -89,6 +90,8 @@ import { bindElementPanel } from '@/combat/ElementPanel';
 import { WeaponManager } from '@/weapons/WeaponManager';
 import { AmmoPools } from '@/weapons/AmmoPools';
 import { TRAINING_LOOT_CONFIG, setupLoot } from '@/loot/LootSetup';
+import { RARITIES, type RarityId } from '@/loot/tables/rarity';
+import { ruinTheme } from '@/world/ruins/themes';
 import { LOOT_SPAWNER_CONFIG } from '@/loot/LootSpawner';
 import { SaveSystem } from '@/save/SaveSystem';
 import { saveNotice, setupSave } from '@/save/SaveBinding';
@@ -201,6 +204,7 @@ import { bindGardenPanel } from '@/world/rooms/domeGarden/panel';
 import { GARDEN_LOOK } from '@/world/looks/gardenLook';
 import { STATION_LOOKS, stationLook } from '@/world/looks/stationLook';
 import { BIOME_LOOKS, EPIC_LOOKS, levelLook } from '@/world/looks/variants';
+import { cullProps } from '@/world/PropBatch';
 import { Vista } from '@/world/vista/Vista';
 import { BIOME_BOSSES, bossForBiome } from '@/boss/bosses';
 import { ROOM_HASH_KEY, ROOM_PREVIEW, RoomPanel, createRoomLevel, hashValue } from '@/world/rooms/RoomPanel';
@@ -982,6 +986,18 @@ async function boot(ui: BootUi): Promise<void> {
     isEnabled: () => settings.get('threatIndicators') && player.enabled && health.alive && game.mode === 'playing',
   });
   game.addSystem(threatIndicators);
+  // 第一次遇到一種預警形狀時的一句話提示（M7-20）。
+  const tips = setupTips({
+    game,
+    bus,
+    hud,
+    panel,
+    storage,
+    physics,
+    camera,
+    threats: enemyVisuals.telegraphs,
+    active: () => settings.get('combatTips') && player.enabled && health.alive && game.mode === 'playing' && hud.visible,
+  });
   // HUD 元件：只讀狀態（PlayerHealth、player.abilities、WeaponManager），值改變時才寫 DOM。
   hud.add(new VitalsWidget({ getHealth: () => health.state, config: HUD_CONFIG.vitals }));
   hud.add(
@@ -995,6 +1011,7 @@ async function boot(ui: BootUi): Promise<void> {
     new WeaponWidget({
       getWeapon: () => (weapons.active ? weapons.state : null),
       getFireMode: () => weapons.active?.def.fire.mode ?? null,
+      getArchetype: () => weapons.active?.def.archetype ?? null,
       getSlotFilled: (slot) => weapons.slots[slot] != null,
       getReloadKey: () => bindings.labelFor('reload'),
       getSlotKey: (i) => {
@@ -1042,6 +1059,12 @@ async function boot(ui: BootUi): Promise<void> {
     levelChests: () => (levels.current instanceof MissionLevel ? levels.current.mission.content.chests : null),
     missionDifficulty: () => levels.current instanceof MissionLevel ? levels.current.mission.difficulty : null,
     statsRevision: () => playerStats.revision,
+    warden: () => ruinTheme(currentDataLevel()?.data.biome).warden,
+    threatNear: (p, r) => enemies.enemies.some((e) => e.alive && Math.hypot(e.position.x - p.x, e.position.z - p.z) <= r),
+  });
+  // 史詩以上落地揚起一圈塵（M7-20）。
+  bus.on('loot:settle', (e) => {
+    if (e.rarity && !e.respawned && RARITIES[e.rarity as RarityId].tier >= 3) vfxSystem.play('loot.land', { pos: e.position });
   });
   // ── 裝備模組（M2-06）─────────────────────────────────
   const gearHandles = setupGear({
@@ -1415,6 +1438,8 @@ async function boot(ui: BootUi): Promise<void> {
       library.update(frame.realDt);
     },
   });
+  // 整組在視野外的小物件（寶箱、任務物件、精英象徵物）不送去繪製。
+  game.addSystem({ name: 'cullProps', order: SystemOrder.render - 1, render: () => cullProps(camera) });
   game.addSystem(postfx);
   game.addSystem(stats);
   game.addSystem(panel);
@@ -1658,6 +1683,11 @@ async function boot(ui: BootUi): Promise<void> {
         grappleRope.line,
         grappleRope.head,
         speedLines.mesh,
+        // M7-20：光柱與光圈、反射護盾、任務目標的四邊形（第一次開箱、撿取、遇到精英時不用再建立）。
+        ...instancedMeshes(loot.spawner.beams.root),
+        ...loot.spawner.visuals.root.children,
+        ...instancedMeshes(encounterHandles.visuals.root),
+        ...(missionHandles ? instancedMeshes(missionHandles.visuals.root) : []),
       ]);
       postfx.draw(0);
       hide();
@@ -1699,6 +1729,13 @@ async function boot(ui: BootUi): Promise<void> {
     // 有預警中的攻擊時不調整：重新配置緩衝可能讓那個畫面慢一點。
     if (dynamicResolution.update(dt, targetMs, (enemies.visuals?.telegraphs.count ?? 0) > 0)) applyResolution();
   };
+  // 低畫質省略掉落物的落地波紋與精英的殘影、電弧（M7-20）；形狀與顏色不變。
+  const applyPropDetail = (): void => {
+    const on = coverMode || settings.get('quality') !== 'low';
+    loot.spawner.beams.setDetail(on);
+    encounterHandles.visuals.detail = on;
+    if (missionHandles) missionHandles.visuals.detail = on;
+  };
   const applyQuality = (): void => {
     const q = qualityPreset();
     applyResolution();
@@ -1711,6 +1748,7 @@ async function boot(ui: BootUi): Promise<void> {
     if (setRuinQuality(q)) currentDataLevel()?.decor?.rebuild();
     vista.applyQuality(settings.get('quality'));
     enemyVisuals.setDetail(ENEMY_DETAIL[settings.get('quality')]);
+    applyPropDetail();
     applyVfxContext();
     void warmup('切換畫質');
     void vfxSystem.textures.request(settings.get('quality'));
@@ -2123,7 +2161,7 @@ async function boot(ui: BootUi): Promise<void> {
   };
   menu.register(new BenchmarkScreen(benchmarkView));
   const settingsScreen = menu.register(
-    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, drawSizeText: resolutionText, pageExtras: [benchmarkRow(benchmarkView, () => void menu.open('benchmark'))], extraPages: [...accessibility.pages, { label: t('settings.tab.save'), page: savePage }] }),
+    new SettingsScreen({ settings, isPersistent: () => storage.isPersistent, drawSizeText: resolutionText, pageExtras: [benchmarkRow(benchmarkView, () => void menu.open('benchmark')), tips.settingsRow], extraPages: [...accessibility.pages, { label: t('settings.tab.save'), page: savePage }] }),
   ) as SettingsScreen;
   const controlsScreen = menu.register(new ControlsScreen({ bindings })) as ControlsScreen;
   menu.register(new HelpScreen(bindings));
@@ -2445,6 +2483,7 @@ async function boot(ui: BootUi): Promise<void> {
     go();
   };
   missionHandles = setupMissionFlow({
+    guideOn: () => settings.get('objectiveGuide'),
     endgame,
     game,
     bus,
@@ -2462,7 +2501,8 @@ async function boot(ui: BootUi): Promise<void> {
     save: saveSystem,
     message: (text, opts) => hudMessages.push(text, opts),
     level: () => (levels.current instanceof MissionLevel ? levels.current : null),
-    gateMaterial: () => library.material('hazard', levels.current?.id), // 屬於這張任務地圖：離開時一起釋放（錨點站不再用 hazard，M7-13）。
+    gateMaterial: (id) => library.material(id, levels.current?.id), // 屬於這張任務地圖：離開時一起釋放。
+    uvTileMeters: library.uvTileMeters,
     boss: { start: (d, scale) => bossHandles.start(d, scale), stop: () => bossHandles.stop() },
     dropReward: (def, at, difficulty) => {
       const tier = ENEMY_DIFFICULTY.tiers[difficulty];
@@ -2868,9 +2908,11 @@ async function boot(ui: BootUi): Promise<void> {
   })();
   // 敵人外觀（M3-01）：每種敵人的網格放一個實例在出生點前方，讓受光、發光與陰影深度的著色器在載入時編譯。
   enemyVisuals.warmupPose({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
-  // 精英色環（M3-03）：同一個位置畫一個色環，載入時編譯。
+  applyPropDetail();
+  // 精英的象徵物與反射護盾（M7-20）：同一個位置畫一組，載入時編譯。
   encounterHandles.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y + 1.2, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   loot.chests.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
+  missionHandles?.visuals.warmup({ x: spawn.pos.x - Math.sin(spawn.yaw) * 6, y: spawn.pos.y, z: spawn.pos.z - Math.cos(spawn.yaw) * 6 });
   // HUD 預熱只操作複製的節點，可與場景著色器、程序貼圖及聲音並行。
   const hudReady = async (): Promise<void> => {
     if (coverMode) return;
@@ -2887,6 +2929,7 @@ async function boot(ui: BootUi): Promise<void> {
   enemyVisuals.endWarmup();
   encounterHandles.visuals.endWarmup();
   loot.chests.endWarmup();
+  missionHandles?.visuals.endWarmup();
   // 音訊已在背景合成，只有比畫面慢時才會看到這個階段。
   bootScreen.stage(t('boot.stage.audio'));
   await Promise.all([audioReady, musicReady]);

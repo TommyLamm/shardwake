@@ -12,6 +12,7 @@
 // - 背包鍵（預設 Tab／I）或「關閉」：回到遊玩（重新鎖定滑鼠；瀏覽器拒絕時改顯示暫停選單，點擊即可繼續）。Esc：暫停選單。
 //
 // DOM 只在內容改變時更新：格子在背包版本、查詢、目標欄改變時重建；詳細在選取、版本、目標欄、詳細模式改變時重畫。
+import { elementLine, icon } from '@/ui/icons';
 import { ELEMENTS, ELEMENT_IDS } from '@/combat/DamagePipeline';
 import type { GameStorage } from '@/core/Storage';
 import { t } from '@/i18n';
@@ -824,10 +825,10 @@ export class InventoryScreen implements MenuScreen {
           h('span', { class: 'sw-inv-tile-lv sw-num', text: `Lv${it.itemLevel}` }),
         ]),
         h('span', { class: 'sw-inv-tile-name', text: it.name }),
-        h('span', { class: 'sw-inv-tile-type', text: typeText }),
+        h('span', { class: 'sw-inv-tile-type' }, [isModuleItem(it) ? null : icon(`gun.${it.archetype}`), typeText]),
         h('span', { class: 'sw-inv-tile-dps sw-num' }, [
           valueText,
-          h('span', { class: 'sw-inv-tile-cmp', text: better === 'up' ? '▲' : better === 'down' ? '▼' : '' }),
+          h('span', { class: 'sw-inv-tile-cmp' }, better === 'up' ? [icon('ui.up', '較好')] : better === 'down' ? [icon('ui.down', '較差')] : []),
         ]),
       );
       if (flags.length) el.append(h('span', { class: 'sw-inv-tile-flags' }, flags));
@@ -961,7 +962,7 @@ export class InventoryScreen implements MenuScreen {
     // 元素、備彈、詞綴、怪癖
     if (s.element) {
       const e = ELEMENTS[s.element];
-      this.dElement.textContent = `${t('loot.card.element')}：${e.name}（${e.status}：${e.statusText}）`;
+      this.dElement.replaceChildren(`${t('loot.card.element')}：`, ...elementLine(s.element, e.name, `${e.status}：${e.statusText}`));
       this.dElement.style.color = readableTint(e.color);
     }
     this.dElement.hidden = !s.element;

@@ -1,6 +1,8 @@
 // 精英名牌（M3-03，DOM，掛在 HUD 的全畫面層，跟著 HUD 隱藏）：頭上顯示「精英 名稱」、機體／護盾條與每個詞綴的色塊與名稱。
 // 深色半透明底板 + 文字描邊（明亮畫面上也讀得到）；詞綴色塊與色環同色。被牆擋住（相機 → 精英中心的射線，每 0.1 s 檢查）
 // 或超過 maxDistance 時淡出；物件池重複使用，只在值改變時寫 DOM。
+import type { TargetStatus } from '@/combat/StatusEffects';
+import { icon, IconView, type IconId } from '@/ui/icons';
 import * as THREE from 'three';
 import type { Enemy } from '@/ai/Enemy';
 import type { ConfigSchema } from '@/debug/DebugPanel';
@@ -33,7 +35,20 @@ export interface NameplateOptions {
   style?: NameplateStyle;
 }
 
+/** 目前最要緊的狀態（凍結 > 緩速 > 燃燒 > 腐蝕 > 弱點標記）；沒有時 null。 */
+function statusIcon(e: Enemy): IconId | null {
+  const st = e.status as TargetStatus | null;
+  if (!st) return null;
+  if (st.frozenTime > 0) return 'status.freeze';
+  if (st.chill > 0) return 'status.chill';
+  if (st.burnCount > 0) return 'status.burn';
+  if (st.corrodeCount > 0) return 'status.corrode';
+  if (st.markTime > 0) return 'status.mark';
+  return st.shockTime > 0 ? 'status.shock' : null;
+}
+
 interface Plate {
+  status: IconView;
   root: HTMLDivElement;
   name: HTMLDivElement;
   hull: HTMLDivElement;
@@ -153,12 +168,12 @@ export class EliteNameplates {
         const a = ELITE_AFFIXES[id];
         const chip = document.createElement('span');
         chip.className = 'sw-elite-affix';
-        chip.style.setProperty('--c', `#${a.color.toString(16).padStart(6, '0')}`);
-        chip.textContent = a.name;
+        chip.append(icon(`affix.${id}`), a.name);
         plate.affixes.appendChild(chip);
       }
       plate.root.classList.toggle('is-berserk', el.berserk);
     }
+    plate.status.set(statusIcon(e));
     const hw = `${Math.round(e.healthFraction * 100)}%`;
     if (hw !== plate.hullW) {
       plate.hullW = hw;
@@ -192,9 +207,11 @@ export class EliteNameplates {
     bars.append(shieldTrack, hullTrack);
     const affixes = document.createElement('div');
     affixes.className = 'sw-elite-plate-affixes';
-    root.append(name, affixes, bars);
+    const status = document.createElement('div');
+    status.className = 'sw-elite-plate-status';
+    root.append(name, affixes, bars, status);
     this.root!.appendChild(root);
-    const plate: Plate = { root, name, hull, shield, affixes, key: '', transform: '', hullW: '', shieldW: '', shown: false, enemy: null, occluded: false, checkTimer: 0 };
+    const plate: Plate = { root, name, status: new IconView(status), hull, shield, affixes, key: '', transform: '', hullW: '', shieldW: '', shown: false, enemy: null, occluded: false, checkTimer: 0 };
     this.plates.push(plate);
     return plate;
   }

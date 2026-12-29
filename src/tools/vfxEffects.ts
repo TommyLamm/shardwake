@@ -8,10 +8,11 @@ import type { BossAttackDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
 import { createDamageInfo } from '@/combat/Damage';
 import { ELEMENTS, ELEMENT_IDS, layerMultiplier, type DefenseLayer, type ElementId } from '@/combat/DamagePipeline';
-import { ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
+import { ELITE_AFFIX_IDS, ELITE_AFFIXES, ELITE_BEHAVIOR, type EliteAffixId } from '@/elites/EliteAffixes';
 import type { FxBinding } from '@/fx/language/bindings';
 import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
+import { LOOT_RECIPES } from '@/fx/recipes/loot';
 import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
 import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
@@ -31,7 +32,10 @@ import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
 import { PRESS_CONFIG } from '@/hazards/ForgeHazards';
 import { VENT_CONFIG } from '@/hazards/VentSystem';
 import { RARITIES, RARITY_IDS } from '@/loot/tables/rarity';
+import type { ChestDef } from '@/loot/Chests';
 import { generate } from '@/loot/WeaponGenerator';
+import { WARDEN_IDS } from '@/world/glyphs';
+import { RUIN_THEMES } from '@/world/ruins/themes';
 import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import type { VfxPort } from '@/tools/vfxStage';
 import type { StageVariant } from '@/tools/vfxLevel';
@@ -514,6 +518,33 @@ function elites(): StageEffect[] {
   });
 }
 
+/** 站著不動的精英（AI 停用）：每一種身形的取景用 json 的 camera 覆寫。 */
+function eliteStill(id: string, name: string, affixes: EliteAffixId[], def = 'sentinel'): StageEffect {
+  return {
+    id: `elite.${id}`,
+    name,
+    group: 'elite',
+    variant: 'base',
+    camera: cam(7.5, 1.7, 1.2),
+    setup(p) {
+      placePlayer(p, 0, 11);
+      dummy(p, def, 0, 0, affixes);
+    },
+    each(p, t) {
+      const e = p.enemies.enemies[0];
+      if (!e?.elite) return;
+      const el = e.elite;
+      if (affixes.includes('reflect')) {
+        const warn = el.config.reflect.warnTime;
+        el.reflect = t < 1 ? 'off' : t < 1 + warn ? 'warn' : 'on';
+        el.reflectTimer = t < 1 ? 9 : t < 1 + warn ? 1 + warn - t : 9;
+      }
+      if (affixes.includes('berserk') && t > 1.4) el.berserk = true;
+    },
+    shots: HOLD_SHOTS,
+  };
+}
+
 function encounterWarnings(): StageEffect[] {
   return (['warp', 'pod'] as const).map((method): StageEffect => {
     const def = enemyDefById('sentinel')!;
@@ -663,6 +694,20 @@ function weapons(): StageEffect[] {
   ];
 }
 
+/** 任務目標的取景：正式的 MissionVisuals 加上假的任務狀態。 */
+const mission = (id: string, name: string, camera: StageCamera, state: Parameters<VfxPort['mission']['show']>[0], biome?: string): StageEffect => ({
+  id: `objective.${id}`,
+  name,
+  group: 'objective',
+  variant: 'base',
+  camera,
+  setup(p) {
+    placePlayer(p, 0, 12);
+    p.mission.show(state, biome);
+  },
+  shots: HOLD_SHOTS,
+});
+
 function objectives(): StageEffect[] {
   const terminal = (id: string, name: string, active: boolean): StageEffect => ({
     id: `objective.${id}`,
@@ -674,18 +719,6 @@ function objectives(): StageEffect[] {
       placePlayer(p, 0, 12);
       p.encounters.terminals.set([{ pos: [0, 0, 0], yaw: 0, prompt: () => ({ press: '' }), holdTime: null, onPress: () => {}, active: () => active }]);
       p.encounters.terminals.refresh();
-    },
-    shots: HOLD_SHOTS,
-  });
-  const mission = (id: string, name: string, camera: StageCamera, state: Parameters<VfxPort['mission']['show']>[0]): StageEffect => ({
-    id: `objective.${id}`,
-    name,
-    group: 'objective',
-    variant: 'base',
-    camera,
-    setup(p) {
-      placePlayer(p, 0, 12);
-      p.mission.show(state);
     },
     shots: HOLD_SHOTS,
   });
@@ -705,6 +738,9 @@ function objectives(): StageEffect[] {
     mission('beaconActive', '上傳進行中', cam(13, 5), 'uplink'),
     mission('core', '晶核', cam(6, 1.6, 1), 'cores'),
     mission('extract', '撤離點', cam(13, 4, 2.5), 'extract'),
+    mission('gate', 'Boss 大門的字形', cam(15, 3, 3.6), 'gate'),
+    mission('checkpoint', '檢查點的長明燈', cam(5, 1.6, 0.8), 'lamps'),
+    mission('target', '刺殺目標', cam(9, 2, 1.8), 'target'),
   ];
 }
 
@@ -730,7 +766,68 @@ function loot(): StageEffect[] {
       begin: once((p) => (['ammo', 'credits', 'orb'] as const).forEach((k, i) => void p.loot.spawner.spawnPickup(k, { x: (i - 1) * 1.6, y: 0.6, z: 0 }, { eject: false }))),
       shots: HOLD_SHOTS,
     },
+    chest('cache', '補給箱', { tier: 'cache' }),
+    chest('chest', '寶箱', {}),
+    ...WARDEN_IDS.map((w) => chest(w, `隱藏寶箱・${ruinName(w)}`, { tier: 'secret', warden: w })),
   ];
+}
+
+/** 展示台另外的取景（不是新的特效，不進對照表）：並排比較與吸取的動態。 */
+export function stageExtras(): StageEffect[] {
+  return [
+    // 任務物件的其他狀態（顏色與形狀已在對照表的那幾項裡）。
+    // 詞綴的靜止圖：站在 20 m 外、正面朝鏡頭（盲測與前後對照用）；反射護盾依秒數經過收起、合攏、展開。
+    ...ELITE_AFFIX_IDS.map((x) => eliteStill(`still.${x}`, `靜止・${ELITE_AFFIXES[x].name}`, [x])),
+    ...(['hound', 'bulwark', 'stinger', 'longsight', 'mite', 'weaver'] as const).flatMap((d) => [eliteStill(`body.${d}`, `身形・${d}`, ['armored', 'emp', 'splitter'], d), eliteStill(`body2.${d}`, `身形・${d} 之二`, ['volatile', 'berserk', 'swift'], d), eliteStill(`body3.${d}`, `身形・${d} 之三`, ['regen', 'reflect'], d)]),
+    mission('beacon.broken', '上傳受干擾（玩家在圈外）', cam(13, 5), 'broken'),
+    mission('beacon.done', '上傳完成', cam(13, 5), 'uplinkDone'),
+    mission('collector', '收集器（放了一顆）', cam(7, 3), 'collector'),
+    mission('collector.done', '收集器（完成）', cam(7, 3), 'collectorDone'),
+    mission('extract.hold', '撤離停留中', cam(13, 5, 1), 'extractHold'),
+    mission('gate.open', '大門開啟', cam(15, 3, 3.6), 'gateOpen'),
+    ...Object.entries(RUIN_THEMES).filter(([b]) => ['coolantCore', 'forgeWorks', 'domeGarden'].includes(b)).map(([b, t]) => mission(`gate.${b}`, `大門・${t.name}`, cam(15, 3, 3.6), 'gate', b)),
+    {
+      id: 'loot.magnet',
+      name: '拾取物被吸過來',
+      group: 'loot',
+      variant: 'base',
+      camera: cam(4, 1.3, 0.5),
+      setup: (p) => placePlayer(p, 0, 2.6),
+      begin: once((p) => (['ammo', 'credits', 'orb'] as const).forEach((k, i) => void p.loot.spawner.spawnPickup(k, { x: (i - 1) * 0.9, y: 0.4, z: -0.2 }, { eject: false }))),
+      shots: [s('落地', 'start', 0.4), s('吸起', 'start', 0.62), s('靠近', 'start', 0.7), s('收下', 'start', 1.2)],
+    },
+    {
+      id: 'loot.lineup',
+      name: '六級稀有度並排',
+      group: 'loot',
+      variant: 'base',
+      camera: cam(11, 3, 1.6),
+      setup: (p) => placePlayer(p, 0, 14),
+      begin: once((p) => RARITY_IDS.forEach((r, i) => void p.loot.spawner.spawnWeapon(generate({ level: 10, seed: 11, rarity: r }), { x: (i - 2.5) * 2.4, y: 1, z: 0 }, { eject: false, yaw: 0.6 }))),
+      shots: [s('落地', 'start', 0.7), s('1.5 秒', 'start', 1.5), s('3 秒', 'start', 3), s('5 秒', 'start', 5)],
+    },
+  ];
+}
+
+const ruinName = (w: string): string => Object.values(RUIN_THEMES).find((t) => t.warden === w)?.name ?? w;
+
+/** 寶箱：未開啟 → 按下互動（開始條件成立的那一刻）。 */
+function chest(id: string, name: string, def: Partial<ChestDef>): StageEffect {
+  return {
+    id: `objective.chest.${id}`,
+    name,
+    group: 'objective',
+    variant: 'base',
+    camera: cam(4.2, 1.7, 0.5),
+    setup(p) {
+      placePlayer(p, 0, 12);
+      p.loot.chests.setChests([{ id: 'stage', pos: [0, 0, 0], yaw: 25, once: true, rolls: 2, ...def }]);
+    },
+    each(p, t) {
+      if (t >= 0.5) p.loot.chests.openById('stage');
+    },
+    shots: [s('未開啟', 'start', 0.4), s('字形', 'start', 0.6), s('移開', 'start', 0.72), s('彈出', 'start', 0.9)],
+  };
 }
 
 // ── 示範配方（M7-06）─────────────────────────────────────
@@ -775,7 +872,7 @@ const LIVE = new Set([...ELEMENT_IDS.flatMap((id) => [`element.${id}`, `element.
 
 function parts(): StageEffect[] {
   const main = new Set([...Object.keys(GRENADE_TYPES).map((id) => `grenade.${id}`), ...Object.keys(OVERDRIVE_TYPES).map((id) => `overdrive.${id}`)]);
-  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3)), ...[...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES].filter((r) => !LIVE.has(r.id)).map((r) => recipeEffect(r, 1.4, 'part', 1.6, /ground|scar/.test(r.id) ? 0 : 1.3)), ...IMPACT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1)), ...MOVEMENT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1))];
+  return [...[...GRENADE_RECIPES, ...OVERDRIVE_RECIPES].filter((r) => !main.has(r.id)).map((r) => recipeEffect(r, r.radius === 'gameplay' ? 5 : 3, 'part', 1.6)), ...VENT_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...COLD_AIR_RECIPES.map((r) => recipeEffect(r, 3.2, 'part', 3)), ...HEAT_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.press.dust' ? 2 : 3, 'part', 3)), ...WARDEN_RECIPES.map((r) => recipeEffect(r, 1.4, 'part', 1.4)), ...BOSS_RECIPES.map((r) => recipeEffect(r, r.radius === 'gameplay' ? 3 : Math.min(3, r.radius), 'part', 2)), ...GARDEN_AIR_RECIPES.map((r) => recipeEffect(r, r.id === 'hazard.vine.pollen' ? 1.1 : 3, 'part', 3)), ...[...LAYER_RECIPES, ...ELEMENT_RECIPES, ...KILL_RECIPES].filter((r) => !LIVE.has(r.id)).map((r) => recipeEffect(r, 1.4, 'part', 1.6, /ground|scar/.test(r.id) ? 0 : 1.3)), ...IMPACT_RECIPES.map((r) => recipeEffect(r, 1, 'part', 1)), ...[...MOVEMENT_RECIPES, ...LOOT_RECIPES].map((r) => recipeEffect(r, 1, 'part', 1))];
 }
 
 /** 完整的節目表。依場地排序，同一個場地只載入一次。 */

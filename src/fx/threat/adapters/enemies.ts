@@ -84,16 +84,19 @@ export class EnemyThreats {
     const t = a.telegraph!;
     const el = enemyElement(e.def.id);
     if (a.kind === 'slam') {
+      tg.saw(enemyResponse(a), r.origin);
       this.circle(r.origin, a.radius, r.phaseTime, t.duration, el, enemyResponse(a) === 'jump' ? a.jumpClear : 0);
       return;
     }
     if (a.kind === 'leap') {
       // 填滿 = 落地（傷害在落地時結算）。
+      tg.saw('leave', r.origin);
       this.circle(r.origin, a.radius, r.phaseTime, t.duration + a.leapTime, el, 0);
       return;
     }
     const m = this.muzzle(e, a, alpha);
     if (t.kind === 'laser') {
+      tg.saw('sight', m);
       this.sight(m, r.aim, r.windupProgress, r.locked, t.duration - r.phaseTime);
       return;
     }
@@ -146,6 +149,7 @@ export class EnemyThreats {
     const speed = a.diveSpeed * e.scale.speed;
     const length = speed * Math.min(a.diveTime, (d + 4) / Math.max(1, a.diveSpeed));
     const t = this.tg.add(elapsed, warn, active);
+    this.tg.saw('lane', from);
     diveLane(t.draw, from, aim, length, this.tg.floor(aim, aim.y - 0.9), a.radius, e.def.movement.radius, this.body);
     t.offscreen = t.targeted = true;
   }
@@ -177,6 +181,7 @@ export class EnemyThreats {
     const total = s.flight + s.fuse;
     const t = tg.add(s.age, total);
     const d = t.draw;
+    tg.saw('leave', s.landing);
     d.x = s.landing.x;
     d.y = s.landing.y;
     d.z = s.landing.z;
@@ -231,6 +236,7 @@ export class EnemyThreats {
     const m = e.getCenter(this.a);
     for (const o of e.wardList) {
       if (!o.alive) continue;
+      tg.saw('focus', m);
       const d = tg.beam(m, o.getCenter(this.b), casting ? 0.1 + 0.08 * r.windupProgress : 0.22, 'link');
       d.role = 'shield';
       d.fill = casting ? r.windupProgress : 1;

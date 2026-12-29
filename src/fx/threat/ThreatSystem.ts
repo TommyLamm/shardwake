@@ -6,7 +6,7 @@
 //   限量    同時最多 48 個；超過時從最遠的開始省略（40 m 以外的一定先省略）。常駐的機關邊線與蓄力光不算在內。
 //   畫面外  看不到、但會打到自己的威脅 → 最多 4 個方向（ui/ThreatIndicators.ts 畫三角）。
 import type * as THREE from 'three';
-import { createTimeState, threatEnvelope, type CombatRole, type TimeState } from '@/fx/language/VisualLanguage';
+import { createTimeState, threatEnvelope, type CombatRole, type ResponseId, type TimeState } from '@/fx/language/VisualLanguage';
 import { ThreatMesh, createShapeDraw, resetShapeDraw, type ShapeDraw } from '@/fx/threat/ThreatShapes';
 import { THREAT_STYLE, type ThreatStyle } from '@/fx/threat/ThreatStyle';
 import { QueryMask } from '@/physics/groups';
@@ -80,6 +80,9 @@ export class ThreatSystem implements ThreatSink {
   /** 畫面外的威脅（最急的在前）。 */
   readonly indicators: readonly ThreatIndicator[] = Array.from({ length: INDICATOR.slots }, () => ({ active: false, angle: 0, urgency: 0 }));
   readonly stats = { threats: 0, culled: 0 };
+  /** 這一畫面畫出來的應對形狀與位置（新手提示用，M7-20）；前 sightingCount 個有效。 */
+  readonly sightings: { id: ResponseId; x: number; y: number; z: number }[] = [];
+  sightingCount = 0;
   /** 細節（低畫質 = false：只留外框與填滿）；每畫面開始時由 getDetail 更新。 */
   detail = true;
   getDetail: (() => boolean) | null = null;
@@ -122,6 +125,7 @@ export class ThreatSystem implements ThreatSink {
 
   begin(time: number, view: Readonly<ThreatView> | null): void {
     this.used = 0;
+    this.sightingCount = 0;
     if (this.getDetail) this.detail = this.getDetail();
     this.gfx.begin(time, this.detail);
     this.hasView = view !== null;
@@ -145,6 +149,16 @@ export class ThreatSystem implements ThreatSink {
     d.bright = e.brightness;
     t.remaining = Math.max(0, warn - elapsed);
     return t;
+  }
+
+  /** 記下畫了哪一種應對形狀（不影響畫面）。 */
+  saw(id: ResponseId, at: Readonly<Vec3Like>): void {
+    if (this.sightingCount >= 16) return;
+    const s = (this.sightings[this.sightingCount++] ??= { id, x: 0, y: 0, z: 0 });
+    s.id = id;
+    s.x = at.x;
+    s.y = at.y;
+    s.z = at.z;
   }
 
   private take(): Threat {

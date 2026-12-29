@@ -27,7 +27,7 @@ import { SystemOrder, type FrameInfo, type GameSystem } from '@/core/Game';
 import { Rng } from '@/core/Rng';
 import type { DropSource } from '@/loot/LootTables';
 import { difficultyTier } from '@/ai/difficulty';
-import { ELITE_AFFIXES, ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
+import { ELITE_BEHAVIOR, eliteLootRolls } from '@/elites/EliteAffixes';
 import { BOLT_CORE, BOLT_STYLE, HOSTILE_BOLT_LOOK } from '@/fx/PlasmaBolts';
 import type { EliteEventKind, EliteEventPhase, EliteWorld } from '@/elites/EliteState';
 import { roleHex } from '@/fx/language/VisualLanguage';
@@ -565,7 +565,7 @@ export class EnemyManager implements GameSystem, EnemyWorld, EliteWorld {
         damage: v.damage * e.scale.damage,
         radius: v.radius,
         edgeMult: v.edgeMult,
-        color: ELITE_AFFIXES.volatile.color,
+        color: roleHex('threat'),
         size: 0.18,
         trail: 0.5,
       });

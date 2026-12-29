@@ -194,6 +194,17 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
     orbHeal: { label: '修復球回復', min: 0, max: 200, step: 1 },
     revealDelay: { label: '擊殺後幾秒顯示', min: 0, max: 1, step: 0.01, description: '只有外觀' },
     revealTime: { label: '長出時間 s', min: 0.01, max: 1, step: 0.01 },
+    plantAngle: { label: '斜插角度', min: 0, max: 90, step: 1, description: '以下只有外觀' },
+    plantSink: { label: '沒入地面 m', min: 0, max: 0.5, step: 0.01 },
+    poseTime: { label: '擺正時間 s', min: 0.01, max: 1, step: 0.01 },
+    hoverHeight: { label: '傳說懸停高 m', min: 0, max: 2, step: 0.05 },
+    hoverBob: { label: '傳說浮動 m', min: 0, max: 0.3, step: 0.01 },
+    hoverSpin: { label: '傳說自轉 °/s', min: 0, max: 180, step: 1 },
+    threatRadius: { label: '儀式縮短的敵人距離 m', min: 0, max: 60, step: 1 },
+    haloRadius: { label: '拾取物光暈 m', min: 0, max: 1, step: 0.01 },
+    tailLength: { label: '吸取短尾 m', min: 0, max: 3, step: 0.05 },
+    chestStagger: { label: '寶箱：每件相隔 s', min: 0, max: 0.3, step: 0.01 },
+    chestFly: { label: '寶箱：飛出時間 s', min: 0.05, max: 1, step: 0.01 },
     weaponPickupDelay: { label: '武器可拾取延遲', min: 0, max: 3, step: 0.05 },
   });
   const beam = LOOT_BEAM_CONFIG;
@@ -204,8 +215,9 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
   panel.bindConfig('掉落/光柱', beam, {
     coreGlow: { label: '芯亮度（× 1.76）', min: 0.5, max: 4, step: 0.01, description: '≥ 1 才符合 Bloom 閾值 × 2' },
     bodyLuminance: { label: '色帶亮度', min: 0, max: 0.79, step: 0.01, description: '低於 Bloom 閾值 0.8，保留色相' },
-    coreFrac: { label: '芯寬比例', min: 0.05, max: 0.9, step: 0.01 },
-    bodyFrac: { label: '色帶寬比例', min: 0.1, max: 0.98, step: 0.01 },
+    coreWidth: { label: '芯半寬 m', min: 0.005, max: 0.1, step: 0.001 },
+    bodyWidth: { label: '色帶外擴 m', min: 0.005, max: 0.2, step: 0.005 },
+    rimWidth: { label: '深色外緣外擴 m', min: 0, max: 0.2, step: 0.005 },
     rimAlpha: { label: '深色外緣不透明度', min: 0, max: 1, step: 0.01 },
     fadeNear: { label: '淡出起點 m', min: 5, max: 200, step: 1 },
     fadeFar: { label: '消失距離 m', min: 5, max: 250, step: 1 },
@@ -213,6 +225,10 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
     nearFadeFrom: { label: '近處淡出起點 m', min: 0, max: 3, step: 0.05 },
     nearFadeTo: { label: '近處完整 m', min: 0, max: 5, step: 0.05 },
     growTime: { label: '長出時間 s', min: 0, max: 3, step: 0.01 },
+    ceremony: { label: '傳說儀式 s', min: 0.05, max: 3, step: 0.05, description: '只有演出，隨時可以拾取' },
+    ceremonyShort: { label: '附近有敵人時 s', min: 0.05, max: 3, step: 0.05 },
+    dimAlpha: { label: '原型：地面變暗', min: 0, max: 1, step: 0.05 },
+    dimRadius: { label: '原型：變暗半徑 m', min: 0, max: 8, step: 0.1 },
   });
   panel.bindConfig('掉落/互動', INTERACTION_CONFIG, {
     focusRange: { label: '物品卡距離', min: 1, max: 20, step: 0.1 },
@@ -222,11 +238,18 @@ export function bindDropPanel(o: DropPanelOptions): GameSystem {
     stickyBonus: { label: '焦點黏著', min: 0, max: 1, step: 0.01 },
     losCandidates: { label: '視線檢查候選數', min: 1, max: 8, step: 1 },
   });
-  panel.bindConfig('掉落/寶箱與背包', flat(CHEST_CONFIG as unknown as Record<string, number>, ['resetTime', 'openTime', 'openAngle', 'dropForward']), {
+  panel.bindConfig('掉落/寶箱與背包', flat(CHEST_CONFIG as unknown as Record<string, number>, ['resetTime', 'openTime', 'openAngle', 'dropForward', 'lockTime', 'lidStart', 'itemStart', 'glintEvery', 'glintTime', 'glintGain', 'seamTime']), {
     resetTime: { label: '寶箱重置 s', min: 0, max: 120, step: 1 },
     openTime: { label: '開箱時間 s', min: 0.05, max: 2, step: 0.05 },
     openAngle: { label: '箱蓋角度', min: 30, max: 170, step: 1 },
     dropForward: { label: '掉落前方 m', min: 0, max: 3, step: 0.05 },
+    lockTime: { label: '字形亮完 s', min: 0.03, max: 1, step: 0.01, description: '以下只有外觀' },
+    lidStart: { label: '蓋子開始 s', min: 0, max: 1, step: 0.01 },
+    itemStart: { label: '物品開始彈出 s', min: 0, max: 1, step: 0.01 },
+    glintEvery: { label: '反光間隔 s', min: 0, max: 20, step: 0.5 },
+    glintTime: { label: '反光長度 s', min: 0.1, max: 2, step: 0.05 },
+    glintGain: { label: '反光倍率', min: 1, max: 4, step: 0.1 },
+    seamTime: { label: '蓋縫光停留 s', min: 0.1, max: 5, step: 0.1 },
   });
   panel.bindConfig('掉落/寶箱與背包/背包', BACKPACK_CONFIG, { capacity: { label: '背包容量', min: 1, max: 200, step: 1 } });
   for (const id of AMMO_POOL_IDS) {

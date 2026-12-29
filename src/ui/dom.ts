@@ -37,7 +37,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Readonly<Record<string, string>> = {}): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG_NS, tag);
+  // 沒有 SVG 的環境（精簡的 DOM 替身）退回一般元素：圖示是裝飾，旁邊都有文字。
+  const el = document.createElementNS ? document.createElementNS(SVG_NS, tag) : (document.createElement(tag) as unknown as SVGElementTagNameMap[K]);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   return el;
 }

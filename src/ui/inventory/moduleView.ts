@@ -49,7 +49,7 @@ export function moduleStatCells(item: Readonly<ModuleItem>, other: Readonly<Modu
     let delta = '=';
     if (dir !== 0) {
       const diff = row.op === 'add' ? fmtNum(Math.abs(row.value - orow.value)) : `${Math.abs(Math.round((row.value - orow.value) * 100))}%`;
-      delta = `${dir > 0 ? '▲' : '▼'}${diff}`;
+      delta = diff;
     }
     return { label, value, delta, dir, bar: roll * 0.9, otherBar: (other.rolls[row.id] ?? 0) * 0.9, lowerBetter: row.lowerBetter };
   });
@@ -69,7 +69,7 @@ export function previewCells(rows: readonly GearPreviewRow[]): CompareCell[] {
     const dir = compareDirection(r.next, r.now, r.lowerBetter);
     const top = Math.max(Math.abs(r.next), Math.abs(r.now), 1e-6) * 1.1;
     const diff = r.next - r.now;
-    const delta = dir === 0 ? '=' : `${dir > 0 ? '▲' : '▼'}${fmtNum(Math.abs(diff))}`;
+    const delta = dir === 0 ? '=' : fmtNum(Math.abs(diff));
     return {
       label: r.label,
       value: `${formatStat(r.now, r.unit)} → ${formatStat(r.next, r.unit)}`,

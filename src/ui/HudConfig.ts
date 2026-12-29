@@ -30,7 +30,7 @@ export interface HudAbilityConfig {
   /** 噴射燃料滿且未使用超過這個時間（s）後淡出燃料條；0 = 永遠顯示。 */
   jetHideDelay: number;
   /** 抓鉤冷卻環的半徑（px，乘 scale 前）。 */
-  grappleRingRadius: number;
+  ringRadius: number;
 }
 
 export interface HudWeaponConfig {
@@ -63,7 +63,7 @@ export interface HudConfig {
 export const HUD_CONFIG: HudConfig = {
   layout: { refShortSide: 1080, minScale: 0.72, maxScale: 1.8, userScale: 1, safeMaxAspect: 2.1, margin: 32, menuMinScale: 0.8, menuMaxScale: 1.6 },
   vitals: { trailDelay: 0.45, trailRate: 0.9, lowHealthFraction: 0.4 },
-  abilities: { jetHideDelay: 1.5, grappleRingRadius: 15 },
+  abilities: { jetHideDelay: 1.5, ringRadius: 16 },
   weapon: { lowAmmoFraction: 0.25 },
   messages: { duration: 2.4, fadeOut: 0.35, maxVisible: 3, pauseHintDuration: 4 },
   grappleHintDistance: true,
@@ -89,7 +89,7 @@ export const HUD_VITALS_PANEL: ConfigSchema<HudVitalsConfig> = {
 
 export const HUD_ABILITY_PANEL: ConfigSchema<HudAbilityConfig> = {
   jetHideDelay: { label: '燃料條淡出 s', min: 0, max: 10, step: 0.1, description: '0 = 永遠顯示' },
-  grappleRingRadius: { label: '抓鉤環半徑 px', min: 6, max: 40, step: 0.5 },
+  ringRadius: { label: '能力圖示環半徑 px', min: 6, max: 40, step: 0.5 },
 };
 
 export const HUD_WEAPON_PANEL: ConfigSchema<HudWeaponConfig> = {

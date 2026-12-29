@@ -5,6 +5,7 @@
 // - 一個畫面只上傳一層。
 import * as THREE from 'three';
 import type { QualityLevel } from '@/core/quality';
+import { GLYPH_TEXTURE } from '@/fx/glyphTexture';
 import { NOISE_SIZE, placeFrames, SHEET_FRAMES, SHEET_IDS, type SheetJob } from '@/fx/vfx/sheets';
 import { VFX_SHEET_SIZE } from '@/fx/vfx/VfxConfig';
 import { GLYPH_ATLAS, glyphAtlas } from '@/world/glyphs';
@@ -68,6 +69,7 @@ export class VfxTextures {
       if (this.disposed) return;
       swap(this.noise, noiseTexture(atlas, NOISE_SIZE));
       swap(this.glyph, glyphTexture(glyphAtlas(), GLYPH_ATLAS.size));
+      GLYPH_TEXTURE.value = this.glyph.value;
       this.fresh = [this.noise.value, this.glyph.value];
     }
     const layerBytes = size * size * 4;

@@ -3,8 +3,8 @@
 //   以 multi-draw 一次畫完（陰影 pass 也是一次）。幾何依槍模描述鍵快取，每個幾何槽位預留固定的頂點數，
 //   槽位沒有掉落物使用時可以直接用 setGeometryAt 覆寫（不會產生碎片）。幾何先移到包圍盒中心並放大 modelScale，
 //   實例矩陣就是剛體的位置與旋轉。
-// - 彈藥盒、晶幣、修復球：兩個 InstancedMesh（發光的菱形芯 + 深色環框），一共 2 個 draw call。
-//   芯用 MeshBasicMaterial（toneMapped: false）× 實例色（線性 HDR，亮度依 M2-00 定標 ≥ Bloom 閾值 × 2）；環框是受光的深色材質。
+// - 彈藥、晶幣、修復球（M7-20）：彈匣、菱形幣、六角球（pickupShapes.ts）。受光的部分放進同一個武器 BatchedMesh，不多一個 draw call；
+//   發光的部分是另一個 BatchedMesh：MeshBasicMaterial（toneMapped: false）× 實例色（線性 HDR，亮度依 M2-00 定標 ≥ Bloom 閾值 × 2）。
 // 全部在建構時加入場景（frustumCulled = false），由載入預熱與預熱後的第一個畫面編譯主 pass 與陰影 pass 的著色器，
 // 第一次掉落時不會編譯新的著色器。
 import * as THREE from 'three';
@@ -12,6 +12,8 @@ import type { Vec3Like, QuatLike } from '@/physics/Physics';
 import { calibratedGlow, GLOW_TARGET } from '@/world/LookProfile';
 import { weaponModelKey, type WeaponModelFactory } from '@/weapons/WeaponModelFactory';
 import type { WeaponModelDef } from '@/weapons/WeaponDef';
+import { PICKUP_SHAPES } from '@/loot/pickupShapes';
+import { propGeometry, propGlowMaterial, watchProps } from '@/world/PropBatch';
 
 /** 每個幾何槽位預留的頂點數（低細節槍模預算 1,500 個三角形；實測最多約 870 個 = 2,610 個頂點）。 */
 export const GEOMETRY_SLOT_VERTICES = 4096;
@@ -23,6 +25,8 @@ export interface GroundVisualsConfig {
   bobHeight: number;
   bobRate: number;
   spinRate: number;
+  /** 拾取物的放大倍率。 */
+  pickupScale: number;
 }
 
 export const GROUND_VISUALS_CONFIG: GroundVisualsConfig = {
@@ -30,6 +34,7 @@ export const GROUND_VISUALS_CONFIG: GroundVisualsConfig = {
   bobHeight: 0.06,
   bobRate: 0.8,
   spinRate: 2.2,
+  pickupScale: 1.15,
 };
 
 /** 快取的地面槍模幾何。 */
@@ -55,7 +60,13 @@ const _e = new THREE.Euler();
 const _box = new THREE.Box3();
 const _ctr = new THREE.Vector3();
 const _size = new THREE.Vector3();
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const PICKUPS: readonly PickupShape[] = ['ammo', 'credits', 'orb'];
+
+interface PickupSlot {
+  shape: PickupShape;
+  lit: number;
+  glow: number;
+}
 
 /** 拾取物的發光色（線性 HDR）。 */
 export function pickupGlow(hex: string | number, out = new THREE.Color()): THREE.Color {
@@ -66,15 +77,15 @@ export function pickupGlow(hex: string | number, out = new THREE.Color()): THREE
 export class GroundVisuals {
   readonly root = new THREE.Group();
   readonly batch: THREE.BatchedMesh;
-  readonly pickupCore: THREE.InstancedMesh;
-  readonly pickupFrame: THREE.InstancedMesh;
+  readonly pickupGlowBatch: THREE.BatchedMesh;
+  private readonly unwatch: () => void;
   readonly config: GroundVisualsConfig;
   readonly geometries = new Map<string, GroundGeometry>();
   private readonly slots: GroundGeometry[] = [];
-  private readonly pickupFree: number[] = [];
-  private pickupHigh = 0;
-  private readonly coreMaterial: THREE.MeshBasicMaterial;
-  private readonly frameMaterial: THREE.MeshStandardMaterial;
+  private readonly pickupIds = {} as Record<PickupShape, { lit: number; glow: number }>;
+  private readonly pickups: (PickupSlot | null)[] = [];
+  private pickupLive = 0;
+  private readonly glowMaterial: THREE.MeshBasicMaterial;
 
   constructor(
     private readonly factory: WeaponModelFactory,
@@ -85,7 +96,9 @@ export class GroundVisuals {
   ) {
     this.config = config;
     this.root.name = 'loot:ground';
-    this.batch = new THREE.BatchedMesh(maxWeapons, maxGeometries * GEOMETRY_SLOT_VERTICES, 0, factory.lowMaterial);
+    const shapes = PICKUPS.map((k) => propGeometry(PICKUP_SHAPES[k]));
+    const verts = (k: 'lit' | 'glow'): number => shapes.reduce((n, g) => n + (g[k]?.getAttribute('position').count ?? 0), 0);
+    this.batch = new THREE.BatchedMesh(maxWeapons + maxPickups, maxGeometries * GEOMETRY_SLOT_VERTICES + verts('lit'), 0, factory.lowMaterial);
     this.batch.name = 'loot:weapons';
     this.batch.castShadow = true;
     this.batch.receiveShadow = true;
@@ -102,25 +115,24 @@ export class GroundVisuals {
     placeholder.dispose();
     this.slots.push({ key: '', id, refs: 0, reserved: GEOMETRY_SLOT_VERTICES, halfExtents: new THREE.Vector3(), triangles: 0 });
 
-    this.coreMaterial = new THREE.MeshBasicMaterial({ toneMapped: false });
-    this.coreMaterial.name = 'loot:pickupCore';
-    this.frameMaterial = new THREE.MeshStandardMaterial({ color: 0x1a222c, roughness: 0.55, metalness: 0.5 });
-    this.frameMaterial.name = 'loot:pickupFrame';
-    this.pickupCore = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), this.coreMaterial, maxPickups);
-    this.pickupFrame = new THREE.InstancedMesh(new THREE.TorusGeometry(1, 0.2, 6, 18), this.frameMaterial, maxPickups);
-    this.pickupCore.name = 'loot:pickupCore';
-    this.pickupFrame.name = 'loot:pickupFrame';
-    for (const m of [this.pickupCore, this.pickupFrame]) {
-      m.frustumCulled = false;
-      m.castShadow = false;
-      m.receiveShadow = false;
-      m.count = 0;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    }
-    // 先建立實例色（著色器變體 USE_INSTANCING_COLOR 在預熱時就要存在）。
-    this.pickupCore.setColorAt(0, _c.setRGB(1, 1, 1));
-    this.pickupCore.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-    this.root.add(this.batch, this.pickupFrame, this.pickupCore);
+    this.glowMaterial = propGlowMaterial('loot:pickupGlow');
+    this.pickupGlowBatch = new THREE.BatchedMesh(maxPickups, verts('glow'), 0, this.glowMaterial);
+    this.pickupGlowBatch.name = 'loot:pickupGlow';
+    this.pickupGlowBatch.frustumCulled = false;
+    this.pickupGlowBatch.perObjectFrustumCulled = true;
+    this.pickupGlowBatch.sortObjects = false;
+    PICKUPS.forEach((k, i) => {
+      const g = shapes[i]!;
+      this.pickupIds[k] = { lit: this.batch.addGeometry(g.lit!), glow: this.pickupGlowBatch.addGeometry(g.glow!) };
+      g.lit!.dispose();
+      g.glow!.dispose();
+    });
+    // 先建立實例色（著色器變體在預熱時就要存在）。
+    const seed = this.pickupGlowBatch.addInstance(this.pickupIds.ammo.glow);
+    this.pickupGlowBatch.setColorAt(seed, _c.setRGB(1, 1, 1));
+    this.pickupGlowBatch.deleteInstance(seed);
+    this.root.add(this.batch, this.pickupGlowBatch);
+    this.unwatch = watchProps(this);
   }
 
   // ── 武器 ───────────────────────────────────────────────
@@ -223,61 +235,42 @@ export class GroundVisuals {
 
   // ── 拾取物 ─────────────────────────────────────────────
 
-  addPickup(): number {
-    let i: number;
-    if (this.pickupFree.length > 0) i = this.pickupFree.pop()!;
-    else if (this.pickupHigh < this.maxPickups) i = this.pickupHigh++;
-    else return -1;
-    this.pickupCore.count = this.pickupHigh;
-    this.pickupFrame.count = this.pickupHigh;
+  addPickup(shape: PickupShape): number {
+    if (this.pickupLive >= this.maxPickups) return -1;
+    const id = this.pickupIds[shape];
+    const slot: PickupSlot = { shape, lit: this.batch.addInstance(id.lit), glow: this.pickupGlowBatch.addInstance(id.glow) };
+    let i = this.pickups.indexOf(null);
+    if (i < 0) i = this.pickups.push(slot) - 1;
+    else this.pickups[i] = slot;
+    this.pickupLive++;
     return i;
   }
 
   removePickup(i: number): void {
-    if (i < 0) return;
-    this.pickupCore.setMatrixAt(i, ZERO);
-    this.pickupFrame.setMatrixAt(i, ZERO);
-    this.pickupCore.instanceMatrix.needsUpdate = true;
-    this.pickupFrame.instanceMatrix.needsUpdate = true;
-    this.pickupFree.push(i);
+    const s = this.pickups[i];
+    if (!s) return;
+    this.batch.deleteInstance(s.lit);
+    this.pickupGlowBatch.deleteInstance(s.glow);
+    this.pickups[i] = null;
+    this.pickupLive--;
   }
 
   setPickupColor(i: number, hex: string | number): void {
-    if (i < 0) return;
-    this.pickupCore.setColorAt(i, pickupGlow(hex, _c));
-    this.pickupCore.instanceColor!.needsUpdate = true;
+    const s = this.pickups[i];
+    if (s) this.pickupGlowBatch.setColorAt(s.glow, pickupGlow(hex, _c));
   }
 
-  /** 拾取物的姿態：shape 決定芯的比例；phase 讓每個拾取物的浮動不同步。 */
-  setPickupTransform(i: number, p: Readonly<Vec3Like>, shape: PickupShape, time: number, phase: number, scale = 1): void {
-    if (i < 0) return;
+  /** 拾取物的姿態：phase 讓每個拾取物的浮動不同步。 */
+  setPickupTransform(i: number, p: Readonly<Vec3Like>, time: number, phase: number, scale = 1): void {
+    const s = this.pickups[i];
+    if (!s) return;
     const cfg = this.config;
     const bob = Math.sin((time * cfg.bobRate + phase) * Math.PI * 2) * cfg.bobHeight;
-    const yaw = time * cfg.spinRate + phase * 6.283;
     _p.set(p.x, p.y + bob, p.z);
-    _q.setFromEuler(_e.set(0, yaw, 0));
-    if (shape === 'ammo') _s.set(0.11, 0.17, 0.11);
-    else if (shape === 'credits') _s.set(0.085, 0.11, 0.085);
-    else _s.set(0.15, 0.15, 0.15);
-    this.pickupCore.setMatrixAt(i, _m.compose(_p, _q, _s.multiplyScalar(scale)));
-    // 環框：繞芯傾斜轉動。
-    _q.setFromEuler(_e.set(Math.PI / 2 + 0.35 * Math.sin(time * 1.3 + phase * 4), yaw * 0.6, 0));
-    const r = shape === 'orb' ? 0.2 : shape === 'ammo' ? 0.17 : 0.13;
-    _s.setScalar(r * scale);
-    this.pickupFrame.setMatrixAt(i, _m.compose(_p, _q, _s));
-  }
-
-  /** 每畫面：標記拾取物的矩陣需要上傳（有拾取物時）。 */
-  flushPickups(active: number): void {
-    if (active <= 0 && this.pickupHigh === 0) return;
-    this.pickupCore.instanceMatrix.needsUpdate = true;
-    this.pickupFrame.instanceMatrix.needsUpdate = true;
-    if (active === 0 && this.pickupFree.length === this.pickupHigh) {
-      this.pickupFree.length = 0;
-      this.pickupHigh = 0;
-      this.pickupCore.count = 0;
-      this.pickupFrame.count = 0;
-    }
+    _q.setFromEuler(_e.set(s.shape === 'ammo' ? 0.22 : 0, time * cfg.spinRate + phase * 6.283, 0, 'YXZ'));
+    _m.compose(_p, _q, _s.setScalar(cfg.pickupScale * scale));
+    this.batch.setMatrixAt(s.lit, _m);
+    this.pickupGlowBatch.setMatrixAt(s.glow, _m);
   }
 
   clear(): void {
@@ -285,18 +278,21 @@ export class GroundVisuals {
     for (const s of this.slots) s.refs = 0;
     const info = (this.batch as unknown as { _instanceInfo: { active: boolean }[] })._instanceInfo;
     for (let i = 0; i < info.length; i++) if (info[i]!.active) this.batch.deleteInstance(i);
-    this.pickupFree.length = 0;
-    this.pickupHigh = 0;
-    this.pickupCore.count = 0;
-    this.pickupFrame.count = 0;
+    for (const s of this.pickups) if (s) this.pickupGlowBatch.deleteInstance(s.glow);
+    this.pickups.length = 0;
+    this.pickupLive = 0;
+  }
+
+  /** 地上沒有東西時整批不畫（繪製前，cullProps；預熱的那一個畫面由 main.ts 打開）。 */
+  cull(): void {
+    this.batch.visible = this.batch.instanceCount > 0;
   }
 
   dispose(): void {
+    this.unwatch();
     this.root.removeFromParent();
     this.batch.dispose();
-    this.pickupCore.geometry.dispose();
-    this.pickupFrame.geometry.dispose();
-    this.coreMaterial.dispose();
-    this.frameMaterial.dispose();
+    this.pickupGlowBatch.dispose();
+    this.glowMaterial.dispose();
   }
 }

@@ -3,6 +3,7 @@
 // - TimerWidget（上方）：跑酷計時器，顯示 TimerState（M1-15 的計時賽寫入 hud.timer.state，HUD 只顯示）。
 // - MessagesWidget（上方）：提示訊息佇列（hud 訊息 push，自動淡出）。
 // - TextWidget：通用的「讀一個字串並顯示」元件（之後的計畫快速加 HUD 資訊用）。
+import { IconView, type IconId } from '@/ui/icons';
 import { t } from '@/i18n';
 import type { AbilityState } from '@/player/Abilities';
 import { ClassSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
@@ -174,6 +175,8 @@ export interface TextWidgetOptions {
   /** 每畫面讀取；回傳 null 時隱藏。 */
   read: () => string | null;
   className?: string;
+  /** 文字前面的圖示（省略 = 沒有）。 */
+  icon?: () => IconId | null;
 }
 
 export class TextWidget implements HudWidget {
@@ -181,6 +184,7 @@ export class TextWidget implements HudWidget {
   readonly anchor: HudAnchor;
   readonly order: number;
   readonly root: HTMLElement;
+  private readonly icon: IconView | null;
   private readonly text: TextSlot;
   private readonly visible: VisibleSlot;
 
@@ -188,14 +192,19 @@ export class TextWidget implements HudWidget {
     this.id = options.id;
     this.anchor = options.anchor;
     this.order = options.order ?? 0;
-    this.root = h('div', { class: `sw-hud-text ${options.className ?? ''}`.trim() });
-    this.text = new TextSlot(this.root);
+    const text = h('span');
+    const iconEl = options.icon ? h('span', { class: 'sw-hud-text-icon' }) : null;
+    this.icon = iconEl ? new IconView(iconEl) : null;
+    this.root = h('div', { class: `sw-hud-text ${options.className ?? ''}`.trim() }, [iconEl, text]);
+    this.text = new TextSlot(text);
     this.visible = new VisibleSlot(this.root);
   }
 
   update(): void {
     const s = this.options.read();
     this.visible.set(s !== null);
-    if (s !== null) this.text.set(s);
+    if (s === null) return;
+    this.icon?.set(this.options.icon?.() ?? null);
+    this.text.set(s);
   }
 }

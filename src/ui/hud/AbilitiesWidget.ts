@@ -1,16 +1,17 @@
-// HUD 左下（生命條下方）：Dash 充能格、噴射燃料條、抓鉤冷卻環。讀 player.abilities.state（M1-07）。
-// 能力被關閉（調參面板「移動/能力開關」）時隱藏對應元件；燃料滿且一段時間沒用時淡出燃料條。
+// HUD 左下（生命條下方）：Dash、噴射、抓鉤各一個圖示，外圍一圈晶紋刻度依充能／燃料／冷卻的比例亮起（M7-20）；Dash 另有充能格。讀 player.abilities.state（M1-07）。
+// 能力被關閉（調參面板「移動/能力開關」）時隱藏對應元件；燃料滿且一段時間沒用時淡出噴射。
 import { t } from '@/i18n';
 import type { AbilityState } from '@/player/Abilities';
-import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h, scaleXSlot, svg } from '@/ui/dom';
+import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
+import { GlyphRing, ringIcon } from '@/ui/icons';
 import { HUD_CONFIG, type HudAbilityConfig } from '@/ui/HudConfig';
 import type { HudLayout } from '@/ui/hudMath';
-import { chargePips, cooldownProgress, ringDashOffset } from '@/ui/hudMath';
+import { chargePips, cooldownProgress } from '@/ui/hudMath';
 
 export interface AbilitiesWidgetOptions {
   getAbilities: () => Readonly<AbilityState> | null;
-  /** 抓鉤按鍵的顯示名稱（冷卻環中央）。 */
+  /** 抓鉤按鍵的顯示名稱。 */
   getGrappleKey: () => string;
   config?: HudAbilityConfig;
 }
@@ -33,47 +34,40 @@ export class AbilitiesWidget implements HudWidget {
   private pips: Pip[] = [];
   private readonly pipValues: number[] = [];
   private readonly jetVisible: VisibleSlot;
-  private readonly jetFill: StyleSlot;
+  private readonly dashRing = new GlyphRing();
+  private readonly dashReady: ClassSlot;
+  private readonly jetRing = new GlyphRing(16);
   private readonly jetActive: ClassSlot;
   private readonly jetFaded: ClassSlot;
   private readonly grappleVisible: VisibleSlot;
-  private readonly ring: SVGCircleElement;
-  private readonly ringOffset: StyleSlot;
+  private readonly grappleRing = new GlyphRing();
   private readonly grappleReady: ClassSlot;
   private readonly grappleActive: ClassSlot;
   private readonly grappleKey: TextSlot;
-  private circumference = 0;
   private jetIdle = 0;
 
   constructor(private readonly options: AbilitiesWidgetOptions) {
     this.cfg = options.config ?? HUD_CONFIG.abilities;
     this.pipsEl = h('div', { class: 'sw-pips' });
-    this.dashBox = h('div', { class: 'sw-ability sw-ability-dash' }, [h('span', { class: 'sw-ability-label', text: t('hud.dash') }), this.pipsEl]);
+    this.dashBox = h('div', { class: 'sw-ability sw-ability-dash' }, [ringIcon(this.dashRing, 'ui.dash'), h('span', { class: 'sw-ability-label', text: t('hud.dash') }), this.pipsEl]);
     this.dashVisible = new VisibleSlot(this.dashBox);
+    this.dashReady = new ClassSlot(this.dashBox, 'is-ready');
 
-    const jetFillEl = h('i', { class: 'sw-bar-fill' });
     const jetBox = h('div', { class: 'sw-ability sw-ability-jet' }, [
+      ringIcon(this.jetRing, 'ui.jet'),
       h('span', { class: 'sw-ability-label', text: t('hud.jet') }),
-      h('div', { class: 'sw-bar-track sw-jet-track' }, [jetFillEl]),
     ]);
     this.jetVisible = new VisibleSlot(jetBox);
-    this.jetFill = scaleXSlot(jetFillEl);
     this.jetActive = new ClassSlot(jetBox, 'is-active');
     this.jetFaded = new ClassSlot(jetBox, 'is-faded');
 
-    const ringSvg = svg('svg', { class: 'sw-ring', viewBox: '0 0 40 40' });
-    ringSvg.append(svg('circle', { class: 'sw-ring-bg', cx: '20', cy: '20', r: '17' }));
-    this.ring = svg('circle', { class: 'sw-ring-fg', cx: '20', cy: '20', r: '17', transform: 'rotate(-90 20 20)' });
-    ringSvg.append(this.ring);
-    const keyEl = h('span', { class: 'sw-ring-key' });
+    const keyEl = h('span', { class: 'sw-support-key' });
     const grappleBox = h('div', { class: 'sw-ability sw-ability-grapple' }, [
-      h('div', { class: 'sw-ring-wrap' }, [ringSvg, keyEl]),
+      ringIcon(this.grappleRing, 'ui.grapple'),
+      keyEl,
       h('span', { class: 'sw-ability-label', text: t('hud.grapple') }),
     ]);
     this.grappleVisible = new VisibleSlot(grappleBox);
-    this.circumference = 2 * Math.PI * 17;
-    this.ring.style.strokeDasharray = this.circumference.toFixed(2);
-    this.ringOffset = new StyleSlot(this.ring, 'stroke-dashoffset', (v) => v.toFixed(2), 0.05);
     this.grappleReady = new ClassSlot(grappleBox, 'is-ready');
     this.grappleActive = new ClassSlot(grappleBox, 'is-active');
     this.grappleKey = new TextSlot(keyEl);
@@ -82,7 +76,7 @@ export class AbilitiesWidget implements HudWidget {
   }
 
   layout(l: Readonly<HudLayout>): void {
-    this.root.style.setProperty('--sw-ring-size', `${(this.cfg.grappleRingRadius * 2 * l.scale).toFixed(1)}px`);
+    this.root.style.setProperty('--sw-gring-size', `${(this.cfg.ringRadius * 2 * l.scale).toFixed(1)}px`);
   }
 
   update(frame: Readonly<HudFrame>): void {
@@ -98,12 +92,15 @@ export class AbilitiesWidget implements HudWidget {
         p.fill.set(values[i]!);
         p.full.set(values[i]! >= 1);
       }
+      const full = a.dash.charges >= a.dash.maxCharges;
+      this.dashRing.set(full ? 1 : a.dash.rechargeProgress);
+      this.dashReady.set(a.dash.charges >= 1);
     }
     // 噴射
     const jet = a.jet;
     this.jetVisible.set(jet.enabled);
     if (jet.enabled) {
-      this.jetFill.set(jet.fraction);
+      this.jetRing.set(jet.fraction);
       this.jetActive.set(jet.active);
       const full = jet.fraction >= 0.999 && !jet.active;
       this.jetIdle = full ? this.jetIdle + frame.dt : 0;
@@ -115,7 +112,7 @@ export class AbilitiesWidget implements HudWidget {
     if (g.enabled) {
       const active = g.phase !== 'idle';
       const progress = active ? 1 : cooldownProgress(g.cooldown, g.cooldownTotal);
-      this.ringOffset.set(ringDashOffset(progress, this.circumference));
+      this.grappleRing.set(progress);
       this.grappleReady.set(g.ready);
       this.grappleActive.set(active);
       this.grappleKey.set(this.options.getGrappleKey());

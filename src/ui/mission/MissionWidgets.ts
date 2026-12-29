@@ -1,6 +1,7 @@
 // 任務 HUD（M4-05）：
 // - MissionObjectiveWidget（右上）：任務名稱、目標清單（主要目標 → 守門者 → 撤離；完成打勾、目前的高亮）、剩餘重生、時間（限時時倒數）。
 // - MissionCompassWidget（上方、最前面）：目前階段的目標方向（水平羅盤條上的標記 + 距離），標記在身後時貼在邊緣。
+import { IconView, icon, type IconId } from '@/ui/icons';
 import { t, type StringKey } from '@/i18n';
 import { ClassSlot, DataSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
@@ -14,6 +15,13 @@ export interface MissionHudOptions {
   runLabel?(): string;
   /** 玩家位置與視角 yaw（rad；0 = 看向 -Z）。 */
   view(): { x: number; y: number; z: number; yaw: number } | null;
+}
+
+/** 目標清單每一行的圖示：和羅盤標記、地圖同一套。 */
+function lineIcon(key: string, objective: string): IconId {
+  if (key.includes('.boss')) return 'obj.boss';
+  if (key.includes('.extract')) return 'obj.extract';
+  return objective === 'uplink' ? 'obj.uplink' : objective === 'cores' ? 'obj.core' : objective === 'assassinate' ? 'obj.target' : 'obj.objective';
 }
 
 export class MissionObjectiveWidget implements HudWidget {
@@ -57,7 +65,7 @@ export class MissionObjectiveWidget implements HudWidget {
     if (key !== this.key) {
       this.key = key;
       this.list.replaceChildren(
-        ...lines.map((l) => h('li', { class: `sw-mobj-line${l.done ? ' is-done' : ''}${l.active ? ' is-active' : ''}`, text: t(l.key, l.params) })),
+        ...lines.map((l) => h('li', { class: `sw-mobj-line${l.done ? ' is-done' : ''}${l.active ? ' is-active' : ''}` }, [icon(l.done ? 'ui.check' : lineIcon(l.key, run.objective)), t(l.key, l.params)])),
       );
     }
     this.lives.set(t('mission.hud.lives', { n: run.respawnsLeft }));
@@ -87,7 +95,7 @@ export class MissionCompassWidget implements HudWidget {
   readonly order = -10;
   readonly root: HTMLElement;
   private readonly visible: VisibleSlot;
-  private readonly slots: { el: HTMLElement; pos: StyleSlot; label: TextSlot; dist: TextSlot; vis: VisibleSlot; kind: DataSlot; edge: ClassSlot }[] = [];
+  private readonly slots: { el: HTMLElement; pos: StyleSlot; label: TextSlot; dist: TextSlot; vis: VisibleSlot; kind: DataSlot; icon: IconView; edge: ClassSlot }[] = [];
   private readonly markers: CompassMarker[] = [];
 
   constructor(private readonly o: MissionHudOptions) {
@@ -95,7 +103,8 @@ export class MissionCompassWidget implements HudWidget {
     for (let i = 0; i < MAX_MARKERS; i++) {
       const labelEl = h('span', { class: 'sw-mcompass-label' });
       const distEl = h('span', { class: 'sw-mcompass-dist sw-num' });
-      const el = h('div', { class: 'sw-mcompass-mark' }, [h('i', { class: 'sw-mcompass-pip' }), labelEl, distEl]);
+      const iconEl = h('span', { class: 'sw-mcompass-pip' });
+      const el = h('div', { class: 'sw-mcompass-mark' }, [iconEl, labelEl, distEl]);
       el.hidden = true;
       bar.append(el);
       this.slots.push({
@@ -105,6 +114,7 @@ export class MissionCompassWidget implements HudWidget {
         dist: new TextSlot(distEl),
         vis: new VisibleSlot(el),
         kind: new DataSlot(el, 'kind'),
+        icon: new IconView(iconEl),
         edge: new ClassSlot(el, 'is-edge'),
       });
     }
@@ -137,6 +147,7 @@ export class MissionCompassWidget implements HudWidget {
       s.pos.set(50 - (clamped / half) * 50);
       s.edge.set(Math.abs(rel) > half);
       s.kind.set(m.kind);
+      s.icon.set(`obj.${m.kind}`);
       s.label.set(t(`mission.marker.${m.kind}` as StringKey));
       s.dist.set(`${Math.round(Math.hypot(dx, dz, m.pos[1] - view.y))} m`);
     }

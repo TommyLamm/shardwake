@@ -1,9 +1,10 @@
 // 物品卡（M2-03）：準星指向地上的武器時，在準星右側顯示稀有度、等級、名稱、類型與廠商、主要數值（與目前手上武器比較的
-// ▲▼ 差值）、元素、詞綴與怪癖。距離越遠越淡（focusRange 外隱藏）；M2-05 的背包與比較介面沿用同樣的資料與樣式。
+// 上下三角與差值）、元素、詞綴與怪癖。距離越遠越淡（focusRange 外隱藏）；M2-05 的背包與比較介面沿用同樣的資料與樣式。
 // 可讀性（M2-00）：深色底板 + 文字描邊；稀有度色用 readableTint() 調亮到在底板上對比度 ≥ 4.5（色相不變），
 // 卡片左緣另有一條原色的稀有度色條。
 // M2-05：數值列與比較改用 ui/inventory/itemStats.ts（與背包共用）；按住比較鍵（預設 Z）時多一段詳細數值
 // （爆發／持續 DPS、各防禦層的預估擊殺時間），內容只在物品、比較對象或詳細開關改變時重畫。
+import { DeltaSlot, IconView, elementLine } from '@/ui/icons';
 import { ELEMENTS } from '@/combat/DamagePipeline';
 import { t } from '@/i18n';
 import type { ItemInstance } from '@/loot/ItemInstance';
@@ -13,7 +14,7 @@ import { WEAPON_TYPES } from '@/loot/tables/weaponTypes';
 import { summarizeDef, summarizeItem } from '@/loot/WeaponGenerator';
 import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import { STAT_ROWS, compareDirection, detailCells, type ItemStatsCache } from '@/ui/inventory/itemStats';
-import { CompareTable, rarityMark } from '@/ui/inventory/itemView';
+import { CompareTable, rarityMark, setRarityMark } from '@/ui/inventory/itemView';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { readableTint } from '@/ui/readability';
 import type { WeaponDef } from '@/weapons/WeaponDef';
@@ -55,7 +56,7 @@ interface RowEls {
   row: HTMLElement;
   visible: VisibleSlot;
   value: TextSlot;
-  delta: TextSlot;
+  delta: DeltaSlot;
   up: ClassSlot;
   down: ClassSlot;
 }
@@ -69,8 +70,8 @@ export class ItemCard implements HudWidget {
   private readonly opacity: StyleSlot;
   private readonly rarity: TextSlot;
   private readonly name: TextSlot;
+  private readonly gun: IconView;
   private readonly sub: TextSlot;
-  private readonly element: TextSlot;
   private readonly elementVisible: VisibleSlot;
   private readonly ammo: TextSlot;
   private readonly quirk: TextSlot;
@@ -96,7 +97,9 @@ export class ItemCard implements HudWidget {
     this.markEl = rarityMark('common');
     this.rarityEl = h('div', { class: 'sw-card-rarity sw-num' }, [this.markEl, rarityText]);
     this.nameEl = h('div', { class: 'sw-card-name' });
-    const subEl = h('div', { class: 'sw-card-sub' });
+    const subText = h('span');
+    const gunEl = h('span', { class: 'sw-card-gun' });
+    const subEl = h('div', { class: 'sw-card-sub' }, [gunEl, subText]);
     const stats = h('div', { class: 'sw-card-stats' });
     for (let i = 0; i < ROWS.length; i++) {
       const value = h('span', { class: 'sw-card-value sw-num' });
@@ -107,7 +110,7 @@ export class ItemCard implements HudWidget {
         row,
         visible: new VisibleSlot(row),
         value: new TextSlot(value),
-        delta: new TextSlot(delta),
+        delta: new DeltaSlot(delta),
         up: new ClassSlot(delta, 'is-up'),
         down: new ClassSlot(delta, 'is-down'),
       });
@@ -137,8 +140,8 @@ export class ItemCard implements HudWidget {
     this.opacity = new StyleSlot(this.root, 'opacity', (v) => v.toFixed(2), 0.02);
     this.rarity = new TextSlot(rarityText);
     this.name = new TextSlot(this.nameEl);
-    this.sub = new TextSlot(subEl);
-    this.element = new TextSlot(this.elementEl);
+    this.gun = new IconView(gunEl);
+    this.sub = new TextSlot(subText);
     this.elementVisible = new VisibleSlot(this.elementEl);
     this.ammo = new TextSlot(ammoEl);
     this.quirk = new TextSlot(quirkEl);
@@ -176,9 +179,10 @@ export class ItemCard implements HudWidget {
     this.root.style.setProperty('--sw-card-rarity', r.color);
     this.nameEl.style.color = tint;
     this.rarityEl.style.color = tint;
-    this.markEl.dataset.rarity = item.rarity;
+    setRarityMark(this.markEl, item.rarity);
     this.rarity.set(`${r.name} · ${t('loot.card.level', { level: item.itemLevel })}`);
     this.name.set(item.name);
+    this.gun.set(`gun.${item.archetype}`);
     this.sub.set(`${WEAPON_TYPES[item.archetype].name} · ${MANUFACTURERS[item.manufacturer].name}`);
     const other = cmp ? (cmp.item ? summarizeItem(cmp.item) : summarizeDef(cmp.def)) : null;
     for (let i = 0; i < ROWS.length; i++) {
@@ -200,14 +204,13 @@ export class ItemCard implements HudWidget {
       const o = row.get(other);
       const dir = compareDirection(v, o, row.lowerBetter);
       const diff = v - o;
-      const text = dir === 0 ? '=' : `${dir > 0 ? '▲' : '▼'}${row.fmt(Math.abs(diff))}`;
-      els.delta.set(text);
+      els.delta.set(dir === 0 ? '=' : row.fmt(Math.abs(diff)), dir);
       els.up.set(dir > 0);
       els.down.set(dir < 0);
     }
     if (s.element) {
       const e = ELEMENTS[s.element];
-      this.element.set(`${t('loot.card.element')}：${e.name}（${e.status}）`);
+      this.elementEl.replaceChildren(`${t('loot.card.element')}：`, ...elementLine(s.element, e.name, e.status));
       this.elementEl.style.color = readableTint(e.color);
     }
     this.elementVisible.set(Boolean(s.element));

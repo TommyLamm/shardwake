@@ -1,17 +1,14 @@
 // 既有特效 → 視覺語言的對照表（M7-01）：每個帶遊戲功能的特效目前的顏色，以及它屬於誰（邊框）、什麼屬性（填色）、玩家該做什麼（應對形狀）、
 // 優先級，還有由哪一份計畫轉換。顏色直接讀各系統的資料，所以改了資料，這張表就跟著更新。
 //
-// 「尚未轉換」= 目前的顏色還不是目標色（敵方與環境機關的目標色是邊框的訊號紅，其餘是填色的角色色）。M7-07、M7-17～M7-20 逐一清空，
-// 清單由 unconvertedBindings() 算出，不另外維護。資料表新增攻擊而這裡沒有對應時，validateVisualLanguage 會報錯。
+// 「尚未轉換」= 目前的顏色還不是目標色（敵方與環境機關的目標色是邊框的訊號紅，其餘是填色的角色色）。M7-20 已經清空：
+// 之後 unconvertedBindings() 有任何一項都算錯誤（validateVisualLanguage 的 strict 預設開）。資料表新增攻擊而這裡沒有對應時，validateVisualLanguage 會報錯。
 //
 // 這個檔案匯入許多遊戲模組，只給測試、展示台與文件用；遊戲程式引用 VisualLanguage.ts，不要匯入這裡（會循環相依）。
 import type { EnemyDef } from '@/ai/EnemyDef';
 import { ALL_ENEMY_DEFS } from '@/ai/enemies/roster';
 import type { BossAttackKind, BossDef } from '@/boss/BossDef';
 import { BIOME_BOSSES } from '@/boss/bosses';
-import { CAST_COLOSSUS_ID } from '@/boss/castColossus';
-import { FROST_VEIN_ID } from '@/boss/frostVein';
-import { GATEKEEPER_ID } from '@/boss/gatekeeper';
 import { ELEMENTS, LAYERS } from '@/combat/DamagePipeline';
 import { ELITE_AFFIXES, type EliteAffixId } from '@/elites/EliteAffixes';
 import { TERMINAL_COLORS } from '@/encounters/Terminals';
@@ -20,6 +17,7 @@ import { COLD_AIR_RECIPES } from '@/fx/recipes/coldAir';
 import { DEMO_RECIPES } from '@/fx/recipes/demo';
 import { ELEMENT_RECIPES } from '@/fx/recipes/elements';
 import { GRENADE_RECIPES } from '@/fx/recipes/grenades';
+import { LOOT_RECIPES } from '@/fx/recipes/loot';
 import { MOVEMENT_RECIPES } from '@/fx/recipes/movement';
 import { IMPACT_RECIPES } from '@/fx/recipes/impacts';
 import { KILL_RECIPES } from '@/fx/recipes/kills';
@@ -31,9 +29,8 @@ import { HEAT_AIR_RECIPES } from '@/fx/recipes/heatAir';
 import { OVERDRIVE_RECIPES } from '@/fx/recipes/overdrives';
 import { VENT_RECIPES } from '@/fx/recipes/vents';
 import { ROLES, roleHex, type CombatRole, type ElementRole, type Owner, type PriorityId, type ResponseId } from '@/fx/language/VisualLanguage';
-import { enemyElement, enemyResponse } from '@/fx/threat/responses';
+import { bossResponse, enemyElement, enemyResponse } from '@/fx/threat/responses';
 import { GRENADE_TYPES } from '@/grenades/GrenadeConfig';
-import { MISSION_COLORS } from '@/missions/flow/MissionVisuals';
 import { OVERDRIVE_TYPES } from '@/overdrive/OverdriveConfig';
 import { LEVEL_MATERIALS } from '@/world/MaterialDefs';
 
@@ -72,7 +69,7 @@ const hex = (c: string): number => Number.parseInt(c.slice(1), 16);
 
 // ── 敵人攻擊 ─────────────────────────────────────────────
 
-export { enemyResponse } from '@/fx/threat/responses';
+export { BOSS_RESPONSE, BOSS_RESPONSE_OVERRIDE, bossResponse, enemyResponse } from '@/fx/threat/responses';
 
 function enemyBindings(defs: readonly EnemyDef[]): FxBinding[] {
   return defs.flatMap((d) => {
@@ -94,24 +91,6 @@ function enemyBindings(defs: readonly EnemyDef[]): FxBinding[] {
 
 // ── Boss 攻擊 ────────────────────────────────────────────
 
-/** 同一種攻擊在不同 Boss 有不同應對時，在 BOSS_RESPONSE_OVERRIDE 以攻擊 id 覆寫。 */
-export const BOSS_RESPONSE: Readonly<Record<BossAttackKind, readonly [ResponseId, ResponseId?]>> = {
-  laserWalls: ['jump'],
-  missiles: ['leave'],
-  arcZones: ['air'],
-  volley: ['lane'],
-  summon: ['focus'],
-  ringWave: ['jump'],
-  icefall: ['leave'],
-  pourLanes: ['gap'],
-  hammerfall: ['leave', 'jump'],
-  heatBurst: ['cover'],
-  rootLanes: ['gap'],
-  bloomField: ['gap'],
-};
-/** 永凍領域與地面電弧是同一種程式，但永凍的圖樣一定留安全區，教玩家換位置而不是離地。 */
-export const BOSS_RESPONSE_OVERRIDE: Readonly<Record<string, readonly [ResponseId, ResponseId?]>> = { permafrost: ['gap'] };
-
 /** Boss 攻擊的屬性；沒列出的都是動能。 */
 const BOSS_ELEMENT: Readonly<Record<string, ElementRole>> = {
   'laserWalls': 'thermal',
@@ -127,18 +106,12 @@ const BOSS_ELEMENT: Readonly<Record<string, ElementRole>> = {
   'pollen': 'corrosive',
 };
 
-export function bossResponse(a: Readonly<{ id: string; kind: BossAttackKind }>): readonly [ResponseId, ResponseId?] {
-  return BOSS_RESPONSE_OVERRIDE[a.id] ?? BOSS_RESPONSE[a.kind];
-}
-
-/** 外觀已經重做的 Boss：預警一律訊號紅的邊加屬性填色，不再使用資料裡的 color（那個只剩 HUD 的警告文字在用）。 */
-const REBUILT_BOSSES: ReadonlyMap<string, string> = new Map([[GATEKEEPER_ID, 'M7-15'], [FROST_VEIN_ID, 'M7-16'], [CAST_COLOSSUS_ID, 'M7-16']]);
-
+/** 四個 Boss 的預警都是訊號紅的邊加屬性填色（M7-15、M7-16）；資料裡的 color 只剩 HUD 的警告文字在用。 */
 function bossBindings(bosses: readonly BossDef[]): FxBinding[] {
   return bosses.flatMap((b) =>
     b.attacks.map<FxBinding>((a) => {
       const [response, then] = bossResponse(a);
-      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: REBUILT_BOSSES.has(b.id) ? roleHex('threat') : a.color, owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: REBUILT_BOSSES.get(b.id) ?? 'M7-16' };
+      return { id: `boss.${b.id}.${a.id}`, group: 'bossAttack', name: `${b.name}・${a.name}`, current: roleHex('threat'), owner: 'enemy', role: BOSS_ELEMENT[a.id] ?? 'kinetic', priority: 'P0', response, ...(then ? { then } : {}), plan: 'M7-16' };
     }),
   );
 }
@@ -146,17 +119,10 @@ function bossBindings(bosses: readonly BossDef[]): FxBinding[] {
 // ── 精英詞綴 ─────────────────────────────────────────────
 
 /** 詞綴的屬性與應對：只有會傷到玩家、或要玩家改變打法的詞綴有應對形狀。 */
-const ELITE_LANGUAGE: Readonly<Record<EliteAffixId, readonly [CombatRole, ResponseId | null]>> = {
-  swift: ['kinetic', null],
-  armored: ['armor', null],
-  regen: ['threat', 'focus'],
-  reflect: ['threat', 'hold'],
-  volatile: ['thermal', 'leave'],
-  emp: ['arc', null],
-  splitter: ['kinetic', null],
-  berserk: ['threat', null],
-  blink: ['void', null],
-};
+const ELITE_RESPONSE: Readonly<Record<EliteAffixId, ResponseId | null>> = { swift: null, armored: null, regen: null, reflect: 'hold', volatile: 'leave', emp: null, splitter: null, berserk: null, blink: null };
+
+/** 寶箱（M7-20）：未開啟時鎖上的字形是互動色；開啟時蓋縫的光是內容物的稀有度色（掉落物的系統）。 */
+const CHEST_NAMES = [['cache', '補給箱'], ['chest', '寶箱'], ['ringbearer', '隱藏寶箱・持環者'], ['sleeper', '隱藏寶箱・沉眠者'], ['smith', '隱藏寶箱・鍛者'], ['grower', '隱藏寶箱・育者']] as const;
 
 // ── 整張表 ───────────────────────────────────────────────
 
@@ -195,8 +161,9 @@ export function fxBindings(): FxBinding[] {
   );
 
   for (const a of Object.values(ELITE_AFFIXES)) {
-    const [role, response] = ELITE_LANGUAGE[a.id];
-    out.push({ id: `elite.${a.id}`, group: 'elite', name: `精英・${a.name}`, current: a.color, owner: 'enemy', role, priority: response ? 'P0' : 'P1', response, plan: 'M7-20' });
+    const response = ELITE_RESPONSE[a.id];
+    // 要玩家應對的（爆炸、反射）是敵方的訊號紅；其餘只是掛在身上的象徵物，用屬性色、不加紅邊。
+    out.push({ id: `elite.${a.id}`, group: 'elite', name: `精英・${a.name}`, current: roleHex(response ? 'threat' : a.role), owner: response ? 'enemy' : 'neutral', role: a.role, priority: response ? 'P0' : 'P1', response, plan: 'M7-20' });
   }
   // 生成預警：召喚不會傷人，不用訊號紅。
   out.push(
@@ -214,12 +181,16 @@ export function fxBindings(): FxBinding[] {
   const obj = (id: string, name: string, current: number, role: CombatRole): FxBinding => ({ id: `objective.${id}`, group: 'objective', name, current, owner: 'neutral', role, priority: 'P1', response: null, plan: 'M7-20' });
   out.push(
     obj('grapple', '抓鉤點', LEVEL_MATERIALS.grapple.color, 'interact'),
+    ...CHEST_NAMES.map(([id, name]) => obj(`chest.${id}`, name, roleHex('interact'), 'interact')),
     obj('terminal', '終端（待機）', TERMINAL_COLORS.idle, 'interact'),
     obj('terminalActive', '終端（進行中）', TERMINAL_COLORS.active, 'aegis'),
-    obj('beacon', '信標與收集器', MISSION_COLORS.cyan, 'interact'),
-    obj('beaconActive', '上傳進行中', MISSION_COLORS.orange, 'aegis'),
-    obj('core', '晶核', MISSION_COLORS.magenta, 'interact'),
-    obj('extract', '撤離點與完成', MISSION_COLORS.green, 'aegis'),
+    obj('beacon', '信標與收集器', roleHex('interact'), 'interact'),
+    obj('beaconActive', '上傳進行中', roleHex('aegis'), 'aegis'),
+    obj('core', '晶核', roleHex('interact'), 'interact'),
+    obj('extract', '撤離點', roleHex('interact'), 'interact'),
+    obj('gate', 'Boss 大門的字形', roleHex('aegis'), 'aegis'),
+    obj('checkpoint', '檢查點的長明燈', roleHex('aegis'), 'aegis'),
+    obj('target', '刺殺目標', roleHex('interact'), 'interact'),
   );
   // 手雷與超載的陪襯（落點、引信、槍口環…；M7-07）：主特效在上面，展示台跟著主特效一起播。
   const main = new Set(out.map((b) => b.id));
@@ -241,6 +212,8 @@ export function fxBindings(): FxBinding[] {
   for (const r of MOVEMENT_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-18' });
   // 子彈打在八種表面上（M7-18）：物質的顏色為主，外觀由 fx/impactLooks.ts 的對照表選。
   for (const r of IMPACT_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-18' });
+  // 掉落物落地的塵（M7-20）：中性的裝飾；稀有度六色自成系統，不進這張表。
+  for (const r of LOOT_RECIPES) out.push({ id: r.id, group: 'part', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-20' });
   // 特效工具箱的示範配方（M7-06）：配方直接用角色色，所以一定是已轉換。
   for (const r of DEMO_RECIPES) out.push({ id: r.id, group: 'demo', name: r.name, current: roleHex(r.element), owner: r.owner, role: r.element, priority: r.priority, response: null, plan: 'M7-06' });
   return out;

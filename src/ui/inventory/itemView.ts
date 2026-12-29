@@ -1,7 +1,8 @@
 // 物品的共用顯示元件（M2-05）：稀有度形狀標記、背包配色（對比度檢查）、比較表。物品卡、背包、之後的倉庫與商人共用。
 //
 // 稀有度除了顏色還有形狀與文字（色盲也能分辨，M5-07 會再擴充）：
-//   普通 ○ 圓、精良 △ 三角、稀有 ◇ 菱形、史詩 ⬠ 五角、傳說 ☆ 星、原型 ⬡ 六角（CSS clip-path 畫出，不依賴字型）。
+//   普通圓環、精良三角、稀有菱形、史詩五角、傳說星、原型缺口六角（M7-20：ui/icons.ts 的 SVG，不依賴字型）。
+import { DeltaSlot, icon } from '@/ui/icons';
 import { RARITIES, type RarityId } from '@/loot/tables/rarity';
 import { ClassSlot, StyleSlot, TextSlot, h } from '@/ui/dom';
 import { contrastRatio, compositeOver, parseHex, readableTint, type Rgb } from '@/ui/readability';
@@ -49,16 +50,23 @@ export const RARITY_SHORT: Record<RarityId, string> = {
   prototype: '原',
 };
 
-/** 稀有度形狀標記（span.sw-rmark，形狀由 CSS 依 data-rarity 決定）。 */
+/** 稀有度形狀標記（span.sw-rmark，圖形來自 ui/icons.ts）。 */
 export function rarityMark(rarity: RarityId): HTMLElement {
-  return h('span', { class: 'sw-rmark', dataset: { rarity }, attrs: { 'aria-hidden': 'true' } });
+  return h('span', { class: 'sw-rmark', dataset: { rarity }, attrs: { 'aria-hidden': 'true' } }, [icon(`rarity.${rarity}`)]);
+}
+
+/** 換成另一級的標記。 */
+export function setRarityMark(el: HTMLElement, rarity: RarityId): void {
+  if (el.dataset.rarity === rarity) return;
+  el.dataset.rarity = rarity;
+  el.replaceChildren(icon(`rarity.${rarity}`));
 }
 
 interface RowEls {
   row: HTMLElement;
   label: TextSlot;
   value: TextSlot;
-  delta: TextSlot;
+  delta: DeltaSlot;
   up: ClassSlot;
   down: ClassSlot;
   bar: StyleSlot;
@@ -84,7 +92,7 @@ export class CompareTable {
       if (!c) continue;
       els.label.set(c.label);
       els.value.set(c.value);
-      els.delta.set(c.delta);
+      els.delta.set(c.delta, c.dir);
       els.up.set(c.dir > 0);
       els.down.set(c.dir < 0);
       els.bar.set(Math.max(0, Math.min(1, c.bar)));
@@ -106,7 +114,7 @@ export class CompareTable {
       row,
       label: new TextSlot(label),
       value: new TextSlot(value),
-      delta: new TextSlot(delta),
+      delta: new DeltaSlot(delta),
       up: new ClassSlot(delta, 'is-up'),
       down: new ClassSlot(delta, 'is-down'),
       bar: new StyleSlot(fill, 'transform', (v) => `scaleX(${v.toFixed(3)})`, 0.002),

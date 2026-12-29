@@ -507,7 +507,7 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
       m.warmup = w ? `${w.materials} 材質・${w.textures} 貼圖・${w.ms.toFixed(0)} ms・上傳最長 ${(w.maxUploadSliceMs ?? 0).toFixed(0)} ms` : '—';
       const ts = library.stats();
       m.textures = `${ts.patterns} 圖樣・${ts.textures} 張・${ts.sizes.env}/${ts.sizes.detail}/${ts.sizes.object} px・AF ${ts.anisotropy}・${ts.variant}`;
-      m.memory = `${ts.mib.toFixed(1)} / ${ts.budgetMiB} MiB${ts.withinBudget ? '' : ' ⚠ 超出預算'}`;
+      m.memory = `${ts.mib.toFixed(1)} / ${ts.budgetMiB} MiB${ts.withinBudget ? '' : '（超出預算）'}`;
       m.generation = `${ts.mode}${ts.workers ? ` ×${ts.workers}` : '' }・${ts.generated} 次・${ts.generateMs.toFixed(0)} ms・批次 ${ts.lastBatchMs.toFixed(0)} ms・主執行緒最長 ${ts.maxSliceMs.toFixed(1)} ms${ts.pending ? `・進行中 ${ts.pending}` : ''}`;
       m.sky = `${sky.stats.stars} 星`;
       m.buffer = postfx.frameBufferType === THREE.HalfFloatType ? 'HalfFloat' : '8 位元';
@@ -520,7 +520,7 @@ export function bindVisualPanel(d: VisualPanelDeps): GameSystem {
         if (postfx.profiling) profile.times = [...postfx.passTimes].map(([k, v]) => `${v.toFixed(2)}  ${k}`).join('\n');
         const st = d.renderFx.stats;
         profile.capture = `陰影 ${st.farShadowMs.toFixed(1)}・環境 ${st.envMs.toFixed(1)} ms・共 ${st.captures} 次`;
-        m.offscreen = `${o.count} 張・${o.mib.toFixed(0)} / ${OFFSCREEN_BUDGET_MIB} MiB${o.withinBudget ? '' : ' ⚠ 超出預算'}`;
+        m.offscreen = `${o.count} 張・${o.mib.toFixed(0)} / ${OFFSCREEN_BUDGET_MIB} MiB${o.withinBudget ? '' : '（超出預算）'}`;
       }
     },
   };

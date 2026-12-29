@@ -71,7 +71,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   {
     id: 'gameplay',
     labelKey: 'settings.tab.gameplay',
-    items: [{ key: 'threatIndicators' }, { key: 'hitMarkers' }, { key: 'damageNumbers' }, { key: 'damageNumberMerge' }, { key: 'trainingDrones' }, { key: 'lootBeams' }, { key: 'trainingInfiniteAmmo' }],
+    items: [{ key: 'combatTips' }, { key: 'objectiveGuide' }, { key: 'threatIndicators' }, { key: 'hitMarkers' }, { key: 'damageNumbers' }, { key: 'damageNumberMerge' }, { key: 'trainingDrones' }, { key: 'lootBeams' }, { key: 'trainingInfiniteAmmo' }],
   },
   {
     id: 'audio',

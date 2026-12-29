@@ -1,13 +1,14 @@
 // HUD：手雷與超載（M5-02），左下角能力列的下一行。
-// - 手雷：類型圖示、按鍵、數量格（含下一枚的充能進度）與類型名稱；瞄準中顯示「放開投擲・取消鍵」。
-// - 超載：核心圖示、按鍵、充能量表；充滿時顯示「可用」並加粗框線，生效中量表改為剩餘時間並顯示秒數。
+// - 手雷：按鍵、類型圖示（外圍晶紋環 = 下一枚的充能進度）、數量格與類型名稱；瞄準中顯示「放開投擲・取消鍵」。
+// - 超載：按鍵、核心圖示（外圍晶紋環 = 充能量）；充滿時顯示「可用」並加粗刻度，生效中環改為剩餘時間並顯示秒數。
 // 狀態以文字、形狀與填充表示，不只靠顏色。OverdriveBanner 是生效中準星上方的名稱與剩餘時間。
 import { t } from '@/i18n';
 import type { GrenadeSystem } from '@/grenades/GrenadeSystem';
 import type { OverdriveSystem } from '@/overdrive/OverdriveSystem';
-import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h, scaleXSlot } from '@/ui/dom';
+import { ClassSlot, StyleSlot, TextSlot, VisibleSlot, h } from '@/ui/dom';
 import type { HudFrame, HudWidget } from '@/ui/Hud';
 import { chargePips } from '@/ui/hudMath';
+import { GlyphRing, ringIcon } from '@/ui/icons';
 import { IconSlot } from '@/ui/supportIcons';
 
 export interface SupportWidgetOptions {
@@ -42,7 +43,8 @@ export class SupportWidget implements HudWidget {
   private readonly oIcon: IconSlot;
   private readonly oKey: TextSlot;
   private readonly oText: TextSlot;
-  private readonly oFill: StyleSlot;
+  private readonly gRing = new GlyphRing();
+  private readonly oRing = new GlyphRing(16);
   private readonly oReady: ClassSlot;
   private readonly oActive: ClassSlot;
 
@@ -51,12 +53,11 @@ export class SupportWidget implements HudWidget {
     const gKey = h('span', { class: 'sw-support-key' });
     const gName = h('span', { class: 'sw-ability-label' });
     this.pipsEl = h('div', { class: 'sw-pips' });
-    const grenade = h('div', { class: 'sw-ability sw-support-grenade' }, [gKey, gIcon, this.pipsEl, gName]);
+    const grenade = h('div', { class: 'sw-ability sw-support-grenade' }, [gKey, ringIcon(this.gRing, gIcon), this.pipsEl, gName]);
     const oIcon = h('span', { class: 'sw-support-icon' });
     const oKey = h('span', { class: 'sw-support-key' });
     const oText = h('span', { class: 'sw-ability-label sw-support-state' });
-    const fill = h('i', { class: 'sw-bar-fill' });
-    const overdrive = h('div', { class: 'sw-ability sw-support-overdrive' }, [oKey, oIcon, h('div', { class: 'sw-bar-track sw-support-track' }, [fill]), oText]);
+    const overdrive = h('div', { class: 'sw-ability sw-support-overdrive' }, [oKey, ringIcon(this.oRing, oIcon), oText]);
     this.root = h('div', { class: 'sw-abilities sw-support sw-hud-panel' }, [grenade, overdrive]);
     this.visible = new VisibleSlot(this.root);
     this.gIcon = new IconSlot(gIcon);
@@ -68,7 +69,6 @@ export class SupportWidget implements HudWidget {
     this.oIcon = new IconSlot(oIcon);
     this.oKey = new TextSlot(oKey);
     this.oText = new TextSlot(oText);
-    this.oFill = scaleXSlot(fill);
     this.oReady = new ClassSlot(overdrive, 'is-ready');
     this.oActive = new ClassSlot(overdrive, 'is-active');
   }
@@ -86,6 +86,7 @@ export class SupportWidget implements HudWidget {
       this.pips[i]!.fill.set(values[i]!);
       this.pips[i]!.full.set(values[i]! >= 1);
     }
+    this.gRing.set(g.charges >= max ? 1 : g.progress);
     this.gIcon.set(type.icon);
     this.gKey.set(this.options.getKey('grenade'));
     this.gName.set(g.aiming ? t('hud.grenade.aim', { key: this.options.getKey('ads') }) : shortName(type.name));
@@ -96,7 +97,7 @@ export class SupportWidget implements HudWidget {
     const shown = o.active ? o.current : o.type;
     this.oIcon.set(shown.icon);
     this.oKey.set(this.options.getKey('overdrive'));
-    this.oFill.set(o.active ? o.remaining / Math.max(1e-3, o.duration) : o.charge);
+    this.oRing.set(o.active ? o.remaining / Math.max(1e-3, o.duration) : o.charge);
     this.oText.set(o.active ? `${o.remaining.toFixed(1)}s` : o.ready ? t('hud.overdrive.ready') : `${Math.floor(o.charge * 100)}%`);
     this.oReady.set(o.ready);
     this.oActive.set(o.active);

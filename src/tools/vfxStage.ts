@@ -9,6 +9,7 @@
 //
 // 自動拍照（scripts/lib/look-vfx.mjs，npm run look -- --vfx）：window.__shardwakeVfx.capture(id) 回傳對照表（四個時間點 × 三種背景）
 // 與灰階、色盲版本。畫面由固定步長推進、亂數重設，同一份建置每次得到相同的畫面。
+import { openIconSheet } from '@/tools/iconSheet';
 import * as THREE from 'three';
 import type { EnemyManager } from '@/ai/EnemyManager';
 import type { AiConfig } from '@/ai/AiConfig';
@@ -28,6 +29,7 @@ import type { VfxSystem } from '@/fx/vfx/VfxSystem';
 import type { WeaponFx } from '@/fx/WeaponFx';
 import type { InputFrame } from '@/input/InputFrame';
 import type { InteractionSystem } from '@/interaction/InteractionSystem';
+import type { Chests } from '@/loot/Chests';
 import type { LootSpawner } from '@/loot/LootSpawner';
 import type { Backpack } from '@/loot/Backpack';
 import { MISSION_FLOW_CONFIG } from '@/missions/flow/config';
@@ -35,7 +37,7 @@ import type { MissionFlow } from '@/missions/flow/MissionFlow';
 import { MissionVisuals } from '@/missions/flow/MissionVisuals';
 import type { SupportHandles } from '@/overdrive/setup';
 import type { Physics } from '@/physics/Physics';
-import { BACKDROPS, stageEffects, type StageEffect } from '@/tools/vfxEffects';
+import { BACKDROPS, stageEffects, stageExtras, type StageEffect } from '@/tools/vfxEffects';
 import { LAYER_SAMPLES, VfxStress } from '@/tools/vfxLayerSamples';
 import { STAGE_ARENA, VfxStageLevel, type StageVariant } from '@/tools/vfxLevel';
 import { CVD_MATRICES, type CvdKind } from '@/ui/a11y/colorBlind';
@@ -64,7 +66,7 @@ export interface VfxHost {
   readonly viewmodel: { enabled: boolean };
   readonly levels: { load(level: Level, opts?: { waitForVisuals?: boolean }): Promise<unknown> };
   readonly look: { setProfile(id: string): boolean };
-  readonly library: { material(id: string, owner: string): THREE.Material; whenReady(): Promise<unknown> };
+  readonly library: { material(id: string, owner: string): THREE.Material; readonly uvTileMeters: number; whenReady(): Promise<unknown> };
   readonly sky: object;
   readonly warmup: (reason: string) => Promise<void>;
   readonly weapons: Pick<WeaponManager, 'equip' | 'selectSlot'>;
@@ -81,7 +83,7 @@ export interface VfxHost {
   readonly boss: BossHandles;
   readonly encounters: EncounterHandles;
   readonly hazards: { readonly vents: { clock: number }; readonly forge: { clock: number }; readonly movers: { clock: number } };
-  readonly loot: { readonly spawner: LootSpawner; readonly backpack: Backpack; readonly interaction: InteractionSystem };
+  readonly loot: { readonly spawner: LootSpawner; readonly chests: Chests; readonly backpack: Backpack; readonly interaction: InteractionSystem };
 }
 
 /** 節目表用的介面：遊戲系統加上展示台自己擺的任務目標。 */
@@ -89,44 +91,73 @@ export interface VfxPort extends VfxHost {
   readonly mission: MissionProps;
 }
 
-export type MissionPropState = 'beacon' | 'uplink' | 'cores' | 'extract';
+export type MissionPropState = 'beacon' | 'uplink' | 'broken' | 'uplinkDone' | 'cores' | 'collector' | 'collectorDone' | 'extract' | 'extractHold' | 'gate' | 'gateOpen' | 'lamps' | 'target';
 
 /** 任務目標物件：用正式的 MissionVisuals，配一個假的任務狀態（展示台沒有任務流程）。 */
 class MissionProps {
   private visuals: MissionVisuals | null = null;
-  private readonly flow: { run: unknown } = { run: null };
+  private readonly flow: { run: Record<string, unknown> | null } = { run: null };
+  private state: MissionPropState = 'beacon';
+  private time = 0;
 
   constructor(private readonly h: VfxHost) {}
 
-  show(state: MissionPropState): void {
+  show(state: MissionPropState, biome = 'skyCity'): void {
     const { h } = this;
+    this.state = state;
+    this.time = 0;
     this.visuals ??= new MissionVisuals({
       scene: h.scene,
       physics: h.physics,
       interaction: h.loot.interaction,
-      gateMaterial: () => h.library.material('hazard', 'vfx'),
+      gateMaterial: (id) => h.library.material(id, 'vfx'),
+      uvTileMeters: h.library.uvTileMeters,
       flow: this.flow as unknown as MissionFlow,
       config: MISSION_FLOW_CONFIG,
+      targetTop: (out) => {
+        if (this.state !== 'target') return false;
+        Object.assign(out, { x: 0, y: 2.6, z: -6 });
+        return true;
+      },
       prompts: { uplink: () => '', uplinkRunning: () => '', core: () => '' },
     });
-    const beacon = state === 'beacon' || state === 'uplink';
-    const cores = state === 'cores' ? [-2, 0, 2].map((x, i) => ({ id: `c${i}`, pos: [x, 0, 0], state: 'ground' })) : beacon ? [{ id: 'c', pos: [0, 0, 0], state: 'carried' }] : [];
+    const uplink = state === 'beacon' || state === 'uplink' || state === 'broken' || state === 'uplinkDone';
+    const collector = state === 'collector' || state === 'collectorDone';
+    const gate = state === 'gate' || state === 'gateOpen';
+    const cores = state === 'cores' ? [-2, 0, 2].map((x, i) => ({ id: `c${i}`, pos: [x, 0, 0], state: 'ground' })) : collector ? [0, 1, 2].map((i) => ({ id: `c${i}`, pos: [0, 0, 0], state: state === 'collectorDone' || i === 0 ? 'deposited' : 'carried' })) : [];
+    const deposited = cores.filter((c) => c.state === 'deposited').length;
+    const duration = MISSION_FLOW_CONFIG.uplink.duration;
     this.flow.run = {
+      mission: { biome, data: { vista: { heading: 20 }, checkpoints: state === 'lamps' ? [-1.2, 1.2].map((x, i) => ({ id: `cp${i}`, pos: [x - 2.4, 0, 0], yaw: 0 })) : [] } },
       gateOpen: false,
-      plan: { uplink: beacon ? { pos: [-3.5, 0, 0] } : null, collector: [4.5, 0, 0], extract: [0, 0, 0] },
+      primaryProgress: () => ({ current: gate ? 3 : 0, total: 6 }),
+      plan: { uplink: uplink ? { pos: [0, 0, 0] } : null, collector: collector ? [0, 0, 1.4] : null, extract: [0, 0, 0] },
       cores,
-      carried: beacon ? 1 : 0,
-      uplinkState: state === 'uplink' ? 'running' : 'idle',
-      uplinkInside: false,
-      stageKind: state === 'extract' ? 'extract' : 'primary',
+      carried: cores.filter((c) => c.state === 'carried').length,
+      deposited,
+      uplinkState: state === 'uplinkDone' ? 'done' : state === 'uplink' || state === 'broken' ? 'running' : 'idle',
+      uplinkInside: state === 'uplink',
+      uplinkProgress: state === 'uplink' || state === 'broken' ? duration * 0.45 : 0,
+      extractProgress: 0,
+      stageKind: state === 'extract' || state === 'extractHold' ? 'extract' : 'primary',
+      targetKilled: false,
+      checkpoint: null,
       result: null,
     };
-    // 閘門立在北牆前（待機的 Boss 大門）。
-    this.visuals.build({ pos: [0, 0, -14], dir: 'N', width: 6, height: 5 } as unknown as Parameters<MissionVisuals['build']>[0]);
+    // 大門只在自己的取景出現，其他的藏到牆後。
+    this.visuals.build({ pos: gate ? [0, 0, -4] : [0, -40, -60], dir: 'N', width: 10, height: 8 } as unknown as Parameters<MissionVisuals['build']>[0]);
     this.visuals.update(0);
   }
 
   step(dt: number): void {
+    const run = this.flow.run;
+    this.time += dt;
+    if (run) {
+      if (this.state === 'gateOpen' && this.time > 0.6) run.gateOpen = true;
+      if (this.state === 'lamps' && this.time > 0.3) run.checkpoint = { id: 'cp1' };
+      if (this.state === 'extractHold') run.extractProgress = Math.min(MISSION_FLOW_CONFIG.extractHold, this.time);
+      if (this.state === 'uplink') run.uplinkProgress = (run.uplinkProgress as number) + dt;
+    }
     this.visuals?.update(dt);
   }
 
@@ -164,7 +195,7 @@ export interface SnapOptions {
 }
 
 export class VfxStage {
-  readonly effects = stageEffects();
+  readonly effects = [...stageEffects(), ...stageExtras()];
   /** 沒有等到開始條件或關鍵時刻的特效（拍照後檢查）。 */
   readonly missed = new Set<string>();
   private readonly port: VfxPort;
@@ -183,6 +214,11 @@ export class VfxStage {
   private ui: StageUi | null = null;
   private slow = false;
   private stress: VfxStress | null = null;
+
+  /** 圖示總表（蓋在畫面上；回傳的元素移除就關掉）。 */
+  icons(): HTMLElement {
+    return openIconSheet();
+  }
 
   constructor(host: VfxHost) {
     this.port = { ...host, mission: new MissionProps(host) };
@@ -276,6 +312,7 @@ export class VfxStage {
     p.vfx.clear();
     p.renderFx.world.distortionField.clear();
     p.loot.spawner.clearAll();
+    p.loot.chests.setChests([]);
     p.mission.clear();
     p.ai.AI_CONFIG.enabled = true;
     p.ai.AI_CONFIG.lootDrops = false;

@@ -169,10 +169,13 @@
 }
 
 .sw-inv-slot.is-active-slot .sw-inv-slot-key::after {
-  content: '•';
+  content: '';
   display: block;
-  line-height: 0.6;
-  color: var(--sw-ink);
+  width: calc(4px * var(--u));
+  height: calc(4px * var(--u));
+  margin: calc(3px * var(--u)) auto 0;
+  background: var(--sw-ink);
+  transform: rotate(45deg);
 }
 
 .sw-inv-slot.is-selected {
@@ -406,38 +409,20 @@
 .sw-rmark {
   display: inline-block;
   flex: none;
-  width: calc(10px * var(--u));
-  height: calc(10px * var(--u));
-  background: var(--r, #d6dde6);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+  width: calc(11px * var(--u));
+  height: calc(11px * var(--u));
+  color: var(--r, #d6dde6);
 }
 
-.sw-rmark[data-rarity='common'] {
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: inset 0 0 0 calc(2px * var(--u)) var(--r, #d6dde6);
+.sw-rmark > .sw-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.sw-rmark[data-rarity='uncommon'] {
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-
-.sw-rmark[data-rarity='rare'] {
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.sw-rmark[data-rarity='epic'] {
-  clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%);
-}
-
-.sw-rmark[data-rarity='legendary'] {
-  width: calc(12px * var(--u));
-  height: calc(12px * var(--u));
-  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-}
-
-.sw-rmark[data-rarity='prototype'] {
-  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+.sw-rmark path {
+  paint-order: stroke;
 }
 
 .sw-inv-proto {
@@ -560,8 +545,14 @@
 }
 
 .sw-inv-d-affixes li::before {
-  content: '◆ ';
-  color: var(--r);
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.5em;
+  vertical-align: 0.1em;
+  background: var(--r);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 
 .sw-inv-d-quirk {

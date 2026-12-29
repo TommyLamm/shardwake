@@ -1,6 +1,7 @@
 // 任務地圖的除錯俯瞰圖（M4-04）：房間（依角色上色）、房間編號與模組名稱、入口到 Boss 大門的路徑、支線、封牆的連接點、
 // Boss 競技場的預留空間、隱藏區與寶箱、玩家位置。只在調參面板開著且「俯瞰圖」打開時顯示（不影響正式遊玩）。
 // missionMapShapes 是純函式（可測試）；MissionMap 把它畫在一個 2D canvas 上（-Z 為北 = 上）。
+import { drawIcon } from '@/ui/icons';
 import type { Mission } from '@/missions/generator';
 import { connectorWorld, dirVector } from '@/world/rooms/RoomFormat';
 import { biomeLibrary } from '@/missions/generator/library';
@@ -201,8 +202,8 @@ export class MissionMap {
         ctx.fillText(`y${r.y > 0 ? '+' : ''}${r.y}`, X(r.rect[0]) + 3, Z(r.rect[3]) - 4);
       }
       if (s.encounters.includes(r.index)) {
-        ctx.fillStyle = '#ff6a4d';
-        ctx.fillText('⚔', X(r.rect[2]) - 13, Z(r.rect[1]) + 12);
+        ctx.strokeStyle = '#ff6a4d';
+        drawIcon(ctx, 'obj.objective', X(r.rect[2]) - 17, Z(r.rect[1]) + 3, 14);
       }
     }
     ctx.lineWidth = 2;

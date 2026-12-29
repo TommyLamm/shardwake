@@ -25,7 +25,9 @@ import { INVENTORY_CONFIG } from '@/inventory/InventoryConfig';
 import { ItemStatsCache } from '@/ui/inventory/itemStats';
 import { Backpack } from '@/loot/Backpack';
 import { ENEMY_DIFFICULTY } from '@/ai/difficulty';
-import { Chests, type ChestDef } from '@/loot/Chests';
+import { CHEST_CONFIG, Chests, type ChestDef } from '@/loot/Chests';
+import { RARITIES, type RarityId } from '@/loot/tables/rarity';
+import { WARDEN_IDS, type WardenId } from '@/world/glyphs';
 import { bindDropPanel } from '@/loot/DropPanel';
 import type { ItemInstance } from '@/loot/ItemInstance';
 import type { GearPreviewRow } from '@/gear/GearSystem';
@@ -116,6 +118,10 @@ export interface LootSetupOptions {
   /** M4-04：目前關卡的寶箱（任務地圖的內容填入；省略或回傳 null = 沒有，訓練場固定用測試寶箱）。 */
   levelChests?: () => readonly ChestDef[] | null;
   missionDifficulty?: () => number | null;
+  /** 目前生態區的守序者（傳說的字形、寶箱的鎖與隱藏寶箱的外型）。 */
+  warden?: () => WardenId;
+  /** 附近有沒有威脅（傳說掉落的儀式縮短）。 */
+  threatNear?: (p: Readonly<Vec3Like>, radius: number) => boolean;
 }
 
 export function setupLoot(o: LootSetupOptions) {
@@ -256,6 +262,8 @@ export function setupLoot(o: LootSetupOptions) {
       difficulty: 0,
       ammoNeed: (pool) => ({ fill: ammo.fraction(pool), used: poolUsed(pool) }),
     }),
+    warden: () => Math.max(0, WARDEN_IDS.indexOf(o.warden?.() ?? 'ringbearer')),
+    threatNear: o.threatNear,
     beamMinTier: () => lootBeamMinTier(o.settings.get('lootBeams')),
     takeWeapon: (item, equip) => takeWeapon(item, equip),
     takeModule: (item, equip) => takeModule(item, equip),
@@ -286,12 +294,19 @@ export function setupLoot(o: LootSetupOptions) {
     parent: o.scene,
     interaction,
     bus,
-    onOpen: (def, at) => {
+    beams: spawner.beams,
+    warden: o.warden,
+    onOpen: (def, at, from) => {
       // M4-04：任務地圖的寶箱帶自己的來源、次數與等級加成（隱藏區擲 2 次、等級 +2）。
       const rolls = Math.max(1, Math.round(def.rolls ?? 1));
       const ctx = chestContext(o.missionDifficulty?.() ?? null, def.levelBonus);
-      for (let i = 0; i < rolls; i++) spawner.drop(def.source ?? 'chest', at, ctx);
+      let best: RarityId | null = null;
+      for (let i = 0; i < rolls; i++) {
+        const roll = spawner.drop(def.source ?? 'chest', at, ctx, CHEST_CONFIG.itemStart, from);
+        for (const x of [...roll.weapons, ...roll.modules]) if (!best || RARITIES[x.rarity].tier > RARITIES[best].tier) best = x.rarity;
+      }
       o.message(t(def.tier === 'secret' ? 'loot.msg.secretChest' : 'loot.msg.chest'), { key: 'chest', duration: 1.6 });
+      return RARITIES[best ?? 'common'].color;
     },
   });
   const applyLevel = (id: string | null): void => {

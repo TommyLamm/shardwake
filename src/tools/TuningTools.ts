@@ -222,6 +222,7 @@ export function setupTuningTools(d: TuningToolsDeps): TuningTools {
       anchor: 'top',
       order: 2,
       className: 'sw-replay-status',
+      icon: () => (replay.recording ? 'ui.record' : 'ui.play'),
       read: () => {
         if (replay.recording) {
           return t('hud.replay.recording', { time: formatTimer(replay.recordedSeconds), key: d.keyLabel('recordToggle'), replayKey: d.keyLabel('replayToggle') });
