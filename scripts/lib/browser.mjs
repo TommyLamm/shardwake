@@ -2,7 +2,8 @@
 //   - findBrowser(name)：找 chrome／edge／firefox 的執行檔（環境變數 SW_CHROME／SW_EDGE／SW_FIREFOX 可覆寫）。
 //   - launchBrowser({ browser, width, height, flags })：以獨立的暫存使用者資料夾啟動 headless，回傳 CDP 連線；
 //     Firefox（M5-08）改用 WebDriver BiDi，介面相同（lib/firefox.mjs）。
-//     close() 只結束自己啟動的程序並刪除暫存資料夾，不影響使用者開著的瀏覽器視窗。
+//     close() 只結束自己啟動的程序並刪除暫存資料夾，不影響使用者開著的瀏覽器視窗；
+//     連線中途斷掉時，等待中的請求會以錯誤結束，close() 仍會清理，不會停在永遠等不到的回覆。
 //   - serveDir(dir, { port })：極簡靜態伺服器（給 cover／perf 腳本直接開 dist/）。
 // CDP 以 flatten session 操作：browser.newPage(url) 回傳 { send, on, evaluate, waitFor, screenshot, close }。
 import { spawn } from 'node:child_process';
@@ -46,6 +47,8 @@ export function findBrowser(name = 'chrome') {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** 等瀏覽器回覆 Browser.close 的上限（毫秒）；超過就直接結束程序。 */
+const CLOSE_TIMEOUT = 3000;
 
 /** 預設旗標：使用實體 GPU（ANGLE D3D11）、不限幀率（量吞吐量）、允許自動播放。 */
 export const GPU_FLAGS = [
@@ -61,6 +64,14 @@ export const GPU_FLAGS = [
 
 export async function launchBrowser({ browser = 'chrome', width = 1920, height = 1080, flags = GPU_FLAGS, headless = true, prefs, userDataDir } = {}) {
   const exe = findBrowser(browser);
+  // crbug.com/541310282: fresh Chrome profiles can count as failed Windows logons.
+  // Chrome honors only the last --disable-features switch, so merge the lists.
+  if (process.platform === 'win32' && browser === 'chrome') {
+    const prefix = '--disable-features=';
+    const disabled = flags.filter((f) => f.startsWith(prefix)).flatMap((f) => f.slice(prefix.length).split(','));
+    disabled.push('AutofillAiWalletPrivatePasses', 'AutofillAmbientAutofill');
+    flags = [...flags.filter((f) => !f.startsWith(prefix)), prefix + [...new Set(disabled)].join(',')];
+  }
   if (browser === 'firefox') return launchFirefox({ exe, width, height, flags, headless, prefs });
   // userDataDir：指定並保留設定檔（量「第二次啟動」有著色器快取的情況）；預設用全新的暫存資料夾，結束後刪除。
   const userDir = userDataDir ?? mkdtempSync(join(tmpdir(), `sw-${browser}-`));
@@ -84,23 +95,54 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
   const proc = spawn(exe, args, { stdio: 'ignore' });
   let exited = false;
   proc.on('exit', () => (exited = true));
-  const portFile = join(userDir, 'DevToolsActivePort');
-  let port = 0;
-  for (let i = 0; i < 200 && !port; i++) {
-    if (exited) throw new Error(`${browser} 啟動失敗`);
-    if (existsSync(portFile)) port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
-    if (!port) await sleep(50);
+  /** 等程序自己結束（最多 waitMs），還在就強制結束，再刪除暫存資料夾。 */
+  async function cleanup(waitMs) {
+    for (let t = 0; t < waitMs && !exited; t += 50) await sleep(50);
+    if (!exited) proc.kill();
+    for (let i = 0; i < 20 && !userDataDir; i++) {
+      try {
+        rmSync(userDir, { recursive: true, force: true });
+        break;
+      } catch {
+        await sleep(100);
+      }
+    }
   }
-  if (!port) throw new Error(`${browser} 沒有開啟 CDP 埠`);
-  const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const ws = new WebSocket(info.webSocketDebuggerUrl);
-  await new Promise((res, rej) => {
-    ws.onopen = res;
-    ws.onerror = () => rej(new Error('CDP 連線失敗'));
-  });
+  let ws;
+  try {
+    const portFile = join(userDir, 'DevToolsActivePort');
+    let port = 0;
+    for (let i = 0; i < 200 && !port; i++) {
+      if (exited) throw new Error(`${browser} 啟動失敗`);
+      if (existsSync(portFile)) port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
+      if (!port) await sleep(50);
+    }
+    if (!port) throw new Error(`${browser} 沒有開啟 CDP 埠`);
+    const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    ws = new WebSocket(info.webSocketDebuggerUrl);
+    await new Promise((res, rej) => {
+      ws.onopen = res;
+      ws.onerror = () => rej(new Error('CDP 連線失敗'));
+    });
+  } catch (e) {
+    await cleanup(0);
+    throw e;
+  }
   let nextId = 1;
   const pending = new Map();
   const listeners = new Set();
+  // 連線斷掉後不會再有回覆。意外中斷時讓所有等待中的請求以錯誤結束；自己關閉時只通知 close()，
+  // 沒有人等的請求不處理，以免變成未處理的錯誤。
+  let closing = null;
+  const disconnected = new Promise((resolve) => {
+    ws.onclose = () => {
+      resolve();
+      if (closing) return;
+      const waiting = [...pending.values()];
+      pending.clear();
+      for (const { reject } of waiting) reject(new Error('CDP 連線中斷'));
+    };
+  });
   ws.onmessage = (ev) => {
     const msg = JSON.parse(String(ev.data));
     if (msg.id && pending.has(msg.id)) {
@@ -114,6 +156,8 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
   };
   const send = (method, params = {}, sessionId) =>
     new Promise((resolve, reject) => {
+      // 連線不在開啟狀態時 ws.send 不會丟出錯誤，請求會永遠等不到回覆。
+      if (ws.readyState !== WebSocket.OPEN) throw new Error(`CDP 連線已關閉（${method}）`);
       const id = nextId++;
       pending.set(id, { resolve, reject });
       ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
@@ -186,24 +230,23 @@ export async function launchBrowser({ browser = 'chrome', width = 1920, height =
     };
   }
 
-  async function close() {
+  async function shutdown() {
+    let timer;
     try {
-      await send('Browser.close');
-    } catch {
-      /* 已關閉 */
-    }
-    ws.close();
-    for (let i = 0; i < 40 && !exited; i++) await sleep(50);
-    if (!exited) proc.kill();
-    for (let i = 0; i < 20 && !userDataDir; i++) {
-      try {
-        rmSync(userDir, { recursive: true, force: true });
-        break;
-      } catch {
-        await sleep(100);
-      }
+      // 回覆、斷線、逾時，哪個先到都往下清理；請求被拒絕表示連線早就關了。
+      await Promise.race([
+        send('Browser.close').catch(() => {}),
+        disconnected,
+        new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_TIMEOUT))),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      ws.close();
+      await cleanup(2000);
     }
   }
+  /** 重複呼叫只關閉一次。 */
+  const close = () => (closing ??= shutdown());
 
   return { pid: proc.pid, browser, send, newPage, close, onEvent: (fn) => listeners.add(fn) };
 }
